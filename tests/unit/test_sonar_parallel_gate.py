@@ -109,3 +109,28 @@ def test_sonar_failed_job_rerun_uses_coverage_producer_identity() -> None:
     )
     assert verify["env"]["SOURCE_RUN_ID"] == "$" + "{{ github.run_id }}"
     assert verify["env"]["SOURCE_SHA"] == "$" + "{{ github.sha }}"
+
+
+def test_external_coverage_requires_verified_same_run_report() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    steps = {s.get("name"): s for s in workflow["jobs"]["coverage"]["steps"]}
+    prepared = steps["Prepare same-run Sonar coverage report"]
+    assert "steps.python-tests.outcome == 'success'" in prepared["if"]
+    assert "steps.patch-coverage.outcome != 'failure'" in prepared["if"]
+    assert "continue-on-error" not in prepared
+    for name in ("Upload Python coverage to Codecov", "Upload Python coverage to Codacy"):
+        assert steps[name]["if"] == (
+            "env.skip_ci != 'true' && !cancelled() && "
+            "steps.coverage-report-ready.outcome == 'success' && hashFiles('coverage.xml') != ''"
+        )
+    assert prepared["id"] == "coverage-report-ready"
+    names = list(steps)
+    assert names.index("Merge native Windows and Linux coverage") < names.index(
+        "Prepare same-run Sonar coverage report"
+    )
+    assert names.index("Enforce Python patch coverage") < names.index(
+        "Prepare same-run Sonar coverage report"
+    )
+    assert steps["Upload Python test results to Codecov"]["if"] == (
+        "env.skip_ci != 'true' && !cancelled() && hashFiles('python.junit.xml') != ''"
+    )
