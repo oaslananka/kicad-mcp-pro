@@ -59,6 +59,7 @@ async def test_diff_pair_skew_verdicts(
     board = SimpleNamespace(
         get_tracks=lambda: [track("P", 0, 100.0), track("N", 1_000_000, 100.0 + skew_mm)],
         get_vias=list,
+        get_nets=lambda: [SimpleNamespace(name="P"), SimpleNamespace(name="N")],
     )
     monkeypatch.setattr(skew_adapter, "get_board", lambda: board)
     monkeypatch.setattr(skew_adapter, "_outer_dielectric_height_mm", lambda: 0.18)

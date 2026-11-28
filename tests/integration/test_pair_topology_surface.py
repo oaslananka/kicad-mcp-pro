@@ -17,7 +17,15 @@ def _track(net, start, end, layer=BoardLayer.BL_F_Cu):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "scenario", ["disconnected", "branch", "layer_change", "same_net", "unverified_endpoints"]
+    "scenario",
+    [
+        "disconnected",
+        "branch",
+        "layer_change",
+        "same_net",
+        "unverified_endpoints",
+        "unrouted_case_collision",
+    ],
 )
 @pytest.mark.parametrize(
     "name", ["emc_check_differential_pair_symmetry", "si_check_differential_pair_skew"]
@@ -39,6 +47,9 @@ async def test_registered_pair_checks_do_not_certify_unverified_path(
     mock_board.get_tracks.return_value = positive + [_track("USB_DN", (0, 1), (10, 1))]
     mock_board.get_vias.return_value = []
     mock_board.get_pads.return_value = []
+    mock_board.get_nets.return_value = [S(name="USB_DP"), S(name="USB_DN")]
+    if scenario == "unrouted_case_collision":
+        mock_board.get_nets.return_value.append(S(name="usb_dp"))
     monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "experimental")
     reset_config()
     server = build_server("agent_full")
@@ -53,7 +64,10 @@ async def test_registered_pair_checks_do_not_certify_unverified_path(
         "layer_change": "Multiple layers",
         "same_net": "Two distinct exact net names",
         "unverified_endpoints": "Pad endpoints",
+        "unrouted_case_collision": "ambiguous case-insensitive net identity",
     }
     assert expected[scenario] in result["text"]
+    if scenario == "unrouted_case_collision":
+        assert "ps" not in result["text"]
     assert "physical delay remain unverified" in result["text"]
     assert (sample_project / "demo.kicad_pcb").read_bytes() == before
