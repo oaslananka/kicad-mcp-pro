@@ -239,9 +239,12 @@ def _parse_wrdata_table(data_path: Path) -> tuple[list[str], list[list[float]]]:
     rows: list[list[float]] = []
     for line in data_lines:
         tokens = line.split()
-        numeric = [float(token) for token in tokens if _is_float(token)]
-        if numeric:
-            rows.append(numeric)
+        if len(tokens) != len(header) or not all(_is_float(token) for token in tokens):
+            raise ValueError("ngspice emitted malformed numeric data rows.")
+        numeric = [float(token) for token in tokens]
+        if not all(math.isfinite(value) for value in numeric):
+            raise ValueError("ngspice emitted non-finite numeric data rows.")
+        rows.append(numeric)
 
     if not rows:
         raise ValueError(f"ngspice did not emit numeric data rows in {data_path}")

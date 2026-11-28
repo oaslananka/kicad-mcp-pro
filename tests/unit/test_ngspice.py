@@ -93,6 +93,11 @@ def test_parse_wrdata_table_numeric_rows_and_errors(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="empty data file"):
         _parse_wrdata_table(empty)
 
+    header_only = tmp_path / "header-only.data"
+    header_only.write_text("time out\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="numeric data rows"):
+        _parse_wrdata_table(header_only)
+
     non_numeric = tmp_path / "bad.data"
     non_numeric.write_text("time out\nnot numbers\n", encoding="utf-8")
     with pytest.raises(ValueError, match="numeric data rows"):
@@ -499,8 +504,9 @@ def test_cli_resolves_configured_binary_and_rejects_directory(
     executable = tmp_path / "ngspice"
     executable.write_text("", encoding="utf-8")
     assert NgspiceRunner(Path("ngspice")).resolve_cli() == executable
+    runner = NgspiceRunner(tmp_path)
     with pytest.raises(FileNotFoundError, match="ngspice"):
-        NgspiceRunner(tmp_path).resolve_cli()
+        runner.resolve_cli()
 
 
 @pytest.mark.parametrize("suffix", [".bat", ".CMD"])
@@ -587,3 +593,40 @@ def test_series_scale_is_not_a_trace_but_explicit_probe_is(
     assert result.x_values == [0.0, 2.0]
     assert len(result.traces) == 1
     assert result.traces[0].values == [1.0, 3.0]
+
+
+@pytest.mark.parametrize("row", ["2 invalid 4", "2 3", "2 3 4 5", "2 nan 4", "2 3 inf"])
+def test_cli_refuses_malformed_fresh_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: str
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    prior = output / "ac.data"
+    prior.write_text("frequency vm(out) vp(out)\n1 2 3\n", encoding="utf-8")
+    before = prior.read_bytes()
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        Path(cmd[-1]).with_suffix(".data").write_text(
+            f"frequency vm(out) vp(out)\n1 2 3\n{row}\n", encoding="utf-8"
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    runner = NgspiceRunner()
+    with pytest.raises(ValueError, match="numeric data rows"):
+        runner.run_ac_analysis(
+            netlist,
+            output,
+            ["out"],
+            start_freq_hz=1,
+            stop_freq_hz=2,
+            points_per_decade=10,
+        )
+    assert prior.read_bytes() == before
+    assert list(output.iterdir()) == [prior]
