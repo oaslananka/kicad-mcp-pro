@@ -596,14 +596,10 @@ class NgspiceRunner:
                 f"{float(kwargs['start_freq_hz'])} {float(kwargs['stop_freq_hz'])}"
             )
         elif analysis == "transient":
-            header_exprs = ["time", *[f"v({probe})" for probe in probe_nets]]
+            header_exprs = [f"v({probe})" for probe in probe_nets] or ["time"]
             analysis_cmd = f"tran {float(kwargs['step_time_s'])} {float(kwargs['stop_time_s'])}"
         elif analysis == "dc":
-            header_exprs = (
-                ["all"]
-                if not probe_nets
-                else ["v(v-sweep)", *[f"v({probe})" for probe in probe_nets]]
-            )
+            header_exprs = [f"v({probe})" for probe in probe_nets] or ["all"]
             analysis_cmd = (
                 f"dc {kwargs['source_ref']} "
                 f"{float(kwargs['start_v'])} {float(kwargs['stop_v'])} {float(kwargs['step_v'])}"
@@ -707,7 +703,7 @@ class NgspiceRunner:
                 values=[row[index] for row in rows if len(row) > index],
             )
             for index, name in enumerate(header)
-            if index != x_index
+            if index != x_index and name.casefold() != header[x_index].casefold()
         ]
         return SimulationResult(
             backend="ngspice-cli",

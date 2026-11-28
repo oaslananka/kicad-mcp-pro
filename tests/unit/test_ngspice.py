@@ -553,3 +553,37 @@ def test_ac_without_probes_preserves_scale_without_fake_trace(tmp_path: Path) ->
     )
     assert result.x_values == [10.0, 100.0]
     assert result.traces == []
+
+
+@pytest.mark.parametrize(
+    ("analysis", "scale", "probe", "kwargs"),
+    [
+        ("transient", "time", "time", {"stop_time_s": 0.005, "step_time_s": 0.0001}),
+        ("dc", "v-sweep", "v-sweep", {"source_ref": "V1", "start_v": 0, "stop_v": 10, "step_v": 2}),
+    ],
+)
+def test_series_scale_is_not_a_trace_but_explicit_probe_is(
+    tmp_path: Path, analysis, scale, probe, kwargs
+) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        analysis,
+        "* deck\n.end\n",
+        tmp_path / "run.data",
+        tmp_path / "run.raw",
+        [probe],
+        **kwargs,
+    )
+    assert f"' v({probe})\n" in deck
+    result = runner._result_from_wrdata(
+        analysis,
+        tmp_path / "deck.cir",
+        tmp_path / "run.data",
+        None,
+        None,
+        [scale, scale, f"v({probe})"],
+        [[0.0, 0.0, 1.0], [2.0, 2.0, 3.0]],
+    )
+    assert result.x_values == [0.0, 2.0]
+    assert len(result.traces) == 1
+    assert result.traces[0].values == [1.0, 3.0]

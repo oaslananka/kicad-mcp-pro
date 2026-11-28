@@ -79,3 +79,46 @@ def test_native_cli_ac_without_probes_has_only_scale(
     assert result.x_values[0] == pytest.approx(10)
     assert result.x_values[-1] == pytest.approx(10000)
     assert result.traces == []
+
+
+@pytest.mark.parametrize("probes", [["out"], []])
+def test_native_cli_dc_sweep_has_no_scale_trace(
+    native_runner: NgspiceRunner, tmp_path: Path, probes: list[str]
+) -> None:
+    net = tmp_path / "divider.cir"
+    net.write_text("Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 2k\n.end\n")
+    result = native_runner.run_dc_sweep(
+        net,
+        tmp_path / "output",
+        probes,
+        source_ref="V1",
+        start_v=0,
+        stop_v=10,
+        step_v=2,
+    )
+    assert result.x_values == pytest.approx([0, 2, 4, 6, 8, 10])
+    assert "v-sweep" not in [t.name for t in result.traces]
+    if probes:
+        assert [t.name for t in result.traces] == probes
+    trace = next(t for t in result.traces if t.name == "out")
+    assert trace.values == pytest.approx([v * 2 / 3 for v in result.x_values])
+
+
+@pytest.mark.parametrize("probes", [["out"], []])
+def test_native_cli_transient_has_no_scale_trace(
+    native_runner: NgspiceRunner, tmp_path: Path, probes: list[str]
+) -> None:
+    net = tmp_path / "rc.cir"
+    net.write_text("RC\nV1 in 0 PULSE(0 1 0 1n 1n 10m 20m)\nR1 in out 1k\nC1 out 0 1u\n.end\n")
+    result = native_runner.run_transient_analysis(
+        net,
+        tmp_path / "output",
+        probes,
+        stop_time_s=0.005,
+        step_time_s=0.0001,
+    )
+    assert result.x_values[0] == 0
+    assert result.x_values[-1] == pytest.approx(0.005)
+    assert [t.name for t in result.traces] == probes
+    if probes:
+        assert result.traces[0].values[-1] == pytest.approx(1 - math.exp(-5), abs=5e-5)
