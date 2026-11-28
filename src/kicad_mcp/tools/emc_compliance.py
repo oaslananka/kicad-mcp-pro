@@ -28,11 +28,11 @@ from ..pcb.board_access import (
     board_zones,
 )
 from ..pcb.geometry import point_xy_mm, track_segment_length_mm
+from ..pcb.pair_topology import inspect_pair_geometry
 from ..pcb.return_path_evidence import describe_stored_plane
 from ..utils.impedance import propagation_delay_ps_per_mm
 from ..utils.layers import resolve_layer
 from ..utils.solver_seams import emc_method, format_solver_verdict
-from ..utils.units import nm_to_mm
 from .metadata import requires_kicad_running
 
 
@@ -100,20 +100,6 @@ def _gnd_zones() -> list[_ZoneLike]:
 def _tracks_for_net(net_name: str) -> list[_TrackLike]:
     tracks = cast(list[_TrackLike], board_tracks(get_board()))
     return [track for track in tracks if _track_net_name(track) == net_name]
-
-
-def _track_lengths_by_net() -> dict[str, float]:
-    lengths: dict[str, float] = {}
-    for track in cast(list[_TrackLike], board_tracks(get_board())):
-        net_name = _track_net_name(track)
-        if not net_name:
-            continue
-        lengths[net_name] = lengths.get(net_name, 0.0) + track_segment_length_mm(track)
-    return lengths
-
-
-def _track_widths_mm(net_name: str) -> list[float]:
-    return [nm_to_mm(int(track.width)) for track in _tracks_for_net(net_name)]
 
 
 def _via_positions_mm(net_name: str) -> list[tuple[float, float]]:
@@ -388,26 +374,25 @@ def _emc_check_via_stitching_text(max_gap_mm: float, ground_net: str) -> tuple[s
 
 
 def _emc_check_diff_pair_text(net_p: str, net_n: str, max_skew_ps: float) -> tuple[str, str]:
-    lengths = _track_lengths_by_net()
-    if net_p not in lengths or net_n not in lengths:
-        return "WARN", f"Could not locate both routed nets '{net_p}' and '{net_n}'."
-    width_p = _track_widths_mm(net_p)
-    width_n = _track_widths_mm(net_n)
-    skew_mm = abs(lengths[net_p] - lengths[net_n])
+    geometry = inspect_pair_geometry(get_board(), net_p, net_n)
+    if not geometry.eligible:
+        return "WARN", geometry.detail()
+    width_p = geometry.widths[net_p]
+    width_n = geometry.widths[net_n]
+    skew_mm = abs(geometry.lengths[net_p] - geometry.lengths[net_n])
     skew_ps = skew_mm * propagation_delay_ps_per_mm(3.0)
-    width_delta_pct = 0.0
-    if width_p and width_n:
-        width_delta_pct = (
-            abs((sum(width_p) / len(width_p)) - (sum(width_n) / len(width_n)))
-            / (sum(width_p + width_n) / len(width_p + width_n))
-            * 100.0
-        )
-    verdict = "PASS" if skew_ps <= max_skew_ps and width_delta_pct <= 10.0 else "WARN"
+    width_delta_pct = (
+        abs((sum(width_p) / len(width_p)) - (sum(width_n) / len(width_n)))
+        / (sum(width_p + width_n) / len(width_p + width_n))
+        * 100.0
+    )
+    threshold = "within" if skew_ps <= max_skew_ps and width_delta_pct <= 10.0 else "outside"
     return (
-        verdict,
+        "WARN",
         (
-            f"Skew={skew_ps:.3f} ps, length delta={skew_mm:.3f} mm, "
-            f"width delta={width_delta_pct:.2f}%."
+            f"Conditional estimate: skew={skew_ps:.3f} ps (assumed effective Er=3), "
+            f"length delta={skew_mm:.3f} mm, width delta={width_delta_pct:.2f}%; "
+            f"{threshold} heuristic limits. {geometry.detail()}"
         ),
     )
 
@@ -551,7 +536,11 @@ def register(mcp: FastMCP) -> None:
         net_n: str,
         max_skew_ps: float = 10.0,
     ) -> VerdictReport:
-        """Review diff-pair skew and width symmetry."""
+        """Review diff-pair skew and width symmetry.
+
+        Conditional centerline evidence only; incomplete topology or unverified
+        physical propagation prevents a compliance PASS.
+        """
         verdict, detail = _emc_check_diff_pair_text(net_p, net_n, max_skew_ps)
         return _emc_verdict_report(
             "Differential-pair symmetry",

@@ -10,6 +10,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from kicad_mcp.models.signal_integrity import DifferentialPairSkewInput
 from kicad_mcp.models.verdict import VerdictReport
+from kicad_mcp.pcb.pair_topology import PairGeometry
 
 
 class FakeService:
@@ -24,6 +25,7 @@ class FakeService:
         track_width_provider: object,
         dielectric_height_provider: object,
         budget_resolver: object,
+        geometry_note: str | None = None,
     ) -> VerdictReport:
         self.calls.append(
             (
@@ -33,6 +35,7 @@ class FakeService:
                 track_width_provider,
                 dielectric_height_provider,
                 budget_resolver,
+                geometry_note,
             )
         )
         return VerdictReport.from_text_verdict(
@@ -48,9 +51,6 @@ def test_registration_preserves_signature_docstring_and_delegation() -> None:
     server = FastMCP("si-differential-pair-skew-registration")
     service = FakeService()
 
-    def track_width(_net: str) -> float:
-        return 0.2
-
     def dielectric_height() -> float:
         return 0.18
 
@@ -61,8 +61,9 @@ def test_registration_preserves_signature_docstring_and_delegation() -> None:
         server,
         adapter.SignalIntegrityDifferentialPairSkewDependencies(
             service=cast(Any, service),
-            track_length_provider=lambda: {"P": 10.0, "N": 10.5},
-            track_width_provider=track_width,
+            geometry_provider=lambda _p, _n: PairGeometry(
+                lengths={"P": 10.0, "N": 10.5}, widths={"P": [0.2], "N": [0.2]}
+            ),
             dielectric_height_provider=dielectric_height,
             budget_resolver=budget_resolver,
         ),
@@ -85,7 +86,7 @@ def test_registration_preserves_signature_docstring_and_delegation() -> None:
     result = tool.fn("P", "N", 4.0, "microstrip", 12.0)
     assert result.text == "skew-result"
     assert len(service.calls) == 1
-    payload, lengths, budget, width_provider, height_provider, resolver = service.calls[0]
+    payload, lengths, budget, width_provider, height_provider, resolver, note = service.calls[0]
     assert isinstance(payload, DifferentialPairSkewInput)
     assert payload.net_p == "P"
     assert payload.net_n == "N"
@@ -93,7 +94,9 @@ def test_registration_preserves_signature_docstring_and_delegation() -> None:
     assert payload.trace_type == "microstrip"
     assert lengths == {"P": 10.0, "N": 10.5}
     assert budget == 12.0
-    assert width_provider is track_width
+    assert callable(width_provider)
+    assert width_provider("P") == 0.2
+    assert "remain unverified" in str(note)
     assert height_provider is dielectric_height
     assert resolver is budget_resolver
 
@@ -119,7 +122,7 @@ def test_resolve_skew_budget_prefers_matching_interface(
     )
 
 
-def test_resolve_skew_budget_uses_tightest_declared_when_prefix_does_not_match(
+def test_resolve_skew_budget_uses_default_when_prefix_does_not_match(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     adapter = importlib.import_module("kicad_mcp.tools.signal_integrity_differential_pair_skew")
@@ -133,7 +136,7 @@ def test_resolve_skew_budget_uses_tightest_declared_when_prefix_does_not_match(
     )
     monkeypatch.setattr(adapter, "resolve_design_intent", lambda: resolution)
 
-    assert adapter._resolve_skew_budget_ps("USB_DP", "USB_DN") == (
-        7.0,
-        "tightest design-intent budget 7.0 ps (no net-prefix match)",
-    )
+    budget, source = adapter._resolve_skew_budget_ps("USB_DP", "USB_DN")
+    assert budget == 10.0
+    assert "no matching interface" in source
+    assert adapter._resolve_skew_budget_ps("PCIE_P", "USB_DN")[0] == 10.0
