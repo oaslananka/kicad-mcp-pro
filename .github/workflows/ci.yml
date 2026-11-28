@@ -589,6 +589,7 @@ jobs:
       # Share reports only within this exact workflow run. A failed required
       # coverage or patch gate must never be converted into a Sonar pass.
       - name: Prepare same-run Sonar coverage report
+        id: coverage-report-ready
         if: >-
           env.skip_ci != 'true' &&
           steps.python-tests.outcome == 'success' &&
@@ -612,7 +613,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Upload Python coverage to Codecov
-        if: env.skip_ci != 'true' && !cancelled() && hashFiles('coverage.xml') != ''
+        if: >-
+          env.skip_ci != 'true' && !cancelled() &&
+          steps.coverage-report-ready.outcome == 'success' && hashFiles('coverage.xml') != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
         with:
           use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -637,7 +640,9 @@ jobs:
           name: python-full-tests
           verbose: true
       - name: Upload Python coverage to Codacy
-        if: env.skip_ci != 'true' && !cancelled() && hashFiles('coverage.xml') != ''
+        if: >-
+          env.skip_ci != 'true' && !cancelled() &&
+          steps.coverage-report-ready.outcome == 'success' && hashFiles('coverage.xml') != ''
         continue-on-error: true
         env:
           CODACY_PROJECT_TOKEN: ${{ secrets.CODACY_PROJECT_TOKEN }}
@@ -663,7 +668,7 @@ jobs:
           PATCH_COVERAGE_OUTCOME: ${{ steps.patch-coverage.outcome }}
         run: |
           if [[ "$PYTHON_TEST_OUTCOME" == "failure" ]]; then
-            echo "Full Python suite failed; Codecov uploads were attempted before failing the job."
+            echo "Full Python suite failed; available JUnit diagnostics were eligible for upload, not coverage."
           fi
           if [[ "$PATCH_COVERAGE_OUTCOME" == "failure" ]]; then
             echo "Python patch coverage gate failed; see the preceding gate output for details."
