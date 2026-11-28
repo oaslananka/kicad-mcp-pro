@@ -1073,9 +1073,21 @@ def _erc_child_filenames(content: bytes) -> list[str]:
     return names
 
 
+def _capture_bounded_erc_revision(path: Path, remaining: int) -> SchematicFileRevision:
+    from .schematic import SchematicFileRevision
+
+    if not path.is_file() or path.suffix.casefold() != ".kicad_sch":
+        raise ValueError("Linked schematic sheet is missing or invalid.")
+    if path.stat().st_size > remaining:
+        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
+    revision = SchematicFileRevision.capture(path)
+    if len(revision.content) > remaining:
+        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
+    return revision
+
+
 def _capture_erc_sheet_revisions(top_file: Path) -> list[SchematicFileRevision]:
     """Capture linked saved sheets, not a globally atomic filesystem snapshot."""
-    from .schematic import SchematicFileRevision
 
     root = top_file.parent.resolve()
     pending = [top_file]
@@ -1090,14 +1102,8 @@ def _capture_erc_sheet_revisions(top_file: Path) -> list[SchematicFileRevision]:
             continue
         if len(revisions) >= _MAX_ERC_SHEETS:
             raise ValueError("Schematic hierarchy exceeds the evidence sheet limit.")
-        if not resolved.is_file() or resolved.suffix.casefold() != ".kicad_sch":
-            raise ValueError("Linked schematic sheet is missing or invalid.")
-        if total + resolved.stat().st_size > _MAX_ERC_SHEET_BYTES:
-            raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
-        revision = SchematicFileRevision.capture(resolved)
+        revision = _capture_bounded_erc_revision(resolved, _MAX_ERC_SHEET_BYTES - total)
         total += len(revision.content)
-        if total > _MAX_ERC_SHEET_BYTES:
-            raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
         revisions[resolved] = revision
         for filename in _erc_child_filenames(revision.content):
             pending.append(resolved.parent / filename)
