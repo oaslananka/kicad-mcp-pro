@@ -279,7 +279,10 @@ class NgspiceRunner:
                 "KICAD_MCP_NGSPICE_CLI to a valid executable."
             )
         # Resolve the owner-configured or discovered executable before spawning it.
-        return cli.resolve(strict=True)
+        resolved = cli.resolve(strict=True)
+        if resolved.suffix.casefold() in {".bat", ".cmd"}:
+            raise ValueError("ngspice requires a native executable, not a batch script.")
+        return resolved
 
     def run_operating_point(
         self,
@@ -581,9 +584,13 @@ class NgspiceRunner:
             header_exprs = [f"v({probe})" for probe in probe_nets] or ["all"]
             analysis_cmd = "op"
         elif analysis == "ac":
-            header_exprs = ["frequency"]
+            # wrdata adds the frequency scale automatically. Explicit frequency
+            # in a complex AC plot duplicates it as real and imaginary columns.
+            header_exprs = []
             for probe in probe_nets:
                 header_exprs.extend([f"vm({probe})", f"vp({probe})"])
+            if not header_exprs:
+                header_exprs = ["frequency"]
             analysis_cmd = (
                 f"ac dec {int(kwargs['points_per_decade'])} "
                 f"{float(kwargs['start_freq_hz'])} {float(kwargs['stop_freq_hz'])}"
@@ -617,6 +624,7 @@ class NgspiceRunner:
             "set wr_singlescale\n"
             "set wr_vecnames\n"
             "option numdgt=7\n"
+            "set units=degrees\n"
             f"{analysis_cmd}\n"
             f"write '{raw_path_text}' all\n"
             f"{wrdata_line}\n"
@@ -658,6 +666,10 @@ class NgspiceRunner:
             while index + 1 < len(header):
                 magnitude_name = header[index]
                 phase_name = header[index + 1]
+                if magnitude_name.lower() == phase_name.lower() == "frequency":
+                    # No requested probes: retain the scale, not a pseudo-waveform.
+                    index += 2
+                    continue
                 magnitude_values = [row[index] for row in rows if len(row) > index]
                 phase_values = [row[index + 1] for row in rows if len(row) > index + 1]
                 ac_traces.append(

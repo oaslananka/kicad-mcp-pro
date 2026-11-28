@@ -501,3 +501,55 @@ def test_cli_resolves_configured_binary_and_rejects_directory(
     assert NgspiceRunner(Path("ngspice")).resolve_cli() == executable
     with pytest.raises(FileNotFoundError, match="ngspice"):
         NgspiceRunner(tmp_path).resolve_cli()
+
+
+@pytest.mark.parametrize("suffix", [".bat", ".CMD"])
+def test_cli_rejects_batch_script(tmp_path: Path, suffix: str) -> None:
+    script = tmp_path / f"ngspice{suffix}"
+    script.write_text("", encoding="utf-8")
+    runner = NgspiceRunner(script)
+    with pytest.raises(ValueError, match="not a batch script"):
+        runner.resolve_cli()
+
+
+def test_ac_deck_single_scale_and_explicit_degrees(tmp_path: Path) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        "ac",
+        "* deck\n.end\n",
+        tmp_path / "ac.data",
+        tmp_path / "ac.raw",
+        ["out"],
+        start_freq_hz=10,
+        stop_freq_hz=100,
+        points_per_decade=10,
+    )
+    assert "set units=degrees\n" in deck
+    assert " vm(out) vp(out)\n" in deck
+    assert " frequency vm(out)" not in deck
+
+
+def test_ac_without_probes_preserves_scale_without_fake_trace(tmp_path: Path) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        "ac",
+        "* deck\n.end\n",
+        tmp_path / "ac.data",
+        tmp_path / "ac.raw",
+        [],
+        start_freq_hz=10,
+        stop_freq_hz=100,
+        points_per_decade=10,
+    )
+    assert " frequency\n" in deck
+    result = runner._result_from_wrdata(
+        "ac",
+        tmp_path / "deck.cir",
+        tmp_path / "ac.data",
+        None,
+        None,
+        ["frequency", "frequency", "frequency"],
+        [[10.0, 10.0, 0.0], [100.0, 100.0, 0.0]],
+    )
+    assert result.x_values == [10.0, 100.0]
+    assert result.traces == []

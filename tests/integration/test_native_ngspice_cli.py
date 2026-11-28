@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+import pytest
+
+from kicad_mcp.utils.ngspice import NgspiceRunner
+
+
+@pytest.fixture
+def native_runner(monkeypatch: pytest.MonkeyPatch) -> NgspiceRunner:
+    configured = os.environ.get("KICAD_MCP_NATIVE_NGSPICE_CLI")
+    if not configured:
+        pytest.skip("Set KICAD_MCP_NATIVE_NGSPICE_CLI to an installed console executable.")
+    # Exercise the actual CLI backend even on hosts with optional InSpice.
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    return NgspiceRunner(Path(configured), cli_timeout=15)
+
+
+def test_native_cli_success_and_failed_run_preserves_reports(
+    native_runner: NgspiceRunner, tmp_path: Path
+) -> None:
+    net = tmp_path / "divider.cir"
+    net.write_text("Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 2k\n.end\n")
+    before = net.read_bytes()
+    output = tmp_path / "output with spaces"
+    result = native_runner.run_operating_point(net, output, ["out"])
+    assert result.backend == "ngspice-cli"
+    assert next(t for t in result.traces if t.name == "out").values == pytest.approx([20 / 3])
+    reports = {p.name: p.read_bytes() for p in output.iterdir()}
+    assert len(reports) == 4
+    bad = tmp_path / "invalid.cir"
+    bad.write_text("Invalid circuit\nR1 foo bar 1k\n.end\n")
+    with pytest.raises(RuntimeError, match="ngspice"):
+        native_runner.run_operating_point(bad, output, ["missing"])
+    assert reports == {p.name: p.read_bytes() for p in output.iterdir()}
+    assert net.read_bytes() == before
+
+
+def test_native_cli_ac_phase_degrees_and_single_scale(
+    native_runner: NgspiceRunner, tmp_path: Path
+) -> None:
+    net = tmp_path / "rc.cir"
+    net.write_text("RC lowpass\nV1 in 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.end\n")
+    result = native_runner.run_ac_analysis(
+        net,
+        tmp_path / "output",
+        ["out"],
+        start_freq_hz=10,
+        stop_freq_hz=10000,
+        points_per_decade=10,
+    )
+    assert result.backend == "ngspice-cli"
+    assert result.x_values[0] == pytest.approx(10)
+    assert result.x_values[-1] == pytest.approx(10000)
+    assert [t.name for t in result.traces] == ["out"]
+    trace = result.traces[0]
+    expected_magnitude = [1 / math.hypot(1, 2 * math.pi * f * 0.001) for f in result.x_values]
+    expected_phase = [-math.degrees(math.atan(2 * math.pi * f * 0.001)) for f in result.x_values]
+    assert trace.values == pytest.approx(expected_magnitude, abs=1e-6)
+    assert trace.phase_values == pytest.approx(expected_phase, abs=1e-5)
+
+
+def test_native_cli_ac_without_probes_has_only_scale(
+    native_runner: NgspiceRunner, tmp_path: Path
+) -> None:
+    net = tmp_path / "rc.cir"
+    net.write_text("RC lowpass\nV1 in 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.end\n")
+    result = native_runner.run_ac_analysis(
+        net,
+        tmp_path / "output",
+        [],
+        start_freq_hz=10,
+        stop_freq_hz=10000,
+        points_per_decade=10,
+    )
+    assert result.x_values[0] == pytest.approx(10)
+    assert result.x_values[-1] == pytest.approx(10000)
+    assert result.traces == []
