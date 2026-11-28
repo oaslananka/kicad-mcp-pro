@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -59,6 +60,7 @@ from .schematic_transfer import _collect_schematic_components, _export_schematic
 
 if TYPE_CHECKING:
     from .design_intent_state import DecouplingPairIntent, ProjectDesignIntent
+    from .schematic import SchematicFileRevision
 
 
 # Stable validation messages and gate labels shared across reports.
@@ -1038,16 +1040,85 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
     return _build_pcb_transfer_outcome(total_expected_pads, matched_pads, missing_refs, mismatches)
 
 
-def _evaluate_schematic_gate() -> GateOutcome:
-    from .schematic import SchematicChangedDuringAnalysisError, SchematicFileRevision
+_MAX_ERC_SHEETS = 128
+_MAX_ERC_SHEET_BYTES = 64 * 1024 * 1024
 
+
+def _erc_child_filenames(content: bytes) -> list[str]:
+    """Read actual root sheet nodes, not sheet-like strings inside notes."""
+    from ..utils.sexpr import _extract_block, _unescape_sexpr_string, iter_root_child_spans
+
+    source = content.decode("utf-8").lstrip()
+    root_block, _ = _extract_block(source, 0)
+    if not source.startswith("(kicad_sch") or root_block != source.rstrip():
+        raise ValueError("Invalid saved schematic document.")
+    names: list[str] = []
+    for tag, begin, end in iter_root_child_spans(root_block):
+        if tag != "sheet":
+            continue
+        sheet = root_block[begin:end]
+        filenames = [
+            _unescape_sexpr_string(match.group(1))
+            for key, start, finish in iter_root_child_spans(sheet)
+            if key == "property"
+            and (
+                match := re.match(
+                    r'\(property\s+"Sheetfile"\s+"((?:\\.|[^"\\])*)"', sheet[start:finish]
+                )
+            )
+        ]
+        if len(filenames) != 1 or not filenames[0]:
+            raise ValueError("Missing or ambiguous linked sheet filename.")
+        names.append(filenames[0])
+    return names
+
+
+def _capture_erc_sheet_revisions(top_file: Path) -> list[SchematicFileRevision]:
+    """Capture linked saved sheets, not a globally atomic filesystem snapshot."""
+    from .schematic import SchematicFileRevision
+
+    root = top_file.parent.resolve()
+    pending = [top_file]
+    revisions: dict[Path, SchematicFileRevision] = {}
+    total = 0
+    while pending:
+        path = pending.pop()
+        resolved = resolve_under(root, path)
+        if resolved != Path(os.path.abspath(path)):
+            raise ValueError("Redirected schematic sheet path requires review.")
+        if resolved in revisions:
+            continue
+        if len(revisions) >= _MAX_ERC_SHEETS:
+            raise ValueError("Schematic hierarchy exceeds the evidence sheet limit.")
+        if not resolved.is_file() or resolved.suffix.casefold() != ".kicad_sch":
+            raise ValueError("Linked schematic sheet is missing or invalid.")
+        if total + resolved.stat().st_size > _MAX_ERC_SHEET_BYTES:
+            raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
+        revision = SchematicFileRevision.capture(resolved)
+        total += len(revision.content)
+        if total > _MAX_ERC_SHEET_BYTES:
+            raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
+        revisions[resolved] = revision
+        for filename in _erc_child_filenames(revision.content):
+            pending.append(resolved.parent / filename)
+    return list(revisions.values())
+
+
+def _verify_erc_sheet_revisions(revisions: list[SchematicFileRevision]) -> None:
+    for revision in revisions:
+        if revision.path.resolve(strict=True) != revision.path:
+            raise ValueError("Redirected schematic sheet path requires review.")
+        revision.verify_unchanged()
+
+
+def _evaluate_schematic_gate() -> GateOutcome:
     path = get_config().sch_file
     try:
-        revision = SchematicFileRevision.capture(path) if path is not None else None
+        revisions = _capture_erc_sheet_revisions(path) if path is not None else []
+        _verify_erc_sheet_revisions(revisions)
         outcome = _evaluate_schematic_gate_report()
-        if revision is not None:
-            revision.verify_unchanged()
-    except (OSError, SchematicChangedDuringAnalysisError) as exc:
+        _verify_erc_sheet_revisions(revisions)
+    except (OSError, ValueError) as exc:
         return GateOutcome(
             name="Schematic",
             status="BLOCKED",
