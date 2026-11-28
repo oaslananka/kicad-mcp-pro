@@ -15,6 +15,7 @@ from kipy.proto.board.board_types_pb2 import BoardLayer
 
 from ..utils.units import _coord_nm, nm_to_mm
 from .board_access import board_tracks, board_vias
+from .geometry import track_segment_length_mm
 
 _MAX_ITEMS = 4096
 Node = tuple[int, int, int]
@@ -65,7 +66,7 @@ def _edge(track: object) -> tuple[Node, Node, float, float]:
     start = _node(segment.start, layer)
     end = _node(segment.end, layer)
     width = nm_to_mm(int(segment.width))
-    length = math.hypot(end[0] - start[0], end[1] - start[1]) / 1_000_000
+    length = track_segment_length_mm(track)
     if not math.isfinite(length) or length <= 0 or not math.isfinite(width) or width <= 0:
         raise ValueError("Invalid track length or width.")
     return start, end, length, width
