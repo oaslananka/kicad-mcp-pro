@@ -11,7 +11,7 @@ from sexpdata import loads  # type: ignore[import-untyped]
 from ..config import get_config
 from ..path_safety import resolve_under
 from ..routing.board_constraints import ReviewedRailConstraint, RuleBatch
-from ..utils.dru import iter_rule_nodes, parse_dru, rule_name
+from ..utils.dru import SExprNode, iter_rule_nodes, parse_dru, rule_name
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 
 _MAX_BOARD_BYTES = 32 * 1024 * 1024
@@ -101,6 +101,36 @@ def _validate_targets(
             raise ValueError(f"KiCad case-insensitive net matching is ambiguous: {rail.net_name}")
 
 
+def _new_rule_bodies(names: dict[str, SExprNode], rules: RuleBatch) -> list[str]:
+    folded_names = {name.casefold(): name for name in names}
+    additions: list[str] = []
+    for name, body in rules:
+        candidate, _ = parse_dru(f"(version 1)\n{body}\n")
+        node = iter_rule_nodes(candidate)[0]
+        if name.casefold() in folded_names and name not in names:
+            raise ValueError(f"Case-insensitive rule name collision: {name}")
+        if name in names:
+            if names[name] != node:
+                raise ValueError(f"Existing rule differs: {name}; review manually, no overwrite.")
+            continue
+        additions.append(body)
+    return additions
+
+
+def _reject_overlapping_widths(existing: list[SExprNode], rules: RuleBatch) -> None:
+    requested_names = {name for name, _ in rules}
+    if any(
+        any(
+            isinstance(child, list) and child[:2] == ["constraint", "track_width"] for child in node
+        )
+        for node in existing
+        if rule_name(node) not in requested_names
+    ):
+        raise ValueError(
+            "Existing track-width rules require manual overlap review before adding rules."
+        )
+
+
 def _append_reviewed_rules(original: str, rules: RuleBatch) -> str:
     try:
         root, version = parse_dru(original)
@@ -114,29 +144,8 @@ def _append_reviewed_rules(original: str, rules: RuleBatch) -> str:
         raise ValueError("Legacy generated rules found; review them manually before generating.")
     if original.strip() not in {"", "(rules)"} and not original.lstrip().startswith("(version 1)"):
         raise ValueError("Migrate the existing rule file to native format before generating.")
-    folded_names = {name.casefold(): name for name in names}
-    additions: list[str] = []
-    for name, body in rules:
-        candidate, _ = parse_dru(f"(version 1)\n{body}\n")
-        node = iter_rule_nodes(candidate)[0]
-        if name.casefold() in folded_names and name not in names:
-            raise ValueError(f"Case-insensitive rule name collision: {name}")
-        if name in names:
-            if names[name] != node:
-                raise ValueError(f"Existing rule differs: {name}; review manually, no overwrite.")
-            continue
-        additions.append(body)
-    requested_names = {name for name, _ in rules}
-    if any(
-        any(
-            isinstance(child, list) and child[:2] == ["constraint", "track_width"] for child in node
-        )
-        for node in existing
-        if rule_name(node) not in requested_names
-    ):
-        raise ValueError(
-            "Existing track-width rules require manual overlap review before adding rules."
-        )
+    additions = _new_rule_bodies(names, rules)
+    _reject_overlapping_widths(existing, rules)
     if not additions:
         return original
     content = (

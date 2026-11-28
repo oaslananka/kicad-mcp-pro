@@ -50,8 +50,9 @@ def test_conflicts_preserve_original_bytes(sample_project: Path, existing: str) 
     before = existing.encode()
     path.write_bytes(before)
     rail = _rail()
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -60,8 +61,9 @@ def test_batch_invalid_second_target_writes_nothing(sample_project: Path) -> Non
     path = sample_project / "demo.kicad_dru"
     before = path.read_bytes()
     rails = [_rail(), _rail("OTHER", "In2.Cu")]
+    batch = [_rail_rule(r, 0.5) for r in rails]
     with pytest.raises(ValueError, match="Net/layer"):
-        write_reviewed_rail_rules(digest, rails, [_rail_rule(r, 0.5) for r in rails])
+        write_reviewed_rail_rules(digest, rails, batch)
     assert path.read_bytes() == before
 
 
@@ -74,8 +76,9 @@ def test_case_collision_rejected(sample_project: Path) -> None:
     path = sample_project / "demo.kicad_dru"
     before = path.read_bytes()
     rail = _rail("Rail")
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="ambiguous"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -87,8 +90,9 @@ def test_copper_layer_table_rejects_non_copper_type(sample_project: Path) -> Non
     rail = _rail()
     path = sample_project / "demo.kicad_dru"
     before = path.read_bytes()
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="Net/layer"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -97,8 +101,9 @@ def test_phantom_net_in_unrelated_metadata_is_not_board_net(sample_project: Path
     rail = _rail("PHANTOM")
     path = sample_project / "demo.kicad_dru"
     before = path.read_bytes()
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="Net/layer"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -108,8 +113,9 @@ def test_versioned_legacy_wrapper_is_not_appended_to(sample_project: Path) -> No
     before = b"(version 1)\n(rules)\n"
     path.write_bytes(before)
     rail = _rail()
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="native"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -123,8 +129,9 @@ def test_bounded_board_read_rejects_large_input(
     before = path.read_bytes()
     monkeypatch.setattr(writer, "_MAX_BOARD_BYTES", 32, raising=False)
     rail = _rail()
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="size"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -144,8 +151,9 @@ def test_atomic_writer_failure_preserves_existing_rules(
         raise OSError("disk write failed")
 
     monkeypatch.setattr(writer, "atomic_metadata_write", fail)
+    batch = [_rail_rule(r, 0.5) for r in rails]
     with pytest.raises(OSError, match="disk write failed"):
-        write_reviewed_rail_rules(digest, rails, [_rail_rule(r, 0.5) for r in rails])
+        write_reviewed_rail_rules(digest, rails, batch)
     assert len(attempts) == 1
     assert "Reviewed rail width +5V In1.Cu" in attempts[0][1]
     assert "Reviewed rail width OTHER In1.Cu" in attempts[0][1]
@@ -198,16 +206,18 @@ def test_nested_and_oversized_rules_refused(
     path = sample_project / "demo.kicad_dru"
     before = path.read_bytes()
     monkeypatch.setattr(writer, "_MAX_RULE_BYTES", 32)
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="Generated rule file exceeds"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
     def too_deep(_content: str):
         raise RecursionError("nested rules")
 
     monkeypatch.setattr(writer, "parse_dru", too_deep)
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="nesting"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
 
 
@@ -224,8 +234,9 @@ def test_board_and_rule_changes_during_planning_refused(
     boards = iter([(pcb, sha, nets, layers), (pcb.with_stem("other"), sha, nets, layers)])
     with monkeypatch.context() as patch:
         patch.setattr(writer, "_saved_board", lambda *_args: next(boards))
+        batch = [_rail_rule(rail, 0.5)]
         with pytest.raises(ValueError, match="Selected PCB changed"):
-            write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+            write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
     original = writer._append_reviewed_rules
     external = b"(version 1)\n# external change\n"
@@ -236,8 +247,9 @@ def test_board_and_rule_changes_during_planning_refused(
         return candidate
 
     monkeypatch.setattr(writer, "_append_reviewed_rules", changed)
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="Custom rules changed"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == external
 
 
@@ -263,8 +275,9 @@ def test_project_selection_and_redirected_rules_refused(
     configs = iter([cfg, SimpleNamespace(project_dir=None)])
     with monkeypatch.context() as patch:
         patch.setattr(writer, "get_config", lambda: next(configs))
+        batch = [_rail_rule(rail, 0.5)]
         with pytest.raises(ValueError, match="Project selection changed"):
-            write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+            write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
     original_resolve = writer.resolve_under
     other = sample_project / "other.kicad_dru"
@@ -277,7 +290,8 @@ def test_project_selection_and_redirected_rules_refused(
         return original_resolve(root, target)
 
     monkeypatch.setattr(writer, "resolve_under", redirected)
+    batch = [_rail_rule(rail, 0.5)]
     with pytest.raises(ValueError, match="redirected"):
-        write_reviewed_rail_rules(digest, [rail], [_rail_rule(rail, 0.5)])
+        write_reviewed_rail_rules(digest, [rail], batch)
     assert path.read_bytes() == before
     assert other.read_bytes() == other_before
