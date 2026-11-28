@@ -91,6 +91,13 @@ class SignalIntegrityDifferentialPairSkewService:
         ]
         if geometry_note:
             lines.append(f"- Conditional estimate only: {geometry_note}")
+            remediation = (
+                "Verify pad connectivity, stackup, return path and propagation before tuning."
+            )
+        elif verdict != "PASS":
+            remediation = "Tune pair lengths/routing, then rerun si_check_differential_pair_skew()."
+        else:
+            remediation = ""
         return VerdictReport.from_text_verdict(
             text="\n".join(lines),
             summary=(
@@ -112,12 +119,6 @@ class SignalIntegrityDifferentialPairSkewService:
                     "physical_verified": False,
                 }
             ],
-            remediation=(
-                "Verify pad connectivity, stackup, return path and propagation before tuning."
-                if geometry_note
-                else "Tune pair lengths/routing, then rerun si_check_differential_pair_skew()."
-                if verdict != "PASS"
-                else ""
-            ),
+            remediation=remediation,
             metadata={"domain": "signal_integrity"},
         )
