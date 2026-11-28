@@ -34,6 +34,7 @@ def _service(
     supported: bool = True,
     variant_args: list[str] | None = None,
     cli_result: tuple[int, str, str] = (0, "", ""),
+    image_bytes: bytes | None = None,
 ):
     service_type = _service_type()
     calls: dict[str, list[Any]] = {
@@ -57,7 +58,9 @@ def _service(
         calls["resolve"].append((subdir, output_file, default_name))
         if output_file == "bad.png":
             raise ValueError("unsafe output")
-        return tmp_path / "output" / subdir / (output_file or default_name)
+        path = tmp_path / "output" / subdir / (output_file or default_name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
 
     def active_variant_args() -> list[str]:
         calls["variant"].append(None)
@@ -65,6 +68,9 @@ def _service(
 
     def run_cli_variants(variants: list[list[str]]) -> tuple[int, str, str]:
         calls["cli"].append(variants)
+        if image_bytes is not None:
+            argv = variants[0]
+            Path(argv[argv.index("--output") + 1]).write_bytes(image_bytes)
         return cli_result
 
     def human_size(size: int) -> str:
@@ -92,13 +98,17 @@ def test_render_preserves_default_argv_and_active_variant_order(tmp_path: Path) 
     assert calls["supported"] == [None]
     assert calls["resolve"] == [("3d", "render.png", "render.png")]
     assert calls["variant"] == [None]
+    staged = Path(calls["cli"][0][0][3])
+    assert staged.name == out_file.name
+    assert staged.parent.parent == out_file.parent
+    assert not staged.parent.exists()
     assert calls["cli"] == [
         [
             [
                 "pcb",
                 "render",
                 "--output",
-                str(out_file),
+                str(staged),
                 "--side",
                 "top",
                 "--zoom",
@@ -111,7 +121,7 @@ def test_render_preserves_default_argv_and_active_variant_order(tmp_path: Path) 
             ]
         ]
     ]
-    assert response.text == f"Rendered board image exported to {out_file}"
+    assert response.text == "3D render failed: CLI produced no fresh nonempty image."
     assert response.image_path is None
     assert response.summary is None
 
@@ -144,13 +154,17 @@ def test_render_preserves_all_optional_flags_and_order(tmp_path: Path) -> None:
     )
 
     out_file = tmp_path / "output" / "3d" / "custom.jpg"
+    staged = Path(calls["cli"][0][0][3])
+    assert staged.name == out_file.name
+    assert staged.parent.parent == out_file.parent
+    assert not staged.parent.exists()
     assert calls["cli"] == [
         [
             [
                 "pcb",
                 "render",
                 "--output",
-                str(out_file),
+                str(staged),
                 "--side",
                 "bottom",
                 "--zoom",
@@ -248,14 +262,80 @@ def test_render_failure_diagnostic_is_bounded(tmp_path: Path) -> None:
 
 
 def test_render_returns_image_response_with_human_size_when_artifact_exists(tmp_path: Path) -> None:
-    service, calls = _service(tmp_path)
+    service, calls = _service(tmp_path, image_bytes=b"png-bytes")
     out_file = tmp_path / "output" / "3d" / "board.png"
     out_file.parent.mkdir(parents=True)
-    out_file.write_bytes(b"png-bytes")
+    out_file.write_bytes(b"old image")
 
     response = _render(service, output_file="board.png")
 
     assert response.text is None
     assert response.image_path == out_file
+    assert out_file.read_bytes() == b"png-bytes"
     assert response.summary == f"Rendered board image exported to {out_file} (size:9)"
     assert calls["human_size"] == [9]
+
+
+def test_render_zero_exit_without_artifact_is_not_success(tmp_path: Path) -> None:
+    service, _ = _service(tmp_path)
+    response = _render(service)
+    assert response.image_path is None
+    assert response.text.startswith("3D render failed:")
+
+
+def test_render_does_not_return_stale_image_after_zero_exit(tmp_path: Path) -> None:
+    service, _ = _service(tmp_path)
+    old = tmp_path / "output" / "3d" / "render.png"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"previous render")
+    response = _render(service)
+    assert response.image_path is None
+    assert response.text.startswith("3D render failed:")
+    assert old.read_bytes() == b"previous render"
+
+
+def test_render_empty_artifact_preserves_existing_image(tmp_path: Path) -> None:
+    service, _ = _service(tmp_path, image_bytes=b"")
+    old = tmp_path / "output" / "3d" / "render.png"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"previous render")
+    response = _render(service)
+    assert response.image_path is None
+    assert response.text.startswith("3D render failed:")
+    assert old.read_bytes() == b"previous render"
+
+
+def test_render_failed_cli_does_not_publish_partial_artifact(tmp_path: Path) -> None:
+    service, calls = _service(tmp_path, cli_result=(2, "", "error"), image_bytes=b"partial")
+    response = _render(service)
+    assert response.text == "3D render failed: exit code 2; error"
+    assert not (tmp_path / "output" / "3d" / "render.png").exists()
+    assert not Path(calls["cli"][0][0][3]).parent.exists()
+
+
+def test_render_refuses_redirected_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    service, calls = _service(tmp_path)
+    target = tmp_path / "output" / "3d" / "render.png"
+    original = Path.is_symlink
+    monkeypatch.setattr(Path, "is_symlink", lambda path: path == target or original(path))
+    response = _render(service)
+    assert response.text == "3D render failed: redirected output file."
+    assert calls["cli"] == []
+
+
+def test_render_publication_failure_preserves_existing_image(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, calls = _service(tmp_path, image_bytes=b"new render")
+    old = tmp_path / "output" / "3d" / "render.png"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"previous render")
+
+    def fail_replace(_path: Path, _target: Path) -> None:
+        raise OSError("locked")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    response = _render(service)
+    assert response.text == "3D render failed: could not publish image artifact."
+    assert old.read_bytes() == b"previous render"
+    assert not Path(calls["cli"][0][0][3]).parent.exists()
