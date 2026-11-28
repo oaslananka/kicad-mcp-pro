@@ -425,3 +425,66 @@ def test_ngspice_rejects_control_output_path_quote(tmp_path: Path) -> None:
             tmp_path / "raw",
             [],
         )
+
+
+@pytest.mark.parametrize(("returncode", "fresh"), [(0, False), (1, False), (1, True)])
+def test_cli_does_not_return_stale_or_failed_run_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, fresh: bool
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    prior = output / "operating_point.data"
+    prior.write_text("v(out)\n9.5\n", encoding="utf-8")
+    before = prior.read_bytes()
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        if fresh:
+            Path(cmd[-1]).with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
+        return SimpleNamespace(returncode=returncode, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    with pytest.raises(RuntimeError, match="ngspice"):
+        NgspiceRunner().run_operating_point(netlist, output, ["out"])
+    assert prior.read_bytes() == before
+    assert list(output.iterdir()) == [prior]
+
+
+def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    (output / "operating_point.data").write_text("v(out)\n9.5\n", encoding="utf-8")
+    old_raw = output / "operating_point.raw"
+    old_raw.write_text("prior raw", encoding="utf-8")
+    old_log = output / "operating_point.log"
+    old_log.write_text("prior log", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        deck = Path(cmd[-1])
+        assert deck.parent != output
+        deck.with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    result = NgspiceRunner().run_operating_point(netlist, output, ["out"])
+    assert result.traces[0].values == [1.25]
+    assert result.data_path == output / "operating_point.data"
+    assert result.data_path.read_text(encoding="utf-8") == "v(out)\n1.25\n"
+    assert result.raw_path is None
+    assert result.log_path is None
+    assert old_raw.read_text(encoding="utf-8") == "prior raw"
+    assert old_log.read_text(encoding="utf-8") == "prior log"
+    assert all(path.is_file() for path in output.iterdir())

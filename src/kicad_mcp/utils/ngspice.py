@@ -7,6 +7,7 @@ import math
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from types import ModuleType
@@ -253,6 +254,13 @@ def _is_float(token: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _publish_cli_artifact(staged: Path, output_dir: Path) -> Path | None:
+    """Replace a single report artifact, never follow a staged symlink."""
+    if staged.is_symlink() or not staged.is_file():
+        return None
+    return staged.replace(output_dir / staged.name)
 
 
 class NgspiceRunner:
@@ -512,44 +520,47 @@ class NgspiceRunner:
     ) -> SimulationResult:
         cli = self.resolve_cli()
         output_dir.mkdir(parents=True, exist_ok=True)
-        data_path = output_dir / f"{analysis.replace('-', '_')}.data"
-        raw_path = output_dir / f"{analysis.replace('-', '_')}.raw"
-        log_path = output_dir / f"{analysis.replace('-', '_')}.log"
-        deck_path = output_dir / f"{analysis.replace('-', '_')}.cir"
-        deck_text = self._build_cli_deck(
-            analysis,
-            netlist_path.read_text(encoding="utf-8", errors="ignore"),
-            data_path,
-            raw_path,
-            probe_nets,
-            **kwargs,
-        )
-        deck_path.write_text(deck_text, encoding="utf-8")
-
-        result = subprocess.run(
-            [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=self._cli_timeout,
-            check=False,
-        )
-        if result.returncode != 0 and not data_path.exists():
-            stderr = (result.stderr or "").strip()
-            stdout = (result.stdout or "").strip()
-            detail = stderr or stdout or f"ngspice exited with code {result.returncode}"
-            raise RuntimeError(f"ngspice {analysis} analysis failed: {detail}")
-
-        header, rows = _parse_wrdata_table(data_path)
-        return self._result_from_wrdata(
-            analysis,
-            netlist_path,
-            data_path,
-            raw_path if raw_path.exists() else None,
-            log_path if log_path.exists() else None,
-            header,
-            rows,
-        )
+        # Stage this invocation separately: old data must never authenticate a new run.
+        with tempfile.TemporaryDirectory(prefix="ngspice-", dir=output_dir) as staging:
+            directory = Path(staging).resolve()
+            stem = analysis.replace("-", "_")
+            data_path = directory / f"{stem}.data"
+            raw_path = directory / f"{stem}.raw"
+            log_path = directory / f"{stem}.log"
+            deck_path = directory / f"{stem}.cir"
+            deck_text = self._build_cli_deck(
+                analysis,
+                netlist_path.read_text(encoding="utf-8", errors="ignore"),
+                data_path,
+                raw_path,
+                probe_nets,
+                **kwargs,
+            )
+            deck_path.write_text(deck_text, encoding="utf-8")
+            completed = subprocess.run(
+                [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=self._cli_timeout,
+                check=False,
+            )
+            if completed.returncode != 0:
+                detail = (completed.stderr or completed.stdout or "").strip()
+                detail = detail or f"ngspice exited with code {completed.returncode}"
+                raise RuntimeError(f"ngspice {analysis} analysis failed: {detail}")
+            if not data_path.is_file() or data_path.is_symlink():
+                raise RuntimeError(f"ngspice {analysis} did not produce fresh data.")
+            header, rows = _parse_wrdata_table(data_path)
+            report = self._result_from_wrdata(
+                analysis, netlist_path, data_path, raw_path, log_path, header, rows
+            )
+            # Publish only current-run artifacts; optional files may be absent.
+            report.raw_path = _publish_cli_artifact(raw_path, output_dir)
+            report.log_path = _publish_cli_artifact(log_path, output_dir)
+            report.data_path = _publish_cli_artifact(data_path, output_dir)
+            _publish_cli_artifact(deck_path, output_dir)
+            return report
 
     def _build_cli_deck(
         self,

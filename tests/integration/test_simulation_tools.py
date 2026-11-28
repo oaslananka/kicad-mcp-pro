@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -254,3 +255,31 @@ async def test_simulation_tools_can_export_active_schematic(
     assert "Operating point analysis" in text
     assert exported
     assert exported[0].name == "exported_netlist.cir"
+
+
+@pytest.mark.anyio
+async def test_operating_point_refuses_previous_run_data(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.tools import simulation
+
+    netlist = sample_project / "fixture.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    cli = sample_project / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    prior = simulation._simulation_output_dir() / "operating_point.data"
+    prior.write_text("v(out)\n9.5\n", encoding="utf-8")
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="failed"),
+    )
+    result = await call_tool_text(
+        server, "sim_run_operating_point", {"netlist_path": "fixture.cir", "probe_nets": ["out"]}
+    )
+    assert "ngspice operating-point analysis failed" in result
+    assert "Scalars:" not in result
+    assert prior.read_text(encoding="utf-8") == "v(out)\n9.5\n"
