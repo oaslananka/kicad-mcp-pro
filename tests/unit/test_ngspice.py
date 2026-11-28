@@ -472,6 +472,8 @@ def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
 
     def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
         deck = Path(cmd[-1])
+        assert Path(cmd[0]) == cli.resolve()
+        assert kwargs["shell"] is False
         assert deck.parent != output
         deck.with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -488,3 +490,14 @@ def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
     assert old_raw.read_text(encoding="utf-8") == "prior raw"
     assert old_log.read_text(encoding="utf-8") == "prior log"
     assert all(path.is_file() for path in output.iterdir())
+
+
+def test_cli_resolves_configured_binary_and_rejects_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    executable = tmp_path / "ngspice"
+    executable.write_text("", encoding="utf-8")
+    assert NgspiceRunner(Path("ngspice")).resolve_cli() == executable
+    with pytest.raises(FileNotFoundError, match="ngspice"):
+        NgspiceRunner(tmp_path).resolve_cli()

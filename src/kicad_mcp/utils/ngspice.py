@@ -273,12 +273,13 @@ class NgspiceRunner:
     def resolve_cli(self) -> Path:
         """Return the resolved ngspice CLI path or raise an actionable error."""
         cli = discover_ngspice_cli(self._configured_cli)
-        if cli is None:
+        if cli is None or not cli.is_file():
             raise FileNotFoundError(
                 "ngspice is not available. Install KiCad/ngspice or set "
                 "KICAD_MCP_NGSPICE_CLI to a valid executable."
             )
-        return cli
+        # Resolve the owner-configured or discovered executable before spawning it.
+        return cli.resolve(strict=True)
 
     def run_operating_point(
         self,
@@ -544,6 +545,7 @@ class NgspiceRunner:
                 errors="replace",
                 timeout=self._cli_timeout,
                 check=False,
+                shell=False,
             )
             if completed.returncode != 0:
                 detail = (completed.stderr or completed.stdout or "").strip()
