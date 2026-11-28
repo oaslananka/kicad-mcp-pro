@@ -125,6 +125,8 @@ def test_release_evidence_service_blocks_hv_without_dru(tmp_path: Path) -> None:
     assert hv_gate["passed"] is False
     assert payload["verdict"] == "release_blocked"
     assert any("creepage" in reason.lower() for reason in payload["blocking_reasons"])
+    assert "generate_board_constraints()" not in hv_gate["detail"]
+    assert "qualified" in hv_gate["detail"].lower()
 
 
 def test_release_evidence_service_writes_evidence_and_release_hashes(tmp_path: Path) -> None:

@@ -76,6 +76,54 @@ unsupported. Neither field authorizes mutation or overrides recovery guards.
 
 `pcb_add_tracks_bulk` is **not** in that allowlist. While a transaction is open, calling it is refused with: *"pcb_add_tracks_bulk does not participate in the active native-live transaction. Commit or discard the transaction before using this operation."* Bulk track additions therefore cannot be staged inside a commit group. Either add tracks one at a time with `pcb_add_track` (which does participate), or commit or drop the current transaction before running the bulk call. On an IPC failure the session state becomes ambiguous and further transactions are blocked until the active board is reconciled, so treat a transaction as a single long-running unit rather than interleaving unrelated tool calls.
 
+## Reviewed rail-width constraints
+
+Do not derive physical constraints from a voltage/current budget or an
+interface name alone. Import the design spec with explicit peak rail current,
+bind the correct PCB, save any live edits, and avoid concurrent editing of
+the board or custom rules. In write mode, call
+`generate_board_constraints()` without arguments. The missing-input result
+reports `extra.saved_board` (filename, SHA256, net names and copper layers)
+without modifying files. Resolve any inspection error before continuing.
+
+Obtain the actual copper thickness for each requested layer, a reviewed
+temperature-rise limit and the manufacturer's minimum trace width. The
+following is an illustrative input, **not** a recommended design:
+
+```json
+{
+  "board_sha256": "<sha256 from extra.saved_board>",
+  "reviewed_rails": [
+    {
+      "net_name": "+5V",
+      "layer": "In1.Cu",
+      "copper_thickness_mm": 0.035,
+      "max_temp_rise_c": 10,
+      "fabrication_min_width_mm": 0.15
+    }
+  ]
+}
+```
+
+Use the exact saved net and native copper layer name. The first-order
+IPC-2221 estimate is rounded upward and floored by the supplied fabrication
+minimum. It is not an independent validation of copper thickness, thermal
+capacity, voltage drop, vias, insulation, or manufacturing suitability. The
+tool adds only the selected net/layer width rules to the selected PCB's
+custom rule file in one atomic replacement. It refuses ambiguous names,
+legacy generated rules and potentially overlapping existing width rules
+rather than removing or replacing reviewed constraints. Identical requests
+are no-ops. Review conflicting rules manually; do not delete them simply to
+make generation succeed. The saved-board digest does not attest unsaved
+editor state or eliminate races with external applications.
+
+Inspect the result and custom rule precedence, run
+`drc_check_rule_conflicts()` and `run_drc()`, and review the actual routed
+current path. Use separately reviewed differential-pair width, spacing and
+length requirements with `route_differential_pair`; impedance and timing
+require stackup evidence. HV clearance and creepage require application-
+specific qualified review. Neither this tool nor a clean DRC is sign-off.
+
 ## Footprint keepout intent during stackup changes
 
 KiCad can save a footprint rule area using only the currently enabled copper

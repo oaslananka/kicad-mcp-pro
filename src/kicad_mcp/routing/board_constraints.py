@@ -1,220 +1,159 @@
-"""FastMCP-independent board-constraint generation service."""
+"""Generate explicitly reviewed, layer-scoped power trace width constraints."""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
+from pydantic import BaseModel, Field
+
+from ..models.intent import PowerRailSpec
 from ..models.tool_result import ArtifactRef, StateDelta, ToolResult
+from ..power_integrity.copper_weight import required_width_mm
 from ..utils.sexpr import _sexpr_string
 
-DesignIntentLoader = Callable[[], Any]
-RuleWriter = Callable[[str, str], Path]
+
+class DesignIntentLike(Protocol):
+    @property
+    def power_rails(self) -> Sequence[PowerRailSpec]: ...
+    @property
+    def interfaces(self) -> Sequence[object]: ...
 
 
-class _PowerRailLike(Protocol):
-    name: str
-    current_max_a: float
-    voltage_v: float
+DesignIntentLoader = Callable[[], DesignIntentLike]
+TOOL_NAME = "generate_board_constraints"
 
 
-class _InterfaceLike(Protocol):
-    kind: str
-    net_prefix: str
-    differential: bool
-    impedance_target_ohm: float | None
-    diff_skew_max_ps: float | None
-    length_target_mm: float | None
-    length_match_tolerance_mm: float
+class ReviewedRailConstraint(BaseModel):
+    """Caller-reviewed inputs for one rail on one copper layer."""
+
+    net_name: str = Field(min_length=1, max_length=64)
+    layer: str = Field(pattern=r"^(F|B|In([1-9]|[12][0-9]|30))\.Cu$")
+    copper_thickness_mm: float = Field(ge=0.001, le=1.0)
+    max_temp_rise_c: float = Field(ge=0.1, le=100.0)
+    fabrication_min_width_mm: float = Field(gt=0.0, le=100.0)
 
 
-def _mm(value: float) -> str:
-    return f"{value:.4f}mm"
+RuleBatch = list[tuple[str, str]]
+ReviewedRuleWriter = Callable[[str, list[ReviewedRailConstraint], RuleBatch], tuple[Path, bool]]
 
 
-def ipc_trace_width_mm(current_a: float) -> float:
-    """Return the legacy simplified IPC-2221 external trace-width estimate."""
-    if current_a <= 0:
-        return 0.127
-    raw: float = current_a / (0.048 * float(10**0.44))
-    width_mm: float = raw ** (1.0 / 0.725)
-    return float(max(0.127, round(width_mm, 4)))
+def _literal_name(name: str) -> bool:
+    return name.isprintable() and not any(char in name for char in "*?[]\\\"'")
 
 
-def _safe_rule_name(value: str, fallback: str) -> str:
-    return re.sub(r"\W", "_", value).strip("_") or fallback
-
-
-def _generate_rail_rule(
-    write_rule: RuleWriter, rail: _PowerRailLike
-) -> tuple[Path | None, list[str], list[str]]:
-    rail_name: str = rail.name
-    current_a: float = rail.current_max_a
-    voltage_v: float = rail.voltage_v
-    width_mm = ipc_trace_width_mm(current_a)
-    clearance_mm = max(0.5, voltage_v / 100.0 * 0.5) if voltage_v > 50 else 0.2
-    via_dia = max(0.6, width_mm + 0.3)
-    via_drill = max(0.3, via_dia * 0.6)
-    safe_name = _safe_rule_name(rail_name, "RAIL")
-    rule_name = f"pwr_{safe_name}"
-    rule_body = "\n".join(
-        [
-            f"(rule {_sexpr_string(rule_name)}",
-            f"  (constraint track_width (min {_mm(width_mm)}) (opt {_mm(width_mm)}))",
-            f"  (constraint clearance (min {_mm(clearance_mm)}))",
-            f"  (constraint via_diameter (min {_mm(via_dia)}) (opt {_mm(via_dia)}))",
-            f"  (constraint via_drill (min {_mm(via_drill)}) (opt {_mm(via_drill)}))",
-            f'  (condition "A.NetClass == \\"{safe_name}\\"")',
-            ")",
-        ]
+def _rail_rule(rail: ReviewedRailConstraint, current_a: float) -> tuple[str, str]:
+    if not _literal_name(rail.net_name):
+        raise ValueError("Net name is not a safe literal for native KiCad DRC.")
+    if not math.isfinite(current_a) or current_a <= 0:
+        raise ValueError("Rail current must be finite and positive.")
+    estimate = required_width_mm(
+        current_a,
+        rail.copper_thickness_mm,
+        external=rail.layer in {"F.Cu", "B.Cu"},
+        max_temp_rise_c=rail.max_temp_rise_c,
     )
-    generated: list[str] = []
-    conflicts: list[str] = []
-    rules_path: Path | None = None
-    try:
-        rules_path = write_rule(rule_name, rule_body)
-        generated.append(
-            f"Rail '{rail_name}': width>={_mm(width_mm)} clearance>={_mm(clearance_mm)} "
-            f"via={_mm(via_dia)}/drill={_mm(via_drill)}"
-        )
-        if voltage_v > 50:
-            generated.append(
-                f"  HV note: {voltage_v}V rail; clearance derived from IPC-2221 creepage"
-            )
-    except (OSError, ValueError) as exc:
-        conflicts.append(f"Rail '{rail_name}': {exc}")
-    return rules_path, generated, conflicts
-
-
-def _generate_differential_rule(
-    write_rule: RuleWriter, iface: _InterfaceLike, dp_name: str
-) -> tuple[Path | None, list[str], list[str]]:
-    kind = iface.kind
-    net_prefix = iface.net_prefix
-    imp = iface.impedance_target_ohm or 0.0
-    gap_mm = round(imp / 750.0, 3)
-    width_mm = round(gap_mm * 1.4, 3)
-    skew_mm = (iface.diff_skew_max_ps or 10.0) * 0.06
-    rule_name = f"dp_{dp_name}"
-    rule_body = "\n".join(
-        [
-            f"(rule {_sexpr_string(rule_name)}",
-            f"  (constraint track_width (opt {_mm(max(0.1, width_mm))}))",
-            f"  (constraint diff_pair_gap (opt {_mm(max(0.1, gap_mm))}))",
-            f"  (constraint diff_pair_max_uncoupled_length (max {_mm(max(0.5, skew_mm))}))",
-            f'  (condition "A.NetClass == \\"{dp_name}\\"")',
-            ")",
-        ]
+    width = math.ceil(max(estimate, rail.fabrication_min_width_mm) * 10_000) / 10_000
+    if not math.isfinite(width) or width > 100:
+        raise ValueError("Estimated width exceeds supported rule range; review rail design.")
+    name = f"Reviewed rail width {rail.net_name} {rail.layer}"
+    condition = f"A.NetName == '{rail.net_name}' && A.Layer == '{rail.layer}'"
+    return name, (
+        f"(rule {_sexpr_string(name)}\n"
+        f"  (condition {_sexpr_string(condition)})\n"
+        f"  (constraint track_width (min {width:.4f}mm))\n"
+        "  (severity error))"
     )
-    try:
-        rules_path = write_rule(rule_name, rule_body)
-        return (
-            rules_path,
-            [
-                f"Interface '{kind}' ({net_prefix}): diff-pair "
-                f"width={_mm(max(0.1, width_mm))} gap={_mm(max(0.1, gap_mm))} "
-                f"skew<={_mm(max(0.5, skew_mm))}"
-            ],
-            [],
-        )
-    except (OSError, ValueError) as exc:
-        return None, [], [f"Interface '{kind}': {exc}"]
 
 
-def _generate_length_rule(
-    write_rule: RuleWriter, iface: _InterfaceLike, dp_name: str
-) -> tuple[Path | None, list[str], list[str]]:
-    kind = iface.kind
-    net_prefix = iface.net_prefix
-    rule_name = f"len_{dp_name}"
-    tol = iface.length_match_tolerance_mm
-    target_mm = iface.length_target_mm or 0.0
-    rule_body = "\n".join(
-        [
-            f"(rule {_sexpr_string(rule_name)}",
-            f"  (constraint length (min {_mm(max(0, target_mm - tol))}) "
-            f"(max {_mm(target_mm + tol)}))",
-            f'  (condition "A.NetClass == \\"{dp_name}\\"")',
-            ")",
-        ]
-    )
-    try:
-        rules_path = write_rule(rule_name, rule_body)
-        return (
-            rules_path,
-            [f"Interface '{kind}' ({net_prefix}): length {_mm(target_mm)} ±{_mm(tol)}"],
-            [],
-        )
-    except (OSError, ValueError) as exc:
-        return None, [], [f"Interface '{kind}' length: {exc}"]
-
-
-def _generate_interface_rule(
-    write_rule: RuleWriter, iface: _InterfaceLike
-) -> tuple[Path | None, list[str], list[str]]:
-    net_prefix = iface.net_prefix
-    if not net_prefix:
-        return None, [], []
-    dp_name = _safe_rule_name(net_prefix, "IFACE")
-    if iface.differential and iface.impedance_target_ohm:
-        return _generate_differential_rule(write_rule, iface, dp_name)
-    if iface.length_target_mm:
-        return _generate_length_rule(write_rule, iface, dp_name)
-    return None, [], []
+def _plan_rails(intent: DesignIntentLike, reviewed: list[ReviewedRailConstraint]) -> RuleBatch:
+    currents: dict[str, float] = {}
+    for spec in intent.power_rails:
+        if spec.name in currents:
+            raise ValueError(f"Duplicate power rail in intent: {spec.name}")
+        currents[spec.name] = spec.current_max_a
+    rules: RuleBatch = []
+    seen: set[tuple[str, str]] = set()
+    for rail in reviewed:
+        key = rail.net_name, rail.layer
+        if key in seen:
+            raise ValueError(f"Duplicate reviewed rail/layer: {rail.net_name} {rail.layer}")
+        if rail.net_name not in currents:
+            raise ValueError(f"No exact power rail in design intent: {rail.net_name}")
+        seen.add(key)
+        rules.append(_rail_rule(rail, currents[rail.net_name]))
+    return rules
 
 
 @dataclass(frozen=True)
 class RoutingBoardConstraintsService:
-    """Generate routing constraints from project design intent."""
+    """Write only reviewed rail width rules, with explicit saved-board identity."""
 
     load_design_intent: DesignIntentLoader
-    write_rule: RuleWriter
+    write_reviewed_rules: ReviewedRuleWriter
+    inspect_saved_board: Callable[[], dict[str, object]] | None = None
 
-    def generate(self) -> ToolResult:
+    def generate(
+        self,
+        board_sha256: str = "",
+        reviewed_rails: list[ReviewedRailConstraint] | None = None,
+    ) -> ToolResult:
         intent = self.load_design_intent()
-        generated: list[str] = []
-        conflicts: list[str] = []
-        rules_path: Path | None = None
-
-        for rail in intent.power_rails:
-            path, rail_gen, rail_conflicts = _generate_rail_rule(self.write_rule, rail)
-            if path is not None:
-                rules_path = path
-            generated.extend(rail_gen)
-            conflicts.extend(rail_conflicts)
-
-        for iface in intent.interfaces:
-            path, iface_gen, iface_conflicts = _generate_interface_rule(self.write_rule, iface)
-            if path is not None:
-                rules_path = path
-            generated.extend(iface_gen)
-            conflicts.extend(iface_conflicts)
-
-        if not generated and not conflicts:
+        if not intent.power_rails and not intent.interfaces:
             return ToolResult.failure(
-                "generate_board_constraints",
-                "No power_rails or interfaces found in the design intent. "
-                "Call import_design_spec() first to load your design requirements.",
+                TOOL_NAME, "No power_rails or interfaces found. Call import_design_spec() first."
             )
-
-        lines = ["Generated constraints from design intent:"]
-        lines.extend(f"  {item}" for item in generated)
-        if conflicts:
-            lines.append("Conflicts/errors (review manually):")
-            lines.extend(f"  {item}" for item in conflicts)
-        lines.append(
-            "Run drc_check_rule_conflicts() to surface rule overlaps, "
-            "then run run_drc() to verify all constraints are met."
-        )
+        if not reviewed_rails or not board_sha256:
+            extra: dict[str, object] = {}
+            if self.inspect_saved_board is not None:
+                try:
+                    extra["saved_board"] = self.inspect_saved_board()
+                except (OSError, ValueError) as exc:
+                    extra["inspection_error"] = str(exc)
+            return ToolResult.failure(
+                TOOL_NAME,
+                "Provide the saved PCB SHA256 and explicit reviewed_rails: exact net, copper "
+                "layer, copper thickness, temperature rise and fabrication minimum width. "
+                "High-level intent alone cannot establish physical constraints.",
+                extra=extra,
+            )
+        if len(reviewed_rails) > 128:
+            return ToolResult.failure(TOOL_NAME, "At most 128 reviewed rail/layer rules per call.")
+        try:
+            rules = _plan_rails(intent, reviewed_rails)
+            path, changed = self.write_reviewed_rules(board_sha256, reviewed_rails, rules)
+        except (OSError, ValueError, OverflowError) as exc:
+            return ToolResult.failure(TOOL_NAME, str(exc))
+        warnings = [
+            "Widths are first-order IPC-2221 estimates using caller-reviewed inputs, "
+            "not thermal or manufacturing sign-off. Copper thickness and physical "
+            "assumptions require independent verification.",
+            "Only explicitly selected rail/layer combinations are covered; "
+            "via capacity, clearance, creepage, impedance and skew are not generated.",
+        ]
+        if intent.interfaces:
+            warnings.append(
+                "Interface constraints require separately reviewed pair geometry and "
+                "stackup evidence; use the dedicated routing and signal-integrity tools."
+            )
         return ToolResult.success(
-            "generate_board_constraints",
-            changed=True,
-            artifacts=[ArtifactRef(path=str(rules_path), kind="dru")] if rules_path else [],
+            TOOL_NAME,
+            changed=changed,
+            warnings=warnings,
+            artifacts=[ArtifactRef(path=str(path), kind="dru")],
+            extra={
+                "saved_board_sha256": board_sha256,
+                "reviewed_rails": [rail.model_dump() for rail in reviewed_rails],
+                "physical_inputs_verified": False,
+                "method": "IPC-2221 first-order estimate",
+            },
             state_delta=StateDelta(
-                summary="\n".join(lines),
-                changed_files=[str(rules_path)] if rules_path else [],
+                summary="Reviewed rail width rules: "
+                + ", ".join(name for name, _ in rules)
+                + ". Run drc_check_rule_conflicts() and native DRC.",
+                changed_files=[str(path)] if changed else [],
             ),
         )

@@ -437,3 +437,92 @@ for mode in ("matched", "mismatched"):
     assert len(findings["unconnected_items"]) == 0
 
     assert hashlib.sha256(original_pcb.read_bytes()).hexdigest() == original_sha
+
+
+@pytest.mark.anyio
+async def test_native_generated_reviewed_rail_rule(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real generated rule catches just the undersized target track."""
+    from kicad_mcp.pcb.route_drc_preflight import _run_drc
+    from kicad_mcp.server import build_server
+    from kicad_mcp.tools.design_intent_state import PowerRailSpec, ProjectDesignIntent
+    from kicad_mcp.tools.project import _persist_project_spec
+    from tests.conftest import call_tool_payload, call_tool_text
+
+    cli = Path("C:/Program Files/KiCad/10.0/bin/kicad-cli.exe")
+    native = cli.parent / "python.exe"
+    if not cli.is_file() or not native.is_file():
+        pytest.skip("KiCad 10 native Python and CLI required")
+    private = sample_project / "native-config"
+    private.mkdir()
+    monkeypatch.setenv("KICAD_CONFIG_HOME", str(private))
+    monkeypatch.setenv("KICAD_DOCUMENTS_HOME", str(private))
+    pcb = sample_project / "demo.kicad_pcb"
+    fixture = Path(__file__).resolve().parents[1] / "fixtures/benchmark_projects"
+    shutil.copyfile(
+        fixture / "fail_dirty_transfer_wrong_pad_nets/demo.kicad_pro",
+        sample_project / "demo.kicad_pro",
+    )
+    _run_native_python(native, _NATIVE_RAIL_SCOPE, pcb)
+    digest = hashlib.sha256(pcb.read_bytes()).hexdigest()
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    _persist_project_spec(
+        ProjectDesignIntent(power_rails=[PowerRailSpec(name="+5V", voltage_v=5, current_max_a=0.5)])
+    )
+    baseline = _run_drc(cli, pcb, sample_project / "baseline.json")
+    assert not [v for v in baseline["violations"] if v["type"] == "track_width"]
+    result = await call_tool_payload(
+        server,
+        "generate_board_constraints",
+        {
+            "board_sha256": digest,
+            "reviewed_rails": [
+                {
+                    "net_name": "+5V",
+                    "layer": "In1.Cu",
+                    "copper_thickness_mm": 0.035,
+                    "max_temp_rise_c": 10,
+                    "fabrication_min_width_mm": 0.15,
+                }
+            ],
+        },
+    )
+    assert result["ok"] is True, result
+    report = _run_drc(cli, pcb, sample_project / "generated.json")
+    findings = [v for v in report["violations"] if v["type"] == "track_width"]
+    assert len(findings) == 1
+    assert "Reviewed rail width +5V In1.Cu" in findings[0]["description"]
+    assert findings[0]["items"][0]["pos"] == {"x": 5.0, "y": 10.0}
+    assert hashlib.sha256(pcb.read_bytes()).hexdigest() == digest
+
+
+_NATIVE_RAIL_SCOPE = """
+import pcbnew, sys
+b = pcbnew.BOARD()
+b.SetCopperLayerCount(4)
+def v(x, y):
+    return pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+for a, c in [((0,0),(30,0)),((30,0),(30,30)),((30,30),(0,30)),((0,30),(0,0))]:
+    s = pcbnew.PCB_SHAPE(b)
+    s.SetShape(pcbnew.SHAPE_T_SEGMENT)
+    s.SetStart(v(*a))
+    s.SetEnd(v(*c))
+    s.SetLayer(pcbnew.Edge_Cuts)
+    b.Add(s)
+for name in ('+5V','OTHER'):
+    b.Add(pcbnew.NETINFO_ITEM(b,name))
+for name,layer,y,w in [
+    ('+5V',pcbnew.F_Cu,5,.25),('+5V',pcbnew.In1_Cu,10,.25),
+    ('OTHER',pcbnew.In1_Cu,15,.25),('+5V',pcbnew.In1_Cu,20,.5),
+]:
+    t=pcbnew.PCB_TRACK(b)
+    t.SetStart(v(5,y))
+    t.SetEnd(v(20,y))
+    t.SetWidth(pcbnew.FromMM(w))
+    t.SetLayer(layer)
+    t.SetNetCode(b.FindNet(name).GetNetCode())
+    b.Add(t)
+assert pcbnew.SaveBoard(sys.argv[1],b)
+"""

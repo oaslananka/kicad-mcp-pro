@@ -415,7 +415,8 @@ def _evaluate_hv_safety_gate(
             hv_gate_detail = (
                 f"No .kicad_dru with creepage/clearance rules found for "
                 f"{voltage_v:.0f} V {effective_domain} design. "
-                "Run generate_board_constraints() to create HV safety rules."
+                "Have a qualified reviewer establish application-specific insulation, "
+                "creepage and clearance requirements and validate the native rules."
             )
     gate = {
         "gate": "hv_safety",
