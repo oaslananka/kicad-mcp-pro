@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Protocol
 
 
@@ -97,6 +98,17 @@ def _render_args(options: Pcb3dRenderOptions, out_file: Path) -> list[str]:
     return args
 
 
+def _render_failure(code: int, stdout: str, stderr: str) -> Pcb3dRenderResponse:
+    # The CLI adapter sanitizes both streams; parser errors can be stdout-only.
+    diagnostic = stderr.strip() or stdout.strip()
+    detail = (
+        diagnostic.splitlines()[0][:500]
+        if diagnostic
+        else "No diagnostic output; check KiCad CLI render options and project."
+    )
+    return Pcb3dRenderResponse(text=f"3D render failed: exit code {code}; {detail}")
+
+
 @dataclass(frozen=True)
 class ExportPcb3dRenderService:
     """Render the active PCB through the KiCad CLI without MCP dependencies."""
@@ -123,23 +135,26 @@ class ExportPcb3dRenderService:
         except ValueError as exc:
             return Pcb3dRenderResponse(text=f"Invalid output path: {exc}")
 
-        args = _render_args(options, out_file)
-        args.extend(self.active_variant_args())
-        args.append(str(pcb_file))
-        code, stdout, stderr = self.run_cli_variants([args])
-        if code != 0:
-            # The CLI adapter sanitizes both streams; parser errors can be stdout-only.
-            diagnostic = stderr.strip() or stdout.strip()
-            detail = (
-                diagnostic.splitlines()[0][:500]
-                if diagnostic
-                else "No diagnostic output; check KiCad CLI render options and project."
-            )
-            return Pcb3dRenderResponse(text=f"3D render failed: exit code {code}; {detail}")
-        if not out_file.exists():
-            return Pcb3dRenderResponse(text=f"Rendered board image exported to {out_file}")
+        try:
+            if out_file.is_symlink():
+                return Pcb3dRenderResponse(text="3D render failed: redirected output file.")
+            with TemporaryDirectory(prefix=".render-", dir=out_file.parent) as stage:
+                staged = Path(stage) / out_file.name
+                args = _render_args(options, staged)
+                args.extend(self.active_variant_args())
+                args.append(str(pcb_file))
+                code, stdout, stderr = self.run_cli_variants([args])
+                if code != 0:
+                    return _render_failure(code, stdout, stderr)
+                if not staged.is_file() or staged.is_symlink() or staged.stat().st_size == 0:
+                    return Pcb3dRenderResponse(
+                        text="3D render failed: CLI produced no fresh nonempty image."
+                    )
+                size = self.human_size(staged.stat().st_size)
+                staged.replace(out_file)
+        except OSError:
+            return Pcb3dRenderResponse(text="3D render failed: could not publish image artifact.")
 
-        size = self.human_size(out_file.stat().st_size)
         return Pcb3dRenderResponse(
             image_path=out_file,
             summary=f"Rendered board image exported to {out_file} ({size})",

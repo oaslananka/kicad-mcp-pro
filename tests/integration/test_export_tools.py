@@ -272,7 +272,10 @@ async def test_export_step_and_render_keep_relative_names_under_output_dir(
     assert str(sample_project / "output" / "3d" / "board.stepz") in commands[1]
     assert "xao" in commands[2]
     assert str(sample_project / "output" / "3d" / "board.xao") in commands[2]
-    assert str(sample_project / "output" / "3d" / "render.png") in commands[3]
+    staged = Path(commands[3][commands[3].index("--output") + 1])
+    assert staged.name == "render.png"
+    assert staged.parent.parent == sample_project / "output" / "3d"
+    assert not staged.parent.exists()
 
 
 @pytest.mark.anyio
@@ -1111,3 +1114,36 @@ async def test_validate_footprints_vs_schematic_uses_saved_pcb_file(
     text = await call_tool_text(server, "validate_footprints_vs_schematic", {})
 
     assert "PCB footprint refs (file): 1" in text
+
+
+@pytest.mark.anyio
+async def test_render_missing_fresh_artifact_is_public_error(sample_project, monkeypatch) -> None:
+    from mcp.types import CallToolResult
+
+    monkeypatch.setattr(
+        "kicad_mcp.tools.export.get_cli_capabilities",
+        lambda _cli: CliCapabilities(
+            version="KiCad 10.0.8",
+            gerber_command="gerbers",
+            drill_command="drill",
+            position_command="pos",
+            supports_render=True,
+        ),
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.tools.export.subprocess.run",
+        lambda *_args, **_kwargs: type(
+            "Result", (), {"returncode": 0, "stdout": "", "stderr": ""}
+        )(),
+    )
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    output = sample_project / "output" / "3d" / "render.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"previous")
+    result = await server.call_tool("export_3d_render", {"floor": False, "perspective": False})
+    assert isinstance(result, CallToolResult)
+    assert result.is_error
+    assert "CLI_COMMAND_FAILED" in tool_text(result)
+    assert not any(isinstance(item, ImageContent) for item in result.content)
+    assert output.read_bytes() == b"previous"
