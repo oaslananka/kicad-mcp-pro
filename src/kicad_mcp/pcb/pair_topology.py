@@ -14,7 +14,7 @@ from kipy.board_types import ArcTrack
 from kipy.proto.board.board_types_pb2 import BoardLayer
 
 from ..utils.units import _coord_nm, nm_to_mm
-from .board_access import board_tracks, board_vias
+from .board_access import board_nets, board_tracks, board_vias
 from .geometry import track_segment_length_mm
 
 _MAX_ITEMS = 4096
@@ -127,7 +127,12 @@ def inspect_pair_geometry(board: object, net_p: str, net_n: str) -> PairGeometry
     if len(tracks) + len(vias) > _MAX_ITEMS:
         result.issues.append("Board track/via count exceeds bounded topology review.")
         return result
+    nets = board_nets(board)
+    if len(nets) > _MAX_ITEMS:
+        result.issues.append("Board net count exceeds bounded topology review.")
+        return result
     names = {_net_name(item) for item in tracks + vias}
+    names.update(str(getattr(net, "name", "") or "") for net in nets)
     for name in (net_p, net_n):
         if any(other != name and other.casefold() == name.casefold() for other in names):
             result.issues.append(f"{name}: ambiguous case-insensitive net identity.")

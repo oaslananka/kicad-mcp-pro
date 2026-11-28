@@ -25,8 +25,12 @@ def _track(
     )
 
 
-def _board(tracks: list[S], vias: list[S] | None = None) -> S:
-    return S(get_tracks=lambda: tracks, get_vias=lambda: vias or [])
+def _board(tracks: list[S], vias: list[S] | None = None, names: list[str] | None = None) -> S:
+    return S(
+        get_tracks=lambda: tracks,
+        get_vias=lambda: vias or [],
+        get_nets=lambda: [S(name=name) for name in (names or [])],
+    )
 
 
 def test_simple_chain_retains_lengths_and_unverified_physics() -> None:
@@ -86,3 +90,23 @@ def test_pair_via_and_bound_refuse_delay(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     monkeypatch.setattr(topology, "_MAX_ITEMS", 2)
     assert "exceeds bounded" in topology.inspect_pair_geometry(board, "P", "N").detail()
+
+
+def test_unrouted_net_inventory_collision_stops_estimate() -> None:
+    tracks = [_track("P", (0, 0), (1000000, 0)), _track("N", (0, 1), (1000000, 1))]
+    evidence = topology.inspect_pair_geometry(_board(tracks, names=["P", "N", "p"]), "P", "N")
+    assert not evidence.eligible
+    assert "ambiguous case-insensitive net identity" in evidence.detail()
+    assert "P" not in evidence.lengths
+    assert evidence.lengths["N"] == 1.0
+    control = topology.inspect_pair_geometry(_board(tracks, names=["P", "N", "OTHER"]), "P", "N")
+    assert control.eligible
+
+
+def test_net_inventory_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    tracks = [_track("P", (0, 0), (1000000, 0)), _track("N", (0, 1), (1000000, 1))]
+    monkeypatch.setattr(topology, "_MAX_ITEMS", 2)
+    evidence = topology.inspect_pair_geometry(_board(tracks, names=["P", "N", "OTHER"]), "P", "N")
+    assert not evidence.eligible
+    assert "Board net count exceeds bounded topology review" in evidence.detail()
+    assert not evidence.lengths
