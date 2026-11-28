@@ -3,118 +3,128 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from kicad_mcp.models.intent import PowerRailSpec
 from kicad_mcp.routing.board_constraints import (
+    ReviewedRailConstraint,
     RoutingBoardConstraintsService,
-    ipc_trace_width_mm,
 )
 
 
-def _intent(*, power_rails: list[object] | None = None, interfaces: list[object] | None = None):
+def _intent(*names: str):
     return SimpleNamespace(
-        power_rails=[] if power_rails is None else power_rails,
-        interfaces=[] if interfaces is None else interfaces,
+        power_rails=[PowerRailSpec(name=name, voltage_v=5, current_max_a=0.5) for name in names],
+        interfaces=[],
     )
 
 
-def test_ipc_trace_width_preserves_legacy_floor_and_formula() -> None:
-    assert ipc_trace_width_mm(0.0) == 0.127
-    assert ipc_trace_width_mm(-1.0) == 0.127
-    assert ipc_trace_width_mm(0.5) > 0.127
-
-
-def test_generate_preserves_power_and_interface_rule_contract(tmp_path: Path) -> None:
-    writes: list[tuple[str, str]] = []
-    rules_path = tmp_path / "demo.kicad_dru"
-    intent = _intent(
-        power_rails=[
-            SimpleNamespace(name="+3V3", voltage_v=3.3, current_max_a=0.5),
-            SimpleNamespace(name="+120V", voltage_v=120.0, current_max_a=1.0),
-        ],
-        interfaces=[
-            SimpleNamespace(
-                kind="usb2",
-                net_prefix="USB_",
-                differential=True,
-                impedance_target_ohm=90.0,
-                diff_skew_max_ps=5.0,
-                length_target_mm=None,
-                length_match_tolerance_mm=0.0,
-            ),
-            SimpleNamespace(
-                kind="memory",
-                net_prefix="DDR_",
-                differential=False,
-                impedance_target_ohm=None,
-                diff_skew_max_ps=None,
-                length_target_mm=45.0,
-                length_match_tolerance_mm=0.5,
-            ),
-        ],
-    )
-    service = RoutingBoardConstraintsService(
-        load_design_intent=lambda: intent,
-        write_rule=lambda name, body: writes.append((name, body)) or rules_path,
+def _rail(net: str = "+5V", layer: str = "In1.Cu") -> ReviewedRailConstraint:
+    return ReviewedRailConstraint(
+        net_name=net,
+        layer=layer,
+        copper_thickness_mm=0.035,
+        max_temp_rise_c=10,
+        fabrication_min_width_mm=0.15,
     )
 
-    result = service.generate()
 
-    assert result.ok is True
-    assert result.changed is True
-    assert result.tool_name == "generate_board_constraints"
-    assert [name for name, _ in writes] == [
-        "pwr_3V3",
-        "pwr_120V",
-        "dp_USB",
-        "len_DDR",
-    ]
-    by_name = dict(writes)
-    assert '(condition "A.NetClass == \\"3V3\\"")' in by_name["pwr_3V3"]
-    assert "(constraint clearance (min 0.6000mm))" in by_name["pwr_120V"]
-    assert "(constraint diff_pair_gap (opt 0.1200mm))" in by_name["dp_USB"]
-    assert "(constraint length (min 44.5000mm) (max 45.5000mm))" in by_name["len_DDR"]
-    assert [(artifact.path, artifact.kind) for artifact in result.artifacts] == [
-        (str(rules_path), "dru")
-    ]
-    assert result.state_delta.changed_files == [str(rules_path)]
-    summary = result.state_delta.summary
-    assert "Rail '+3V3':" in summary
-    assert "HV note: 120.0V rail" in summary
-    assert "Interface 'usb2' (USB_): diff-pair" in summary
-    assert "Interface 'memory' (DDR_): length 45.0000mm ±0.5000mm" in summary
+def test_reviewed_rail_batch_uses_correct_units_and_layer(tmp_path: Path) -> None:
+    writes = []
+
+    def write(digest, reviewed, rules):
+        writes.append((digest, reviewed, rules))
+        return tmp_path / "demo.kicad_dru", True
+
+    service = RoutingBoardConstraintsService(lambda: _intent("+5V"), write)
+    result = service.generate("a" * 64, [_rail(), _rail(layer="F.Cu")])
+    assert result.ok
+    assert result.changed
+    assert len(writes) == 1
+    rules = writes[0][2]
+    assert "(min 0.3004mm)" in rules[0][1]
+    assert "(min 0.1500mm)" in rules[1][1]
+    assert "A.NetName == '+5V' && A.Layer == 'In1.Cu'" in rules[0][1]
+    assert "not thermal or manufacturing sign-off" in result.warnings[0]
 
 
-def test_generate_preserves_empty_intent_failure() -> None:
-    service = RoutingBoardConstraintsService(
-        load_design_intent=lambda: _intent(),
-        write_rule=lambda _name, _body: Path("unused.kicad_dru"),
-    )
+@pytest.mark.parametrize(
+    "names, reviewed",
+    [
+        ((), []),
+        (("+5V",), []),
+        (("+5V",), [_rail("OTHER")]),
+        (("+5V",), [_rail(), _rail()]),
+        (("+5V", "+5V"), [_rail()]),
+        (("V*",), [_rail("V*")]),
+        (("V'X",), [_rail("V'X")]),
+    ],
+)
+def test_invalid_intent_or_targets_never_reach_writer(names, reviewed) -> None:
+    def unexpected(*_args: object):
+        pytest.fail("Invalid plan must not reach writer")
 
-    result = service.generate()
-
-    assert result.ok is False
-    assert result.changed is False
-    assert result.errors == [
-        "No power_rails or interfaces found in the design intent. "
-        "Call import_design_spec() first to load your design requirements."
-    ]
+    service = RoutingBoardConstraintsService(lambda: _intent(*names), unexpected)
+    result = service.generate("a" * 64, reviewed)
+    assert not result.ok
+    assert not result.changed
+    assert not result.artifacts
 
 
-def test_generate_preserves_conflict_only_success_semantics() -> None:
-    intent = _intent(power_rails=[SimpleNamespace(name="+5V", voltage_v=5.0, current_max_a=1.0)])
+def test_writer_failure_and_noop_are_truthful(tmp_path: Path) -> None:
+    def fail(*_args: object):
+        raise OSError("write failed")
 
-    def fail(_name: str, _body: str) -> Path:
-        raise ValueError("write failed")
+    service = RoutingBoardConstraintsService(lambda: _intent("+5V"), fail)
+    result = service.generate("a" * 64, [_rail()])
+    assert not result.ok
+    assert not result.changed
+    assert result.errors == ["write failed"]
 
     service = RoutingBoardConstraintsService(
-        load_design_intent=lambda: intent,
-        write_rule=fail,
+        lambda: _intent("+5V"), lambda *_args: (tmp_path / "demo.kicad_dru", False)
     )
-
-    result = service.generate()
-
-    assert result.ok is True
-    assert result.changed is True
-    assert result.artifacts == []
+    result = service.generate("a" * 64, [_rail()])
+    assert result.ok
+    assert not result.changed
     assert result.state_delta.changed_files == []
-    assert "Conflicts/errors (review manually):" in result.state_delta.summary
-    assert "Rail '+5V': write failed" in result.state_delta.summary
+
+
+@pytest.mark.parametrize("current", [0.0, -1.0, float("nan"), 200.0])
+def test_invalid_or_unworkable_current_never_written(current: float) -> None:
+    intent = _intent("+5V")
+    intent.power_rails[0] = intent.power_rails[0].model_copy(update={"current_max_a": current})
+
+    def unexpected(*_args: object):
+        pytest.fail("Invalid current reached writer")
+
+    result = RoutingBoardConstraintsService(lambda: intent, unexpected).generate(
+        "a" * 64, [_rail()]
+    )
+    assert not result.ok
+    assert not result.changed
+
+
+def test_inspection_error_and_batch_limit(tmp_path: Path) -> None:
+    def fail_inspection() -> dict[str, object]:
+        raise OSError("board unavailable")
+
+    def unexpected(*_args: object):
+        pytest.fail("Invalid inputs reached writer")
+
+    service = RoutingBoardConstraintsService(lambda: _intent("+5V"), unexpected, fail_inspection)
+    result = service.generate()
+    assert result.extra == {"inspection_error": "board unavailable"}
+    result = service.generate("a" * 64, [_rail()] * 129)
+    assert "At most 128" in result.errors[0]
+
+
+def test_interface_warning_and_explicit_physical_limits(tmp_path: Path) -> None:
+    intent = _intent("+5V")
+    intent.interfaces = [object()]
+    result = RoutingBoardConstraintsService(
+        lambda: intent, lambda *_args: (tmp_path / "demo.kicad_dru", True)
+    ).generate("a" * 64, [_rail()])
+    assert result.ok
+    assert result.extra["physical_inputs_verified"] is False
+    assert any("Interface constraints" in w for w in result.warnings)

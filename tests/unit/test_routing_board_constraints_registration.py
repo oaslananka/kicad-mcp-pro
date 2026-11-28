@@ -22,7 +22,7 @@ class FakeService:
     def __init__(self) -> None:
         self.calls = 0
 
-    def generate(self) -> ToolResult:
+    def generate(self, board_sha256="", reviewed_rails=None) -> ToolResult:
         self.calls += 1
         return ToolResult.success("generate_board_constraints", changed=True)
 
@@ -40,8 +40,8 @@ def test_registration_preserves_signature_metadata_docstring_and_delegation() ->
     tools = server._tool_manager.list_tools()
     assert [tool.name for tool in tools] == ["generate_board_constraints"]
     tool = tools[0]
-    assert str(inspect.signature(tool.fn)) == "() -> 'ToolResult'"
-    assert "Generate .kicad_dru rules and net-class constraints" in (tool.fn.__doc__ or "")
+    assert list(inspect.signature(tool.fn).parameters) == ["board_sha256", "reviewed_rails"]
+    assert "Generate reviewed rail width rules on an exact saved PCB" in (tool.fn.__doc__ or "")
     metadata = get_tool_metadata("generate_board_constraints")
     assert metadata is not None
     assert metadata.headless_compatible is True
@@ -56,7 +56,7 @@ def test_dependency_factory_preserves_injected_callbacks() -> None:
     calls: list[str] = []
     deps = adapter.dependencies(
         load_design_intent=lambda: calls.append("load") or SimpleIntent(),
-        write_rule=lambda name, body: calls.append(f"write:{name}") or PathLike(),
+        write_reviewed_rules=lambda *_args: (calls.append("write") or PathLike(), True),
     )
 
     result = deps.service.generate()

@@ -11,10 +11,12 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from ..models.tool_result import ToolResult
 from ..routing.board_constraints import (
     DesignIntentLoader,
+    ReviewedRailConstraint,
+    ReviewedRuleWriter,
     RoutingBoardConstraintsService,
-    RuleWriter,
 )
 from .metadata import headless_compatible
+from .reviewed_rail_rules import inspect_saved_board
 
 
 @dataclass(frozen=True)
@@ -25,12 +27,13 @@ class RoutingBoardConstraintsDependencies:
 def dependencies(
     *,
     load_design_intent: DesignIntentLoader,
-    write_rule: RuleWriter,
+    write_reviewed_rules: ReviewedRuleWriter,
 ) -> RoutingBoardConstraintsDependencies:
     return RoutingBoardConstraintsDependencies(
         service=RoutingBoardConstraintsService(
             load_design_intent=load_design_intent,
-            write_rule=write_rule,
+            write_reviewed_rules=write_reviewed_rules,
+            inspect_saved_board=inspect_saved_board,
         )
     )
 
@@ -44,16 +47,17 @@ def register(
 
     @mcp.tool()
     @headless_compatible
-    def generate_board_constraints() -> ToolResult:
-        """Generate .kicad_dru rules and net-class constraints from the project design intent.
+    def generate_board_constraints(
+        board_sha256: str = "",
+        reviewed_rails: list[ReviewedRailConstraint] | None = None,
+    ) -> ToolResult:
+        """Generate reviewed rail width rules on an exact saved PCB.
 
-        Reads power_rails and interfaces from the stored design intent
-        (project_get_design_spec / import_design_spec) and synthesises:
-        - Minimum trace widths from IPC-2221 current-capacity formula (power rails)
-        - Net-class clearance + width + via rules (per-rail)
-        - Differential-pair skew / length / impedance rules (per interface)
-        - HV creepage/clearance rules for rails above 50 V
-
-        Run drc_check_rule_conflicts() afterwards to surface any conflicts.
+        Call without arguments to inspect the saved PCB identity and eligible names
+        without writing. Supply its SHA256 and reviewed net/layer copper thickness,
+        temperature rise and fabrication minimum width for each requested rail.
+        Uses a first-order IPC-2221 estimate; not manufacturing sign-off.
+        Does not infer clearance, vias, impedance, skew or interface constraints.
+        Preserves existing rules and refuses ambiguous or conflicting writes.
         """
-        return deps.service.generate()
+        return deps.service.generate(board_sha256, reviewed_rails)

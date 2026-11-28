@@ -136,11 +136,12 @@ def register(mcp: FastMCP) -> None:
     )
 
     from . import routing_board_constraints
+    from .reviewed_rail_rules import write_reviewed_rail_rules
 
     routing_board_constraints.register(
         mcp,
         routing_board_constraints.dependencies(
             load_design_intent=lambda: _load_design_intent(),
-            write_rule=lambda name, body: _write_rule(name, body),
+            write_reviewed_rules=write_reviewed_rail_rules,
         ),
     )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -286,8 +287,8 @@ async def test_route_apply_ses_reports_empty_session(sample_project: Path) -> No
 
 
 @pytest.mark.anyio
-async def test_generate_board_constraints_from_intent(sample_project: Path) -> None:
-    """generate_board_constraints emits .kicad_dru rules from the design intent."""
+async def test_generate_board_constraints_requires_reviewed_inputs(sample_project: Path) -> None:
+    """Never write guessed physical rules from high-level intent alone."""
     from kicad_mcp.tools.design_intent_state import (
         InterfaceSpec,
         PowerRailSpec,
@@ -315,25 +316,15 @@ async def test_generate_board_constraints_from_intent(sample_project: Path) -> N
     server = build_server("pcb")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 
+    rules = sample_project / "demo.kicad_dru"
+    before = rules.read_bytes()
     payload = await call_tool_payload(server, "generate_board_constraints", {})
 
-    assert payload["ok"] is True
-    assert payload["changed"] is True
-    summary: str = payload["state_delta"]["summary"]
-    # Power rails
-    assert "+3V3" in summary
-    assert "+12V" in summary
-    assert "width>=" in summary
-    assert "clearance>=" in summary
-    # Differential pair
-    assert "usb" in summary.lower() or "USB_" in summary
-    assert "diff-pair" in summary
-    assert "width=" in summary
-    # The .kicad_dru file was written
-    dru_files = list(Path(sample_project).glob("*.kicad_dru"))
-    assert dru_files
-    dru_text = dru_files[0].read_text(encoding="utf-8")
-    assert "pwr_+3V3" in dru_text or "pwr_" in dru_text
+    assert payload["ok"] is False
+    assert payload["changed"] is False
+    assert payload["artifacts"] == []
+    assert "reviewed" in " ".join(payload["errors"]).lower()
+    assert rules.read_bytes() == before
 
 
 @pytest.mark.anyio
@@ -380,3 +371,83 @@ async def test_route_apply_ses_writes_named_nets_for_kicad10(
     assert '(layer "F.Cu") (net "GND")' in text
     assert "(net 1)" not in text
     assert "(via (at 11 5)" in text
+
+
+@pytest.mark.anyio
+async def test_generate_reviewed_rail_constraints_on_exact_saved_board(
+    sample_project: Path,
+) -> None:
+    from kicad_mcp.tools.design_intent_state import PowerRailSpec, ProjectDesignIntent
+    from kicad_mcp.tools.project import _persist_project_spec
+
+    pcb = sample_project / "demo.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) '
+        '(4 "In1.Cu" signal) (2 "B.Cu" signal)) '
+        '(segment (net "+5V")) (segment (net "OTHER")))',
+        encoding="utf-8",
+    )
+    digest = hashlib.sha256(pcb.read_bytes()).hexdigest()
+    rules = sample_project / "demo.kicad_dru"
+    original = (
+        "(version 1)\n# Keep this manual comment\n"
+        '(rule "Manual" (constraint clearance (min 0.2mm)))\n'
+    )
+    rules.write_text(original, encoding="utf-8")
+    unrelated = sample_project / "aaa.kicad_dru"
+    unrelated.write_text("(version 1)\n", encoding="utf-8")
+    unrelated_before = unrelated.read_bytes()
+    _persist_project_spec(
+        ProjectDesignIntent(power_rails=[PowerRailSpec(name="+5V", voltage_v=5, current_max_a=0.5)])
+    )
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    before_preview = rules.read_bytes()
+    preview = await call_tool_payload(server, "generate_board_constraints", {})
+    assert preview["ok"] is False
+    assert preview["changed"] is False
+    facts = preview["extra"]["saved_board"]
+    assert facts["sha256"] == digest
+    assert facts["net_names"] == ["+5V", "OTHER"]
+    assert facts["copper_layers"] == ["B.Cu", "F.Cu", "In1.Cu"]
+    assert rules.read_bytes() == before_preview
+    args = {
+        "board_sha256": digest,
+        "reviewed_rails": [
+            {
+                "net_name": "+5V",
+                "layer": "In1.Cu",
+                "copper_thickness_mm": 0.035,
+                "max_temp_rise_c": 10,
+                "fabrication_min_width_mm": 0.15,
+            }
+        ],
+    }
+    result = await call_tool_payload(server, "generate_board_constraints", args)
+    assert result["ok"] is True, result
+    assert result["changed"] is True
+    content = rules.read_text(encoding="utf-8")
+    assert content.startswith(original)
+    assert "A.NetName == '+5V' && A.Layer == 'In1.Cu'" in content
+    assert "(min 0.3004mm)" in content
+    assert "via_diameter" not in content
+    assert "impedance" not in content
+    assert unrelated.read_bytes() == unrelated_before
+    assert hashlib.sha256(pcb.read_bytes()).hexdigest() == digest
+    before = rules.read_bytes()
+    again = await call_tool_payload(server, "generate_board_constraints", args)
+    assert again["ok"] is True
+    assert again["changed"] is False
+    assert rules.read_bytes() == before
+
+    for bad in [
+        {**args, "board_sha256": "0" * 64},
+        {**args, "reviewed_rails": [dict(args["reviewed_rails"][0], net_name="OTHER")]},
+        {**args, "reviewed_rails": [dict(args["reviewed_rails"][0], layer="In2.Cu")]},
+        {**args, "reviewed_rails": args["reviewed_rails"] * 2},
+        {**args, "reviewed_rails": [dict(args["reviewed_rails"][0], copper_thickness_mm=0.070)]},
+    ]:
+        failed = await call_tool_payload(server, "generate_board_constraints", bad)
+        assert failed["ok"] is False, failed
+        assert failed["changed"] is False
+        assert rules.read_bytes() == before
