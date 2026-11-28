@@ -6,7 +6,10 @@ geometry through the board-access helpers. A gate that can never FAIL is not a g
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
+from kipy.proto.board.board_types_pb2 import BoardLayer
 
 import kicad_mcp.signal_integrity.differential_pair_skew as skew_service
 import kicad_mcp.tools.signal_integrity_decoupling_placement as decoupling_adapter
@@ -14,7 +17,7 @@ import kicad_mcp.tools.signal_integrity_differential_pair_skew as skew_adapter
 from kicad_mcp.config import reset_config
 from kicad_mcp.server import build_server
 from kicad_mcp.verdicts import three_level_verdict
-from tests.conftest import call_tool_text
+from tests.conftest import call_tool_payload, call_tool_text
 
 
 def test_three_level_verdict_helper() -> None:
@@ -33,26 +36,41 @@ def si_server(monkeypatch: pytest.MonkeyPatch) -> object:
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(("skew_mm", "expected"), [(1.0, "PASS"), (3.0, "WARN"), (5.0, "FAIL")])
+@pytest.mark.parametrize(
+    ("skew_mm", "expected", "estimate"),
+    [(1.0, "WARN", "PASS"), (3.0, "WARN", "WARN"), (5.0, "FAIL", "FAIL")],
+)
 async def test_diff_pair_skew_verdicts(
-    si_server: object, monkeypatch: pytest.MonkeyPatch, skew_mm: float, expected: str
+    si_server: object,
+    monkeypatch: pytest.MonkeyPatch,
+    skew_mm: float,
+    expected: str,
+    estimate: str,
 ) -> None:
-    # delay 5 ps/mm, explicit budget 10 ps -> FAIL threshold 20 ps.
-    # skew 1mm=5ps PASS, 3mm=15ps WARN, 5mm=25ps FAIL.
-    monkeypatch.setattr(
-        skew_adapter,
-        "_track_lengths_by_net",
-        lambda: {"P": 100.0, "N": 100.0 + skew_mm},
+    def track(name: str, y: int, length: float) -> SimpleNamespace:
+        return SimpleNamespace(
+            net=SimpleNamespace(name=name),
+            start=SimpleNamespace(x_nm=0, y_nm=y),
+            end=SimpleNamespace(x_nm=round(length * 1_000_000), y_nm=y),
+            layer=BoardLayer.BL_F_Cu,
+            width=200_000,
+        )
+
+    board = SimpleNamespace(
+        get_tracks=lambda: [track("P", 0, 100.0), track("N", 1_000_000, 100.0 + skew_mm)],
+        get_vias=list,
     )
-    monkeypatch.setattr(skew_adapter, "_track_width_mm", lambda _net: 0.2)
+    monkeypatch.setattr(skew_adapter, "get_board", lambda: board)
     monkeypatch.setattr(skew_adapter, "_outer_dielectric_height_mm", lambda: 0.18)
     monkeypatch.setattr(skew_service, "propagation_delay_ps_per_mm", lambda _er: 5.0)
-    out = await call_tool_text(
+    out = await call_tool_payload(
         si_server,
         "si_check_differential_pair_skew",
         {"net_p": "P", "net_n": "N", "skew_budget_ps": 10.0},
     )
-    assert f"({expected})" in out
+    assert out["verdict"] == expected
+    assert out["evidence"][0]["estimate_verdict"] == estimate
+    assert out["evidence"][0]["physical_verified"] is False
 
 
 @pytest.mark.anyio

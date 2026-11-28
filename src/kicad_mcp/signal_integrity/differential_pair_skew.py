@@ -25,6 +25,7 @@ class SignalIntegrityDifferentialPairSkewService:
         track_width_provider: TrackWidthProvider,
         dielectric_height_provider: DielectricHeightProvider,
         budget_resolver: SkewBudgetResolver,
+        geometry_note: str | None = None,
     ) -> VerdictReport:
         if payload.net_p not in lengths or payload.net_n not in lengths:
             message = (
@@ -73,7 +74,8 @@ class SignalIntegrityDifferentialPairSkewService:
             budget_ps, budget_source = budget_resolver(payload.net_p, payload.net_n)
 
         fail_ps = warn_max_from(budget_ps)
-        verdict = three_level_verdict(skew_ps, pass_max=budget_ps, warn_max=fail_ps)
+        estimate_verdict = three_level_verdict(skew_ps, pass_max=budget_ps, warn_max=fail_ps)
+        verdict = "WARN" if geometry_note and estimate_verdict == "PASS" else estimate_verdict
 
         lines = [
             f"Differential-pair skew analysis ({verdict}):",
@@ -84,9 +86,18 @@ class SignalIntegrityDifferentialPairSkewService:
             f"- Effective permittivity used: {effective_er:.3f}",
             f"- Assumed outer dielectric height: {height_mm:.3f} mm",
             f"- Skew budget: {budget_ps:.1f} ps (source: {budget_source})",
-            f"- Thresholds: PASS <= {budget_ps:.1f} ps, WARN <= {fail_ps:.1f} ps, "
+            f"- Estimate thresholds: PASS <= {budget_ps:.1f} ps, WARN <= {fail_ps:.1f} ps, "
             f"FAIL > {fail_ps:.1f} ps.",
         ]
+        if geometry_note:
+            lines.append(f"- Conditional estimate only: {geometry_note}")
+            remediation = (
+                "Verify pad connectivity, stackup, return path and propagation before tuning."
+            )
+        elif verdict != "PASS":
+            remediation = "Tune pair lengths/routing, then rerun si_check_differential_pair_skew()."
+        else:
+            remediation = ""
         return VerdictReport.from_text_verdict(
             text="\n".join(lines),
             summary=(
@@ -104,10 +115,10 @@ class SignalIntegrityDifferentialPairSkewService:
                     "skew_ps": skew_ps,
                     "budget_ps": budget_ps,
                     "budget_source": budget_source,
+                    "estimate_verdict": estimate_verdict,
+                    "physical_verified": False,
                 }
             ],
-            remediation="Tune pair lengths/routing, then rerun si_check_differential_pair_skew()."
-            if verdict != "PASS"
-            else "",
+            remediation=remediation,
             metadata={"domain": "signal_integrity"},
         )
