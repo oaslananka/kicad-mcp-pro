@@ -10,6 +10,7 @@ from typing import Literal, cast
 
 from . import __version__
 from .adapter_matrix import AdapterRuntimeContext, adapter_routing_contract
+from .analysis.solver_manifest import physics_preflight
 from .compatibility import MCP_PROTOCOL_VERSION, MCP_TOOL_SCHEMA_VERSION, compatibility_summary
 from .config import get_config
 from .connection import get_board, get_kicad
@@ -93,6 +94,7 @@ def get_server_info_contract(*, probe_live_context: bool = True) -> dict[str, ob
                     cli_available=cli.found,
                     ngspice_available=bool(cfg.ngspice_cli and cfg.ngspice_cli.exists())
                     or shutil.which("ngspice") is not None,
+                    local_physics_available=physics_preflight(cfg.physics_solver_manifest),
                     freerouting_available=bool(
                         cfg.freerouting_jar and cfg.freerouting_jar.exists()
                     ),

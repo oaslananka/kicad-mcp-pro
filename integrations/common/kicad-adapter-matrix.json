@@ -181,12 +181,13 @@
         "read",
         "write"
       ],
-      "description": "SPICE analysis, model assignment, and library management.",
-      "fallbackPolicy": "Require ngspice for simulation; analytical substitutes must be separate tools.",
+      "description": "SPICE, local physics references, and model library management.",
+      "fallbackPolicy": "Require the declared native solver; no analytical or unbounded fallback.",
       "kicad11Support": "not-applicable",
       "mutationGuard": "isolated-simulation-artifacts",
       "preferredBackends": [
-        "ngspice"
+        "ngspice",
+        "local-physics"
       ]
     },
     "validation": {
@@ -474,21 +475,22 @@
         },
         "simulation": {
           "availableCount": 0,
-          "blockedCount": 11,
+          "blockedCount": 12,
           "canarySurfaces": [
             "read",
             "write"
           ],
-          "fallbackPolicy": "Require ngspice for simulation; analytical substitutes must be separate tools.",
+          "fallbackPolicy": "Require the declared native solver; no analytical or unbounded fallback.",
           "kicad11Support": "not-applicable",
           "mutationGuard": "isolated-simulation-artifacts",
           "preferredBackends": [
-            "ngspice"
+            "ngspice",
+            "local-physics"
           ],
           "selectedBackends": {
-            "unavailable": 11
+            "unavailable": 12
           },
-          "toolCount": 11
+          "toolCount": 12
         },
         "validation": {
           "availableCount": 35,
@@ -539,6 +541,7 @@
         "kicadMajor": null,
         "livePcbContext": false,
         "liveSchematicContext": false,
+        "localPhysicsAvailable": false,
         "networkAvailable": false,
         "ngspiceAvailable": false
       },
@@ -801,21 +804,23 @@
         },
         "simulation": {
           "availableCount": 11,
-          "blockedCount": 0,
+          "blockedCount": 1,
           "canarySurfaces": [
             "read",
             "write"
           ],
-          "fallbackPolicy": "Require ngspice for simulation; analytical substitutes must be separate tools.",
+          "fallbackPolicy": "Require the declared native solver; no analytical or unbounded fallback.",
           "kicad11Support": "not-applicable",
           "mutationGuard": "isolated-simulation-artifacts",
           "preferredBackends": [
-            "ngspice"
+            "ngspice",
+            "local-physics"
           ],
           "selectedBackends": {
-            "ngspice": 11
+            "ngspice": 11,
+            "unavailable": 1
           },
-          "toolCount": 11
+          "toolCount": 12
         },
         "validation": {
           "availableCount": 38,
@@ -866,6 +871,7 @@
         "kicadMajor": 10,
         "livePcbContext": true,
         "liveSchematicContext": true,
+        "localPhysicsAvailable": false,
         "networkAvailable": true,
         "ngspiceAvailable": true
       },
@@ -1128,21 +1134,23 @@
         },
         "simulation": {
           "availableCount": 11,
-          "blockedCount": 0,
+          "blockedCount": 1,
           "canarySurfaces": [
             "read",
             "write"
           ],
-          "fallbackPolicy": "Require ngspice for simulation; analytical substitutes must be separate tools.",
+          "fallbackPolicy": "Require the declared native solver; no analytical or unbounded fallback.",
           "kicad11Support": "not-applicable",
           "mutationGuard": "isolated-simulation-artifacts",
           "preferredBackends": [
-            "ngspice"
+            "ngspice",
+            "local-physics"
           ],
           "selectedBackends": {
-            "ngspice": 11
+            "ngspice": 11,
+            "unavailable": 1
           },
-          "toolCount": 11
+          "toolCount": 12
         },
         "validation": {
           "availableCount": 38,
@@ -1193,6 +1201,7 @@
         "kicadMajor": 11,
         "livePcbContext": false,
         "liveSchematicContext": false,
+        "localPhysicsAvailable": false,
         "networkAvailable": true,
         "ngspiceAvailable": true
       },
@@ -1205,7 +1214,7 @@
     "previewBaseline": "11.x",
     "publicSupportClaim": "KiCad 11 remains preview until native canaries pass.",
     "stableBaseline": "10.0.x",
-    "toolCount": 396
+    "toolCount": 397
   },
   "tools": [
     {
@@ -10015,6 +10024,30 @@
       "tier": "write",
       "tool": "sim_run_operating_point",
       "writesFiles": true
+    },
+    {
+      "category": "simulation",
+      "routes": {
+        "degradedNoKiCad": {
+          "available": false,
+          "backend": "unavailable",
+          "mutationGuard": null
+        },
+        "kicad10Gui": {
+          "available": false,
+          "backend": "unavailable",
+          "mutationGuard": null
+        },
+        "kicad11Headless": {
+          "available": false,
+          "backend": "unavailable",
+          "mutationGuard": null
+        }
+      },
+      "runtime": "local_physics",
+      "tier": "read",
+      "tool": "sim_run_physics_reference",
+      "writesFiles": false
     },
     {
       "category": "simulation",

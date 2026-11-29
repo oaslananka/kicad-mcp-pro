@@ -53,6 +53,7 @@
         "kicad_cli",
         "kicad_ipc",
         "ngspice",
+        "local_physics",
         "freerouting",
         "docker",
         "network"

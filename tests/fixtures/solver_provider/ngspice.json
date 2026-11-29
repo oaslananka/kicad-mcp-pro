@@ -1,0 +1,5 @@
+{
+  "artifact_sha256": "035ac1861c414831c30fa983cbbe94f65ae836128fea4608b8dbdf28ff711fc4",
+  "artifact": " in              v(out)         \n 1.20000000e+01  8.00000000e+00 \n",
+  "log": "******\n** ngspice-42 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2023, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Sun Mar 31 20:15:14 UTC 2024\n******\n\nBatch mode\n\nComments and warnings go to log-file: /scratch/solver-native.log\n\n\nNote: can't find the initialization file spinit.\nCannot read termcap database;\nusing dumb terminal settings.\n\nNote: No compatibility mode selected!\n\n\nCircuit: solverprovider dc divider\n\nDoing analysis at TEMP = 27.000000 and TNOM = 27.000000\n\nUsing SPARSE 1.3 as Direct Linear Solver\n\nNo. of Data Rows : 1\nngspice-42 done\n"
+}

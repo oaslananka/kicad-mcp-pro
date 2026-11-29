@@ -66,6 +66,9 @@ class KiCadMCPConfig(BaseSettings):
     java_executable: str = Field(default="java")
     freerouting_timeout_sec: float = Field(default=900.0, gt=1.0, le=7200.0)
     ngspice_cli: Path | None = Field(default=None)
+    physics_solver_manifest: Path | None = Field(
+        default=None, description="Operator-owned absolute runtime manifest for reference physics."
+    )
     ngspice_model_roots: tuple[Path, ...] = Field(default=())
     ngspice_isolation: Literal["trusted-local", "linux-isolated"] = Field(default="trusted-local")
     kicad_socket_path: str | Path | None = Field(default=None)

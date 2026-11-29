@@ -8399,6 +8399,23 @@
   },
   {
     "destructive": false,
+    "experimental": true,
+    "headless": true,
+    "idempotent": true,
+    "name": "sim_run_physics_reference",
+    "open_world": false,
+    "profiles": [
+      "agent_full",
+      "expert",
+      "full",
+      "high_speed",
+      "simulation"
+    ],
+    "read_only": true,
+    "requires_kicad_running": false
+  },
+  {
+    "destructive": false,
     "experimental": false,
     "headless": true,
     "idempotent": false,

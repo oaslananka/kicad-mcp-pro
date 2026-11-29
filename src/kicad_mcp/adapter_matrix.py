@@ -32,6 +32,7 @@ class AdapterBackend(StrEnum):
     LOCAL_ENGINE = "local-engine"
     NETWORK = "network"
     NGSPICE = "ngspice"
+    LOCAL_PHYSICS = "local-physics"
     FREEROUTING = "freerouting"
     DOCKER = "docker"
     GIT = "git"
@@ -197,11 +198,11 @@ CATEGORY_ADAPTER_POLICIES: dict[str, CategoryAdapterPolicy] = {
         fallback_policy="Require live board IPC; report geometric advisory evidence, not sign-off.",
     ),
     "simulation": CategoryAdapterPolicy(
-        preferred_backends=(AdapterBackend.NGSPICE,),
+        preferred_backends=(AdapterBackend.NGSPICE, AdapterBackend.LOCAL_PHYSICS),
         kicad11_support=KiCad11Support.NOT_APPLICABLE,
         canary_surfaces=("read", "write"),
         fallback_policy=(
-            "Require ngspice for simulation; analytical substitutes must be separate tools."
+            "Require the declared native solver; no analytical or unbounded fallback."
         ),
         mutation_guard="isolated-simulation-artifacts",
     ),
@@ -229,6 +230,7 @@ class AdapterRuntimeContext:
     headless_ipc_available: bool = False
     cli_available: bool = False
     ngspice_available: bool = False
+    local_physics_available: bool = False
     freerouting_available: bool = False
     docker_available: bool = False
     network_available: bool = False
@@ -243,6 +245,7 @@ class AdapterRuntimeContext:
             "headlessIpcAvailable": self.headless_ipc_available,
             "cliAvailable": self.cli_available,
             "ngspiceAvailable": self.ngspice_available,
+            "localPhysicsAvailable": self.local_physics_available,
             "freeroutingAvailable": self.freerouting_available,
             "dockerAvailable": self.docker_available,
             "networkAvailable": self.network_available,
@@ -344,6 +347,12 @@ _SIMPLE_RUNTIMES: dict[
         AdapterBackend.KICAD_CLI,
         "A verified kicad-cli executable is available.",
         "The tool requires kicad-cli, which is unavailable.",
+    ),
+    RuntimeRequirement.LOCAL_PHYSICS: (
+        "local_physics_available",
+        AdapterBackend.LOCAL_PHYSICS,
+        "Approved isolated local physics runtime is available.",
+        "Requires an approved Linux physics runtime; availability is not established.",
     ),
     RuntimeRequirement.NGSPICE: (
         "ngspice_available",

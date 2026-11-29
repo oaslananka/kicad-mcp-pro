@@ -140,6 +140,7 @@ interop aliases for launchers and editors:
 | `KICAD_MCP_NGSPICE_CLI`       | `ngspice` path                        |
 | `KICAD_MCP_NGSPICE_MODEL_ROOTS` | JSON list of absolute owner-approved model directories (default `[]`) |
 | `KICAD_MCP_NGSPICE_ISOLATION` | `trusted-local` (default) or `linux-isolated` (Linux only; no fallback) |
+| `KICAD_MCP_PHYSICS_SOLVER_MANIFEST` | Optional canonical absolute operator-owned manifest for [bounded reference physics](workflows/spice-simulation.md#bounded-reference-physics) |
 | `KICAD_MCP_TIMEOUT_MS`        | IPC timeout in milliseconds           |
 | `KICAD_MCP_RETRIES`           | IPC connection retries                |
 | `KICAD_MCP_HEADLESS`          | Headless preference                   |

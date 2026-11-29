@@ -130,6 +130,7 @@ export interface McpServerInfoContract {
         headlessIpcAvailable: boolean;
         cliAvailable: boolean;
         ngspiceAvailable: boolean;
+        localPhysicsAvailable?: boolean;
         freeroutingAvailable: boolean;
         dockerAvailable: boolean;
         networkAvailable: boolean;
@@ -171,7 +172,14 @@ export interface McpToolCapabilityMetadata {
   profiles: string[];
   tier: "read" | "write" | "export" | "publish" | "human_only";
   runtime:
-    "none" | "kicad_cli" | "kicad_ipc" | "ngspice" | "freerouting" | "docker";
+    | "none"
+    | "kicad_cli"
+    | "kicad_ipc"
+    | "ngspice"
+    | "local_physics"
+    | "freerouting"
+    | "docker"
+    | "network";
   supports_dry_run: boolean;
   human_gate_required: boolean;
   description: string;
