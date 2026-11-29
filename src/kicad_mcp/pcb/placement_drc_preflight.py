@@ -143,7 +143,8 @@ def run_placement_drc_preflight(
                 board = folder / project_file.with_suffix(".kicad_pcb").name
                 board.write_text(content, encoding="utf-8")
                 reports.append(_run_report(run_cli, board))
-            _compare_reports(*reports)
+            before, after = reports
+            _compare_reports(before=before, after=after)
         evidence.verify_sources()
         return evidence
     except PlacementDrcError:
