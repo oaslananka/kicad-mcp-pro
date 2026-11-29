@@ -2644,6 +2644,27 @@ def _weighted_origin_hpwl(components: list[PlacementComponent], nets: list[Place
     )
 
 
+def _projected_placement_preview(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    absolute: list[PlacementComponent],
+    placed: list[PlacementComponent],
+    gain: float,
+    before_analysis: PlacementAnalysis,
+) -> _PlacementPreview | None:
+    from .validation import _placement_analysis_from_content
+
+    if not math.isfinite(gain) or gain <= 1e-6:
+        return None
+    changed = [c for c, old in zip(placed, absolute, strict=True) if (c.x, c.y) != (old.x, old.y)]
+    replacements = _placement_candidate_replacements(footprints, changed)
+    candidate = _replace_board_blocks(board_content, replacements, [])
+    analysis = _placement_analysis_from_content(candidate)
+    if analysis is None or not _placement_preview_acceptable(before_analysis, analysis):
+        return None
+    return candidate, analysis, replacements, gain
+
+
 def _courtyard_placement_preview(
     board_content: str,
     footprints: dict[str, dict[str, Any]],
@@ -2654,8 +2675,6 @@ def _courtyard_placement_preview(
     grid_mm: float,
     before_analysis: PlacementAnalysis,
 ) -> _PlacementPreview | None:
-    from .validation import _placement_analysis_from_content
-
     if not 2 <= len(components) <= 64 or len(components) != len(footprints):
         return None
     frame = rectangular_board_frame(board_content)
@@ -2680,19 +2699,27 @@ def _courtyard_placement_preview(
     if geometry is None:
         return None
     shapes, obstacles = geometry
-    placed = legalize_positions(absolute, targets, shapes, obstacles, frame, grid_mm=grid_mm)
-    if placed is None:
-        return None
-    gain = _weighted_origin_hpwl(absolute, nets) - _weighted_origin_hpwl(placed, nets)
-    if not math.isfinite(gain) or gain <= 1e-6:
-        return None
-    changed = [c for c, old in zip(placed, absolute, strict=True) if (c.x, c.y) != (old.x, old.y)]
-    replacements = _placement_candidate_replacements(footprints, changed)
-    candidate = _replace_board_blocks(board_content, replacements, [])
-    analysis = _placement_analysis_from_content(candidate)
-    if analysis is None or not _placement_preview_acceptable(before_analysis, analysis):
-        return None
-    return candidate, analysis, replacements, gain
+    initial_hpwl = _weighted_origin_hpwl(absolute, nets)
+    repair_modes = (False, True) if before_analysis.hard_failures else (False,)
+    for repair_invalid in repair_modes:
+        placed = legalize_positions(
+            absolute,
+            targets,
+            shapes,
+            obstacles,
+            frame,
+            grid_mm=grid_mm,
+            repair_invalid=repair_invalid,
+        )
+        if placed is None:
+            return None
+        gain = initial_hpwl - _weighted_origin_hpwl(placed, nets)
+        preview = _projected_placement_preview(
+            board_content, footprints, absolute, placed, gain, before_analysis
+        )
+        if preview is not None:
+            return preview
+    return None
 
 
 def _commit_placement_candidate(
