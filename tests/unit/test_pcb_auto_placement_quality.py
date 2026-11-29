@@ -4,11 +4,22 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from kicad_mcp.tools import pcb, validation
 from kicad_mcp.tools.validation import PlacementAnalysis
+
+
+@pytest.fixture(autouse=True)
+def _native_drc_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Geometry-only unit fixtures are not valid native KiCad projects.
+    monkeypatch.setattr(
+        pcb,
+        "run_placement_drc_preflight",
+        lambda *args, **kwargs: SimpleNamespace(verify_sources=lambda: None),
+    )
 
 
 def _board_text() -> str:
@@ -181,8 +192,6 @@ def test_candidate_aborts_if_board_changes_before_commit(
 def test_candidate_scoring_matches_file_backed_gate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from types import SimpleNamespace
-
     from kicad_mcp.tools import design_intent_state
 
     board = tmp_path / "demo.kicad_pcb"
@@ -222,8 +231,6 @@ def test_file_backed_placement_is_translation_invariant(
     origin: tuple[float, float],
     has_outline: bool,
 ) -> None:
-    from types import SimpleNamespace
-
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -267,8 +274,6 @@ def test_file_backed_placement_is_translation_invariant(
 def test_dense_translated_board_keeps_feasible_candidate(
     monkeypatch: pytest.MonkeyPatch, sample_project: Path
 ) -> None:
-    from types import SimpleNamespace
-
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -329,8 +334,6 @@ def test_placement_respects_explicit_footprint_lock(
     sample_project: Path,
     lock_value: str,
 ) -> None:
-    from types import SimpleNamespace
-
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -375,8 +378,6 @@ def test_rejected_candidate_reports_actionable_hard_failure_details() -> None:
 def test_rf_keepout_rejection_preserves_translated_board(
     monkeypatch: pytest.MonkeyPatch, sample_project: Path
 ) -> None:
-    from types import SimpleNamespace
-
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -408,4 +409,44 @@ def test_rf_keepout_rejection_preserves_translated_board(
     message = pcb._auto_place_force_directed_board_file()
     assert "rejected" in message
     assert "R1 overlaps RF keepout 'Antenna'." in message
+    assert board.read_bytes() == before
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_native_drc_refusal_preserves_existing_placement(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, late: bool
+) -> None:
+    from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
+
+    board = tmp_path / "demo.kicad_pcb"
+    before = _board_text().encode("utf-8")
+    board.write_bytes(before)
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb,
+        "force_directed_placement",
+        lambda components, _nets, _config, *, stats: [replace(c, x=c.x + 10) for c in components],
+    )
+    monkeypatch.setattr(validation, "_placement_analysis_from_content", lambda *_: _score(70))
+
+    def refuse() -> None:
+        raise PlacementDrcError("Native DRC evidence unavailable.")
+
+    def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
+        if not late:
+            refuse()
+        return SimpleNamespace(verify_sources=refuse)
+
+    monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
+
+    def atomic(mutator):
+        assert late
+        board.write_text(mutator(board.read_text(encoding="utf-8")), encoding="utf-8")
+        pytest.fail("Refused candidate must not reach a write")
+
+    monkeypatch.setattr(pcb, "_transactional_board_write", atomic)
+    message = pcb._auto_place_force_directed_board_file()
+    assert "rejected" in message
+    assert "Native DRC evidence unavailable" in message
     assert board.read_bytes() == before
