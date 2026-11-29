@@ -94,22 +94,24 @@ def test_accepts_nonregressing_reports(project: Path, existing: bool) -> None:
 
 
 def test_rejects_same_count_replaced_warning(project: Path) -> None:
+    before = _report(violations=[_finding("old")])
+    after = _report(violations=[_finding("new")])
     with pytest.raises(PlacementDrcError, match="silk_edge_clearance"):
-        _run(
-            project,
-            _report(violations=[_finding("old")]),
-            _report(violations=[_finding("new")]),
-        )
+        _run(project, before, after)
 
 
 def test_rejects_new_open_net_even_if_total_unchanged(project: Path) -> None:
+    before = _report(nets=("GND",))
+    after = _report(nets=("VCC",))
     with pytest.raises(PlacementDrcError, match="additional unconnected"):
-        _run(project, _report(nets=("GND",)), _report(nets=("VCC",)))
+        _run(project, before, after)
 
 
 def test_rejects_regression_on_already_open_net(project: Path) -> None:
+    before = _report(nets=("GND",))
+    after = _report(nets=("GND", "GND"))
     with pytest.raises(PlacementDrcError, match="additional unconnected"):
-        _run(project, _report(nets=("GND",)), _report(nets=("GND", "GND")))
+        _run(project, before, after)
 
 
 def test_accepts_fewer_unconnected_items(project: Path) -> None:
@@ -131,8 +133,10 @@ def test_accepts_fewer_unconnected_items(project: Path) -> None:
 def test_rejects_invalid_or_incomplete_evidence(
     project: Path, change: dict[str, object], message: str
 ) -> None:
+    before = _report()
+    after = {**_report(), **change}
     with pytest.raises(PlacementDrcError, match=message):
-        _run(project, _report(), {**_report(), **change})
+        _run(project, before, after)
 
 
 @pytest.mark.parametrize("code", [1, 124])
