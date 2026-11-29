@@ -15,6 +15,7 @@ from typing import Any, Literal, Protocol, cast
 
 import structlog
 
+from ..discovery import _safe_path_cli
 from .spice_inputs import (
     SpiceInputSnapshot,
     check_spice_text_budget,
@@ -73,27 +74,23 @@ class _DcAnalysisLike(_OperatingPointLike, Protocol):
 
 def discover_ngspice_cli(configured: Path | None = None) -> Path | None:
     """Discover an ngspice executable on the host system."""
-    candidates: list[Path] = []
-    if configured is not None:
-        candidates.append(configured.expanduser())
+    if configured is not None and configured.expanduser().exists():
+        return configured.expanduser()
 
     which_path = shutil.which("ngspice")
+    candidates = [
+        Path(r"C:\Program Files\KiCad\10.0\bin\ngspice.exe"),
+        Path(r"C:\Program Files\KiCad\9.0\bin\ngspice.exe"),
+        Path("/usr/bin/ngspice"),
+        Path("/usr/local/bin/ngspice"),
+        Path("/Applications/KiCad/KiCad.app/Contents/MacOS/ngspice"),
+    ]
     if which_path is not None:
-        candidates.append(Path(which_path))
-
-    candidates.extend(
-        [
-            Path(r"C:\Program Files\KiCad\10.0\bin\ngspice.exe"),
-            Path(r"C:\Program Files\KiCad\9.0\bin\ngspice.exe"),
-            Path("/usr/bin/ngspice"),
-            Path("/usr/local/bin/ngspice"),
-            Path("/Applications/KiCad/KiCad.app/Contents/MacOS/ngspice"),
-        ]
-    )
+        candidates.insert(0, Path(which_path))
 
     for candidate in candidates:
-        resolved = candidate.expanduser()
-        if resolved.exists():
+        resolved = _safe_path_cli(str(candidate))
+        if resolved is not None and resolved.is_file():
             return resolved
     return None
 
@@ -321,6 +318,16 @@ class NgspiceRunner:
             )
         # Resolve the owner-configured or discovered executable before spawning it.
         resolved = cli.resolve(strict=True)
+        configured = self._configured_cli
+        explicitly_selected = (
+            configured is not None
+            and configured.expanduser().is_file()
+            and configured.expanduser().resolve(strict=True) == resolved
+        )
+        if not explicitly_selected and any(
+            resolved.is_relative_to(root.resolve()) for root in self._model_roots or ()
+        ):
+            raise ValueError("ngspice executable is inside an untrusted project or model root.")
         if resolved.suffix.casefold() in {".bat", ".cmd"}:
             raise ValueError("ngspice requires a native executable, not a batch script.")
         return resolved
@@ -593,6 +600,8 @@ class NgspiceRunner:
             completed = subprocess.run(
                 [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
                 capture_output=True,
+                cwd=directory,
+                stdin=subprocess.DEVNULL,
                 text=True,
                 errors="replace",
                 timeout=self._cli_timeout,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
@@ -479,6 +480,8 @@ def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
         deck = Path(cmd[-1])
         assert Path(cmd[0]) == cli.resolve()
         assert kwargs["shell"] is False
+        assert kwargs["cwd"] == deck.parent
+        assert kwargs["stdin"] == subprocess.DEVNULL
         assert deck.parent != output
         deck.with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -630,3 +633,43 @@ def test_cli_refuses_malformed_fresh_report(
         )
     assert prior.read_bytes() == before
     assert list(output.iterdir()) == [prior]
+
+
+@pytest.mark.parametrize("relative", [True, False])
+def test_discovery_ignores_checkout_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    candidate = tmp_path / "ngspice.exe"
+    candidate.write_text("not an approved executable", encoding="utf-8")
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.shutil.which",
+        lambda _name: candidate.name if relative else str(candidate),
+    )
+    assert discover_ngspice_cli() != candidate
+    assert discover_ngspice_cli() != Path(candidate.name)
+
+
+@pytest.mark.parametrize("missing_config", [False, True])
+def test_runner_rejects_auto_discovered_executable_inside_model_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_config: bool
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    candidate = project / "ngspice.exe"
+    candidate.write_text("not an approved executable", encoding="utf-8")
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: candidate
+    )
+    runner = NgspiceRunner(tmp_path / "missing" if missing_config else None, model_roots=(project,))
+    with pytest.raises(ValueError, match="untrusted project or model root"):
+        runner.resolve_cli()
+
+
+def test_owner_explicit_executable_remains_supported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    candidate = tmp_path / "ngspice.exe"
+    candidate.write_text("", encoding="utf-8")
+    assert NgspiceRunner(candidate, model_roots=(tmp_path,)).resolve_cli() == candidate

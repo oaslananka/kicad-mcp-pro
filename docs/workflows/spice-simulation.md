@@ -146,6 +146,14 @@ the loop phase there, and an estimated phase margin.
 
 ## Safety boundaries
 
+- Automatic ngspice discovery rejects working-directory executables and
+  the runner rejects automatically discovered executables inside project or
+  approved model roots. For an intentional custom installation, the owner
+  can configure `KICAD_MCP_NGSPICE_CLI` outside project-controlled settings.
+  The CLI runs in its private report directory with stdin closed. These
+  protections are not executable authenticity checks or an OS sandbox;
+  do not execute untrusted SPICE decks or models.
+
 - Treat simulation results as evidence for review, not as fabrication or
   release sign-off; ERC/DRC and the manufacturing gates still decide release.
 - Do not state a transient, operating point, or stability claim without the
