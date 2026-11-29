@@ -840,3 +840,57 @@ def test_connectivity_review_requires_one_candidate(
     assert refusal is not None
     assert ("Proposed moves (JSON)" in refusal) is not alternatives
     assert board.read_bytes() == baseline.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "no-outline",
+        "changed-frame",
+        "missing-ref",
+        "one-footprint",
+        "locked",
+        "rotated",
+        "long-ref",
+        "unchanged",
+        "routed",
+        "over-limit",
+    ],
+)
+def test_rejected_placement_review_refuses_unqualified_snapshot(case: str) -> None:
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    outline = '(gr_rect (start 0 0) (end 100 70) (layer "Edge.Cuts"))'
+    ref = "R" * 81 if case == "long-ref" else "R2"
+    anchor = _footprint_block("R1", "10k", 20, 20, net_name="GND")
+    other = _footprint_block(ref, "10k", 40, 40, net_name="GND")
+    if case == "locked":
+        other = other.replace('(layer "F.Cu")', '(locked yes) (layer "F.Cu")', 1)
+    if case == "one-footprint":
+        anchor = ""
+    if case == "over-limit":
+        anchor += "".join(
+            _footprint_block(f"R{i}", "10k", 20, 20, net_name="GND") for i in range(3, 66)
+        )
+    if case == "no-outline":
+        outline = ""
+    baseline = pcb._default_board_text().rstrip()[:-1] + outline + anchor + other + ")"
+    original = pcb._parse_board_footprint_blocks(baseline)[ref]["block"]
+    moved = pcb._replace_root_at(
+        original, x_mm=30, y_mm=30, rotation=90 if case == "rotated" else 0
+    )
+    candidate = pcb._replace_board_blocks(baseline, {ref: moved}, [])
+    if case == "missing-ref":
+        candidate = pcb._replace_board_blocks(
+            baseline, {ref: moved.replace(f'"{ref}"', '"R99"', 1)}, []
+        )
+    elif case == "changed-frame":
+        candidate = candidate.replace("(end 100 70)", "(end 110 70)", 1)
+    elif case == "unchanged":
+        candidate = baseline
+    elif case == "routed":
+        candidate = (
+            candidate.rstrip()[:-1]
+            + '(segment (start 20 20) (end 30 30) (width 0.25) (layer "F.Cu") (net 1)))'
+        )
+    assert pcb._rejected_placement_review(baseline, candidate) == ""
