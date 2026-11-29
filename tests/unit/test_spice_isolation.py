@@ -29,7 +29,18 @@ def test_missing_isolation_tool_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
 
 @pytest.mark.parametrize(
     "fault",
-    ["relative", "overlap", "missing_deck", "prior_report", "wrong_reports", "timeout", "not_elf"],
+    [
+        "relative",
+        "overlap",
+        "missing_deck",
+        "prior_report",
+        "wrong_reports",
+        "timeout",
+        "not_elf",
+        "relative_cli",
+        "noncanonical_cli",
+        "directory_cli",
+    ],
 )
 def test_invalid_isolation_inputs_never_launch(
     staged: tuple[Path, Path, Path, tuple[Path, ...]],
@@ -52,6 +63,12 @@ def test_invalid_isolation_inputs_never_launch(
         reports = reports[:2]
     elif fault == "timeout":
         timeout = float("nan")
+    elif fault == "relative_cli":
+        cli = Path(cli.name)
+    elif fault == "noncanonical_cli":
+        cli = cli.parent / ".." / cli.parent.name / cli.name
+    elif fault == "directory_cli":
+        cli = cli.parent
     else:
         cli.write_bytes(b"not executable")
     with pytest.raises(ValueError, match="Linux isolation"):
@@ -75,7 +92,8 @@ def test_isolated_command_uses_only_fixed_report_binds_and_bounded_diagnostics(
         assert command.count("--bind") == 3
         for path in reports:
             i = command.index(str(path), command.index("--bind"))
-            assert command[i - 1] == "--bind" and command[i + 1] == str(path)
+            assert command[i - 1] == "--bind"
+            assert command[i + 1] == str(path)
         assert kwargs["shell"] is False
         assert kwargs["env"] == {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
         assert kwargs["timeout"] == 15
@@ -85,7 +103,9 @@ def test_isolated_command_uses_only_fixed_report_binds_and_bounded_diagnostics(
 
     monkeypatch.setattr(iso.subprocess, "run", run)
     result = iso.run_linux_isolated(cli, snapshot, deck, reports, 120)
+    assert isinstance(result, iso.IsolatedSpiceResult)
     assert result.returncode == returncode
+    assert result.stdout == ""
     assert len(result.stderr) == (4096 if returncode else 0)
     assert not reports[1].exists()
     assert reports[2].read_text() == "fresh"

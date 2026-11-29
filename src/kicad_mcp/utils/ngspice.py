@@ -24,7 +24,7 @@ from .spice_inputs import (
     rewrite_model_references,
     validate_spice_netlist,
 )
-from .spice_isolation import IsolationMode, run_linux_isolated
+from .spice_isolation import IsolatedSpiceResult, IsolationMode, run_linux_isolated
 
 logger = structlog.get_logger(__name__)
 _ISOLATED_RUN_LOCK = threading.Lock()
@@ -613,6 +613,7 @@ class NgspiceRunner:
                 **kwargs,
             )
             deck_path.write_text(deck_text, encoding="utf-8")
+            completed: IsolatedSpiceResult | subprocess.CompletedProcess[str]
             if self._isolation == "linux-isolated":
                 completed = run_linux_isolated(
                     cli,

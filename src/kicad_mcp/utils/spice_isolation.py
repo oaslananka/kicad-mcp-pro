@@ -6,14 +6,17 @@ import math
 import os
 import platform
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
 IsolationMode = Literal["trusted-local", "linux-isolated"]
+_LIB64_PATH = "/lib64"
+_PRLIMIT_PATH = "/usr/bin/prlimit"
 _RUNTIME_PATHS = (
     "/usr",
     "/lib",
-    "/lib64",
+    _LIB64_PATH,
     "/opt",
     "/proc",
     "/dev",
@@ -26,10 +29,19 @@ _FILE_LIMIT = 16 * 1024 * 1024
 _TMP_LIMIT = 64 * 1024 * 1024
 
 
+@dataclass(frozen=True, slots=True)
+class IsolatedSpiceResult:
+    """Normalized exit status and bounded diagnostic text, not a process handle."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
 def _require_linux_tools() -> None:
     if platform.system() != "Linux":
         raise RuntimeError("Linux isolation requires Linux with bubblewrap, prlimit and timeout.")
-    for name in ("/usr/bin/bwrap", "/usr/bin/prlimit", "/usr/bin/timeout"):
+    for name in ("/usr/bin/bwrap", _PRLIMIT_PATH, "/usr/bin/timeout"):
         if not Path(name).is_file() or not os.access(name, os.X_OK):
             raise RuntimeError(f"Linux isolation requires executable {name}.")
 
@@ -74,11 +86,11 @@ def _sandbox_command(
         "/lib",
         "/lib",
         "--ro-bind-try",
-        "/lib64",
-        "/lib64",
+        _LIB64_PATH,
+        _LIB64_PATH,
         "--ro-bind",
-        "/usr/bin/prlimit",
-        "/usr/bin/prlimit",
+        _PRLIMIT_PATH,
+        _PRLIMIT_PATH,
         "--ro-bind",
         str(cli),
         "/opt/ngspice",
@@ -118,7 +130,7 @@ def _sandbox_command(
             "--chdir",
             str(deck.parent),
             "--",
-            "/usr/bin/prlimit",
+            _PRLIMIT_PATH,
             f"--cpu={cpu_seconds}:{cpu_seconds}",
             "--as=536870912:536870912",
             f"--fsize={_FILE_LIMIT}:{_FILE_LIMIT}",
@@ -137,19 +149,20 @@ def _sandbox_command(
 
 def run_linux_isolated(
     cli: Path, snapshot: Path, deck: Path, reports: tuple[Path, ...], timeout: float
-) -> subprocess.CompletedProcess[str]:
+) -> IsolatedSpiceResult:
     """Run one approved native engine with read-only input and fixed writable reports."""
     _require_linux_tools()
     _validate_paths(snapshot, deck, reports)
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Linux isolation requires a positive finite timeout.")
     seconds = min(timeout, 10.0)
+    if not cli.is_absolute() or not cli.is_file() or cli.resolve(strict=True) != cli:
+        raise ValueError("Linux isolation requires a canonical regular executable path.")
     with cli.open("rb") as executable:
         if executable.read(4) != b"\x7fELF":
             raise ValueError("Linux isolation requires a native ELF ngspice executable.")
     for path in reports:
-        with path.open("xb"):
-            pass
+        path.touch(exist_ok=False)
     command = _sandbox_command(cli, snapshot, deck, reports, seconds)
     console = deck.parent / "isolated-console.txt"
     with console.open("xb") as stream:
@@ -173,4 +186,4 @@ def run_linux_isolated(
     for path in reports:
         if path.stat().st_size == 0:
             path.unlink()
-    return subprocess.CompletedProcess(command, completed.returncode, "", detail)
+    return IsolatedSpiceResult(completed.returncode, "", detail)
