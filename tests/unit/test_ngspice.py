@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# Test-only assertion of the DEVNULL sentinel.
+import subprocess  # nosec B404
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
@@ -92,6 +94,11 @@ def test_parse_wrdata_table_numeric_rows_and_errors(tmp_path: Path) -> None:
     empty.write_text("* only comments\n", encoding="utf-8")
     with pytest.raises(ValueError, match="empty data file"):
         _parse_wrdata_table(empty)
+
+    header_only = tmp_path / "header-only.data"
+    header_only.write_text("time out\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="numeric data rows"):
+        _parse_wrdata_table(header_only)
 
     non_numeric = tmp_path / "bad.data"
     non_numeric.write_text("time out\nnot numbers\n", encoding="utf-8")
@@ -425,3 +432,288 @@ def test_ngspice_rejects_control_output_path_quote(tmp_path: Path) -> None:
             tmp_path / "raw",
             [],
         )
+
+
+@pytest.mark.parametrize(("returncode", "fresh"), [(0, False), (1, False), (1, True)])
+def test_cli_does_not_return_stale_or_failed_run_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, fresh: bool
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    prior = output / "operating_point.data"
+    prior.write_text("v(out)\n9.5\n", encoding="utf-8")
+    before = prior.read_bytes()
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        if fresh:
+            Path(cmd[-1]).with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
+        return SimpleNamespace(returncode=returncode, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    with pytest.raises(RuntimeError, match="ngspice"):
+        NgspiceRunner().run_operating_point(netlist, output, ["out"])
+    assert prior.read_bytes() == before
+    assert list(output.iterdir()) == [prior]
+
+
+def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    (output / "operating_point.data").write_text("v(out)\n9.5\n", encoding="utf-8")
+    old_raw = output / "operating_point.raw"
+    old_raw.write_text("prior raw", encoding="utf-8")
+    old_log = output / "operating_point.log"
+    old_log.write_text("prior log", encoding="utf-8")
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        deck = Path(cmd[-1])
+        assert cmd == [
+            str(cli.resolve()),
+            "-n",
+            "-b",
+            "-o",
+            str(deck.with_suffix(".log")),
+            str(deck),
+        ]
+        assert kwargs["shell"] is False
+        assert kwargs["cwd"] == deck.parent
+        assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs["timeout"] == 120.0
+        assert deck.parent != output
+        deck.with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    result = NgspiceRunner().run_operating_point(netlist, output, ["out"])
+    assert result.traces[0].values == [1.25]
+    assert result.data_path == output / "operating_point.data"
+    assert result.data_path.read_text(encoding="utf-8") == "v(out)\n1.25\n"
+    assert result.raw_path is None
+    assert result.log_path is None
+    assert old_raw.read_text(encoding="utf-8") == "prior raw"
+    assert old_log.read_text(encoding="utf-8") == "prior log"
+    assert all(path.is_file() for path in output.iterdir())
+
+
+def test_cli_resolves_configured_binary_and_rejects_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    executable = tmp_path / "ngspice"
+    executable.write_text("", encoding="utf-8")
+    assert NgspiceRunner(Path("ngspice")).resolve_cli() == executable
+    runner = NgspiceRunner(tmp_path)
+    with pytest.raises(FileNotFoundError, match="ngspice"):
+        runner.resolve_cli()
+
+
+@pytest.mark.parametrize("suffix", [".bat", ".CMD"])
+def test_cli_rejects_batch_script(tmp_path: Path, suffix: str) -> None:
+    script = tmp_path / f"ngspice{suffix}"
+    script.write_text("", encoding="utf-8")
+    runner = NgspiceRunner(script)
+    with pytest.raises(ValueError, match="not a batch script"):
+        runner.resolve_cli()
+
+
+def test_ac_deck_single_scale_and_explicit_degrees(tmp_path: Path) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        "ac",
+        "* deck\n.end\n",
+        tmp_path / "ac.data",
+        tmp_path / "ac.raw",
+        ["out"],
+        start_freq_hz=10,
+        stop_freq_hz=100,
+        points_per_decade=10,
+    )
+    assert "set units=degrees\n" in deck
+    assert " vm(out) vp(out)\n" in deck
+    assert " frequency vm(out)" not in deck
+
+
+def test_ac_without_probes_preserves_scale_without_fake_trace(tmp_path: Path) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        "ac",
+        "* deck\n.end\n",
+        tmp_path / "ac.data",
+        tmp_path / "ac.raw",
+        [],
+        start_freq_hz=10,
+        stop_freq_hz=100,
+        points_per_decade=10,
+    )
+    assert " frequency\n" in deck
+    result = runner._result_from_wrdata(
+        "ac",
+        tmp_path / "deck.cir",
+        tmp_path / "ac.data",
+        None,
+        None,
+        ["frequency", "frequency", "frequency"],
+        [[10.0, 10.0, 0.0], [100.0, 100.0, 0.0]],
+    )
+    assert result.x_values == [10.0, 100.0]
+    assert result.traces == []
+
+
+@pytest.mark.parametrize(
+    ("analysis", "scale", "probe", "kwargs"),
+    [
+        ("transient", "time", "time", {"stop_time_s": 0.005, "step_time_s": 0.0001}),
+        ("dc", "v-sweep", "v-sweep", {"source_ref": "V1", "start_v": 0, "stop_v": 10, "step_v": 2}),
+    ],
+)
+def test_series_scale_is_not_a_trace_but_explicit_probe_is(
+    tmp_path: Path, analysis, scale, probe, kwargs
+) -> None:
+    runner = NgspiceRunner()
+    deck = runner._build_cli_deck(
+        analysis,
+        "* deck\n.end\n",
+        tmp_path / "run.data",
+        tmp_path / "run.raw",
+        [probe],
+        **kwargs,
+    )
+    assert f"' v({probe})\n" in deck
+    result = runner._result_from_wrdata(
+        analysis,
+        tmp_path / "deck.cir",
+        tmp_path / "run.data",
+        None,
+        None,
+        [scale, scale, f"v({probe})"],
+        [[0.0, 0.0, 1.0], [2.0, 2.0, 3.0]],
+    )
+    assert result.x_values == [0.0, 2.0]
+    assert len(result.traces) == 1
+    assert result.traces[0].values == [1.0, 3.0]
+
+
+@pytest.mark.parametrize("row", ["2 invalid 4", "2 3", "2 3 4 5", "2 nan 4", "2 3 inf"])
+def test_cli_refuses_malformed_fresh_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: str
+) -> None:
+    cli = tmp_path / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    output = tmp_path / "sim"
+    output.mkdir()
+    prior = output / "ac.data"
+    prior.write_text("frequency vm(out) vp(out)\n1 2 3\n", encoding="utf-8")
+    before = prior.read_bytes()
+
+    def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
+        Path(cmd[-1]).with_suffix(".data").write_text(
+            f"frequency vm(out) vp(out)\n1 2 3\n{row}\n", encoding="utf-8"
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.subprocess.run", fake_run)
+    runner = NgspiceRunner()
+    with pytest.raises(ValueError, match="numeric data rows"):
+        runner.run_ac_analysis(
+            netlist,
+            output,
+            ["out"],
+            start_freq_hz=1,
+            stop_freq_hz=2,
+            points_per_decade=10,
+        )
+    assert prior.read_bytes() == before
+    assert list(output.iterdir()) == [prior]
+
+
+@pytest.mark.parametrize("relative", [True, False])
+def test_discovery_ignores_checkout_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: bool
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    candidate = tmp_path / "ngspice.exe"
+    candidate.write_text("not an approved executable", encoding="utf-8")
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.shutil.which",
+        lambda _name: candidate.name if relative else str(candidate),
+    )
+    assert discover_ngspice_cli() != candidate
+    assert discover_ngspice_cli() != Path(candidate.name)
+
+
+@pytest.mark.parametrize("missing_config", [False, True])
+def test_runner_rejects_auto_discovered_executable_inside_model_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing_config: bool
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    candidate = project / "ngspice.exe"
+    candidate.write_text("not an approved executable", encoding="utf-8")
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: candidate
+    )
+    runner = NgspiceRunner(tmp_path / "missing" if missing_config else None, model_roots=(project,))
+    with pytest.raises(ValueError, match="untrusted project or model root"):
+        runner.resolve_cli()
+
+
+def test_owner_explicit_executable_remains_supported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    candidate = tmp_path / "ngspice.exe"
+    candidate.write_text("", encoding="utf-8")
+    assert NgspiceRunner(candidate, model_roots=(tmp_path,)).resolve_cli() == candidate
+
+
+def test_required_isolation_does_not_fall_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("Divider\nR1 out 0 1k\n.end\n", encoding="utf-8")
+    cli = tmp_path / "ngspice"
+    cli.touch()
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice._import_inspice_modules",
+        lambda: pytest.fail("Isolation must not use InSpice"),
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.subprocess.run",
+        lambda *a, **kw: pytest.fail("Isolation must not fall back"),
+    )
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    runner = NgspiceRunner(cli, isolation="linux-isolated")
+    with pytest.raises(RuntimeError, match="Linux isolation"):
+        runner.run_operating_point(netlist, tmp_path / "out", ["out"])
+
+
+def test_isolation_busy_refuses_without_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.utils import ngspice
+
+    deck = tmp_path / "deck.cir"
+    deck.write_text("Divider\nR1 out 0 1k\n.end\n")
+    monkeypatch.setattr(ngspice, "_import_inspice_modules", lambda: pytest.fail("Unsafe fallback"))
+    runner = NgspiceRunner(isolation="linux-isolated")
+    with ngspice._ISOLATED_RUN_LOCK, pytest.raises(RuntimeError, match="already running"):
+        runner.run_operating_point(deck, tmp_path / "output", ["out"])

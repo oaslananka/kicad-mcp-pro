@@ -66,6 +66,8 @@ class KiCadMCPConfig(BaseSettings):
     java_executable: str = Field(default="java")
     freerouting_timeout_sec: float = Field(default=900.0, gt=1.0, le=7200.0)
     ngspice_cli: Path | None = Field(default=None)
+    ngspice_model_roots: tuple[Path, ...] = Field(default=())
+    ngspice_isolation: Literal["trusted-local", "linux-isolated"] = Field(default="trusted-local")
     kicad_socket_path: str | Path | None = Field(default=None)
     kicad_token: str | None = Field(default=None)
     workspace_root: Path | None = Field(default=None)
@@ -372,6 +374,14 @@ class KiCadMCPConfig(BaseSettings):
             aliases = {"read-only": "readonly", "ro": "readonly", "mfg": "manufacturing"}
             return aliases.get(normalized, normalized)
         return value
+
+    @field_validator("ngspice_model_roots")
+    @classmethod
+    def _validate_ngspice_model_roots(cls, roots: tuple[Path, ...]) -> tuple[Path, ...]:
+        expanded = tuple(root.expanduser() for root in roots)
+        if any(not root.is_absolute() for root in expanded):
+            raise ValueError("ngspice model roots must be absolute owner-configured directories.")
+        return expanded
 
     @field_validator("kicad_cli")
     @classmethod

@@ -24,6 +24,7 @@ from ..models.simulation import (
 from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.ngspice import NgspiceRunner, SimulationResult, prepare_spice_netlist
+from ..utils.spice_inputs import read_bounded_spice_bytes
 from .export_support import _ensure_output_dir, _get_sch_file, _run_cli_variants
 from .metadata import headless_compatible
 from .progress import _report_progress
@@ -58,7 +59,7 @@ def _read_directives() -> list[str]:
     if not path.exists():
         return []
     valid: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_bounded_spice_bytes(path).decode("utf-8-sig").splitlines():
         line = line.strip()
         if not line:
             continue
@@ -129,7 +130,12 @@ def _resolve_netlist_path(raw_path: str) -> Path:
 
 def _runner() -> NgspiceRunner:
     cfg = get_config()
-    return NgspiceRunner(cfg.ngspice_cli, cfg.cli_timeout)
+    return NgspiceRunner(
+        cfg.ngspice_cli,
+        cfg.cli_timeout,
+        model_roots=(cfg.project_root, *cfg.ngspice_model_roots),
+        isolation=cfg.ngspice_isolation,
+    )
 
 
 def _format_result_header(title: str, result: SimulationResult) -> list[str]:
@@ -140,6 +146,7 @@ def _format_result_header(title: str, result: SimulationResult) -> list[str]:
         lines.append(f"- Data: {result.data_path}")
     if result.raw_path is not None:
         lines.append(f"- Raw: {result.raw_path}")
+    lines.extend(f"- {note}" for note in result.notes)
     return lines
 
 
@@ -180,7 +187,13 @@ def _format_series_result(title: str, result: SimulationResult) -> str:
 
 def _prepare_run_netlist(netlist_path: str) -> Path:
     base = _resolve_netlist_path(netlist_path)
-    return prepare_spice_netlist(base, _simulation_output_dir(), _read_directives())
+    return prepare_spice_netlist(
+        base,
+        _simulation_output_dir(),
+        _read_directives(),
+        reference_base=base.resolve().parent if netlist_path else get_config().project_root,
+        directive_base=get_config().project_root,
+    )
 
 
 def _interpolate_zero_crossing(x1: float, x2: float, y1: float, y2: float) -> float:

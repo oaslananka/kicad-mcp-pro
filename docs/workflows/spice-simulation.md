@@ -29,6 +29,27 @@ When nothing resolves, the tool raises an actionable error telling you to instal
 KiCad/ngspice or set `KICAD_MCP_NGSPICE_CLI`. See
 [troubleshooting](../troubleshooting.md) if discovery misses your install.
 
+### Model files
+
+Literal `.include` / `.inc` references and `.lib "file" section` references
+are resolved relative to their source deck (or the referring model file).
+For a schematic exported automatically and for persisted MCP simulation
+directives, the project directory is the base.
+The runner captures supported references before choosing a backend, with
+limits of 64 input files, 8 MiB of input data, and eight levels of nesting.
+Model files must be inside the project or an explicitly approved model root.
+For owner-reviewed libraries outside the project, configure
+`KICAD_MCP_NGSPICE_MODEL_ROOTS` in the **server process environment** as a
+JSON list of absolute directory paths, for example
+`["/opt/approved-spice-models"]`. Do not grant broad filesystem roots.
+Project .env files cannot extend this configuration.
+
+This supports a bounded subset of model reference syntax, not every SPICE
+dialect. Unsupported reference forms, missing models, cycles and active
+control sections are rejected. Only run trusted/reviewed netlists and
+models: the snapshot and subprocess timeout are **not an operating-system
+sandbox** and do not constrain every simulator file-access mechanism.
+
 ## 1. Build a simulatable schematic
 
 Author the source and passives with `sch_build_circuit()` in one pass. The KiCad
@@ -124,6 +145,29 @@ unity-gain crossover, `sim_check_stability()` reports the crossover frequency,
 the loop phase there, and an estimated phase margin.
 
 ## Safety boundaries
+
+Owner configuration `KICAD_MCP_NGSPICE_ISOLATION=linux-isolated` requires Linux,
+a native ELF ngspice executable, and executable system bubblewrap, prlimit and
+timeout. It bypasses optional InSpice and refuses unsupported or failed isolation;
+it never falls back to ordinary execution. It mounts captured inputs read-only,
+allows only three report files and a 64 MiB temporary filesystem to be written
+in addition to minimal device access, removes network access and inherited
+environment, and sets per-process CPU (up to 10 s), virtual memory (512 MiB),
+file (16 MiB), descriptor (64) and wall-time (up to 10 s plus termination grace)
+limits. One isolated solver runs at a time in this server process. The default
+`trusted-local` retains existing local-engine behavior and is not isolated.
+These are bounded execution controls, not an aggregate process-tree quota,
+cancellation guarantee, general untrusted-code sandbox or manufacturing proof.
+Windows/macOS do not support this isolation mode. Use only approved engines and
+models; do not execute untrusted decks.
+
+- Automatic ngspice discovery rejects working-directory executables and
+  the runner rejects automatically discovered executables inside project or
+  approved model roots. For an intentional custom installation, the owner
+  can configure `KICAD_MCP_NGSPICE_CLI` outside project-controlled settings.
+  The CLI runs in its private report directory with stdin closed. These
+  protections are not executable authenticity checks or an OS sandbox;
+  do not execute untrusted SPICE decks or models.
 
 - Treat simulation results as evidence for review, not as fabrication or
   release sign-off; ERC/DRC and the manufacturing gates still decide release.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -254,3 +255,104 @@ async def test_simulation_tools_can_export_active_schematic(
     assert "Operating point analysis" in text
     assert exported
     assert exported[0].name == "exported_netlist.cir"
+
+
+@pytest.mark.anyio
+async def test_operating_point_refuses_previous_run_data(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.tools import simulation
+
+    netlist = sample_project / "fixture.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    cli = sample_project.parent / "ngspice"
+    cli.write_text("", encoding="utf-8")
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    prior = simulation._simulation_output_dir() / "operating_point.data"
+    prior.write_text("v(out)\n9.5\n", encoding="utf-8")
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="failed"),
+    )
+    result = await call_tool_text(
+        server, "sim_run_operating_point", {"netlist_path": "fixture.cir", "probe_nets": ["out"]}
+    )
+    assert "ngspice operating-point analysis failed" in result
+    assert "Scalars:" not in result
+    assert prior.read_text(encoding="utf-8") == "v(out)\n9.5\n"
+
+
+@pytest.mark.anyio
+async def test_simulation_rejects_active_included_model_before_backend(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = sample_project / "reference.inc"
+    model.write_text(".control\n.endc\n", encoding="utf-8")
+    net = sample_project / "custom.cir"
+    net.write_text('Divider\n.include "reference.inc"\n.end\n', encoding="utf-8")
+    before = net.read_bytes(), model.read_bytes()
+
+    def unexpected_backend() -> None:
+        raise AssertionError("backend discovery reached for rejected input")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", unexpected_backend)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
+    assert "Untrusted SPICE control statements" in result
+    after = net.read_bytes(), model.read_bytes()
+    assert after == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["deck", "directives"])
+async def test_simulation_rejects_oversized_preparation_input(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from kicad_mcp.utils import spice_inputs
+
+    monkeypatch.setattr(spice_inputs, "_MAX_BYTES", 128)
+    net = sample_project / "custom.cir"
+    net.write_text("Divider\n.end\n", encoding="utf-8")
+    if kind == "deck":
+        net.write_text("Divider\n*" + "x" * 128 + "\n.end\n", encoding="utf-8")
+    else:
+        (sample_project / ".kicad_mcp_spice_directives.cir").write_text(
+            "* " + "x" * 128, encoding="utf-8"
+        )
+
+    def unexpected_backend() -> None:
+        raise AssertionError("backend discovery reached for oversized input")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", unexpected_backend)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
+    assert "SPICE model byte limit exceeded" in result
+    assert not (sample_project / "output" / "simulation" / "simulation_input.cir").exists()
+
+
+@pytest.mark.anyio
+async def test_operating_point_refuses_auto_discovered_project_executable(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    netlist = sample_project / "fixture.cir"
+    netlist.write_text("* deck\n.end\n", encoding="utf-8")
+    cli = sample_project / "ngspice"
+    cli.write_text("untrusted executable fixture", encoding="utf-8")
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.subprocess.run",
+        lambda *args, **kwargs: pytest.fail("Project executable must not run"),
+    )
+    result = await call_tool_text(
+        server, "sim_run_operating_point", {"netlist_path": "fixture.cir", "probe_nets": ["out"]}
+    )
+    assert "untrusted project or model root" in result
+    assert "Scalars:" not in result
