@@ -33,7 +33,8 @@ KiCad/ngspice or set `KICAD_MCP_NGSPICE_CLI`. See
 
 Literal `.include` / `.inc` references and `.lib "file" section` references
 are resolved relative to their source deck (or the referring model file).
-For a schematic exported automatically, the project directory is the base.
+For a schematic exported automatically and for persisted MCP simulation
+directives, the project directory is the base.
 The runner captures supported references before choosing a backend, with
 limits of 64 input files, 8 MiB of input data, and eight levels of nesting.
 Model files must be inside the project or an explicitly approved model root.

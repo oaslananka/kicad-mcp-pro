@@ -304,3 +304,31 @@ async def test_simulation_rejects_active_included_model_before_backend(
     result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
     assert "Untrusted SPICE control statements" in result
     assert (net.read_bytes(), model.read_bytes()) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["deck", "directives"])
+async def test_simulation_rejects_oversized_preparation_input(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from kicad_mcp.utils import spice_inputs
+
+    monkeypatch.setattr(spice_inputs, "_MAX_BYTES", 128)
+    net = sample_project / "custom.cir"
+    net.write_text("Divider\n.end\n", encoding="utf-8")
+    if kind == "deck":
+        net.write_text("Divider\n*" + "x" * 128 + "\n.end\n", encoding="utf-8")
+    else:
+        (sample_project / ".kicad_mcp_spice_directives.cir").write_text(
+            "* " + "x" * 128, encoding="utf-8"
+        )
+
+    def unexpected_backend() -> None:
+        raise AssertionError("backend discovery reached for oversized input")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", unexpected_backend)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
+    assert "SPICE model byte limit exceeded" in result
+    assert not (sample_project / "output" / "simulation" / "simulation_input.cir").exists()

@@ -86,3 +86,14 @@ def test_snapshot_root_contract(tmp_path: Path) -> None:
 def test_snapshot_rejects_unrepresentable_staged_path(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="Unsupported SPICE model path"):
         rewrite_model_references(".include file.inc", tmp_path, lambda path: tmp_path / "$file.inc")
+
+
+def test_prepared_text_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from kicad_mcp.utils.ngspice import prepare_spice_netlist
+
+    source = tmp_path / "deck.cir"
+    source.write_text("Divider\n.end\n")
+    monkeypatch.setattr(spice_inputs, "_MAX_BYTES", 64)
+    with pytest.raises(ValueError, match="SPICE model byte limit exceeded"):
+        prepare_spice_netlist(source, tmp_path / "out", [".param resistance=2k"])
+    assert not (tmp_path / "out" / "simulation_input.cir").exists()

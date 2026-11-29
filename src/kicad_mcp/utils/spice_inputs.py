@@ -59,6 +59,23 @@ def rewrite_model_references(
     )
 
 
+def read_bounded_spice_bytes(path: Path, *, consumed: int = 0) -> bytes:
+    """Read at most the remaining input budget plus one byte for rejection."""
+    if not path.is_file():
+        raise ValueError("SPICE input must be a regular file.")
+    with path.open("rb") as handle:
+        data = handle.read(max(0, _MAX_BYTES - consumed) + 1)
+    if consumed + len(data) > _MAX_BYTES:
+        raise ValueError("SPICE model byte limit exceeded.")
+    return data
+
+
+def check_spice_text_budget(content: str) -> None:
+    """Do not publish a prepared deck beyond the input budget."""
+    if len(content.encode("utf-8")) > _MAX_BYTES:
+        raise ValueError("SPICE model byte limit exceeded.")
+
+
 class SpiceInputSnapshot:
     """Capture a bounded supported model graph into one private run directory."""
 
@@ -77,13 +94,8 @@ class SpiceInputSnapshot:
         return self._visit(source, 0)
 
     def _read(self, path: Path) -> str:
-        if not path.is_file():
-            raise ValueError("SPICE input must be a regular file.")
-        with path.open("rb") as handle:
-            data = handle.read(_MAX_BYTES - self._bytes + 1)
+        data = read_bounded_spice_bytes(path, consumed=self._bytes)
         self._bytes += len(data)
-        if self._bytes > _MAX_BYTES:
-            raise ValueError("SPICE model byte limit exceeded.")
         return data.decode("utf-8-sig")
 
     def _visit(self, source: Path, depth: int) -> Path:

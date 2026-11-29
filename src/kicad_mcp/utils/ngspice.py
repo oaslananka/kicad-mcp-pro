@@ -15,7 +15,13 @@ from typing import Any, Literal, Protocol, cast
 
 import structlog
 
-from .spice_inputs import SpiceInputSnapshot, rewrite_model_references, validate_spice_netlist
+from .spice_inputs import (
+    SpiceInputSnapshot,
+    check_spice_text_budget,
+    read_bounded_spice_bytes,
+    rewrite_model_references,
+    validate_spice_netlist,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -98,26 +104,26 @@ def prepare_spice_netlist(
     directives: list[str] | tuple[str, ...] | None = None,
     *,
     reference_base: Path | None = None,
+    directive_base: Path | None = None,
 ) -> Path:
     """Create a simulation-ready copy of a SPICE deck with optional MCP directives."""
     directives = [directive.strip() for directive in directives or () if directive.strip()]
     output_dir.mkdir(parents=True, exist_ok=True)
     base = reference_base or netlist_path.resolve().parent
     content = rewrite_model_references(
-        netlist_path.read_text(encoding="utf-8-sig"), base, lambda path: path.absolute()
+        read_bounded_spice_bytes(netlist_path).decode("utf-8-sig"),
+        base,
+        lambda path: path.absolute(),
     )
-    if not directives:
-        prepared = output_dir / "simulation_input.cir"
-        prepared.write_text(content, encoding="utf-8")
-        return prepared
-
-    trimmed = _strip_spice_end(content)
-    directive_block = rewrite_model_references(
-        "\n".join(directives), base, lambda path: path.absolute()
-    )
-    merged = f"{trimmed}\n* Added by KiCad MCP Pro simulation tools\n{directive_block}\n.end\n"
+    if directives:
+        trimmed = _strip_spice_end(content)
+        directive_block = rewrite_model_references(
+            "\n".join(directives), directive_base or base, lambda path: path.absolute()
+        )
+        content = f"{trimmed}\n* Added by KiCad MCP Pro simulation tools\n{directive_block}\n.end\n"
+    check_spice_text_budget(content)
     prepared = output_dir / "simulation_input.cir"
-    prepared.write_text(merged, encoding="utf-8")
+    prepared.write_text(content, encoding="utf-8")
     return prepared
 
 

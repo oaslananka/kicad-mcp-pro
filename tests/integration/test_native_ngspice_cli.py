@@ -181,3 +181,32 @@ async def test_native_mcp_resolves_models_relative_to_original_deck(
     assert "Operating point analysis (ngspice-cli)" in result
     assert "out: 6.66667" in result
     assert {p: p.read_bytes() for p in [inner, outer, net]} == before
+
+
+@pytest.mark.anyio
+async def test_native_mcp_resolves_persisted_directive_from_project_root(
+    native_runner: NgspiceRunner, sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = native_runner.resolve_cli()
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    source = sample_project / "circuits"
+    source.mkdir()
+    model = sample_project / "resistor.inc"
+    model.write_text(".param resistance=2k\n")
+    net = source / "divider.cir"
+    net.write_text("Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 {resistance}\n.end\n")
+    before = {p: p.read_bytes() for p in [model, net]}
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    directive = await call_tool_text(
+        server, "sim_add_spice_directive", {"directive": '.include "resistor.inc"'}
+    )
+    assert "Stored simulation directive" in directive
+    result = await call_tool_text(
+        server,
+        "sim_run_operating_point",
+        {"netlist_path": "circuits/divider.cir", "probe_nets": ["out"]},
+    )
+    assert "Operating point analysis (ngspice-cli)" in result
+    assert "out: 6.66667" in result
+    assert {p: p.read_bytes() for p in [model, net]} == before

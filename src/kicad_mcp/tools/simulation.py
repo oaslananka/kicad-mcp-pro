@@ -24,6 +24,7 @@ from ..models.simulation import (
 from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.ngspice import NgspiceRunner, SimulationResult, prepare_spice_netlist
+from ..utils.spice_inputs import read_bounded_spice_bytes
 from .export_support import _ensure_output_dir, _get_sch_file, _run_cli_variants
 from .metadata import headless_compatible
 from .progress import _report_progress
@@ -58,7 +59,7 @@ def _read_directives() -> list[str]:
     if not path.exists():
         return []
     valid: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in read_bounded_spice_bytes(path).decode("utf-8-sig").splitlines():
         line = line.strip()
         if not line:
             continue
@@ -189,6 +190,7 @@ def _prepare_run_netlist(netlist_path: str) -> Path:
         _simulation_output_dir(),
         _read_directives(),
         reference_base=base.resolve().parent if netlist_path else get_config().project_root,
+        directive_base=get_config().project_root,
     )
 
 
