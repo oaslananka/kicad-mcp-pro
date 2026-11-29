@@ -29,6 +29,26 @@ When nothing resolves, the tool raises an actionable error telling you to instal
 KiCad/ngspice or set `KICAD_MCP_NGSPICE_CLI`. See
 [troubleshooting](../troubleshooting.md) if discovery misses your install.
 
+### Model files
+
+Literal `.include` / `.inc` references and `.lib "file" section` references
+are resolved relative to their source deck (or the referring model file).
+For a schematic exported automatically, the project directory is the base.
+The runner captures supported references before choosing a backend, with
+limits of 64 input files, 8 MiB of input data, and eight levels of nesting.
+Model files must be inside the project or an explicitly approved model root.
+For owner-reviewed libraries outside the project, configure
+`KICAD_MCP_NGSPICE_MODEL_ROOTS` in the **server process environment** as a
+JSON list of absolute directory paths, for example
+`["/opt/approved-spice-models"]`. Do not grant broad filesystem roots.
+Project .env files cannot extend this configuration.
+
+This supports a bounded subset of model reference syntax, not every SPICE
+dialect. Unsupported reference forms, missing models, cycles and active
+control sections are rejected. Only run trusted/reviewed netlists and
+models: the snapshot and subprocess timeout are **not an operating-system
+sandbox** and do not constrain every simulator file-access mechanism.
+
 ## 1. Build a simulatable schematic
 
 Author the source and passives with `sch_build_circuit()` in one pass. The KiCad

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
 import shlex
 import sys
@@ -45,6 +46,7 @@ def _inspect_cloned_project(
             "mode": cfg.operating_mode,
             "experimental": cfg.enable_experimental_tools,
             "auth": cfg.auth_token,
+            "spice_model_roots": [str(root) for root in cfg.ngspice_model_roots],
         }
         if probe_version:
             from kicad_mcp.discovery import find_kicad_version
@@ -200,3 +202,21 @@ def test_relative_explicit_cli_constructor_rejected_before_file_discovery(
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="absolute executable path"):
         KiCadMCPConfig(kicad_cli=Path("bin/kicad-cli"))
+
+
+def test_cloned_project_cannot_extend_spice_model_roots(tmp_path: Path) -> None:
+    project = tmp_path / "cloned"
+    project.mkdir()
+    owner_models = tmp_path / "approved"
+    owner_models.mkdir()
+    (project / ".env").write_text(
+        "KICAD_MCP_NGSPICE_MODEL_ROOTS=" + json.dumps([str(tmp_path)]), encoding="utf-8"
+    )
+    result = _child_snapshot(
+        project, overrides={"KICAD_MCP_NGSPICE_MODEL_ROOTS": json.dumps([str(owner_models)])}
+    )
+    assert "error" not in result
+    assert result["result"]["spice_model_roots"] == [str(owner_models)]
+    assert _child_snapshot(project)["result"]["spice_model_roots"] == []
+    invalid = _child_snapshot(project, overrides={"KICAD_MCP_NGSPICE_MODEL_ROOTS": '["relative"]'})
+    assert "absolute" in str(invalid.get("error", ""))

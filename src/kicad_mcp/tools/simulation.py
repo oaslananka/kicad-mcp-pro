@@ -129,7 +129,11 @@ def _resolve_netlist_path(raw_path: str) -> Path:
 
 def _runner() -> NgspiceRunner:
     cfg = get_config()
-    return NgspiceRunner(cfg.ngspice_cli, cfg.cli_timeout)
+    return NgspiceRunner(
+        cfg.ngspice_cli,
+        cfg.cli_timeout,
+        model_roots=(cfg.project_root, *cfg.ngspice_model_roots),
+    )
 
 
 def _format_result_header(title: str, result: SimulationResult) -> list[str]:
@@ -180,7 +184,12 @@ def _format_series_result(title: str, result: SimulationResult) -> str:
 
 def _prepare_run_netlist(netlist_path: str) -> Path:
     base = _resolve_netlist_path(netlist_path)
-    return prepare_spice_netlist(base, _simulation_output_dir(), _read_directives())
+    return prepare_spice_netlist(
+        base,
+        _simulation_output_dir(),
+        _read_directives(),
+        reference_base=base.resolve().parent if netlist_path else get_config().project_root,
+    )
 
 
 def _interpolate_zero_crossing(x1: float, x2: float, y1: float, y2: float) -> float:

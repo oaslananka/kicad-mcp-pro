@@ -283,3 +283,24 @@ async def test_operating_point_refuses_previous_run_data(
     assert "ngspice operating-point analysis failed" in result
     assert "Scalars:" not in result
     assert prior.read_text(encoding="utf-8") == "v(out)\n9.5\n"
+
+
+@pytest.mark.anyio
+async def test_simulation_rejects_active_included_model_before_backend(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = sample_project / "reference.inc"
+    model.write_text(".control\n.endc\n", encoding="utf-8")
+    net = sample_project / "custom.cir"
+    net.write_text('Divider\n.include "reference.inc"\n.end\n', encoding="utf-8")
+    before = net.read_bytes(), model.read_bytes()
+
+    def unexpected_backend() -> None:
+        raise AssertionError("backend discovery reached for rejected input")
+
+    monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", unexpected_backend)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
+    assert "Untrusted SPICE control statements" in result
+    assert (net.read_bytes(), model.read_bytes()) == before

@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from kicad_mcp.server import build_server
 from kicad_mcp.utils.ngspice import NgspiceRunner
+from tests.conftest import call_tool_text
 
 
 @pytest.fixture
@@ -122,3 +124,60 @@ def test_native_cli_transient_has_no_scale_trace(
     assert [t.name for t in result.traces] == probes
     if probes:
         assert result.traces[0].values[-1] == pytest.approx(1 - math.exp(-5), abs=5e-5)
+
+
+@pytest.mark.parametrize("kind", ["include", "nested", "library"])
+def test_native_cli_relative_model_files(
+    native_runner: NgspiceRunner, tmp_path: Path, kind: str
+) -> None:
+    models = tmp_path / "model files"
+    models.mkdir()
+    (models / "resistor.inc").write_text(".param resistance=2k\n")
+    (models / "reference.inc").write_text('.include "resistor.inc"\n')
+    (models / "corners.lib").write_text(".lib nominal\n.param resistance=2k\n.endl nominal\n")
+    declarations = {
+        "include": '.include "model files/resistor.inc"',
+        "nested": '.include "model files/reference.inc"',
+        "library": '.lib "model files/corners.lib" nominal',
+    }
+    net = tmp_path / "divider.cir"
+    net.write_text(
+        f"Divider\n{declarations[kind]}\nV1 in 0 10\nR1 in out 1k\nR2 out 0 {{resistance}}\n.end\n"
+    )
+    sources = [net, *models.iterdir()]
+    before = {p: p.read_bytes() for p in sources}
+    result = native_runner.run_operating_point(net, tmp_path / "output", ["out"])
+    assert next(t for t in result.traces if t.name == "out").values == pytest.approx([20 / 3])
+    assert {p: p.read_bytes() for p in sources} == before
+
+
+@pytest.mark.anyio
+async def test_native_mcp_resolves_models_relative_to_original_deck(
+    native_runner: NgspiceRunner, sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = native_runner.resolve_cli()
+    monkeypatch.setattr("kicad_mcp.utils.ngspice.discover_ngspice_cli", lambda configured=None: cli)
+    source = sample_project / "circuits"
+    source.mkdir()
+    models = source / "models"
+    models.mkdir()
+    inner = models / "resistor.inc"
+    inner.write_text(".param resistance=2k\n")
+    outer = models / "reference.inc"
+    outer.write_text('.include "resistor.inc"\n')
+    net = source / "divider.cir"
+    net.write_text(
+        'Divider\n.include "models/reference.inc"\nV1 in 0 10\n'
+        "R1 in out 1k\nR2 out 0 {resistance}\n.end\n"
+    )
+    before = {p: p.read_bytes() for p in [inner, outer, net]}
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(
+        server,
+        "sim_run_operating_point",
+        {"netlist_path": "circuits/divider.cir", "probe_nets": ["out"]},
+    )
+    assert "Operating point analysis (ngspice-cli)" in result
+    assert "out: 6.66667" in result
+    assert {p: p.read_bytes() for p in [inner, outer, net]} == before

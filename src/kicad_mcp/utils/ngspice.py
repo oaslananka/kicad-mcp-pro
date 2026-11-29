@@ -15,6 +15,8 @@ from typing import Any, Literal, Protocol, cast
 
 import structlog
 
+from .spice_inputs import SpiceInputSnapshot, rewrite_model_references, validate_spice_netlist
+
 logger = structlog.get_logger(__name__)
 
 SimulationBackend = Literal["inspice", "ngspice-cli"]
@@ -94,18 +96,25 @@ def prepare_spice_netlist(
     netlist_path: Path,
     output_dir: Path,
     directives: list[str] | tuple[str, ...] | None = None,
+    *,
+    reference_base: Path | None = None,
 ) -> Path:
     """Create a simulation-ready copy of a SPICE deck with optional MCP directives."""
     directives = [directive.strip() for directive in directives or () if directive.strip()]
     output_dir.mkdir(parents=True, exist_ok=True)
-    content = netlist_path.read_text(encoding="utf-8", errors="ignore")
+    base = reference_base or netlist_path.resolve().parent
+    content = rewrite_model_references(
+        netlist_path.read_text(encoding="utf-8-sig"), base, lambda path: path.absolute()
+    )
     if not directives:
         prepared = output_dir / "simulation_input.cir"
         prepared.write_text(content, encoding="utf-8")
         return prepared
 
     trimmed = _strip_spice_end(content)
-    directive_block = "\n".join(directives)
+    directive_block = rewrite_model_references(
+        "\n".join(directives), base, lambda path: path.absolute()
+    )
     merged = f"{trimmed}\n* Added by KiCad MCP Pro simulation tools\n{directive_block}\n.end\n"
     prepared = output_dir / "simulation_input.cir"
     prepared.write_text(merged, encoding="utf-8")
@@ -120,13 +129,6 @@ def _validate_spice_names(probe_nets: list[str], source_ref: object | None = Non
     for name in names:
         if not re.fullmatch(r"[A-Za-z0-9_./#+-]+", name):
             raise ValueError("Invalid SPICE node or source name.")
-
-
-def _validate_spice_netlist(content: str) -> None:
-    """Do not accept executable control sections from a supplied deck."""
-    for line in content.splitlines():
-        if re.match(r"\s*(?:\.control\b|\.endc\b|!)", line, re.IGNORECASE):
-            raise ValueError("Untrusted SPICE control statements are not supported.")
 
 
 def _spice_control_path(path: PurePath) -> str:
@@ -266,12 +268,42 @@ def _publish_cli_artifact(staged: Path, output_dir: Path) -> Path | None:
     return staged.replace(output_dir / staged.name)
 
 
+def _ac_wrdata_traces(header: list[str], rows: list[list[float]]) -> list[SimulationTrace]:
+    ac_traces: list[SimulationTrace] = []
+    index = 1
+    while index + 1 < len(header):
+        magnitude_name = header[index]
+        phase_name = header[index + 1]
+        if magnitude_name.lower() == phase_name.lower() == "frequency":
+            # No requested probes: retain the scale, not a pseudo-waveform.
+            index += 2
+            continue
+        magnitude_values = [row[index] for row in rows if len(row) > index]
+        phase_values = [row[index + 1] for row in rows if len(row) > index + 1]
+        ac_traces.append(
+            SimulationTrace(
+                name=_waveform_name(magnitude_name),
+                values=magnitude_values,
+                phase_values=phase_values if phase_name.lower().startswith("vp(") else None,
+            )
+        )
+        index += 2
+    return ac_traces
+
+
 class NgspiceRunner:
     """Run simulations through ngspice CLI, using InSpice only when available."""
 
-    def __init__(self, ngspice_cli: Path | None = None, cli_timeout: float = 120.0) -> None:
+    def __init__(
+        self,
+        ngspice_cli: Path | None = None,
+        cli_timeout: float = 120.0,
+        *,
+        model_roots: tuple[Path, ...] | None = None,
+    ) -> None:
         self._configured_cli = ngspice_cli
         self._cli_timeout = cli_timeout
+        self._model_roots = model_roots
 
     def resolve_cli(self) -> Path:
         """Return the resolved ngspice CLI path or raise an actionable error."""
@@ -368,24 +400,32 @@ class NgspiceRunner:
         **kwargs: float | int | str,
     ) -> SimulationResult:
         _validate_spice_names(probe_nets, kwargs.get("source_ref"))
-        _validate_spice_netlist(netlist_path.read_text(encoding="utf-8", errors="ignore"))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        roots = self._model_roots
+        if roots is None:
+            roots = (netlist_path.resolve().parent,)
+        with tempfile.TemporaryDirectory(prefix="spice-input-", dir=output_dir) as staging:
+            snapshot = SpiceInputSnapshot(Path(staging), roots).capture(netlist_path)
+            result = self._run_snapshot(analysis, snapshot, output_dir, probe_nets, **kwargs)
+            result.netlist_path = netlist_path
+            return result
+
+    def _run_snapshot(
+        self,
+        analysis: SimulationKind,
+        netlist_path: Path,
+        output_dir: Path,
+        probe_nets: list[str],
+        **kwargs: float | int | str,
+    ) -> SimulationResult:
         modules = _import_inspice_modules()
         if modules is not None:
             try:
-                return self._run_inspice(
-                    modules,
-                    analysis,
-                    netlist_path,
-                    probe_nets,
-                    **kwargs,
-                )
+                return self._run_inspice(modules, analysis, netlist_path, probe_nets, **kwargs)
             except Exception as exc:
                 logger.warning(
-                    "simulation_inspice_fallback_to_cli",
-                    analysis=analysis,
-                    error=str(exc),
+                    "simulation_inspice_fallback_to_cli", analysis=analysis, error=str(exc)
                 )
-
         return self._run_cli(analysis, netlist_path, output_dir, probe_nets, **kwargs)
 
     def _run_inspice(
@@ -580,7 +620,7 @@ class NgspiceRunner:
         **kwargs: float | int | str,
     ) -> str:
         _validate_spice_names(probe_nets, kwargs.get("source_ref"))
-        _validate_spice_netlist(base_netlist)
+        validate_spice_netlist(base_netlist)
         probe_nets = [probe for probe in probe_nets if probe.strip()]
         header_exprs: list[str]
         if analysis == "operating-point":
@@ -660,25 +700,7 @@ class NgspiceRunner:
 
         if analysis == "ac":
             x_values = [row[0] for row in rows]
-            ac_traces: list[SimulationTrace] = []
-            index = 1
-            while index + 1 < len(header):
-                magnitude_name = header[index]
-                phase_name = header[index + 1]
-                if magnitude_name.lower() == phase_name.lower() == "frequency":
-                    # No requested probes: retain the scale, not a pseudo-waveform.
-                    index += 2
-                    continue
-                magnitude_values = [row[index] for row in rows if len(row) > index]
-                phase_values = [row[index + 1] for row in rows if len(row) > index + 1]
-                ac_traces.append(
-                    SimulationTrace(
-                        name=_waveform_name(magnitude_name),
-                        values=magnitude_values,
-                        phase_values=phase_values if phase_name.lower().startswith("vp(") else None,
-                    )
-                )
-                index += 2
+            ac_traces = _ac_wrdata_traces(header, rows)
             return SimulationResult(
                 backend="ngspice-cli",
                 analysis=analysis,
