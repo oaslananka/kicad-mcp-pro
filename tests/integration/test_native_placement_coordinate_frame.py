@@ -128,3 +128,64 @@ def test_native_translated_board_placement_preserves_drc(
             reset_live_edit_service()
     assert FIXTURE.read_bytes() == source_bytes
     assert stock.read_bytes() == stock_bytes
+
+
+def test_native_dense_placement_rejects_new_silkscreen_edge_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bin_dir = _installed_bin_dir(os.environ[OPT_IN])
+    root = bin_dir.parent / "share/kicad/footprints"
+    stock = root / "Resistor_SMD.pretty/R_0603_1608Metric.kicad_mod"
+    source_bytes = FIXTURE.read_bytes()
+    stock_bytes = stock.read_bytes()
+    with (
+        TemporaryDirectory(prefix="kicad-placement-dense-") as scratch,
+        monkeypatch.context() as mp,
+    ):
+        board, env, _ = _configure_private_project(Path(scratch), bin_dir, mp)
+        try:
+            for key in ("KICAD10_TEMPLATE_DIR", "KICAD10_SYMBOL_DIR", "KICAD10_FOOTPRINT_DIR"):
+                mp.setenv(key, env[key])
+            get_config().footprint_library_dir = root
+            get_config().pcb_file = board
+            baseline = (
+                board.read_text(encoding="utf-8")
+                .replace("(version 20240101)", "(version 20250316)")
+                .replace("(start 0 0) (end 100 60)", "(start 60 40) (end 92 100)")
+            )
+            blocks = [
+                pcb._render_board_footprint_block(
+                    "Resistor_SMD:R_0603_1608Metric",
+                    reference=f"R{index + 1}",
+                    value="10k",
+                    x_mm=63 + (index % 6) * 5,
+                    y_mm=45 + (index // 6) * 10,
+                    rotation=0,
+                    pad_nets={"1": f"ROW{index // 6 + 1}"},
+                )
+                for index in range(36)
+            ]
+            _append_objects(board, baseline, *blocks)
+            _run_native_python(
+                bin_dir / "python.exe", _NATIVE_PREPARE, board, Path("locked"), env=env
+            )
+            before = board.read_bytes()
+            report = board.with_name("before.json")
+            assert _drc_types(board, report) == []
+            assert len(json.loads(report.read_text(encoding="utf-8"))["unconnected_items"]) == 30
+            initial = validation._placement_analysis_from_content(before.decode("utf-8"))
+            assert initial is not None
+            assert initial.score == 95
+            assert not initial.hard_failures
+
+            message = pcb._auto_place_force_directed_board_file()
+
+            assert "rejected" in message, message
+            assert "silk_edge_clearance" in message
+            assert board.read_bytes() == before
+        finally:
+            reset_config()
+            reset_connection()
+            reset_live_edit_service()
+    assert FIXTURE.read_bytes() == source_bytes
+    assert stock.read_bytes() == stock_bytes

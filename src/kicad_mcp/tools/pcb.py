@@ -98,6 +98,7 @@ from ..pcb.live_edit_runtime import (
     get_live_edit_service,
 )
 from ..pcb.origin_management import PcbOriginService
+from ..pcb.placement_drc_preflight import PlacementDrcError, run_placement_drc_preflight
 from ..pcb.rule_layer_intent import (
     COPPER_LAYERS,
     mark_library_keepout_intent,
@@ -2575,13 +2576,30 @@ def _auto_place_force_directed_board_file(
     if candidate_content == board_content:
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
+    try:
+        config = get_config()
+        evidence = run_placement_drc_preflight(
+            board_content,
+            candidate_content,
+            project_file=board_file.with_suffix(".kicad_pro"),
+            project_root=config.project_root,
+            workspace_root=config.workspace,
+            run_cli=_run_cli,
+        )
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved."
+
     def commit_if_unchanged(current: str) -> str:
         if current != board_content:
             raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
+        evidence.verify_sources()
         return candidate_content
 
     # The normal transaction validates the proposed PCB before atomic replacement.
-    _transactional_board_write(commit_if_unchanged)
+    try:
+        _transactional_board_write(commit_if_unchanged)
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved."
     convergence = (
         f"converged after {stats.get('iterations_run')} iterations"
         if stats.get("converged")
@@ -2591,6 +2609,8 @@ def _auto_place_force_directed_board_file(
     return (
         "Force-directed auto-placement completed after PCB sync: "
         f"{len(replacements)} footprint(s), {len(nets)} weighted net(s); {convergence}.\n\n"
+        + "Native DRC preflight: no new reported findings or additional unconnected items per net. "
+        "Existing findings and disabled checks remain possible.\n\n"
         + _format_placement_score(candidate_analysis)
     )
 
