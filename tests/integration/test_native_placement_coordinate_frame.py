@@ -226,3 +226,189 @@ def test_native_dense_placement_rejects_new_silkscreen_edge_findings(
             reset_live_edit_service()
     assert FIXTURE.read_bytes() == source_bytes
     assert stock.read_bytes() == stock_bytes
+
+
+def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str, str]]]:
+    # Synthetic partial nets: this is a physical search fixture, not a circuit design.
+    specs = [
+        (
+            "U1",
+            "RF_Module:ESP32-WROOM-32E",
+            "ESP32-WROOM-32E",
+            76,
+            55,
+            {"1": "GND", "2": "3V3", "34": "UART_RX", "35": "UART_TX", "39": "GND"},
+        ),
+        (
+            "J1",
+            "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal",
+            "USB-C",
+            76,
+            95,
+            {
+                "A1": "GND",
+                "B1": "GND",
+                "A12": "GND",
+                "B12": "GND",
+                "A4": "VBUS",
+                "B4": "VBUS",
+                "A9": "VBUS",
+                "B9": "VBUS",
+                "A6": "USB_D_P",
+                "B6": "USB_D_P",
+                "A7": "USB_D_N",
+                "B7": "USB_D_N",
+                "A5": "CC1",
+                "B5": "CC2",
+                "SH": "GND",
+            },
+        ),
+        (
+            "U2",
+            "Package_DFN_QFN:QFN-28-1EP_5x5mm_P0.5mm_EP3.35x3.35mm",
+            "CP2102N-like",
+            76,
+            83,
+            {
+                "1": "GND",
+                "2": "USB_D_P",
+                "3": "USB_D_N",
+                "4": "3V3",
+                "5": "UART_RX",
+                "6": "UART_TX",
+                "29": "GND",
+            },
+        ),
+        (
+            "U3",
+            "Package_TO_SOT_SMD:SOT-23-5",
+            "LDO-like",
+            85,
+            75,
+            {"1": "VBUS", "2": "GND", "5": "3V3"},
+        ),
+    ]
+    positions = [(x, y) for y in (51, 54, 57, 60, 63, 66, 69) for x in (63, 89)]
+    positions += [
+        (x, y)
+        for y in (72, 77, 82, 87, 92, 97)
+        for x in (63, 69, 75, 81, 89)
+        if not (70 <= x <= 82 and 79 <= y <= 87)
+        and not (81 <= x <= 89 and 72 <= y <= 77)
+        and not (69 <= x <= 81 and y >= 92)
+    ]
+    positions += [(66, 87), (86, 87)]
+    signals = ("UART_RX", "UART_TX", "USB_D_P", "USB_D_N", "CC1", "CC2")
+    for index, (x, y) in enumerate(positions):
+        if index < 12:
+            specs.append(
+                (
+                    f"C{index + 1}",
+                    "Capacitor_SMD:C_0603_1608Metric",
+                    "100n",
+                    x,
+                    y,
+                    {"1": "3V3" if index < 8 else "VBUS", "2": "GND"},
+                )
+            )
+        else:
+            specs.append(
+                (
+                    f"R{index - 11}",
+                    "Resistor_SMD:R_0603_1608Metric",
+                    "10k",
+                    x,
+                    y,
+                    {"1": signals[index % 6], "2": "GND"},
+                )
+            )
+    return specs
+
+
+def test_native_mixed_board_finds_nonregressing_local_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kicad_mcp.validation.drc_report import newly_reported_drc_violations
+
+    bin_dir = _installed_bin_dir(os.environ[OPT_IN])
+    lib = bin_dir.parent / "share/kicad/footprints"
+    specs = _mixed_footprint_specs()
+    sources = {FIXTURE}
+    for _, footprint, *_ in specs:
+        group, name = footprint.split(":")
+        sources.add(lib / f"{group}.pretty" / f"{name}.kicad_mod")
+    original_bytes = {source: source.read_bytes() for source in sources}
+    with (
+        TemporaryDirectory(prefix="kicad-placement-mixed-") as scratch,
+        monkeypatch.context() as mp,
+    ):
+        board, env, _ = _configure_private_project(Path(scratch), bin_dir, mp)
+        try:
+            for key in ("KICAD10_TEMPLATE_DIR", "KICAD10_SYMBOL_DIR", "KICAD10_FOOTPRINT_DIR"):
+                mp.setenv(key, env[key])
+            get_config().footprint_library_dir = lib
+            get_config().pcb_file = board
+            baseline = (
+                board.read_text(encoding="utf-8")
+                .replace("(version 20240101)", "(version 20250316)")
+                .replace("(start 0 0) (end 100 60)", "(start 60 40) (end 92 100)")
+            )
+            blocks = [
+                pcb._render_board_footprint_block(
+                    fp, reference=ref, value=value, x_mm=x, y_mm=y, rotation=0, pad_nets=nets
+                )
+                for ref, fp, value, x, y, nets in specs
+            ]
+            _append_objects(board, baseline, *blocks)
+            _run_native_python(
+                bin_dir / "python.exe",
+                """import pcbnew, sys
+board = pcbnew.LoadBoard(sys.argv[1])
+for footprint in board.GetFootprints():
+    if footprint.GetReference() in ("U1", "J1"):
+        footprint.SetLocked(True)
+assert pcbnew.SaveBoard(sys.argv[1], board)
+""",
+                board,
+                env=env,
+            )
+            before = board.read_text(encoding="utf-8")
+            original = pcb._parse_board_footprint_blocks(before)
+            assert len(original) == 36
+            initial = validation._placement_analysis_from_content(before)
+            assert initial is not None
+            assert initial.score == 95
+            assert not initial.hard_failures
+            before_report = board.with_name("before.json")
+            assert sorted(_drc_types(board, before_report)) == (
+                ["drill_out_of_range"] * 12 + ["hole_clearance"] * 4
+            )
+            message = pcb._auto_place_force_directed_board_file()
+            assert "completed" in message, message
+            assert "local" in message.lower(), message
+            after = board.read_text(encoding="utf-8")
+            actual = pcb._parse_board_footprint_blocks(after)
+            assert set(actual) == set(original)
+            assert {ref: e["pad_nets"] for ref, e in actual.items()} == {
+                ref: e["pad_nets"] for ref, e in original.items()
+            }
+            assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (88, 92)
+            assert [ref for ref in original if actual[ref]["block"] != original[ref]["block"]] == [
+                "R16"
+            ]
+            final = validation._placement_analysis_from_content(after)
+            assert final is not None
+            assert final.score >= initial.score
+            assert not final.hard_failures
+            after_report = board.with_name("after.json")
+            _drc_types(board, after_report)
+            previous = json.loads(before_report.read_text(encoding="utf-8"))
+            current = json.loads(after_report.read_text(encoding="utf-8"))
+            assert newly_reported_drc_violations(previous, current) == []
+            assert len(previous["unconnected_items"]) == len(current["unconnected_items"]) == 84
+            assert previous["ignored_checks"] == current["ignored_checks"]
+        finally:
+            reset_config()
+            reset_connection()
+            reset_live_edit_service()
+    assert all(source.read_bytes() == data for source, data in original_bytes.items())

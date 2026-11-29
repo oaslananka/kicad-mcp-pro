@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
 import structlog
 from kipy.board import Board
@@ -99,6 +99,7 @@ from ..pcb.live_edit_runtime import (
 )
 from ..pcb.origin_management import PcbOriginService
 from ..pcb.placement_drc_preflight import PlacementDrcError, run_placement_drc_preflight
+from ..pcb.placement_fallback import rank_local_moves
 from ..pcb.rule_layer_intent import (
     COPPER_LAYERS,
     mark_library_keepout_intent,
@@ -151,6 +152,9 @@ from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
 from .schematic import _iter_child_sheet_paths, _symbol_property_values, parse_schematic_file
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
+
+if TYPE_CHECKING:
+    from .validation import PlacementAnalysis
 
 logger = structlog.get_logger(__name__)
 _BOARD_FILE_WRITE_LOCK = threading.RLock()
@@ -2492,6 +2496,88 @@ def _placement_candidate_replacements(
     return replacements
 
 
+def _local_placement_candidate(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    origin: tuple[float, float],
+    grid_mm: float,
+    before_score: int,
+) -> tuple[str, PlacementAnalysis, dict[str, str], float] | None:
+    from .validation import _placement_analysis_from_content
+
+    for gain, move in rank_local_moves(components, nets, grid_mm):
+        move.x += origin[0]
+        move.y += origin[1]
+        replacements = _placement_candidate_replacements(footprints, [move])
+        candidate = _replace_board_blocks(board_content, replacements, [])
+        analysis = _placement_analysis_from_content(candidate)
+        if analysis is not None and analysis.score >= before_score and not analysis.hard_failures:
+            return candidate, analysis, replacements, gain
+    return None
+
+
+def _commit_placement_candidate(
+    board_file: Path, board_content: str, candidate_content: str
+) -> str | None:
+    """Apply only a candidate with verified native evidence and unchanged sources."""
+    try:
+        config = get_config()
+        evidence = run_placement_drc_preflight(
+            board_content,
+            candidate_content,
+            project_file=board_file.with_suffix(".kicad_pro"),
+            project_root=config.project_root,
+            workspace_root=config.workspace,
+            run_cli=_run_cli,
+        )
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved."
+
+    def commit_if_unchanged(current: str) -> str:
+        if current != board_content:
+            raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
+        evidence.verify_sources()
+        return candidate_content
+
+    # The normal transaction validates the proposed PCB before atomic replacement.
+    try:
+        _transactional_board_write(commit_if_unchanged)
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved."
+    return None
+
+
+def _placement_convergence(stats: dict[str, object], local_gain: float | None) -> str:
+    if local_gain is not None:
+        return (
+            "global candidate rejected; bounded local grid move accepted "
+            f"(weighted footprint-origin HPWL proxy improvement {local_gain:.4f})"
+        )
+    iterations = stats.get("iterations_run")
+    if stats.get("converged"):
+        return f"converged after {iterations} iterations"
+    return f"stopped after {iterations} iterations (iteration ceiling)"
+
+
+def _restore_placement_origin(
+    result: list[PlacementComponent],
+    footprints: dict[str, dict[str, Any]],
+    origin: tuple[float, float],
+) -> bool:
+    """Restore board coordinates and report whether positions are unchanged."""
+    for placed in result:
+        placed.x += origin[0]
+        placed.y += origin[1]
+    return all(
+        abs(placed.x - float(footprints[placed.ref]["x_mm"])) < 1e-6
+        and abs(placed.y - float(footprints[placed.ref]["y_mm"])) < 1e-6
+        for placed in result
+    )
+
+
 def _auto_place_force_directed_board_file(
     *,
     grid_mm: float = 1.0,
@@ -2549,15 +2635,7 @@ def _auto_place_force_directed_board_file(
         ),
         stats=stats,
     )
-    # The solver uses a zero-origin frame; restore board coordinates before comparison and write.
-    for placed in result:
-        placed.x += x_min
-        placed.y += y_min
-    if all(
-        abs(placed.x - float(footprints[placed.ref]["x_mm"])) < 1e-6
-        and abs(placed.y - float(footprints[placed.ref]["y_mm"])) < 1e-6
-        for placed in result
-    ):
+    if _restore_placement_origin(result, footprints, (x_min, y_min)):
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
     replacements = _placement_candidate_replacements(footprints, result)
@@ -2571,40 +2649,33 @@ def _auto_place_force_directed_board_file(
         candidate_analysis.score,
         candidate_analysis.hard_failures,
     )
+    local_gain = None
     if rejection is not None:
-        return rejection
+        # A bounded local search is only available for a geometrically valid
+        # baseline, without an explicit solver wall-clock budget.
+        fallback = (
+            _local_placement_candidate(
+                board_content,
+                footprints,
+                components,
+                nets,
+                origin=(x_min, y_min),
+                grid_mm=grid_mm,
+                before_score=before_analysis.score,
+            )
+            if not before_analysis.hard_failures and max_seconds == 0
+            else None
+        )
+        if fallback is None:
+            return rejection
+        candidate_content, candidate_analysis, replacements, local_gain = fallback
     if candidate_content == board_content:
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
-    try:
-        config = get_config()
-        evidence = run_placement_drc_preflight(
-            board_content,
-            candidate_content,
-            project_file=board_file.with_suffix(".kicad_pro"),
-            project_root=config.project_root,
-            workspace_root=config.workspace,
-            run_cli=_run_cli,
-        )
-    except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved."
-
-    def commit_if_unchanged(current: str) -> str:
-        if current != board_content:
-            raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
-        evidence.verify_sources()
-        return candidate_content
-
-    # The normal transaction validates the proposed PCB before atomic replacement.
-    try:
-        _transactional_board_write(commit_if_unchanged)
-    except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved."
-    convergence = (
-        f"converged after {stats.get('iterations_run')} iterations"
-        if stats.get("converged")
-        else f"stopped after {stats.get('iterations_run')} iterations (iteration ceiling)"
-    )
+    refusal = _commit_placement_candidate(board_file, board_content, candidate_content)
+    if refusal is not None:
+        return refusal
+    convergence = _placement_convergence(stats, local_gain)
     candidate_analysis.score_before = before_analysis.score
     return (
         "Force-directed auto-placement completed after PCB sync: "
