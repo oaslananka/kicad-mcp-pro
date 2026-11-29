@@ -693,7 +693,8 @@ def test_local_hpwl_gain_cannot_override_decoupling_intent(
         lambda: SimpleNamespace(resolved=intent),
     )
     initial = validation._placement_analysis_from_content(original)
-    assert initial is not None and not initial.hard_failures
+    assert initial is not None
+    assert not initial.hard_failures
     assert initial.decoupling_pad_distances[("U1", ("C1",), 3.0)] == pytest.approx(13.0)
     # Overlapping global target; the local HPWL optimum moves C1 toward R1,
     # away from its declared supply pad. Neither candidate should be saved.
