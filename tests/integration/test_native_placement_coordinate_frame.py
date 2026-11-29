@@ -325,8 +325,10 @@ def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str
     return specs
 
 
-def test_native_mixed_board_finds_nonregressing_local_move(
+@pytest.mark.parametrize("limit_batch", [False, True])
+def test_native_mixed_board_finds_nonregressing_local_batch(
     monkeypatch: pytest.MonkeyPatch,
+    limit_batch: bool,
 ) -> None:
     from kicad_mcp.validation.drc_report import newly_reported_drc_violations
 
@@ -379,6 +381,15 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             assert initial is not None
             assert initial.score == 95
             assert not initial.hard_failures
+            rules = board.with_suffix(".kicad_dru")
+            custom_rule = (
+                b'(version 1)\n(rule "R16 connector clearance" '
+                b"(condition \"(A.Reference == 'R16' && B.Reference == 'J1') || "
+                b"(A.Reference == 'J1' && B.Reference == 'R16')\") "
+                b"(constraint courtyard_clearance (min 4mm)) (severity error))\n"
+            )
+            if limit_batch:
+                rules.write_bytes(custom_rule)
             before_report = board.with_name("before.json")
             assert sorted(_drc_types(board, before_report)) == (
                 ["drill_out_of_range"] * 12 + ["hole_clearance"] * 4
@@ -392,7 +403,10 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             assert {ref: e["pad_nets"] for ref, e in actual.items()} == {
                 ref: e["pad_nets"] for ref, e in original.items()
             }
-            assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (88, 92)
+            assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (88 if limit_batch else 83, 92)
+            assert ("first move" in message) is limit_batch
+            if limit_batch:
+                assert rules.read_bytes() == custom_rule
             assert [ref for ref in original if actual[ref]["block"] != original[ref]["block"]] == [
                 "R16"
             ]

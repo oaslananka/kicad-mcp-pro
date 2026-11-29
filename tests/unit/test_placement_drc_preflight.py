@@ -355,3 +355,72 @@ def test_custom_rule_symlink_rejected(project: Path) -> None:
 def test_disabled_courtyard_check_cannot_prove_rule_loading(project: Path) -> None:
     with pytest.raises(PlacementDrcError, match="rule loading"):
         _run_custom(project, disabled=True)
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_names", "accept"),
+    [
+        ("finding", ["baseline", "candidate", "fallback"], True),
+        ("open", ["baseline", "candidate", "fallback"], True),
+        ("settings", ["baseline", "candidate"], False),
+        ("unknown", ["baseline", "candidate"], False),
+        ("timeout", ["baseline", "candidate"], False),
+        ("source", ["baseline", "candidate"], False),
+        ("both", ["baseline", "candidate", "fallback"], False),
+        ("clean", ["baseline", "candidate"], True),
+    ],
+)
+def test_batch_preflight_preserves_first_move_only_after_verified_regression(
+    project: Path, failure: str, expected_names: list[str], accept: bool
+) -> None:
+    first = "(kicad_pcb (generator first))"
+    calls: list[str] = []
+    original = project.read_bytes()
+
+    def cli(*args: str, timeout: float) -> tuple[int, str, str]:
+        board = Path(args[-1])
+        name = board.parent.name
+        calls.append(name)
+        assert board.with_suffix(".kicad_pro").read_bytes() == original
+        assert (
+            board.read_text(encoding="utf-8")
+            == {"baseline": BASELINE, "candidate": CANDIDATE, "fallback": first}[name]
+        )
+        report = _report(nets=("GND",))
+        if name == "candidate":
+            if failure in ("finding", "both", "source", "unknown"):
+                report["violations"] = [_finding("new")]
+            if failure == "open":
+                report = _report(nets=("GND", "GND"))
+            if failure == "unknown":
+                report["unconnected_items"] = [{"items": []}]
+            if failure == "settings":
+                report["ignored_checks"] = [{"key": "silk_edge_clearance"}]
+            if failure == "source":
+                project.write_text("{}", encoding="utf-8")
+            if failure == "timeout":
+                return 124, "", ""
+        if name == "fallback" and failure == "both":
+            report["violations"] = [_finding("another")]
+        Path(args[-2]).write_text(json.dumps(report), encoding="utf-8")
+        return 5, "", ""
+
+    def run() -> PlacementDrcEvidence:
+        return run_placement_drc_preflight(
+            BASELINE,
+            CANDIDATE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            run_cli=cli,
+            fallback_candidate=first,
+        )
+
+    if accept:
+        evidence = run()
+        assert evidence.used_fallback is (failure != "clean")
+        evidence.verify_sources()
+    else:
+        with pytest.raises(PlacementDrcError):
+            run()
+    assert calls == expected_names

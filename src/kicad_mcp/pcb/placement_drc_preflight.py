@@ -6,7 +6,7 @@ import json
 import secrets
 import stat
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -29,13 +29,18 @@ class PlacementDrcError(ValueError):
     """Native placement non-regression could not be established."""
 
 
+class _PlacementDrcRegressionError(PlacementDrcError):
+    """Complete evidence establishes a candidate regression."""
+
+
 @dataclass(frozen=True, slots=True)
 class PlacementDrcEvidence:
-    """Project settings captured for both disposable native DRC runs."""
+    """Project settings captured for the disposable native DRC runs."""
 
     project_file: Path
     project_bytes: bytes
     custom_rule_bytes: bytes | None = None
+    used_fallback: bool = False
 
     def verify_sources(self) -> None:
         try:
@@ -155,18 +160,59 @@ def _verify_rule_loading(run_cli: RunCli, probe: Path, report: Report) -> None:
 def _compare_reports(before: Report, after: Report) -> None:
     if before["ignored_checks"] != after["ignored_checks"]:
         raise PlacementDrcError("Native DRC check settings changed during auto-placement.")
-    introduced = newly_reported_drc_violations(before, after)
-    if introduced:
-        kinds = sorted({str(item["type"]) for item in introduced})
-        raise PlacementDrcError(
-            f"Native DRC introduced {len(introduced)} finding(s): " + ", ".join(kinds[:5])
-        )
     previous, unknown_before = unconnected_nets(report_entries(before, "unconnected_items"))
     current, unknown_after = unconnected_nets(report_entries(after, "unconnected_items"))
     if unknown_before or unknown_after:
         raise PlacementDrcError("Native DRC could not identify unconnected nets.")
+    introduced = newly_reported_drc_violations(before, after)
+    if introduced:
+        kinds = sorted({str(item["type"]) for item in introduced})
+        raise _PlacementDrcRegressionError(
+            f"Native DRC introduced {len(introduced)} finding(s): " + ", ".join(kinds[:5])
+        )
     if any(len(entries) > len(previous.get(net, [])) for net, entries in current.items()):
-        raise PlacementDrcError("Native DRC found additional unconnected items on a net.")
+        raise _PlacementDrcRegressionError(
+            "Native DRC found additional unconnected items on a net."
+        )
+
+
+def _report_for_content(
+    workspace: Path,
+    name: str,
+    content: str,
+    evidence: PlacementDrcEvidence,
+    run_cli: RunCli,
+) -> Report:
+    board = _prepare_board(workspace / name, content, evidence)
+    report = _run_report(run_cli, board)
+    if evidence.custom_rule_bytes is not None:
+        probe = _prepare_board(workspace / f"{name}-probe", content, evidence)
+        _verify_rule_loading(run_cli, probe, report)
+    return report
+
+
+def _compare_candidates(
+    workspace: Path,
+    baseline: str,
+    candidate: str,
+    fallback_candidate: str | None,
+    evidence: PlacementDrcEvidence,
+    run_cli: RunCli,
+) -> PlacementDrcEvidence:
+    before = _report_for_content(workspace, "baseline", baseline, evidence, run_cli)
+    after = _report_for_content(workspace, "candidate", candidate, evidence, run_cli)
+    try:
+        _compare_reports(before=before, after=after)
+    except _PlacementDrcRegressionError:
+        if fallback_candidate is None or fallback_candidate == candidate:
+            raise
+        # Only complete, comparable regression evidence permits one smaller
+        # candidate; never retry a missing report, unknown nets or changed rules.
+        evidence.verify_sources()
+        fallback = _report_for_content(workspace, "fallback", fallback_candidate, evidence, run_cli)
+        _compare_reports(before=before, after=fallback)
+        return replace(evidence, used_fallback=True)
+    return evidence
 
 
 def run_placement_drc_preflight(
@@ -177,11 +223,14 @@ def run_placement_drc_preflight(
     project_root: Path,
     workspace_root: Path,
     run_cli: RunCli,
+    fallback_candidate: str | None = None,
 ) -> PlacementDrcEvidence:
     """Compare native DRC findings before any candidate is written to the real board.
 
     Both runs use the same captured project settings and custom rule bytes.
     Custom rules additionally require a native courtyard witness on separate copies.
+    A distinct first-move fallback may be checked once against the same baseline
+    only after complete evidence establishes regression in the primary candidate.
     This is non-regression of reported checks, not a clean DRC or manufacturing claim.
     """
     try:
@@ -192,16 +241,9 @@ def run_placement_drc_preflight(
         assert_within(workspace_root, rules_file)
         evidence = _capture_project(project_file)
         with TemporaryDirectory(prefix="kicad-placement-drc-") as workspace:
-            reports = []
-            for name, content in (("baseline", baseline), ("candidate", candidate)):
-                board = _prepare_board(Path(workspace) / name, content, evidence)
-                report = _run_report(run_cli, board)
-                if evidence.custom_rule_bytes is not None:
-                    probe = _prepare_board(Path(workspace) / f"{name}-probe", content, evidence)
-                    _verify_rule_loading(run_cli, probe, report)
-                reports.append(report)
-            before, after = reports
-            _compare_reports(before=before, after=after)
+            evidence = _compare_candidates(
+                Path(workspace), baseline, candidate, fallback_candidate, evidence, run_cli
+            )
         evidence.verify_sources()
         return evidence
     except PlacementDrcError:

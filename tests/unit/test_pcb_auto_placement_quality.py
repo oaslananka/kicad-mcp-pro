@@ -19,7 +19,7 @@ def _native_drc_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         pcb,
         "run_placement_drc_preflight",
-        lambda *args, **kwargs: SimpleNamespace(verify_sources=lambda: None),
+        lambda *args, **kwargs: SimpleNamespace(used_fallback=False, verify_sources=lambda: None),
     )
 
 
@@ -387,8 +387,10 @@ def test_rejected_candidate_reports_actionable_hard_failure_details() -> None:
     assert "not proof" in message
 
 
-@pytest.mark.parametrize("mode", ["accept", "native_refusal", "late_refusal", "budget"])
-def test_rf_keepout_rejection_uses_safe_local_move(
+@pytest.mark.parametrize(
+    "mode", ["accept", "verified_regression", "native_refusal", "late_refusal", "budget"]
+)
+def test_rf_keepout_rejection_uses_safe_local_batch(
     monkeypatch: pytest.MonkeyPatch, sample_project: Path, mode: str
 ) -> None:
     from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
@@ -427,15 +429,24 @@ def test_rf_keepout_rejection_uses_safe_local_move(
 
     def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
         calls.append(True)
+        assert board.read_bytes() == before
+        assert args[0] == pcb._normalize_board_content(original)
+        final = pcb._parse_board_footprint_blocks(str(args[1]))
+        first = pcb._parse_board_footprint_blocks(str(kwargs["fallback_candidate"]))
+        assert final["R1"]["y_mm"] == 56
+        assert first["R1"]["y_mm"] == 51
         if mode == "native_refusal":
             refuse()
-        return SimpleNamespace(verify_sources=refuse if mode == "late_refusal" else lambda: None)
+        return SimpleNamespace(
+            used_fallback=mode == "verified_regression",
+            verify_sources=refuse if mode == "late_refusal" else lambda: None,
+        )
 
     monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
     message = pcb._auto_place_force_directed_board_file(
         max_seconds=1.0 if mode == "budget" else 0.0
     )
-    if mode != "accept":
+    if mode not in ("accept", "verified_regression"):
         assert "rejected" in message
         assert board.read_bytes() == before
         assert len(calls) == (0 if mode == "budget" else 1)
@@ -452,7 +463,11 @@ def test_rf_keepout_rejection_uses_safe_local_move(
     assert analysis.score >= initial.score
     assert not analysis.hard_failures
     entries = pcb._parse_board_footprint_blocks(saved)
-    assert (entries["R1"]["x_mm"], entries["R1"]["y_mm"]) == (70, 51)
+    assert (entries["R1"]["x_mm"], entries["R1"]["y_mm"]) == (
+        70,
+        51 if mode == "verified_regression" else 56,
+    )
+    assert ("first move" in message) is (mode == "verified_regression")
     assert (entries["R2"]["x_mm"], entries["R2"]["y_mm"]) == (90, 60)
 
 
@@ -482,7 +497,7 @@ def test_native_drc_refusal_preserves_existing_placement(
     def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
         if not late:
             refuse()
-        return SimpleNamespace(verify_sources=refuse)
+        return SimpleNamespace(used_fallback=False, verify_sources=refuse)
 
     monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
 
