@@ -325,11 +325,14 @@ def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str
     return specs
 
 
-@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch"])
+@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch", "decoupling"])
 def test_native_mixed_board_selects_nonregressing_placement(
     monkeypatch: pytest.MonkeyPatch,
     rule_mode: str,
 ) -> None:
+    from types import SimpleNamespace
+
+    from kicad_mcp.tools import design_intent_state
     from kicad_mcp.validation.drc_report import newly_reported_drc_violations
 
     bin_dir = _installed_bin_dir(os.environ[OPT_IN])
@@ -377,9 +380,50 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             before = board.read_text(encoding="utf-8")
             original = pcb._parse_board_footprint_blocks(before)
             assert len(original) == 36
+            if rule_mode == "decoupling":
+                # Synthetic placement constraints, not a validated connector drawing
+                # or an electrical decoupling recommendation.
+                intent = design_intent_state.ProjectDesignIntent.model_validate(
+                    {
+                        "connector_refs": ["J1"],
+                        "decoupling_pairs": [
+                            {"ic_ref": "U1", "cap_refs": ["C1"], "max_distance_mm": 3.0}
+                        ],
+                        "mechanical": {
+                            "connector_placement": [
+                                {"ref": "J1", "edge": "bottom", "margin_mm": 5}
+                            ],
+                            "connector_mating": [
+                                {
+                                    "ref": "J1",
+                                    "footprint_id": original["J1"]["name"],
+                                    "edge": "bottom",
+                                    "datum_x_mm": 0,
+                                    "datum_y_mm": 5,
+                                    "normal_local": "bottom",
+                                    "max_datum_error_mm": 0.1,
+                                }
+                            ],
+                        },
+                        "rf_keepout_regions": [
+                            {
+                                "name": "fixture antenna strip",
+                                "x_mm": 76,
+                                "y_mm": 41,
+                                "w_mm": 32,
+                                "h_mm": 2,
+                            }
+                        ],
+                    }
+                )
+                mp.setattr(
+                    design_intent_state,
+                    "resolve_design_intent",
+                    lambda: SimpleNamespace(resolved=intent),
+                )
             initial = validation._placement_analysis_from_content(before)
             assert initial is not None
-            assert initial.score == 95
+            assert initial.score == (90 if rule_mode == "decoupling" else 95)
             assert not initial.hard_failures
             rules = board.with_suffix(".kicad_dru")
             custom_rule = (
@@ -394,7 +438,7 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 b"(A.Reference == 'U2' && B.Reference == 'C1')\") "
                 b"(constraint courtyard_clearance (min 7mm)) (severity error))\n"
             )
-            if rule_mode != "none":
+            if rule_mode in ("legalization", "batch"):
                 if rule_mode == "batch":
                     geometry_rule += custom_rule.split(b"\n", 1)[1]
                 rules.write_bytes(geometry_rule)
@@ -426,13 +470,27 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                     92,
                 )
                 assert ("first move" in message) is (rule_mode == "batch")
-                assert rules.read_bytes() == geometry_rule
+                if rule_mode == "decoupling":
+                    assert not rules.exists()
+                    assert "30.0000" in message
+                else:
+                    assert rules.read_bytes() == geometry_rule
             assert all(actual[r]["block"] == original[r]["block"] for r in ("U1", "J1"))
             assert all(actual[r]["rotation"] == original[r]["rotation"] for r in original)
             final = validation._placement_analysis_from_content(after)
             assert final is not None
             assert final.score >= initial.score
             assert not final.hard_failures
+            if rule_mode == "decoupling":
+                assert (
+                    final.checked_connectors
+                    == final.checked_decoupling_pairs
+                    == final.checked_keepouts
+                    == 1
+                )
+                key = ("U1", ("C1",), 3.0)
+                assert initial.decoupling_pad_distances[key] == pytest.approx(5.02500995)
+                assert final.decoupling_pad_distances[key] == pytest.approx(5.02500995)
             after_report = board.with_name("after.json")
             _drc_types(board, after_report)
             previous = json.loads(before_report.read_text(encoding="utf-8"))
