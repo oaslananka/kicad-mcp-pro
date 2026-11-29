@@ -247,3 +247,22 @@ def test_pad_to_pad_rejects_wrong_copper_layer_without_writing() -> None:
     assert "layer" in result.lower()
     assert "no track created" in result
     assert writes == []
+
+
+@pytest.mark.parametrize("duplicate_first", [False, True])
+def test_pad_to_pad_refuses_ambiguous_physical_pad_number(duplicate_first: bool) -> None:
+    from dataclasses import replace
+
+    pads = [
+        replace(_pad("R2", "2", 20.0, 30.0, "GND"), pad_id="r2-pad"),
+        replace(_pad("U1", "39", 10.0, 10.0, "GND"), pad_id="thermal-a"),
+        replace(_pad("U1", "39", 10.7, 10.0, "GND"), pad_id="thermal-b"),
+    ]
+    if duplicate_first:
+        pads.reverse()
+    service, writes = _service(pads)
+    result = service.route_pad_to_pad("R2", "2", "U1", "39")
+    assert "Ambiguous" in result
+    assert "U1:39" in result
+    assert "No track created" in result
+    assert writes == []

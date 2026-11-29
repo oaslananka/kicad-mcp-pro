@@ -115,6 +115,10 @@ class PlacementAnalysis:
     connector_edge_spec_violations: list[str] = field(default_factory=list)
     # Before/after delta for auto-placement workflows
     score_before: int | None = None
+    # Internal measured pad-center evidence, keyed by declared pair and limit.
+    decoupling_pad_distances: dict[tuple[str, tuple[str, ...], float], float] = field(
+        default_factory=dict
+    )
 
 
 class GateOutcomePayload(BaseModel):
@@ -2117,6 +2121,7 @@ class _PlacementEvaluator:
         )
         self.density_pct = round((self.footprint_area_mm2 / self.board_area_mm2) * 100.0, 2)
         self.warnings: list[str] = []
+        self.decoupling_pad_distances: dict[tuple[str, tuple[str, ...], float], float] = {}
 
     def _is_outside_frame(self, x: float, y: float, w: float, h: float) -> bool:
         half_w = w / 2.0
@@ -2319,6 +2324,8 @@ class _PlacementEvaluator:
             )
         if matched_pad_distances:
             nearest = min(matched_pad_distances)
+            key = (pair.ic_ref, tuple(sorted(pair.cap_refs)), pair.max_distance_mm)
+            self.decoupling_pad_distances[key] = nearest
             if nearest > pair.max_distance_mm:
                 self.warnings.append(
                     f"{pair.ic_ref}: nearest same-supply-net power-pad to decoupling-pad "
@@ -2790,6 +2797,7 @@ class _PlacementEvaluator:
             return_path_warnings=return_path_warnings,
             mount_hole_violations=mount_hole_violations,
             connector_edge_spec_violations=connector_edge_spec_violations,
+            decoupling_pad_distances=self.decoupling_pad_distances,
         )
 
 

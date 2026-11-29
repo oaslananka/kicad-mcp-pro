@@ -10,10 +10,11 @@ import stat
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
 import structlog
 from kipy.board import Board
@@ -98,6 +99,19 @@ from ..pcb.live_edit_runtime import (
     get_live_edit_service,
 )
 from ..pcb.origin_management import PcbOriginService
+from ..pcb.placement_drc_preflight import (
+    PlacementConnectivityRegressionError,
+    PlacementDrcError,
+    run_placement_drc_preflight,
+)
+from ..pcb.placement_fallback import rank_local_moves
+from ..pcb.placement_geometry import (
+    Rectangle,
+    courtyard_rectangles,
+    placement_rule_rectangles,
+    rectangular_board_frame,
+)
+from ..pcb.placement_legalization import legalize_positions
 from ..pcb.rule_layer_intent import (
     COPPER_LAYERS,
     mark_library_keepout_intent,
@@ -122,7 +136,7 @@ from ..utils.placement import (
     force_directed_placement,
     generate_bga_fanout_plan,
 )
-from ..utils.sexpr import _extract_block, _sexpr_string
+from ..utils.sexpr import _extract_block, _sexpr_string, iter_root_children
 from ..utils.units import _coord_nm, mm_to_nm, nm_to_mm
 from . import (
     pcb_basic_inspection,
@@ -150,6 +164,9 @@ from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
 from .schematic import _iter_child_sheet_paths, _symbol_property_values, parse_schematic_file
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
+
+if TYPE_CHECKING:
+    from .validation import PlacementAnalysis
 
 logger = structlog.get_logger(__name__)
 _BOARD_FILE_WRITE_LOCK = threading.RLock()
@@ -2491,12 +2508,412 @@ def _placement_candidate_replacements(
     return replacements
 
 
+def _decoupling_regressions(before: PlacementAnalysis, after: PlacementAnalysis) -> list[str]:
+    """Protect measured intent-limit excess; never promote center proxies to evidence."""
+    problems = []
+    for key, old in before.decoupling_pad_distances.items():
+        ic, caps, limit = key
+        new = after.decoupling_pad_distances.get(key)
+        label = f"{ic} / {', '.join(caps)}"
+        if new is None or not math.isfinite(new):
+            problems.append(f"{label}: measured decoupling pad-distance evidence unavailable.")
+        elif new > max(old, limit) + 1e-6:
+            problems.append(
+                f"{label}: decoupling pad distance would increase from {old:.2f} to "
+                f"{new:.2f} mm (intent limit {limit:.2f} mm)."
+            )
+    return problems
+
+
+def _placement_preview_acceptable(
+    before: PlacementAnalysis, after: PlacementAnalysis | None
+) -> bool:
+    return (
+        after is not None
+        and after.score >= before.score
+        and not after.hard_failures
+        and not _decoupling_regressions(before, after)
+    )
+
+
+def _local_placement_candidate(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    origin: tuple[float, float],
+    grid_mm: float,
+    before_analysis: PlacementAnalysis,
+) -> tuple[str, PlacementAnalysis, dict[str, str], float] | None:
+    from .validation import _placement_analysis_from_content
+
+    for gain, move in rank_local_moves(components, nets, grid_mm):
+        move.x += origin[0]
+        move.y += origin[1]
+        replacements = _placement_candidate_replacements(footprints, [move])
+        candidate = _replace_board_blocks(board_content, replacements, [])
+        analysis = _placement_analysis_from_content(candidate)
+        if analysis is not None and _placement_preview_acceptable(before_analysis, analysis):
+            return candidate, analysis, replacements, gain
+    return None
+
+
+_LOCAL_PLACEMENT_STEPS = 6
+
+
+type _PlacementPreview = tuple[str, PlacementAnalysis, dict[str, str], float]
+
+
+def _local_placement_batch(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    origin: tuple[float, float],
+    grid_mm: float,
+    before_analysis: PlacementAnalysis,
+) -> tuple[_PlacementPreview, _PlacementPreview] | None:
+    """Preview a bounded improving sequence against a fixed board frame."""
+    if before_analysis.hard_failures:
+        return None
+    current = board_content
+    entries = footprints
+    positions = components
+    current_analysis = before_analysis
+    cumulative_gain = 0.0
+    combined: dict[str, str] = {}
+    first: _PlacementPreview | None = None
+    batch: _PlacementPreview | None = None
+    for _ in range(_LOCAL_PLACEMENT_STEPS):
+        candidate = _local_placement_candidate(
+            current,
+            entries,
+            positions,
+            nets,
+            origin=origin,
+            grid_mm=grid_mm,
+            before_analysis=current_analysis,
+        )
+        if candidate is None:
+            break
+        if first is None:
+            first = candidate
+        current, analysis, replacements, gain = candidate
+        cumulative_gain += gain
+        combined = {**combined, **replacements}
+        batch = (current, analysis, combined, cumulative_gain)
+        entries = _parse_board_footprint_blocks(current)
+        positions = [
+            replace(
+                comp,
+                x=float(entries[comp.ref]["x_mm"]) - origin[0],
+                y=float(entries[comp.ref]["y_mm"]) - origin[1],
+            )
+            for comp in positions
+        ]
+        current_analysis = analysis
+    return (first, batch) if first is not None and batch is not None else None
+
+
+def _placement_shapes(
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+) -> tuple[dict[str, tuple[Rectangle, ...]], tuple[tuple[str, Rectangle], ...]] | None:
+    shapes: dict[str, tuple[Rectangle, ...]] = {}
+    obstacles: list[tuple[str, Rectangle]] = []
+    for comp in components:
+        block = str(footprints[comp.ref]["block"])
+        slabs = courtyard_rectangles(block)
+        zones = placement_rule_rectangles(block, fixed=comp.fixed)
+        if slabs is None or zones is None:
+            return None
+        shapes[comp.ref] = (*slabs, (-comp.w / 2, -comp.h / 2, comp.w / 2, comp.h / 2))
+        obstacles.extend((comp.ref, zone) for zone in zones)
+    return shapes, tuple(obstacles)
+
+
+def _weighted_origin_hpwl(components: list[PlacementComponent], nets: list[PlacementNet]) -> float:
+    positions = {c.ref: (c.x, c.y) for c in components}
+    return math.fsum(
+        net.weight
+        * (
+            max(positions[r][0] for r in net.refs)
+            - min(positions[r][0] for r in net.refs)
+            + max(positions[r][1] for r in net.refs)
+            - min(positions[r][1] for r in net.refs)
+        )
+        for net in nets
+    )
+
+
+def _projected_placement_preview(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    absolute: list[PlacementComponent],
+    placed: list[PlacementComponent],
+    gain: float,
+    before_analysis: PlacementAnalysis,
+) -> _PlacementPreview | None:
+    from .validation import _placement_analysis_from_content
+
+    if not math.isfinite(gain) or gain <= 1e-6:
+        return None
+    changed = [c for c, old in zip(placed, absolute, strict=True) if (c.x, c.y) != (old.x, old.y)]
+    replacements = _placement_candidate_replacements(footprints, changed)
+    candidate = _replace_board_blocks(board_content, replacements, [])
+    analysis = _placement_analysis_from_content(candidate)
+    if analysis is None or not _placement_preview_acceptable(before_analysis, analysis):
+        return None
+    return candidate, analysis, replacements, gain
+
+
+def _courtyard_placement_preview(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    targets: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    grid_mm: float,
+    before_analysis: PlacementAnalysis,
+) -> _PlacementPreview | None:
+    if not 2 <= len(components) <= 64 or len(components) != len(footprints):
+        return None
+    frame = rectangular_board_frame(board_content)
+    if frame is None or sum(
+        kind == "footprint" for kind, _ in iter_root_children(board_content)
+    ) != len(footprints):
+        return None
+    refs = set(footprints)
+    if sum(len(net.refs) for net in nets) > 4096 or any(
+        len(net.refs) < 2
+        or not set(net.refs) <= refs
+        or not math.isfinite(net.weight)
+        or net.weight <= 0
+        for net in nets
+    ):
+        return None
+    absolute = [
+        replace(c, x=float(footprints[c.ref]["x_mm"]), y=float(footprints[c.ref]["y_mm"]))
+        for c in components
+    ]
+    geometry = _placement_shapes(footprints, absolute)
+    if geometry is None:
+        return None
+    shapes, obstacles = geometry
+    initial_hpwl = _weighted_origin_hpwl(absolute, nets)
+    repair_modes = (False, True) if before_analysis.hard_failures else (False,)
+    for repair_invalid in repair_modes:
+        placed = legalize_positions(
+            absolute,
+            targets,
+            shapes,
+            obstacles,
+            frame,
+            grid_mm=grid_mm,
+            repair_invalid=repair_invalid,
+        )
+        if placed is None:
+            return None
+        gain = initial_hpwl - _weighted_origin_hpwl(placed, nets)
+        preview = _projected_placement_preview(
+            board_content, footprints, absolute, placed, gain, before_analysis
+        )
+        if preview is not None:
+            return preview
+    return None
+
+
+def _rejected_placement_review(baseline: str, candidate: str) -> str:
+    """Describe a bounded unrouted proposal without making it an apply contract."""
+    frame = rectangular_board_frame(baseline)
+    if frame is None or rectangular_board_frame(candidate) != frame:
+        return ""
+    before = _parse_board_footprint_blocks(baseline)
+    after = _parse_board_footprint_blocks(candidate)
+    if not 2 <= len(before) <= 64 or before.keys() != after.keys():
+        return ""
+    moves = []
+    for ref, original in sorted(before.items()):
+        new = after[ref]
+        start = (original["x_mm"], original["y_mm"])
+        end = (new["x_mm"], new["y_mm"])
+        if start == end:
+            continue
+        if (
+            len(ref) > 80
+            or _footprint_placement_locked(str(original["block"]))
+            or original["rotation"] != new["rotation"]
+            or not all(isinstance(v, (float, int)) and math.isfinite(v) for v in (*start, *end))
+        ):
+            return ""
+        moves.append({"ref": ref, "from_mm": start, "to_mm": end})
+    if not moves:
+        return ""
+    return (
+        "\n\nReview only: rejected placement; no candidate moves or copper applied. "
+        "Do not apply these coordinates as an approved placement. "
+        "Inspect the proposal on a disposable board copy, verify required pad "
+        "connections and rerun native DRC before considering any application. "
+        "Coordinates are absolute board mm for the evaluated snapshot. "
+        "Recompute if the board changes.\nProposed moves (JSON):\n"
+        + json.dumps(moves, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    )
+
+
+def _commit_placement_candidate(
+    board_file: Path,
+    board_content: str,
+    candidate_content: str,
+    *,
+    fallback_candidate: str | None = None,
+    final_fallback_candidate: str | None = None,
+) -> tuple[str | None, int]:
+    """Apply only a candidate with verified native evidence and unchanged sources."""
+    try:
+        config = get_config()
+        evidence = run_placement_drc_preflight(
+            board_content,
+            candidate_content,
+            project_file=board_file.with_suffix(".kicad_pro"),
+            project_root=config.project_root,
+            workspace_root=config.workspace,
+            run_cli=_run_cli,
+            fallback_candidate=fallback_candidate,
+            final_fallback_candidate=final_fallback_candidate,
+        )
+        index = evidence.selected_index
+        choices = (candidate_content, fallback_candidate, final_fallback_candidate)
+        if index not in (0, 1, 2):
+            raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
+        selected = choices[index]
+        if selected is None:
+            raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
+    except PlacementConnectivityRegressionError as exc:
+        review = (
+            _rejected_placement_review(board_content, candidate_content)
+            if fallback_candidate is None and final_fallback_candidate is None
+            else ""
+        )
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.{review}", 0
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", 0
+
+    def commit_if_unchanged(current: str) -> str:
+        if current != board_content:
+            raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
+        evidence.verify_sources()
+        return selected
+
+    # The normal transaction validates the proposed PCB before atomic replacement.
+    try:
+        _transactional_board_write(commit_if_unchanged)
+    except PlacementDrcError as exc:
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", 0
+    return None, index
+
+
+def _placement_convergence(
+    stats: dict[str, object], local_gain: float | None, outcome: str | None
+) -> str:
+    if local_gain is not None:
+        return (
+            f"global candidate rejected; {outcome} "
+            f"(weighted footprint-origin HPWL proxy improvement {local_gain:.4f})"
+        )
+    iterations = stats.get("iterations_run")
+    if stats.get("converged"):
+        return f"converged after {iterations} iterations"
+    return f"stopped after {iterations} iterations (iteration ceiling)"
+
+
+def _restore_placement_origin(
+    result: list[PlacementComponent],
+    footprints: dict[str, dict[str, Any]],
+    origin: tuple[float, float],
+) -> bool:
+    """Restore board coordinates and report whether positions are unchanged."""
+    for placed in result:
+        placed.x += origin[0]
+        placed.y += origin[1]
+    return all(
+        abs(placed.x - float(footprints[placed.ref]["x_mm"])) < 1e-6
+        and abs(placed.y - float(footprints[placed.ref]["y_mm"])) < 1e-6
+        for placed in result
+    )
+
+
+def _finish_placement_preview(
+    board_file: Path,
+    board_content: str,
+    preview: tuple[str, PlacementAnalysis, dict[str, str], float | None],
+    alternatives: tuple[_PlacementPreview | None, _PlacementPreview | None],
+    outcomes: tuple[str | None, str | None, str | None],
+    stats: dict[str, object],
+    before_score: int,
+    net_count: int,
+) -> str:
+    from .validation import _format_placement_score
+
+    candidate_content, candidate_analysis, replacements, local_gain = preview
+    if candidate_content == board_content:
+        return "Auto-placement skipped: candidate leaves footprint positions unchanged."
+
+    refusal, index = _commit_placement_candidate(
+        board_file,
+        board_content,
+        candidate_content,
+        fallback_candidate=alternatives[0][0] if alternatives[0] is not None else None,
+        final_fallback_candidate=alternatives[1][0] if alternatives[1] is not None else None,
+    )
+    if refusal is not None:
+        return refusal
+    if index:
+        selected = alternatives[index - 1]
+        if selected is None:
+            raise RuntimeError("Native DRC selection does not match the placement preview.")
+        candidate_content, candidate_analysis, replacements, local_gain = selected
+    convergence = _placement_convergence(stats, local_gain, outcomes[index])
+    candidate_analysis.score_before = before_score
+    return (
+        "Force-directed auto-placement completed after PCB sync: "
+        f"{len(replacements)} footprint(s), {net_count} weighted net(s); {convergence}.\n\n"
+        + "Native DRC preflight: no new reported findings or additional unconnected items per net. "
+        "Existing findings and disabled checks remain possible.\n\n"
+        + _format_placement_score(candidate_analysis)
+    )
+
+
+def _placement_candidate_rejection(
+    before: PlacementAnalysis, after: PlacementAnalysis
+) -> str | None:
+    rejection = _degrading_placement_message(
+        before.score,
+        before.hard_failures,
+        after.score,
+        after.hard_failures,
+    )
+    decoupling = _decoupling_regressions(before, after)
+    if decoupling:
+        detail = "\n- ".join(decoupling[:5])
+        rejection = (
+            (rejection or "Auto-placement candidate rejected: Current board preserved.")
+            + "\nDecoupling intent regression:\n- "
+            + detail
+            + "\nThis is not proof that the board is infeasible. Review measured "
+            "supply-pad proximity and adjust placement before retrying."
+        )
+    return rejection
+
+
 def _auto_place_force_directed_board_file(
     *,
     grid_mm: float = 1.0,
     max_seconds: float = 0.0,
 ) -> str:
-    from .validation import _format_placement_score, _placement_analysis_from_content
+    from .validation import _placement_analysis_from_content
 
     board_file = _get_pcb_file_for_sync()
     board_content = _normalize_board_content(
@@ -2548,15 +2965,7 @@ def _auto_place_force_directed_board_file(
         ),
         stats=stats,
     )
-    # The solver uses a zero-origin frame; restore board coordinates before comparison and write.
-    for placed in result:
-        placed.x += x_min
-        placed.y += y_min
-    if all(
-        abs(placed.x - float(footprints[placed.ref]["x_mm"])) < 1e-6
-        and abs(placed.y - float(footprints[placed.ref]["y_mm"])) < 1e-6
-        for placed in result
-    ):
+    if _restore_placement_origin(result, footprints, (x_min, y_min)):
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
     replacements = _placement_candidate_replacements(footprints, result)
@@ -2564,34 +2973,71 @@ def _auto_place_force_directed_board_file(
     candidate_analysis = _placement_analysis_from_content(candidate_content)
     if candidate_analysis is None:
         return "Auto-placement candidate rejected: placement could not be evaluated."
-    rejection = _degrading_placement_message(
-        before_analysis.score,
-        before_analysis.hard_failures,
-        candidate_analysis.score,
-        candidate_analysis.hard_failures,
-    )
-    if rejection is not None:
+    rejection = _placement_candidate_rejection(before_analysis, candidate_analysis)
+    preview = (candidate_content, candidate_analysis, replacements, None)
+    if rejection is None:
+        return _finish_placement_preview(
+            board_file,
+            board_content,
+            preview,
+            (None, None),
+            (None, None, None),
+            stats,
+            before_analysis.score,
+            len(nets),
+        )
+    if max_seconds != 0:
         return rejection
-    if candidate_content == board_content:
-        return "Auto-placement skipped: candidate leaves footprint positions unchanged."
-
-    def commit_if_unchanged(current: str) -> str:
-        if current != board_content:
-            raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
-        return candidate_content
-
-    # The normal transaction validates the proposed PCB before atomic replacement.
-    _transactional_board_write(commit_if_unchanged)
-    convergence = (
-        f"converged after {stats.get('iterations_run')} iterations"
-        if stats.get("converged")
-        else f"stopped after {stats.get('iterations_run')} iterations (iteration ceiling)"
+    fallback = _local_placement_batch(
+        board_content,
+        footprints,
+        components,
+        nets,
+        origin=(x_min, y_min),
+        grid_mm=grid_mm,
+        before_analysis=before_analysis,
     )
-    candidate_analysis.score_before = before_analysis.score
-    return (
-        "Force-directed auto-placement completed after PCB sync: "
-        f"{len(replacements)} footprint(s), {len(nets)} weighted net(s); {convergence}.\n\n"
-        + _format_placement_score(candidate_analysis)
+    geometry = _courtyard_placement_preview(
+        board_content,
+        footprints,
+        components,
+        result,
+        nets,
+        grid_mm=grid_mm,
+        before_analysis=before_analysis,
+    )
+    first, batch = fallback if fallback is not None else (None, None)
+    if geometry is not None and (batch is None or geometry[3] > batch[3]):
+        return _finish_placement_preview(
+            board_file,
+            board_content,
+            geometry,
+            (batch, first),
+            (
+                "courtyard-guided placement accepted",
+                "courtyard-guided candidate rejected by native DRC; "
+                "bounded local grid search accepted",
+                "local batch rejected by native DRC; first move accepted",
+            ),
+            stats,
+            before_analysis.score,
+            len(nets),
+        )
+    if batch is None:
+        return rejection
+    return _finish_placement_preview(
+        board_file,
+        board_content,
+        batch,
+        (first, None),
+        (
+            "bounded local grid search accepted",
+            "local batch rejected by native DRC; first move accepted",
+            None,
+        ),
+        stats,
+        before_analysis.score,
+        len(nets),
     )
 
 

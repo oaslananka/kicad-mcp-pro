@@ -142,7 +142,7 @@ def test_pads_preserve_reference_net_and_coordinate_formatting() -> None:
 
     board = SimpleNamespace(get_pads=lambda: [pad], get_footprints=lambda: [footprint])
     assert _service(board).get_pads() == "\n".join(
-        ["Pads (1 total):", "1. U1:7 net=GND @ (1.25, -2.50) mm"]
+        ["Pads (1 total):", "1. U1:7 net=GND @ (1.25, -2.50) mm padUuid=pad-7"]
     )
 
     no_pads = SimpleNamespace(get_pads=lambda: [], get_footprints=lambda: [])
@@ -159,7 +159,7 @@ def test_pads_report_unmapped_reference_without_crashing() -> None:
     board = SimpleNamespace(get_pads=lambda: [pad], get_footprints=lambda: [])
 
     assert _service(board).get_pads() == "\n".join(
-        ["Pads (1 total):", "1. (unmapped):2 net=(none) @ (0.00, 0.00) mm"]
+        ["Pads (1 total):", "1. (unmapped):2 net=(none) @ (0.00, 0.00) mm padUuid=orphan"]
     )
 
 
@@ -199,3 +199,13 @@ def test_unexpected_basic_inspection_errors_are_not_hidden() -> None:
 
 def test_nets_use_file_fallback_when_board_method_is_missing() -> None:
     assert _service(SimpleNamespace()).get_nets().startswith("nets fallback")
+
+
+def test_pads_disclose_missing_native_identity() -> None:
+    pad = SimpleNamespace(
+        number="39",
+        net=SimpleNamespace(name="GND"),
+        position=SimpleNamespace(x=0, y=0),
+    )
+    board = SimpleNamespace(get_pads=lambda: [pad], get_footprints=lambda: [])
+    assert "padUuid=unavailable" in _service(board).get_pads()

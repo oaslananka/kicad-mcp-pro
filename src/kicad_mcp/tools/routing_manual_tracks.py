@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
 from ..connection import get_board
+from ..models.pcb import PhysicalPadSelector
 from ..pcb.board_access import board_footprints, board_pads, board_tracks
 from ..pcb.geometry import point_xy_mm
 from ..pcb.live_edit_runtime import execute_live_board_mutation, get_live_edit_service
@@ -158,11 +159,49 @@ def _already_present_track(spec: TrackSpec, existing: list[object]) -> bool:
     return False
 
 
+def _resolve_preview_endpoints(
+    mapped: list[MappedPad],
+    ref1: str,
+    pad1: str | PhysicalPadSelector,
+    ref2: str,
+    pad2: str | PhysicalPadSelector,
+) -> tuple[MappedPad, MappedPad, tuple[str, str] | None]:
+    """Resolve either two ordinary labels or two explicitly qualified native identities."""
+    identities = None
+    if isinstance(pad1, PhysicalPadSelector) and isinstance(pad2, PhysicalPadSelector):
+        if pad1.uuid == pad2.uuid:
+            raise RoutePlanningError("Provide two distinct native pad UUIDs")
+        identities = (pad1.uuid, pad2.uuid)
+        start = _find_pad(mapped, ref1, pad1.number, physical_id=pad1.uuid)
+        end = _find_pad(mapped, ref2, pad2.number, physical_id=pad2.uuid)
+    elif isinstance(pad1, str) and isinstance(pad2, str):
+        start = _find_pad(mapped, ref1, pad1)
+        end = _find_pad(mapped, ref2, pad2)
+    else:
+        raise RoutePlanningError("Use two physical pad selectors or two ordinary pad numbers")
+    if start is None or end is None:
+        raise RoutePlanningError(
+            "One or both named pads were not found with the requested identity"
+        )
+    return start, end, identities
+
+
+def _validated_preview_pad_ids(
+    start_pad: Pad, end_pad: Pad, expected: tuple[str, str] | None
+) -> tuple[str, str]:
+    identities = (start_pad.id.value, end_pad.id.value)
+    if not all(identities):
+        raise RoutePlanningError("Native pad identities unavailable")
+    if expected is not None and expected != identities:
+        raise RoutePlanningError("Native pad UUID identity changed while resolving endpoints")
+    return identities
+
+
 def _preview_route_between_pads(
     ref1: str,
-    pad1: str,
+    pad1: str | PhysicalPadSelector,
     ref2: str,
-    pad2: str,
+    pad2: str | PhysicalPadSelector,
     layer: str = "F_Cu",
     width_mm: float = 0.25,
     clearance_mm: float = 0.20,
@@ -175,21 +214,20 @@ def _preview_route_between_pads(
             raise RoutePlanningError("Native board revision is unavailable")
         revision = hashlib.sha256(original_text.encode("utf-8")).hexdigest()
         mapped = map_pads_to_footprints(board_pads(board), board_footprints(board))
-        start = _find_pad(mapped, ref1, pad1)
-        end = _find_pad(mapped, ref2, pad2)
-        if start is None or end is None:
-            raise RoutePlanningError("One or both named pads were not found")
+        start, end, endpoint_uuids = _resolve_preview_endpoints(mapped, ref1, pad1, ref2, pad2)
         start_pad, end_pad = cast(Pad, start.pad), cast(Pad, end.pad)
         start_net, end_net = start_pad.net.name or "", end_pad.net.name or ""
         if not start_net or start_net != end_net:
             raise RoutePlanningError("Pads must belong to the same nonempty net")
         if not _validate_endpoint_layer(start_pad, end_pad, layer):
             raise RoutePlanningError("Pads do not support the requested enabled copper layer")
-        identities = (start_pad.id.value, end_pad.id.value)
-        if not all(identities):
-            raise RoutePlanningError("Native pad identities unavailable")
+        identities = _validated_preview_pad_ids(start_pad, end_pad, endpoint_uuids)
         obstacles = snapshot_route_obstacles(
-            board, layer, frozenset(identities), require_outline=True, routing_net=start_net
+            board,
+            layer,
+            frozenset(identities),
+            require_outline=True,
+            routing_net=start_net if endpoint_uuids is None else None,
         )
         path = plan_hv45_path(
             point_xy_mm(start_pad.position),
@@ -208,6 +246,28 @@ def _preview_route_between_pads(
     planned_specs = [
         TrackSpec(*a, *b, layer, width_mm, start_net) for a, b in zip(path, path[1:], strict=False)
     ]
+    if endpoint_uuids is not None:
+        return json.dumps(
+            {
+                "status": "review",
+                "schemaVersion": "route-preview.v1",
+                "boardRevision": revision,
+                "endpointUuids": list(identities),
+                "candidateOnly": True,
+                "noBoardMutation": True,
+                "drcVerified": False,
+                "endpointConnectivityVerified": False,
+                "net": start_net,
+                "path_mm": path,
+                "segments": [asdict(spec) for spec in planned_specs],
+                "warning": (
+                    "Review only; not an apply candidate. Unselected copper, including "
+                    "same-net copper, is treated as an obstacle. Verify native endpoint "
+                    "connectivity and DRC independently; recompute after any board edit."
+                ),
+            },
+            sort_keys=True,
+        )
     existing = board_tracks(board)
     new_specs = [spec for spec in planned_specs if not _already_present_track(spec, existing)]
     if not new_specs:
@@ -711,9 +771,9 @@ def register(
     @requires_kicad_running
     def route_plan_between_pads(
         ref1: str,
-        pad1: str,
+        pad1: str | PhysicalPadSelector,
         ref2: str,
-        pad2: str,
+        pad2: str | PhysicalPadSelector,
         layer: str = "F_Cu",
         width_mm: float = 0.25,
         clearance_mm: float = 0.20,
@@ -724,7 +784,10 @@ def register(
         contours refuse planning. The boardRevision and candidateId identify
         the native board snapshot and planned geometry; re-plan after any edit
         or reconnect. DRC remains UNVERIFIED until independent validation;
-        the returned segments must not be applied blindly.
+        the returned segments must not be applied blindly. Pass two pad numbers,
+        or two objects with number and uuid
+        fields (see pcb_get_pads). UUID selection returns review-only geometry,
+        never an apply candidate.
         """
         return _preview_route_between_pads(ref1, pad1, ref2, pad2, layer, width_mm, clearance_mm)
 

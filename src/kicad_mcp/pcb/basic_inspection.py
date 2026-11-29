@@ -173,6 +173,7 @@ class PcbBasicInspectionService:
             y_mm = self.nm_to_mm(self.coord_nm(pad.position, "y"))
             lines.append(
                 f"{index}. {reference}:{number} net={net_name} @ ({x_mm:.2f}, {y_mm:.2f}) mm"
+                f" padUuid={mapped_pad.pad_id or 'unavailable'}"
             )
         return "\n".join(lines)
 
