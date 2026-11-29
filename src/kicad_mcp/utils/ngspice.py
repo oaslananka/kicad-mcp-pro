@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from types import ModuleType
@@ -23,8 +24,10 @@ from .spice_inputs import (
     rewrite_model_references,
     validate_spice_netlist,
 )
+from .spice_isolation import IsolationMode, run_linux_isolated
 
 logger = structlog.get_logger(__name__)
+_ISOLATED_RUN_LOCK = threading.Lock()
 
 SimulationBackend = Literal["inspice", "ngspice-cli"]
 SimulationKind = Literal["operating-point", "ac", "transient", "dc"]
@@ -303,10 +306,12 @@ class NgspiceRunner:
         cli_timeout: float = 120.0,
         *,
         model_roots: tuple[Path, ...] | None = None,
+        isolation: IsolationMode = "trusted-local",
     ) -> None:
         self._configured_cli = ngspice_cli
         self._cli_timeout = cli_timeout
         self._model_roots = model_roots
+        self._isolation = isolation
 
     def resolve_cli(self) -> Path:
         """Return the resolved ngspice CLI path or raise an actionable error."""
@@ -431,6 +436,17 @@ class NgspiceRunner:
         probe_nets: list[str],
         **kwargs: float | int | str,
     ) -> SimulationResult:
+        if self._isolation == "linux-isolated":
+            if not _ISOLATED_RUN_LOCK.acquire(blocking=False):
+                raise RuntimeError(
+                    "An isolated simulation is already running; retry after it finishes."
+                )
+            try:
+                result = self._run_cli(analysis, netlist_path, output_dir, probe_nets, **kwargs)
+                result.notes.append("Execution: linux-isolated (per-process limits).")
+                return result
+            finally:
+                _ISOLATED_RUN_LOCK.release()
         modules = _import_inspice_modules()
         if modules is not None:
             try:
@@ -597,17 +613,26 @@ class NgspiceRunner:
                 **kwargs,
             )
             deck_path.write_text(deck_text, encoding="utf-8")
-            completed = subprocess.run(
-                [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
-                capture_output=True,
-                cwd=directory,
-                stdin=subprocess.DEVNULL,
-                text=True,
-                errors="replace",
-                timeout=self._cli_timeout,
-                check=False,
-                shell=False,
-            )
+            if self._isolation == "linux-isolated":
+                completed = run_linux_isolated(
+                    cli,
+                    netlist_path.parent,
+                    deck_path,
+                    (log_path, raw_path, data_path),
+                    self._cli_timeout,
+                )
+            else:
+                completed = subprocess.run(
+                    [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
+                    capture_output=True,
+                    cwd=directory,
+                    stdin=subprocess.DEVNULL,
+                    text=True,
+                    errors="replace",
+                    timeout=self._cli_timeout,
+                    check=False,
+                    shell=False,
+                )
             if completed.returncode != 0:
                 detail = (completed.stderr or completed.stdout or "").strip()
                 detail = detail or f"ngspice exited with code {completed.returncode}"

@@ -46,6 +46,7 @@ def _inspect_cloned_project(
             "mode": cfg.operating_mode,
             "experimental": cfg.enable_experimental_tools,
             "auth": cfg.auth_token,
+            "spice_isolation": cfg.ngspice_isolation,
             "spice_model_roots": [str(root) for root in cfg.ngspice_model_roots],
         }
         if probe_version:
@@ -220,3 +221,10 @@ def test_cloned_project_cannot_extend_spice_model_roots(tmp_path: Path) -> None:
     assert _child_snapshot(project)["result"]["spice_model_roots"] == []
     invalid = _child_snapshot(project, overrides={"KICAD_MCP_NGSPICE_MODEL_ROOTS": '["relative"]'})
     assert "absolute" in str(invalid.get("error", ""))
+
+
+def test_cloned_project_cannot_disable_owner_spice_isolation(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("KICAD_MCP_NGSPICE_ISOLATION=trusted-local\n", encoding="utf-8")
+    result = _child_snapshot(tmp_path, overrides={"KICAD_MCP_NGSPICE_ISOLATION": "linux-isolated"})
+    assert "error" not in result
+    assert result["result"]["spice_isolation"] == "linux-isolated"

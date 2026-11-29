@@ -673,3 +673,38 @@ def test_owner_explicit_executable_remains_supported(
     candidate = tmp_path / "ngspice.exe"
     candidate.write_text("", encoding="utf-8")
     assert NgspiceRunner(candidate, model_roots=(tmp_path,)).resolve_cli() == candidate
+
+
+def test_required_isolation_does_not_fall_back(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    netlist = tmp_path / "deck.cir"
+    netlist.write_text("Divider\nR1 out 0 1k\n.end\n", encoding="utf-8")
+    cli = tmp_path / "ngspice"
+    cli.touch()
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice._import_inspice_modules",
+        lambda: pytest.fail("Isolation must not use InSpice"),
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.utils.ngspice.subprocess.run",
+        lambda *a, **kw: pytest.fail("Isolation must not fall back"),
+    )
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    runner = NgspiceRunner(cli, isolation="linux-isolated")
+    with pytest.raises(RuntimeError, match="Linux isolation"):
+        runner.run_operating_point(netlist, tmp_path / "out", ["out"])
+
+
+def test_isolation_busy_refuses_without_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.utils import ngspice
+
+    deck = tmp_path / "deck.cir"
+    deck.write_text("Divider\nR1 out 0 1k\n.end\n")
+    monkeypatch.setattr(ngspice, "_import_inspice_modules", lambda: pytest.fail("Unsafe fallback"))
+    runner = NgspiceRunner(isolation="linux-isolated")
+    with ngspice._ISOLATED_RUN_LOCK, pytest.raises(RuntimeError, match="already running"):
+        runner.run_operating_point(deck, tmp_path / "output", ["out"])

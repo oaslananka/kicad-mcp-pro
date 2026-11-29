@@ -134,6 +134,7 @@ def _runner() -> NgspiceRunner:
         cfg.ngspice_cli,
         cfg.cli_timeout,
         model_roots=(cfg.project_root, *cfg.ngspice_model_roots),
+        isolation=cfg.ngspice_isolation,
     )
 
 
@@ -145,6 +146,7 @@ def _format_result_header(title: str, result: SimulationResult) -> list[str]:
         lines.append(f"- Data: {result.data_path}")
     if result.raw_path is not None:
         lines.append(f"- Raw: {result.raw_path}")
+    lines.extend(f"- {note}" for note in result.notes)
     return lines
 
 

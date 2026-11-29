@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from kicad_mcp.server import build_server
-from kicad_mcp.utils.ngspice import NgspiceRunner
+from kicad_mcp.utils.ngspice import NgspiceRunner, SimulationResult
 from tests.conftest import call_tool_text
 
 
@@ -18,7 +18,10 @@ def native_runner(monkeypatch: pytest.MonkeyPatch) -> NgspiceRunner:
         pytest.skip("Set KICAD_MCP_NATIVE_NGSPICE_CLI to an installed console executable.")
     # Exercise the actual CLI backend even on hosts with optional InSpice.
     monkeypatch.setattr("kicad_mcp.utils.ngspice._import_inspice_modules", lambda: None)
-    return NgspiceRunner(Path(configured), cli_timeout=15)
+    from kicad_mcp.config import get_config
+
+    isolation = get_config().ngspice_isolation
+    return NgspiceRunner(Path(configured), cli_timeout=15, isolation=isolation)
 
 
 def test_native_cli_success_and_failed_run_preserves_reports(
@@ -210,3 +213,39 @@ async def test_native_mcp_resolves_persisted_directive_from_project_root(
     assert "Operating point analysis (ngspice-cli)" in result
     assert "out: 6.66667" in result
     assert {p: p.read_bytes() for p in [model, net]} == before
+
+
+def test_native_linux_isolation_limit_preserves_previous_result(
+    native_runner: NgspiceRunner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kicad_mcp.config import get_config
+    from kicad_mcp.utils import spice_isolation
+
+    if get_config().ngspice_isolation != "linux-isolated":
+        pytest.skip("Requires explicit native Linux isolation mode.")
+    deck = tmp_path / "rc.cir"
+    deck.write_text("RC\nV1 in 0 PULSE(0 1 0 1n 1n 10m 20m)\nR1 in out 1k\nC1 out 0 1u\n.end\n")
+    output = tmp_path / "output"
+    before = deck.read_bytes()
+
+    def run() -> SimulationResult:
+        return native_runner.run_transient_analysis(
+            deck,
+            output,
+            ["out"],
+            stop_time_s=0.005,
+            step_time_s=0.0001,
+        )
+
+    result = run()
+    assert "Execution: linux-isolated (per-process limits)." in result.notes
+    assert result.x_values[-1] == pytest.approx(0.005)
+    prior = {p.name: p.read_bytes() for p in output.iterdir()}
+    assert len(prior) == 4
+    monkeypatch.setattr(spice_isolation, "_FILE_LIMIT", 1024)
+    with pytest.raises(RuntimeError, match="ngspice"):
+        run()
+    assert prior == {p.name: p.read_bytes() for p in output.iterdir()}
+    assert before == deck.read_bytes()

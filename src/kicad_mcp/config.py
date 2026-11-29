@@ -67,6 +67,7 @@ class KiCadMCPConfig(BaseSettings):
     freerouting_timeout_sec: float = Field(default=900.0, gt=1.0, le=7200.0)
     ngspice_cli: Path | None = Field(default=None)
     ngspice_model_roots: tuple[Path, ...] = Field(default=())
+    ngspice_isolation: Literal["trusted-local", "linux-isolated"] = Field(default="trusted-local")
     kicad_socket_path: str | Path | None = Field(default=None)
     kicad_token: str | None = Field(default=None)
     workspace_root: Path | None = Field(default=None)

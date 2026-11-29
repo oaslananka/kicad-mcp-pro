@@ -146,6 +146,21 @@ the loop phase there, and an estimated phase margin.
 
 ## Safety boundaries
 
+Owner configuration `KICAD_MCP_NGSPICE_ISOLATION=linux-isolated` requires Linux,
+a native ELF ngspice executable, and executable system bubblewrap, prlimit and
+timeout. It bypasses optional InSpice and refuses unsupported or failed isolation;
+it never falls back to ordinary execution. It mounts captured inputs read-only,
+allows only three report files and a 64 MiB temporary filesystem to be written
+in addition to minimal device access, removes network access and inherited
+environment, and sets per-process CPU (up to 10 s), virtual memory (512 MiB),
+file (16 MiB), descriptor (64) and wall-time (up to 10 s plus termination grace)
+limits. One isolated solver runs at a time in this server process. The default
+`trusted-local` retains existing local-engine behavior and is not isolated.
+These are bounded execution controls, not an aggregate process-tree quota,
+cancellation guarantee, general untrusted-code sandbox or manufacturing proof.
+Windows/macOS do not support this isolation mode. Use only approved engines and
+models; do not execute untrusted decks.
+
 - Automatic ngspice discovery rejects working-directory executables and
   the runner rejects automatically discovered executables inside project or
   approved model roots. For an intentional custom installation, the owner
