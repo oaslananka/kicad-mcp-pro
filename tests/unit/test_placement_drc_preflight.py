@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from kicad_mcp.pcb.placement_drc_preflight import (
+    PlacementConnectivityRegressionError,
     PlacementDrcError,
     PlacementDrcEvidence,
     run_placement_drc_preflight,
@@ -117,7 +118,9 @@ def test_rejects_regression_on_already_open_net(project: Path) -> None:
 def test_refusal_identifies_net_and_before_after_counts(project: Path) -> None:
     before = _report(nets=("GND", "GND", "UART_RX"))
     after = _report(nets=("GND", "GND", "GND", "USB_D_P"))
-    with pytest.raises(PlacementDrcError, match="additional unconnected") as error:
+    with pytest.raises(
+        PlacementConnectivityRegressionError, match="additional unconnected"
+    ) as error:
         _run(project, before, after)
     message = str(error.value)
     assert '"GND": 2 -> 3 (+1)' in message
@@ -572,3 +575,24 @@ def test_duplicate_alternatives_do_not_repeat_native_checks(project: Path) -> No
             final_fallback_candidate=BASELINE,
         )
     assert calls == ["baseline", "candidate"]
+
+
+def test_changed_project_cannot_supply_connectivity_review(project: Path) -> None:
+    def cli(*args: str, timeout: float) -> tuple[int, str, str]:
+        candidate = Path(args[-1]).parent.name == "candidate"
+        report = _report(nets=("GND", "GND") if candidate else ("GND",))
+        Path(args[-2]).write_text(json.dumps(report), encoding="utf-8")
+        if candidate:
+            project.write_text("{}", encoding="utf-8")
+        return 5, "", ""
+
+    with pytest.raises(PlacementDrcError, match="settings or custom rules changed") as error:
+        run_placement_drc_preflight(
+            BASELINE,
+            CANDIDATE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            run_cli=cli,
+        )
+    assert not isinstance(error.value, PlacementConnectivityRegressionError)

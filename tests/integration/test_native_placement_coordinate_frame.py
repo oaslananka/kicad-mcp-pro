@@ -480,6 +480,15 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 assert "additional unconnected items" in message
                 assert '"GND": 41 -> 42 (+1)' in message
                 assert "Inspect these nets" in message
+                assert "Review only: rejected placement" in message
+                moves = json.loads(message.split("Proposed moves (JSON):\n", 1)[1])
+                assert len(moves) == 29
+                assert next(move for move in moves if move["ref"] == "R16") == {
+                    "ref": "R16",
+                    "from_mm": [76.0, 83.0],
+                    "to_mm": [70.0, 81.0],
+                }
+                assert not {move["ref"] for move in moves} & {"U1", "J1"}
                 assert board.read_bytes() == before_bytes
                 assert all(source.read_bytes() == data for source, data in original_bytes.items())
                 return
