@@ -10,6 +10,55 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.26.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.25.0...mcp-server-v4.26.0) (2026-11-29)
+
+
+### Features
+
+* **analysis:** run bounded offline reference physics with native solver evidence ([#2007](https://github.com/oaslananka/kicad-mcp-pro/issues/2007)) ([b6468aa](https://github.com/oaslananka/kicad-mcp-pro/commit/b6468aa472821274d7df029e51e6f3e92c922d60))
+* **pcb:** courtyard-guided placement with bounded native fallback ([#1999](https://github.com/oaslananka/kicad-mcp-pro/issues/1999)) ([e2944d8](https://github.com/oaslananka/kicad-mcp-pro/commit/e2944d88fe3454f8f9a0b33b68a6f09c1e996fe0))
+* **pcb:** show review-only rejected placement coordinates ([#2004](https://github.com/oaslananka/kicad-mcp-pro/issues/2004)) ([17c844e](https://github.com/oaslananka/kicad-mcp-pro/commit/17c844efb6444343744d36e19771beb672838e75))
+* **routing:** review explicitly selected physical pad UUIDs ([#2006](https://github.com/oaslananka/kicad-mcp-pro/issues/2006)) ([732af18](https://github.com/oaslananka/kicad-mcp-pro/commit/732af18208ca7a7ad669acb9b5dd019f59cac3f0))
+
+
+### Bug Fixes
+
+* **ci:** require complete evidence before coverage publication ([#1992](https://github.com/oaslananka/kicad-mcp-pro/issues/1992)) ([08015a2](https://github.com/oaslananka/kicad-mcp-pro/commit/08015a2915253cbc15e0356d62d60ae2cb3868b5))
+* **emc:** qualify read-only live board review and discovery ([#1986](https://github.com/oaslananka/kicad-mcp-pro/issues/1986)) ([c726de3](https://github.com/oaslananka/kicad-mcp-pro/commit/c726de326549ee51fef7d3cdd6fd52e1c2da1c73))
+* **emc:** report stored return-path evidence without false assurance ([#1985](https://github.com/oaslananka/kicad-mcp-pro/issues/1985)) ([28e485b](https://github.com/oaslananka/kicad-mcp-pro/commit/28e485bb7af412072d87a461845f1369995bf32b))
+* **export:** honor native 3D render boolean options and diagnostics ([#1973](https://github.com/oaslananka/kicad-mcp-pro/issues/1973)) ([f2406b0](https://github.com/oaslananka/kicad-mcp-pro/commit/f2406b09778a9802ca58dd0975f8d8ba2749aa75))
+* **export:** publish only fresh render artifacts ([#1988](https://github.com/oaslananka/kicad-mcp-pro/issues/1988)) ([3b601b5](https://github.com/oaslananka/kicad-mcp-pro/commit/3b601b5b577f403b4cb43ecb62d3b00308361ccb))
+* **mcp:** expose typed zone corners and transaction limits ([#1977](https://github.com/oaslananka/kicad-mcp-pro/issues/1977)) ([167c877](https://github.com/oaslananka/kicad-mcp-pro/commit/167c877ef047a20d7887f8443b4657541b9ba9eb))
+* **mcp:** preserve tool error classification and registration integrity ([#1971](https://github.com/oaslananka/kicad-mcp-pro/issues/1971)) ([ec23c97](https://github.com/oaslananka/kicad-mcp-pro/commit/ec23c97cfb8171a744cfe2fd67471734060ea0fc))
+* **pcb:** align noncardinal footprint rotation with native rounding ([#1981](https://github.com/oaslananka/kicad-mcp-pro/issues/1981)) ([e60b337](https://github.com/oaslananka/kicad-mcp-pro/commit/e60b3372b23b53fcaa57eb81d26fc3ea93de131f))
+* **pcb:** batch bounded local placement previews ([#1998](https://github.com/oaslananka/kicad-mcp-pro/issues/1998)) ([4442839](https://github.com/oaslananka/kicad-mcp-pro/commit/444283954115b667783c881f66ae9f8412294cc8))
+* **pcb:** center mounting-hole keepouts without own NPTH violation ([#1976](https://github.com/oaslananka/kicad-mcp-pro/issues/1976)) ([273a9ed](https://github.com/oaslananka/kicad-mcp-pro/commit/273a9ed338c8457862e068bc20ffbf66a8d3e478))
+* **pcb:** distinguish unprobed transaction support and verify IPC discovery ([#1972](https://github.com/oaslananka/kicad-mcp-pro/issues/1972)) ([d527a9f](https://github.com/oaslananka/kicad-mcp-pro/commit/d527a9f88836a72d35a5db96df1cc558fa14f785))
+* **pcb:** explain native placement connectivity regressions ([#2003](https://github.com/oaslananka/kicad-mcp-pro/issues/2003)) ([f11db1e](https://github.com/oaslananka/kicad-mcp-pro/commit/f11db1ec0698ec575c2d3a9bccf4d35b3c995669))
+* **pcb:** preserve footprint keepout intent across stackup changes ([#1978](https://github.com/oaslananka/kicad-mcp-pro/issues/1978)) ([12ca97b](https://github.com/oaslananka/kicad-mcp-pro/commit/12ca97bc670fde42b249aafadb276fd1b313a6f3))
+* **pcb:** preserve measured decoupling intent during placement ([#2000](https://github.com/oaslananka/kicad-mcp-pro/issues/2000)) ([162d7c7](https://github.com/oaslananka/kicad-mcp-pro/commit/162d7c7f1a707c7b19282398b11284d7f413c1d2))
+* **pcb:** preserve placement coordinate frames and locked footprints ([#1982](https://github.com/oaslananka/kicad-mcp-pro/issues/1982)) ([9b22dfe](https://github.com/oaslananka/kicad-mcp-pro/commit/9b22dfe261bba00eff9de8325e5f94a9e481f472))
+* **pcb:** recover invalid placement with qualified courtyard projection ([#2001](https://github.com/oaslananka/kicad-mcp-pro/issues/2001)) ([ab871fc](https://github.com/oaslananka/kicad-mcp-pro/commit/ab871fc9e15b0183869b4742d6727c5b0026ccfc))
+* **pcb:** reject native DRC placement regressions ([#1995](https://github.com/oaslananka/kicad-mcp-pro/issues/1995)) ([bac9bcf](https://github.com/oaslananka/kicad-mcp-pro/commit/bac9bcf2071f69c83a2600162b8df46298e198d1))
+* **pcb:** search beyond invalid placement targets safely ([#2002](https://github.com/oaslananka/kicad-mcp-pro/issues/2002)) ([ba02169](https://github.com/oaslananka/kicad-mcp-pro/commit/ba0216944f297c6c722572d6d939c9d754f96343))
+* **pcb:** try bounded local move after rejected placement ([#1997](https://github.com/oaslananka/kicad-mcp-pro/issues/1997)) ([69f3907](https://github.com/oaslananka/kicad-mcp-pro/commit/69f390775d5ffa5f0e6a937e7ad53d3689a6596d))
+* **pcb:** verify custom DRC rules during placement ([#1996](https://github.com/oaslananka/kicad-mcp-pro/issues/1996)) ([b97eb54](https://github.com/oaslananka/kicad-mcp-pro/commit/b97eb549d4334f2a7fcdbc8427eb3404cf863c0a))
+* **routing:** generate rail width constraints from reviewed saved-board evidence ([#1987](https://github.com/oaslananka/kicad-mcp-pro/issues/1987)) ([8caaa74](https://github.com/oaslananka/kicad-mcp-pro/commit/8caaa7430b7d6363668638e30a5f70bcafa8731e))
+* **routing:** refuse ambiguous physical pad labels ([#2005](https://github.com/oaslananka/kicad-mcp-pro/issues/2005)) ([1fa517c](https://github.com/oaslananka/kicad-mcp-pro/commit/1fa517c955b4f6dc505ad8cc9ff392cdf8d5857b))
+* **routing:** scope native differential pair rules safely ([#1984](https://github.com/oaslananka/kicad-mcp-pro/issues/1984)) ([26bd9ea](https://github.com/oaslananka/kicad-mcp-pro/commit/26bd9eaad594587cd82d8bbe59a5120295ad114d))
+* **si:** distinguish pair topology evidence from delay estimates ([#1989](https://github.com/oaslananka/kicad-mcp-pro/issues/1989)) ([f9e7ceb](https://github.com/oaslananka/kicad-mcp-pro/commit/f9e7ceb3e33125603e814d8c631f9066a0baa715))
+* **si:** include unrouted nets in pair identity evidence ([#1993](https://github.com/oaslananka/kicad-mcp-pro/issues/1993)) ([d4e0bb1](https://github.com/oaslananka/kicad-mcp-pro/commit/d4e0bb1792a5a33addffbf05ac67d1638902bcac))
+* **simulation:** reject stale and failed ngspice results ([#1994](https://github.com/oaslananka/kicad-mcp-pro/issues/1994)) ([c24ac2c](https://github.com/oaslananka/kicad-mcp-pro/commit/c24ac2c68d211de59965134f969200f360bfd684))
+* **si:** validate interface specs and emit conditional executable guidance ([#1974](https://github.com/oaslananka/kicad-mcp-pro/issues/1974)) ([065727b](https://github.com/oaslananka/kicad-mcp-pro/commit/065727ba38967ef355dd90924af42d73f06441d2))
+* **validation:** distinguish signal inputs from power rail bypass requirements ([#1980](https://github.com/oaslananka/kicad-mcp-pro/issues/1980)) ([9cdc345](https://github.com/oaslananka/kicad-mcp-pro/commit/9cdc345f95ac92002f12ba40048ade31d3a2650f))
+* **validation:** reject stale linked-sheet ERC evidence ([#1990](https://github.com/oaslananka/kicad-mcp-pro/issues/1990)) ([23b1e56](https://github.com/oaslananka/kicad-mcp-pro/commit/23b1e561ac757127a8e259329539c2eff942ab22))
+* **validation:** resolve grouped physical pins in component contracts ([#1979](https://github.com/oaslananka/kicad-mcp-pro/issues/1979)) ([3871905](https://github.com/oaslananka/kicad-mcp-pro/commit/3871905b3aa4753165564d39ffaf54c762299a3e))
+
+
+### Performance Improvements
+
+* **validation:** reuse checked schematic analyses and reduce trace noise ([#1975](https://github.com/oaslananka/kicad-mcp-pro/issues/1975)) ([e5d6360](https://github.com/oaslananka/kicad-mcp-pro/commit/e5d6360ea94911cd3a1268561c5e864f0061ca50))
+
 ## [4.25.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.24.0...mcp-server-v4.25.0) (2026-11-27)
 
 

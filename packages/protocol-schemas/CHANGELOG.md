@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.1.0...protocol-schemas-v2.2.0) (2026-11-29)
+
+
+### Features
+
+* **analysis:** run bounded offline reference physics with native solver evidence ([#2007](https://github.com/oaslananka/kicad-mcp-pro/issues/2007)) ([b6468aa](https://github.com/oaslananka/kicad-mcp-pro/commit/b6468aa472821274d7df029e51e6f3e92c922d60))
+
 ## [2.1.0](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.0.1...protocol-schemas-v2.1.0) (2026-11-05)
 
 
