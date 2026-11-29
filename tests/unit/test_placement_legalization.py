@@ -68,3 +68,30 @@ def test_projection_leaves_position_if_no_closer_legal_grid_point() -> None:
         original, target, _SHAPES, (("U1", (0, 0, 20, 20)),), _FRAME, grid_mm=1
     )
     assert result == original
+
+
+def test_projection_exhausted_work_budget_returns_no_partial_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kicad_mcp.pcb import placement_legalization
+
+    original = _components()
+    target = [original[0], replace(original[1], x=14, y=10)]
+    budget = placement_legalization._SearchBudget(remaining=0)
+    monkeypatch.setattr(placement_legalization, "_SearchBudget", lambda: budget)
+    assert legalize_positions(original, target, _SHAPES, (), _FRAME, grid_mm=1) is None
+    assert (original[1].x, original[1].y) == (17, 16)
+
+
+def test_projection_rejects_unbounded_or_nonfinite_geometry() -> None:
+    original = _components()
+    target = [original[0], replace(original[1], x=14, y=10)]
+    oversized = {**_SHAPES, "R1": _SHAPES["R1"] * 513}
+    assert legalize_positions(original, target, oversized, (), _FRAME, grid_mm=1) is None
+    bad_target = [target[0], replace(target[1], x=float("inf"))]
+    assert legalize_positions(original, bad_target, _SHAPES, (), _FRAME, grid_mm=1) is None
+    assert (
+        legalize_positions(original, target, _SHAPES, (("R1", (0, 0, 1, 1)),), _FRAME, grid_mm=1)
+        is None
+    )
+    assert legalize_positions(original[:1], target[:1], _SHAPES, (), _FRAME, grid_mm=1) is None

@@ -19,7 +19,7 @@ def _native_drc_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         pcb,
         "run_placement_drc_preflight",
-        lambda *args, **kwargs: SimpleNamespace(used_fallback=False, verify_sources=lambda: None),
+        lambda *args, **kwargs: SimpleNamespace(selected_index=0, verify_sources=lambda: None),
     )
 
 
@@ -438,7 +438,7 @@ def test_rf_keepout_rejection_uses_safe_local_batch(
         if mode == "native_refusal":
             refuse()
         return SimpleNamespace(
-            used_fallback=mode == "verified_regression",
+            selected_index=int(mode == "verified_regression"),
             verify_sources=refuse if mode == "late_refusal" else lambda: None,
         )
 
@@ -497,7 +497,7 @@ def test_native_drc_refusal_preserves_existing_placement(
     def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
         if not late:
             refuse()
-        return SimpleNamespace(used_fallback=False, verify_sources=refuse)
+        return SimpleNamespace(selected_index=0, verify_sources=refuse)
 
     monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
 
@@ -511,3 +511,66 @@ def test_native_drc_refusal_preserves_existing_placement(
     assert "rejected" in message
     assert "Native DRC evidence unavailable" in message
     assert board.read_bytes() == before
+
+
+@pytest.mark.parametrize("selection", [0, 1, 2, None])
+def test_courtyard_preview_commits_only_native_selected_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_project: Path,
+    selection: int | None,
+) -> None:
+    from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
+    from kicad_mcp.tools import design_intent_state
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    board = sample_project / "demo.kicad_pcb"
+    anchor = _footprint_block("R1", "10k", 70, 50, net_name="SIGNAL")
+    anchor = anchor.replace('(layer "F.Cu")', '(locked yes) (layer "F.Cu")', 1)
+    original = (
+        pcb._default_board_text().rstrip()[:-1]
+        + '(gr_rect (start 60 40) (end 100 70) (layer "Edge.Cuts"))'
+        + anchor
+        + _footprint_block("R2", "10k", 90, 60, net_name="SIGNAL")
+        + ")"
+    )
+    board.write_text(original, encoding="utf-8")
+    before = board.read_bytes()
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+    monkeypatch.setattr(
+        design_intent_state,
+        "resolve_design_intent",
+        lambda: SimpleNamespace(resolved=design_intent_state.ProjectDesignIntent()),
+    )
+    monkeypatch.setattr(
+        pcb,
+        "force_directed_placement",
+        lambda components, _nets, _config, *, stats: [replace(c, x=10, y=10) for c in components],
+    )
+    candidates: list[tuple[float, float]] = []
+
+    def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
+        assert board.read_bytes() == before
+        assert args[0] == original
+        for content in (args[1], kwargs["fallback_candidate"], kwargs["final_fallback_candidate"]):
+            entries = pcb._parse_board_footprint_blocks(str(content))
+            assert (
+                entries["R1"]["block"] == pcb._parse_board_footprint_blocks(original)["R1"]["block"]
+            )
+            candidates.append((entries["R2"]["x_mm"], entries["R2"]["y_mm"]))
+        assert candidates == [(70, 46), (84, 60), (89, 60)]
+        if selection is None:
+            raise PlacementDrcError("Native evidence unavailable.")
+        return SimpleNamespace(selected_index=selection, verify_sources=lambda: None)
+
+    monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
+    message = pcb._auto_place_force_directed_board_file()
+    if selection is None:
+        assert "rejected" in message
+        assert board.read_bytes() == before
+        return
+    assert "completed" in message
+    assert ("courtyard-guided placement accepted" in message) is (selection == 0)
+    assert ("first move accepted" in message) is (selection == 2)
+    entries = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+    assert (entries["R2"]["x_mm"], entries["R2"]["y_mm"]) == candidates[selection]
+    assert entries["R1"]["block"] == pcb._parse_board_footprint_blocks(original)["R1"]["block"]

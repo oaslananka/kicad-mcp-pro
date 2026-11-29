@@ -325,10 +325,10 @@ def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str
     return specs
 
 
-@pytest.mark.parametrize("limit_batch", [False, True])
-def test_native_mixed_board_finds_nonregressing_local_batch(
+@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch"])
+def test_native_mixed_board_selects_nonregressing_placement(
     monkeypatch: pytest.MonkeyPatch,
-    limit_batch: bool,
+    rule_mode: str,
 ) -> None:
     from kicad_mcp.validation.drc_report import newly_reported_drc_violations
 
@@ -388,28 +388,47 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 b"(A.Reference == 'J1' && B.Reference == 'R16')\") "
                 b"(constraint courtyard_clearance (min 4mm)) (severity error))\n"
             )
-            if limit_batch:
-                rules.write_bytes(custom_rule)
+            geometry_rule = (
+                b'(version 1)\n(rule "C1 U2 clearance" '
+                b"(condition \"(A.Reference == 'C1' && B.Reference == 'U2') || "
+                b"(A.Reference == 'U2' && B.Reference == 'C1')\") "
+                b"(constraint courtyard_clearance (min 7mm)) (severity error))\n"
+            )
+            if rule_mode != "none":
+                if rule_mode == "batch":
+                    geometry_rule += custom_rule.split(b"\n", 1)[1]
+                rules.write_bytes(geometry_rule)
             before_report = board.with_name("before.json")
             assert sorted(_drc_types(board, before_report)) == (
                 ["drill_out_of_range"] * 12 + ["hole_clearance"] * 4
             )
             message = pcb._auto_place_force_directed_board_file()
             assert "completed" in message, message
-            assert "local" in message.lower(), message
+            assert ("courtyard-guided placement accepted" in message) is (rule_mode == "none"), (
+                message
+            )
             after = board.read_text(encoding="utf-8")
             actual = pcb._parse_board_footprint_blocks(after)
             assert set(actual) == set(original)
             assert {ref: e["pad_nets"] for ref, e in actual.items()} == {
                 ref: e["pad_nets"] for ref, e in original.items()
             }
-            assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (88 if limit_batch else 83, 92)
-            assert ("first move" in message) is limit_batch
-            if limit_batch:
-                assert rules.read_bytes() == custom_rule
-            assert [ref for ref in original if actual[ref]["block"] != original[ref]["block"]] == [
-                "R16"
-            ]
+            changed = [ref for ref in original if actual[ref]["block"] != original[ref]["block"]]
+            if rule_mode == "none":
+                assert len(changed) == 32
+                assert (actual["C1"]["x_mm"], actual["C1"]["y_mm"]) == (80, 73)
+                assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (87, 79)
+                assert "121.0000" in message
+            else:
+                assert changed == ["R16"]
+                assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (
+                    88 if rule_mode == "batch" else 83,
+                    92,
+                )
+                assert ("first move" in message) is (rule_mode == "batch")
+                assert rules.read_bytes() == geometry_rule
+            assert all(actual[r]["block"] == original[r]["block"] for r in ("U1", "J1"))
+            assert all(actual[r]["rotation"] == original[r]["rotation"] for r in original)
             final = validation._placement_analysis_from_content(after)
             assert final is not None
             assert final.score >= initial.score

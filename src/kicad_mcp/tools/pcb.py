@@ -101,6 +101,13 @@ from ..pcb.live_edit_runtime import (
 from ..pcb.origin_management import PcbOriginService
 from ..pcb.placement_drc_preflight import PlacementDrcError, run_placement_drc_preflight
 from ..pcb.placement_fallback import rank_local_moves
+from ..pcb.placement_geometry import (
+    Rectangle,
+    courtyard_rectangles,
+    placement_rule_rectangles,
+    rectangular_board_frame,
+)
+from ..pcb.placement_legalization import legalize_positions
 from ..pcb.rule_layer_intent import (
     COPPER_LAYERS,
     mark_library_keepout_intent,
@@ -125,7 +132,7 @@ from ..utils.placement import (
     force_directed_placement,
     generate_bga_fanout_plan,
 )
-from ..utils.sexpr import _extract_block, _sexpr_string
+from ..utils.sexpr import _extract_block, _sexpr_string, iter_root_children
 from ..utils.units import _coord_nm, mm_to_nm, nm_to_mm
 from . import (
     pcb_basic_inspection,
@@ -2576,13 +2583,96 @@ def _local_placement_batch(
     return (first, batch) if first is not None and batch is not None else None
 
 
+def _placement_shapes(
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+) -> tuple[dict[str, tuple[Rectangle, ...]], tuple[tuple[str, Rectangle], ...]] | None:
+    shapes: dict[str, tuple[Rectangle, ...]] = {}
+    obstacles: list[tuple[str, Rectangle]] = []
+    for comp in components:
+        block = str(footprints[comp.ref]["block"])
+        slabs = courtyard_rectangles(block)
+        zones = placement_rule_rectangles(block, fixed=comp.fixed)
+        if slabs is None or zones is None:
+            return None
+        shapes[comp.ref] = (*slabs, (-comp.w / 2, -comp.h / 2, comp.w / 2, comp.h / 2))
+        obstacles.extend((comp.ref, zone) for zone in zones)
+    return shapes, tuple(obstacles)
+
+
+def _weighted_origin_hpwl(components: list[PlacementComponent], nets: list[PlacementNet]) -> float:
+    positions = {c.ref: (c.x, c.y) for c in components}
+    return math.fsum(
+        net.weight
+        * (
+            max(positions[r][0] for r in net.refs)
+            - min(positions[r][0] for r in net.refs)
+            + max(positions[r][1] for r in net.refs)
+            - min(positions[r][1] for r in net.refs)
+        )
+        for net in nets
+    )
+
+
+def _courtyard_placement_preview(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    targets: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    grid_mm: float,
+    before_score: int,
+) -> _PlacementPreview | None:
+    from .validation import _placement_analysis_from_content
+
+    if not 2 <= len(components) <= 64 or len(components) != len(footprints):
+        return None
+    frame = rectangular_board_frame(board_content)
+    if frame is None or sum(
+        kind == "footprint" for kind, _ in iter_root_children(board_content)
+    ) != len(footprints):
+        return None
+    refs = set(footprints)
+    if sum(len(net.refs) for net in nets) > 4096 or any(
+        len(net.refs) < 2
+        or not set(net.refs) <= refs
+        or not math.isfinite(net.weight)
+        or net.weight <= 0
+        for net in nets
+    ):
+        return None
+    absolute = [
+        replace(c, x=float(footprints[c.ref]["x_mm"]), y=float(footprints[c.ref]["y_mm"]))
+        for c in components
+    ]
+    geometry = _placement_shapes(footprints, absolute)
+    if geometry is None:
+        return None
+    shapes, obstacles = geometry
+    placed = legalize_positions(absolute, targets, shapes, obstacles, frame, grid_mm=grid_mm)
+    if placed is None:
+        return None
+    gain = _weighted_origin_hpwl(absolute, nets) - _weighted_origin_hpwl(placed, nets)
+    if not math.isfinite(gain) or gain <= 1e-6:
+        return None
+    changed = [c for c, old in zip(placed, absolute, strict=True) if (c.x, c.y) != (old.x, old.y)]
+    replacements = _placement_candidate_replacements(footprints, changed)
+    candidate = _replace_board_blocks(board_content, replacements, [])
+    analysis = _placement_analysis_from_content(candidate)
+    if analysis is None or analysis.score < before_score or analysis.hard_failures:
+        return None
+    return candidate, analysis, replacements, gain
+
+
 def _commit_placement_candidate(
     board_file: Path,
     board_content: str,
     candidate_content: str,
     *,
     fallback_candidate: str | None = None,
-) -> tuple[str | None, bool]:
+    final_fallback_candidate: str | None = None,
+) -> tuple[str | None, int]:
     """Apply only a candidate with verified native evidence and unchanged sources."""
     try:
         config = get_config()
@@ -2594,39 +2684,36 @@ def _commit_placement_candidate(
             workspace_root=config.workspace,
             run_cli=_run_cli,
             fallback_candidate=fallback_candidate,
+            final_fallback_candidate=final_fallback_candidate,
         )
-        if evidence.used_fallback and fallback_candidate is None:
+        index = evidence.selected_index
+        choices = (candidate_content, fallback_candidate, final_fallback_candidate)
+        if index not in (0, 1, 2):
+            raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
+        selected = choices[index]
+        if selected is None:
             raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
     except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved.", False
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", 0
 
     def commit_if_unchanged(current: str) -> str:
         if current != board_content:
             raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
         evidence.verify_sources()
-        return (
-            fallback_candidate
-            if evidence.used_fallback and fallback_candidate is not None
-            else candidate_content
-        )
+        return selected
 
     # The normal transaction validates the proposed PCB before atomic replacement.
     try:
         _transactional_board_write(commit_if_unchanged)
     except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved.", False
-    return None, evidence.used_fallback
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", 0
+    return None, index
 
 
 def _placement_convergence(
-    stats: dict[str, object], local_gain: float | None, used_fallback: bool
+    stats: dict[str, object], local_gain: float | None, outcome: str | None
 ) -> str:
     if local_gain is not None:
-        outcome = (
-            "local batch rejected by native DRC; first move accepted"
-            if used_fallback
-            else "bounded local grid search accepted"
-        )
         return (
             f"global candidate rejected; {outcome} "
             f"(weighted footprint-origin HPWL proxy improvement {local_gain:.4f})"
@@ -2657,7 +2744,8 @@ def _finish_placement_preview(
     board_file: Path,
     board_content: str,
     preview: tuple[str, PlacementAnalysis, dict[str, str], float | None],
-    first: _PlacementPreview | None,
+    alternatives: tuple[_PlacementPreview | None, _PlacementPreview | None],
+    outcomes: tuple[str | None, str | None, str | None],
     stats: dict[str, object],
     before_score: int,
     net_count: int,
@@ -2668,17 +2756,21 @@ def _finish_placement_preview(
     if candidate_content == board_content:
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
-    refusal, used_fallback = _commit_placement_candidate(
+    refusal, index = _commit_placement_candidate(
         board_file,
         board_content,
         candidate_content,
-        fallback_candidate=first[0] if first is not None else None,
+        fallback_candidate=alternatives[0][0] if alternatives[0] is not None else None,
+        final_fallback_candidate=alternatives[1][0] if alternatives[1] is not None else None,
     )
     if refusal is not None:
         return refusal
-    if used_fallback and first is not None:
-        candidate_content, candidate_analysis, replacements, local_gain = first
-    convergence = _placement_convergence(stats, local_gain, used_fallback)
+    if index:
+        selected = alternatives[index - 1]
+        if selected is None:
+            raise RuntimeError("Native DRC selection does not match the placement preview.")
+        candidate_content, candidate_analysis, replacements, local_gain = selected
+    convergence = _placement_convergence(stats, local_gain, outcomes[index])
     candidate_analysis.score_before = before_score
     return (
         "Force-directed auto-placement completed after PCB sync: "
@@ -2760,33 +2852,67 @@ def _auto_place_force_directed_board_file(
         candidate_analysis.score,
         candidate_analysis.hard_failures,
     )
-    local_gain = None
-    first: _PlacementPreview | None = None
-    if rejection is not None:
-        # A bounded local search is only available for a geometrically valid
-        # baseline, without an explicit solver wall-clock budget.
-        fallback = (
-            _local_placement_batch(
-                board_content,
-                footprints,
-                components,
-                nets,
-                origin=(x_min, y_min),
-                grid_mm=grid_mm,
-                before_score=before_analysis.score,
-            )
-            if not before_analysis.hard_failures and max_seconds == 0
-            else None
+    preview = (candidate_content, candidate_analysis, replacements, None)
+    if rejection is None:
+        return _finish_placement_preview(
+            board_file,
+            board_content,
+            preview,
+            (None, None),
+            (None, None, None),
+            stats,
+            before_analysis.score,
+            len(nets),
         )
-        if fallback is None:
-            return rejection
-        first, final = fallback
-        candidate_content, candidate_analysis, replacements, local_gain = final
+    if before_analysis.hard_failures or max_seconds != 0:
+        return rejection
+    fallback = _local_placement_batch(
+        board_content,
+        footprints,
+        components,
+        nets,
+        origin=(x_min, y_min),
+        grid_mm=grid_mm,
+        before_score=before_analysis.score,
+    )
+    geometry = _courtyard_placement_preview(
+        board_content,
+        footprints,
+        components,
+        result,
+        nets,
+        grid_mm=grid_mm,
+        before_score=before_analysis.score,
+    )
+    first, batch = fallback if fallback is not None else (None, None)
+    if geometry is not None and (batch is None or geometry[3] > batch[3]):
+        return _finish_placement_preview(
+            board_file,
+            board_content,
+            geometry,
+            (batch, first),
+            (
+                "courtyard-guided placement accepted",
+                "courtyard-guided candidate rejected by native DRC; "
+                "bounded local grid search accepted",
+                "local batch rejected by native DRC; first move accepted",
+            ),
+            stats,
+            before_analysis.score,
+            len(nets),
+        )
+    if batch is None:
+        return rejection
     return _finish_placement_preview(
         board_file,
         board_content,
-        (candidate_content, candidate_analysis, replacements, local_gain),
-        first,
+        batch,
+        (first, None),
+        (
+            "bounded local grid search accepted",
+            "local batch rejected by native DRC; first move accepted",
+            None,
+        ),
         stats,
         before_analysis.score,
         len(nets),

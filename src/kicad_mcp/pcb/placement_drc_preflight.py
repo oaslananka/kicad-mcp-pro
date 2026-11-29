@@ -40,7 +40,11 @@ class PlacementDrcEvidence:
     project_file: Path
     project_bytes: bytes
     custom_rule_bytes: bytes | None = None
-    used_fallback: bool = False
+    selected_index: int = 0
+
+    @property
+    def used_fallback(self) -> bool:
+        return self.selected_index != 0
 
     def verify_sources(self) -> None:
         try:
@@ -194,30 +198,34 @@ def _report_for_content(
 def _compare_candidates(
     workspace: Path,
     baseline: str,
-    candidate: str,
-    fallback_candidate: str | None,
+    candidates: tuple[str | None, ...],
     evidence: PlacementDrcEvidence,
     run_cli: RunCli,
 ) -> PlacementDrcEvidence:
     before = _report_for_content(workspace, "baseline", baseline, evidence, run_cli)
-    after = _report_for_content(workspace, "candidate", candidate, evidence, run_cli)
-    try:
-        _compare_reports(before=before, after=after)
-    except _PlacementDrcRegressionError:
-        if fallback_candidate is None or fallback_candidate == candidate:
-            raise
-        # Only complete, comparable regression evidence permits one smaller
-        # candidate; never retry a missing report, unknown nets or changed rules.
+    seen = {baseline}
+    regression: _PlacementDrcRegressionError | None = None
+    for index, content in enumerate(candidates):
+        if content is None or content in seen:
+            continue
+        seen.add(content)
         evidence.verify_sources()
-        fallback = _report_for_content(workspace, "fallback", fallback_candidate, evidence, run_cli)
-        _compare_reports(before=before, after=fallback)
+        name = ("candidate", "fallback", "fallback-2")[index]
+        after = _report_for_content(workspace, name, content, evidence, run_cli)
+        try:
+            _compare_reports(before=before, after=after)
+        except _PlacementDrcRegressionError as exc:
+            regression = exc
+            continue
         return PlacementDrcEvidence(
             project_file=evidence.project_file,
             project_bytes=evidence.project_bytes,
             custom_rule_bytes=evidence.custom_rule_bytes,
-            used_fallback=True,
+            selected_index=index,
         )
-    return evidence
+    if regression is not None:
+        raise regression
+    raise PlacementDrcError("No distinct placement candidate could be verified.")
 
 
 def run_placement_drc_preflight(
@@ -229,15 +237,18 @@ def run_placement_drc_preflight(
     workspace_root: Path,
     run_cli: RunCli,
     fallback_candidate: str | None = None,
+    final_fallback_candidate: str | None = None,
 ) -> PlacementDrcEvidence:
     """Compare native DRC findings before any candidate is written to the real board.
 
-    Both runs use the same captured project settings and custom rule bytes.
+    All reports use the same captured project settings and custom rule bytes.
     Custom rules additionally require a native courtyard witness on separate copies.
-    A distinct first-move fallback may be checked once against the same baseline
-    only after complete evidence establishes regression in the primary candidate.
+    At most two distinct alternatives may be checked against the same baseline,
+    only after complete evidence establishes regression in the preceding candidate.
     This is non-regression of reported checks, not a clean DRC or manufacturing claim.
     """
+    if candidate == baseline:
+        raise PlacementDrcError("No distinct placement candidate could be verified.")
     try:
         assert_within(project_root, project_file)
         assert_within(workspace_root, project_file)
@@ -247,7 +258,11 @@ def run_placement_drc_preflight(
         evidence = _capture_project(project_file)
         with TemporaryDirectory(prefix="kicad-placement-drc-") as workspace:
             evidence = _compare_candidates(
-                Path(workspace), baseline, candidate, fallback_candidate, evidence, run_cli
+                Path(workspace),
+                baseline,
+                (candidate, fallback_candidate, final_fallback_candidate),
+                evidence,
+                run_cli,
             )
         evidence.verify_sources()
         return evidence
