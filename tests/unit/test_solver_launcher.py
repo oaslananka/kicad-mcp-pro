@@ -179,6 +179,21 @@ def test_environment_requires_private_bus_and_fixed_tools(tmp_path, monkeypatch)
     executable.touch(mode=0o700)
     paths = {"/run/user": tmp_path, "/sys/fs/cgroup/cgroup.controllers": controllers}
     monkeypatch.setattr(launcher, "Path", lambda name: paths.get(name, executable))
+
+    # The fixture is never executed; runner temporary mounts may be noexec.
+    # Model the executable-permission check independently of that mount policy.
+    def access(name, mode):
+        assert name in (
+            launcher._SYSTEMCTL,
+            launcher._SYSTEMD_RUN,
+            launcher._PRLIMIT,
+            "/usr/bin/bwrap",
+            "/usr/bin/python3",
+        )
+        assert mode == os.X_OK
+        return bool(executable.stat().st_mode & 0o100)
+
+    monkeypatch.setattr(launcher.os, "access", access)
     with socket.socket(socket.AF_UNIX) as bus:
         bus.bind(str(directory / "bus"))
         actual, env = launcher._environment()
@@ -189,6 +204,9 @@ def test_environment_requires_private_bus_and_fixed_tools(tmp_path, monkeypatch)
         with pytest.raises(launcher.NativeExecutionError, match="Private user"):
             launcher._environment()
         directory.chmod(0o700)
+        executable.chmod(0o600)
+        with pytest.raises(launcher.NativeExecutionError, match="isolation tools"):
+            launcher._environment()
         executable.unlink()
         with pytest.raises(launcher.NativeExecutionError, match="isolation tools"):
             launcher._environment()
