@@ -49,9 +49,53 @@ def _assert_native_drc_parity(board: Path, report: Path) -> None:
     assert len(data["unconnected_items"]) == 1
 
 
-@pytest.mark.parametrize("locked", [False, True])
+def _write_placement_rules(rules: Path, rule_mode: str) -> bytes | None:
+    if rule_mode == "none":
+        return None
+    if rule_mode == "malformed":
+        text = '(version 1)\n(rule "invalid" (constraint unknown_constraint (min 1mm)))\n'
+    else:
+        clearance = 10 if rule_mode == "violating" else 1
+        text = (
+            '(version 1)\n(rule "Native placement courtyard" '
+            f"(constraint courtyard_clearance (min {clearance}mm)) (severity error))\n"
+        )
+    data = text.encode("utf-8")
+    rules.write_bytes(data)
+    return data
+
+
+def _assert_accepted_placement(board: Path, before: str, locked: bool, message: str) -> None:
+    original = pcb._parse_board_footprint_blocks(before)
+    assert "completed" in message, message
+    after = board.read_text(encoding="utf-8")
+    assert after != before
+    entries = pcb._parse_board_footprint_blocks(after)
+    assert {r: e["pad_nets"] for r, e in entries.items()} == {
+        r: e["pad_nets"] for r, e in original.items()
+    }
+    r1 = (entries["R1"]["x_mm"], entries["R1"]["y_mm"])
+    r2 = (entries["R2"]["x_mm"], entries["R2"]["y_mm"])
+    if locked:
+        assert r1 == (70, 50)
+        assert entries["R1"]["block"] == original["R1"]["block"]
+        assert r2 != (90, 60)
+    else:
+        assert r1 == (77, 54)
+        assert r2 == (83, 56)
+    final = validation._placement_analysis_from_content(after)
+    assert final is not None
+    assert final.score == 100
+    assert not final.hard_failures
+    _assert_native_drc_parity(board, board.with_name("after.json"))
+
+
+@pytest.mark.parametrize(
+    ("locked", "rule_mode"),
+    [(False, "none"), (True, "none"), (False, "safe"), (False, "violating"), (False, "malformed")],
+)
 def test_native_translated_board_placement_preserves_drc(
-    monkeypatch: pytest.MonkeyPatch, locked: bool
+    monkeypatch: pytest.MonkeyPatch, locked: bool, rule_mode: str
 ) -> None:
     bin_dir = _installed_bin_dir(os.environ[OPT_IN])
     root = bin_dir.parent / "share/kicad/footprints"
@@ -90,38 +134,31 @@ def test_native_translated_board_placement_preserves_drc(
                 Path("locked" if locked else "unlocked"),
                 env=env,
             )
+            before_bytes = board.read_bytes()
             before = board.read_text(encoding="utf-8")
             original = pcb._parse_board_footprint_blocks(before)
             assert set(original) == {"R1", "R2"}
             assert all(e["pad_nets"].get("1") == "SIGNAL" for e in original.values())
-            _assert_native_drc_parity(board, board.with_name("before.json"))
             initial = validation._placement_analysis_from_content(before)
             assert initial is not None
             assert initial.score == 100
             assert not initial.hard_failures
 
+            rules = board.with_suffix(".kicad_dru")
+            rule_bytes = _write_placement_rules(rules, rule_mode)
+            _assert_native_drc_parity(board, board.with_name("before.json"))
             message = pcb._auto_place_force_directed_board_file()
-            assert "completed" in message, message
-            after = board.read_text(encoding="utf-8")
-            assert after != before
-            entries = pcb._parse_board_footprint_blocks(after)
-            assert {r: e["pad_nets"] for r, e in entries.items()} == {
-                r: e["pad_nets"] for r, e in original.items()
-            }
-            r1 = (entries["R1"]["x_mm"], entries["R1"]["y_mm"])
-            r2 = (entries["R2"]["x_mm"], entries["R2"]["y_mm"])
-            if locked:
-                assert r1 == (70, 50)
-                assert entries["R1"]["block"] == original["R1"]["block"]
-                assert r2 != (90, 60)
+            if rule_bytes is not None:
+                assert rules.read_bytes() == rule_bytes
             else:
-                assert r1 == (77, 54)
-                assert r2 == (83, 56)
-            final = validation._placement_analysis_from_content(after)
-            assert final is not None
-            assert final.score == 100
-            assert not final.hard_failures
-            _assert_native_drc_parity(board, board.with_name("after.json"))
+                assert not rules.exists()
+            if rule_mode in ("violating", "malformed"):
+                assert "rejected" in message, message
+                expected = "courtyards_overlap" if rule_mode == "violating" else "rule loading"
+                assert expected in message, message
+                assert board.read_bytes() == before_bytes
+            else:
+                _assert_accepted_placement(board, before, locked, message)
         finally:
             reset_config()
             reset_connection()
