@@ -181,3 +181,92 @@ models; do not execute untrusted decks.
 - [Schematic to PCB](schematic-to-pcb.md) once the circuit behaves as intended;
 - [Manufacturing Export](manufacturing-export.md) only after ERC/DRC/DFM review
   and human approval.
+
+
+## Bounded reference physics
+
+`sim_run_physics_reference` is separate from active-schematic SPICE and board
+analysis. It runs a generated DC resistor divider (ngspice) or steady-state
+rectangular plate (Elmer), not arbitrary input decks, models, or PCB meshes.
+These are reference models with independent analytical checks, never production
+or manufacturing sign-off. It does not read or modify KiCad project files.
+
+### Operator setup
+
+On Linux, provide a working cgroup v2 user service manager, `systemd-run`,
+`systemctl`, `prlimit`, `bubblewrap`, Python 3, and an approved extracted native
+runtime tree. No runtime is downloaded or installed automatically. Verify package
+origin, version and executable SHA-256 independently before approving it. The
+runtime tree must not be group/world writable or contain escaping symlinks.
+The operator is responsible for keeping the approved tree and host libraries
+unchanged during execution. The tree digest does not attest host libraries.
+
+Create an operator-owned, non-group/world-writable JSON manifest outside any
+untrusted project. Each configured engine has `root` (canonical absolute extracted
+tree), `version`, `binary_sha256`, and `runtime_sha256` (lowercase 64-digit hex).
+The expected executables are `usr/bin/ngspice` and `usr/bin/ElmerSolver_mpi`
+within their respective trees. Calculate the tree hash after reviewing the runtime:
+
+```python
+from pathlib import Path
+from kicad_mcp.analysis.solver_runtime import runtime_digest
+
+print(runtime_digest(Path("/absolute/approved/ngspice-runtime")))
+```
+
+Example manifest shape (replace both digest placeholders with the verified hashes;
+configure only the engines you have approved):
+
+```json
+{
+  "ngspice": {
+    "root": "/absolute/approved/ngspice-runtime",
+    "version": "42",
+    "binary_sha256": "<verified executable SHA-256>",
+    "runtime_sha256": "<verified runtime tree SHA-256>"
+  }
+}
+```
+
+Set these variables in the server environment and reconnect:
+
+```text
+KICAD_MCP_PROFILE=simulation
+KICAD_MCP_OPERATING_MODE=experimental
+KICAD_MCP_PHYSICS_SOLVER_MANIFEST=/absolute/approved/physics-manifest.json
+```
+
+### Run a reference case
+
+Call `sim_run_physics_reference` with the following arguments:
+
+```json
+{
+  "request": {
+    "problem": {
+      "analysis": "dc_divider",
+      "voltage_v": 12,
+      "series_resistance_ohm": 1500,
+      "load_resistance_ohm": 3000
+    }
+  },
+  "include_artifacts": false
+}
+```
+
+The independent reference is 8 V. The thermal alternative uses
+`analysis: steady_thermal_plate`, width and height in metres, conductivity in
+W/(m K), left/right boundary temperatures in K, and 3–41 mesh nodes per side.
+The other two boundaries are insulated. The returned temperature field is
+row-major and is checked against the analytical linear profile.
+
+The response includes explicit status, normalized inputs and measurements,
+engine/version/digests, a reference-only evidence graph on success and
+`release_grade: false`. Set `include_artifacts: true` to obtain bounded base64
+measurement and diagnostic bytes for independent verification. Diagnostics can
+contain local host information; review before sharing. Missing or invalid
+configuration returns `unavailable`; no successful evidence is emitted on
+failure. The per-user service allows one solve at a time, with bounded memory,
+CPU rate, wall time, task count, and shared scratch storage. The current Linux
+runtime boundary is experimental and requires a trusted local operator; it is
+not a sandbox for hostile engines or same-UID adversaries.

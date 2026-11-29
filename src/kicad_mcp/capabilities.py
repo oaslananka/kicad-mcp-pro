@@ -25,6 +25,7 @@ class RuntimeRequirement(StrEnum):
     KICAD_CLI = "kicad_cli"
     KICAD_IPC = "kicad_ipc"
     NGSPICE = "ngspice"
+    LOCAL_PHYSICS = "local_physics"
     FREEROUTING = "freerouting"
     DOCKER = "docker"
     NETWORK = "network"
@@ -554,6 +555,22 @@ def _register_router_tools() -> None:
                 )
             )
 
+
+register(
+    CapabilityRecord(
+        name="sim_run_physics_reference",
+        profiles=frozenset(),
+        tier=AccessTier.READ,
+        category="simulation",
+        runtime=RuntimeRequirement.LOCAL_PHYSICS,
+        writes_files=False,
+        writes_kicad_gui_state=False,
+        verification_level="experimental",
+        maturity=ToolMaturity.EXPERIMENTAL,
+        advisory_level=AdvisoryLevel.REQUIRES_EVIDENCE,
+        description="Bounded offline reference physics, not board signoff.",
+    )
+)
 
 # A nonmutating, native-IPC route preview is a READ capability even though
 # routing tools are generally board writers. Keep this contract explicit so

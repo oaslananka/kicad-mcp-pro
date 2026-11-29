@@ -18,6 +18,7 @@ class ToolCategory(TypedDict):
 
 EXPERIMENTAL_TOOL_NAMES: frozenset[str] = frozenset(
     {
+        "sim_run_physics_reference",
         "sch_swap_pins",
         "sch_swap_gates",
         "sch_add_jumper",
@@ -605,8 +606,9 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
         ],
     },
     "simulation": {
-        "description": "SPICE analysis, model assignment, and library management.",
+        "description": "SPICE, local physics references, and model library management.",
         "tools": [
+            "sim_run_physics_reference",
             "sim_run_operating_point",
             "sim_run_ac_analysis",
             "sim_run_transient",

@@ -56,6 +56,7 @@ _READ_ONLY_TOOL_NAMES = frozenset(
         "project_design_workflow",
         "route_plan_between_pads",
         "sch_visual_qa",
+        "sim_run_physics_reference",
     }
 )
 _WRITE_PREFIXES = (

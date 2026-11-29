@@ -181,3 +181,42 @@ def test_native_evidence_freshness(
         ).state
         == EvidenceFreshnessState.INVALIDATED
     )
+
+
+@pytest.mark.parametrize("engine", ["ngspice", "elmer"])
+def test_native_public_reference_evidence(
+    runtimes: dict[EngineName, ApprovedRuntime], engine: EngineName
+) -> None:
+    import base64
+
+    from kicad_mcp.analysis.solver_manifest import physics_preflight
+    from kicad_mcp.analysis.solver_public import run_reference
+
+    manifest = Path(os.environ["KICAD_MCP_TEST_NATIVE_SOLVER_CONFIG"])
+    assert manifest.is_file() and physics_preflight(manifest)
+    request = (
+        _thermal(3)
+        if engine == "elmer"
+        else SolverRequest(
+            problem=DividerProblem(
+                voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000
+            )
+        )
+    )
+    payload = run_reference(request, manifest, include_artifacts=True)
+    result = payload["result"]
+    assert result["status"] == "succeeded", result
+    assert result["release_grade"] is False
+    assert payload["scope"] == "reference_model_only"
+    assert payload["evidence_record"]["dependency_manifest_complete"] is True
+    graph = EngineeringGraph.from_document(payload["evidence_graph"])
+    assert graph.project_key.startswith("solver-reference:")
+    raw = payload["artifacts"]
+    assert (
+        hashlib.sha256(base64.b64decode(raw["measurement"], validate=True)).hexdigest()
+        == result["artifact"]["sha256"]
+    )
+    assert (
+        hashlib.sha256(base64.b64decode(raw["diagnostics"], validate=True)).hexdigest()
+        == result["diagnostics_sha256"]
+    )

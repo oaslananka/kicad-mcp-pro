@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import json
 import math
+from functools import partial
 from pathlib import Path
+from threading import Event
 from typing import Any
 
+import anyio
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver import MCPServer as FastMCP
 
+from ..analysis.solver_provider import SolverRequest
+from ..analysis.solver_public import run_reference
 from ..config import get_config
 from ..models.simulation import (
     ACAnalysisInput,
@@ -625,8 +630,34 @@ def sim_validate_spice_setup() -> str:
     return "\n".join(lines)
 
 
+@headless_compatible
+async def sim_run_physics_reference(request: SolverRequest, include_artifacts: bool = False) -> str:
+    """Run an approved offline ngspice divider or Elmer thermal plate reference model.
+
+    Explicit SI inputs only. Requires operator runtime manifest and Linux isolation.
+    Returns reference evidence, not active-board analysis or manufacturing sign-off.
+    Set include_artifacts only if raw bounded measurement and diagnostic bytes are needed.
+    """
+    cancel = Event()
+    try:
+        result = await anyio.to_thread.run_sync(
+            partial(
+                run_reference,
+                request,
+                get_config().physics_solver_manifest,
+                include_artifacts=include_artifacts,
+                cancel=cancel,
+            ),
+            abandon_on_cancel=True,
+        )
+        return json.dumps(result, allow_nan=False)
+    finally:
+        cancel.set()
+
+
 def register(mcp: FastMCP) -> None:
     """Register simulation tools."""
+    mcp.tool()(sim_run_physics_reference)
     mcp.tool()(sim_add_spice_directive)
     mcp.tool()(sim_run_operating_point)
     mcp.tool()(sim_run_ac_analysis)

@@ -414,6 +414,9 @@
         "cliAvailable": {
           "type": "boolean"
         },
+        "localPhysicsAvailable": {
+          "type": "boolean"
+        },
         "ngspiceAvailable": {
           "type": "boolean"
         },
@@ -459,6 +462,7 @@
               "local-engine",
               "network",
               "ngspice",
+              "local-physics",
               "freerouting",
               "docker",
               "git",
