@@ -14,8 +14,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_runtime_identity_includes_support_files_and_rejects_changed_binary(tmp_path: Path) -> None:
+def test_runtime_identity_includes_support_files_and_rejects_changed_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     runtime = import_module("kicad_mcp.analysis.solver_runtime")
+    monkeypatch.setattr(runtime, "host_digest", lambda name: "c" * 64)
     root = tmp_path / "runtime"
     binary = root / "usr/bin/ngspice"
     binary.parent.mkdir(parents=True)
@@ -59,3 +62,37 @@ def test_runtime_rejects_symlink_escape_and_unapproved_binary(tmp_path: Path) ->
     )
     with pytest.raises(ValueError, match="ELF"):
         runtime.identify_runtime(approved)
+
+
+def test_host_identity_binds_shared_library_bytes_and_requires_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = import_module("kicad_mcp.analysis.solver_runtime")
+    host = import_module("kicad_mcp.analysis.solver_host")
+    library = tmp_path / "libc.so.6"
+    library.write_bytes(b"first library")
+    library.chmod(0o600)
+    monkeypatch.setattr(host, "_host_paths", lambda name: (library,))
+    first = host.host_digest("ngspice")
+    assert len(first) == 64
+    library.write_bytes(b"updated library")
+    assert host.host_digest("ngspice") != first
+    root = tmp_path / "runtime"
+    binary = root / "usr/bin/ngspice"
+    binary.parent.mkdir(parents=True)
+    for directory in (root, root / "usr", binary.parent):
+        directory.chmod(0o700)
+    binary.write_bytes(b"\x7fELF fixture")
+    binary.chmod(0o700)
+    approved = runtime.ApprovedRuntime(
+        "ngspice",
+        root,
+        "42",
+        hashlib.sha256(binary.read_bytes()).hexdigest(),
+        runtime.runtime_digest(root),
+        first,
+    )
+    with pytest.raises(ValueError, match="Host"):
+        runtime.identify_runtime(approved)
+    library.write_bytes(b"first library")
+    assert runtime.identify_runtime(approved).host_sha256 == first

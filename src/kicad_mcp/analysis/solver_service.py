@@ -51,9 +51,9 @@ def solve(
     cancellation = cancel if cancel is not None else Event()
     if cancellation.is_set():
         return _failure(request, "cancelled", "Local solver cancelled before start")
-    if runtime is None or runtime.runtime_sha256 is None:
+    if runtime is None or runtime.runtime_sha256 is None or runtime.host_sha256 is None:
         return _failure(
-            request, "unavailable", "An approved, digest-pinned local runtime is required"
+            request, "unavailable", "An approved runtime and host baseline digest are required"
         )
     expected = "ngspice" if isinstance(request.problem, DividerProblem) else "elmer"
     if runtime.name != expected:

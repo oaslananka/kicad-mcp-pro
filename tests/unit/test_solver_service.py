@@ -14,6 +14,14 @@ import pytest
 from kicad_mcp.analysis.solver_provider import DividerProblem, SolverRequest
 from kicad_mcp.analysis.solver_runtime import ApprovedRuntime, runtime_digest
 
+
+@pytest.fixture(autouse=True)
+def _approved_host_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kicad_mcp.analysis import solver_runtime
+
+    monkeypatch.setattr(solver_runtime, "host_digest", lambda name: "c" * 64)
+
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "solver_provider"
 
 
@@ -32,7 +40,12 @@ def _runtime(tmp_path: Path) -> ApprovedRuntime:
     binary.write_bytes(b"\x7fELF fixture")
     binary.chmod(0o700)
     return ApprovedRuntime(
-        "ngspice", root, "42", hashlib.sha256(binary.read_bytes()).hexdigest(), runtime_digest(root)
+        "ngspice",
+        root,
+        "42",
+        hashlib.sha256(binary.read_bytes()).hexdigest(),
+        runtime_digest(root),
+        "c" * 64,
     )
 
 
@@ -107,3 +120,22 @@ def test_native_timeout_and_runtime_change_are_not_success(
     outcome = service.solve(_request(), runtime)
     assert outcome.result.status == "failed"
     assert outcome.result.evidence_sha256 is None
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="Linux native runtime boundary")
+def test_changed_host_baseline_cannot_produce_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.analysis import solver_runtime, solver_service
+
+    runtime = _runtime(tmp_path)
+    fixture = json.loads((FIXTURES / "ngspice.json").read_text())
+
+    def changed(*args: object):
+        monkeypatch.setattr(solver_runtime, "host_digest", lambda name: "d" * 64)
+        return solver_service.NativeCapture(fixture["artifact"].encode(), fixture["log"].encode())
+
+    monkeypatch.setattr(solver_service, "execute_native", changed)
+    outcome = solver_service.solve(_request(), runtime)
+    assert outcome.result.status == "failed" and outcome.result.evidence_sha256 is None
+    assert solver_service.solve(_request(), runtime).result.status == "unavailable"

@@ -23,6 +23,7 @@ def test_manifest_pins_exact_runtime_and_rejects_unsafe_inputs(tmp_path: Path) -
         "version": "42",
         "binary_sha256": "a" * 64,
         "runtime_sha256": "b" * 64,
+        "host_sha256": "c" * 64,
     }
     path.write_text(json.dumps({"ngspice": entry}))
     path.chmod(0o600)

@@ -21,6 +21,7 @@ class RuntimeEntry(SolverContract):
     version: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9.+_-]+$")
     binary_sha256: Digest
     runtime_sha256: Digest
+    host_sha256: Digest
 
 
 class RuntimeManifest(SolverContract):
@@ -67,7 +68,12 @@ def load_runtime(path: Path | None, engine: EngineName) -> ApprovedRuntime | Non
     if entry is None:
         return None
     return ApprovedRuntime(
-        engine, Path(entry.root), entry.version, entry.binary_sha256, entry.runtime_sha256
+        engine,
+        Path(entry.root),
+        entry.version,
+        entry.binary_sha256,
+        entry.runtime_sha256,
+        entry.host_sha256,
     )
 
 

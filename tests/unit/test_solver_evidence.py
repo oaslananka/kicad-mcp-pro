@@ -27,6 +27,14 @@ from kicad_mcp.project.evidence_freshness import (
     evidence_graph_id,
 )
 
+
+@pytest.fixture(autouse=True)
+def _approved_host_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kicad_mcp.analysis import solver_runtime
+
+    monkeypatch.setattr(solver_runtime, "host_digest", lambda name: "c" * 64)
+
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/solver_provider/ngspice.json"
 NOW = datetime(2026, 11, 29, tzinfo=UTC)
 pytestmark = pytest.mark.skipif(platform.system() != "Linux", reason="Linux runtime fixture")
@@ -42,7 +50,12 @@ def outcome(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> solver_service.S
     binary.write_bytes(b"\x7fELF fixture")
     binary.chmod(0o700)
     runtime = ApprovedRuntime(
-        "ngspice", root, "42", hashlib.sha256(binary.read_bytes()).hexdigest(), runtime_digest(root)
+        "ngspice",
+        root,
+        "42",
+        hashlib.sha256(binary.read_bytes()).hexdigest(),
+        runtime_digest(root),
+        "c" * 64,
     )
     fixture = json.loads(FIXTURE.read_text())
     monkeypatch.setattr(
@@ -129,6 +142,19 @@ def test_exact_solver_and_project_dependencies_drive_freshness(outcome) -> None:
     current = {
         **project_hashes,
         **api.solver_input_hashes(graph.project_key, "divider", result.request, changed),
+    }
+    assert (
+        assess_evidence_freshness(
+            record, before=before, after=graph, current_hashes=current, mutation_scope_known=True
+        ).state
+        == EvidenceFreshnessState.INVALIDATED
+    )
+    changed_host = SolverIdentity.model_validate(
+        {**result.engine.model_dump(), "host_sha256": "f" * 64}
+    )
+    current = {
+        **project_hashes,
+        **api.solver_input_hashes(graph.project_key, "divider", result.request, changed_host),
     }
     assert (
         assess_evidence_freshness(

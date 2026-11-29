@@ -128,6 +128,7 @@ def success_payload() -> dict[str, object]:
             "version": "42",
             "binary_sha256": "a" * 64,
             "runtime_sha256": "b" * 64,
+            "host_sha256": "c" * 64,
         },
         "generated_input_sha256": "c" * 64,
         "diagnostics_sha256": "e" * 64,
@@ -150,6 +151,7 @@ def test_result_records_reference_measurement_and_engine_identity() -> None:
         "version": "43",
         "binary_sha256": "e" * 64,
         "runtime_sha256": "b" * 64,
+        "host_sha256": "c" * 64,
     }
     assert api.SolverResult.model_validate(payload).evidence_sha256 != result.evidence_sha256
 
@@ -170,6 +172,7 @@ def test_result_records_reference_measurement_and_engine_identity() -> None:
                 "version": "26.2",
                 "binary_sha256": "a" * 64,
                 "runtime_sha256": "b" * 64,
+                "host_sha256": "c" * 64,
             }
         },
         {"release_grade": True},
@@ -204,6 +207,7 @@ def thermal_payload() -> dict[str, object]:
             "version": "26.2",
             "binary_sha256": "a" * 64,
             "runtime_sha256": "b" * 64,
+            "host_sha256": "c" * 64,
         },
         "generated_input_sha256": "c" * 64,
         "diagnostics_sha256": "e" * 64,

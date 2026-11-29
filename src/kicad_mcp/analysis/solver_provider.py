@@ -95,6 +95,7 @@ class SolverIdentity(SolverContract):
     version: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9.+_-]+$")
     binary_sha256: Digest
     runtime_sha256: Digest
+    host_sha256: Digest
 
 
 class SolverArtifact(SolverContract):

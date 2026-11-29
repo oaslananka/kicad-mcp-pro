@@ -193,28 +193,35 @@ or manufacturing sign-off. It does not read or modify KiCad project files.
 
 ### Operator setup
 
-On Linux, provide a working cgroup v2 user service manager, `systemd-run`,
+On Debian/Ubuntu x86-64 Linux, provide a working cgroup v2 user service manager, `systemd-run`,
 `systemctl`, `prlimit`, `bubblewrap`, Python 3, and an approved extracted native
 runtime tree. No runtime is downloaded or installed automatically. Verify package
 origin, version and executable SHA-256 independently before approving it. The
 runtime tree must not be group/world writable or contain escaping symlinks.
 The operator is responsible for keeping the approved tree and host libraries
-unchanged during execution. The tree digest does not attest host libraries.
+unchanged during execution. The host baseline covers OS and kernel identity,
+Debian package inventory, isolation executables and selected core shared library
+bytes (plus Fortran and BLAS/LAPACK for Elmer). It does not attest every
+dynamically loaded library, the kernel itself, or a hostile host. Reapprove the
+host baseline explicitly after a host update.
 
 Create an operator-owned, non-group/world-writable JSON manifest outside any
 untrusted project. Each configured engine has `root` (canonical absolute extracted
-tree), `version`, `binary_sha256`, and `runtime_sha256` (lowercase 64-digit hex).
+tree), `version`, `binary_sha256`, `runtime_sha256`, and `host_sha256`
+(lowercase 64-digit hex for all digests).
 The expected executables are `usr/bin/ngspice` and `usr/bin/ElmerSolver_mpi`
 within their respective trees. Calculate the tree hash after reviewing the runtime:
 
 ```python
 from pathlib import Path
+from kicad_mcp.analysis.solver_host import host_digest
 from kicad_mcp.analysis.solver_runtime import runtime_digest
 
 print(runtime_digest(Path("/absolute/approved/ngspice-runtime")))
+print(host_digest("ngspice"))
 ```
 
-Example manifest shape (replace both digest placeholders with the verified hashes;
+Example manifest shape (replace all digest placeholders with the verified hashes;
 configure only the engines you have approved):
 
 ```json
@@ -223,7 +230,8 @@ configure only the engines you have approved):
     "root": "/absolute/approved/ngspice-runtime",
     "version": "42",
     "binary_sha256": "<verified executable SHA-256>",
-    "runtime_sha256": "<verified runtime tree SHA-256>"
+    "runtime_sha256": "<verified runtime tree SHA-256>",
+    "host_sha256": "<verified host baseline SHA-256>"
   }
 }
 ```

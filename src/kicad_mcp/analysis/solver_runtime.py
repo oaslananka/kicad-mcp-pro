@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from .solver_host import host_digest
 from .solver_provider import SolverIdentity
 
 EngineName = Literal["ngspice", "elmer"]
@@ -27,6 +28,7 @@ class ApprovedRuntime:
     version: str
     binary_sha256: str
     runtime_sha256: str | None = None
+    host_sha256: str | None = None
 
 
 def _canonical_root(root: Path) -> Path:
@@ -104,9 +106,13 @@ def identify_runtime(runtime: ApprovedRuntime) -> SolverIdentity:
     tree_digest = runtime_digest(root)
     if runtime.runtime_sha256 is not None and tree_digest != runtime.runtime_sha256:
         raise ValueError("Runtime tree digest mismatch")
+    host = host_digest(runtime.name)
+    if runtime.host_sha256 is not None and host != runtime.host_sha256:
+        raise ValueError("Host baseline digest mismatch")
     return SolverIdentity(
         name=runtime.name,
         version=runtime.version,
         binary_sha256=binary_digest,
         runtime_sha256=tree_digest,
+        host_sha256=host,
     )

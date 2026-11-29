@@ -1,7 +1,7 @@
 """Opt-in native acceptance for two approved offline runtimes on Linux (#947).
 
 Set KICAD_MCP_TEST_NATIVE_SOLVER_CONFIG to an operator-owned JSON manifest with
-ngspice and elmer entries containing root, version, binary_sha256 and runtime_sha256.
+ngspice and elmer entries containing root, version, binary_sha256, runtime_sha256 and host_sha256.
 Never auto-discover, download or install a solver during tests.
 """
 
@@ -45,6 +45,7 @@ def runtimes() -> dict[EngineName, ApprovedRuntime]:
             data[name]["version"],
             data[name]["binary_sha256"],
             data[name]["runtime_sha256"],
+            data[name]["host_sha256"],
         )
         for name in ("ngspice", "elmer")
     }
@@ -226,6 +227,7 @@ def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
     """Compile only fixed, test-owned native programs; never exposed by the tool."""
     import subprocess
 
+    from kicad_mcp.analysis.solver_host import host_digest
     from kicad_mcp.analysis.solver_runtime import runtime_digest
 
     root = tmp_path / "approved-test-runtime"
@@ -235,7 +237,9 @@ def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
         directory.chmod(0o700)
     source = tmp_path / "fixture.c"
     body = (
-        "sleep(4);"
+        "sleep(15);"
+        if scenario == "cancel"
+        else "sleep(4);"
         if scenario == "timeout"
         else """
         size_t n = 160u * 1024u * 1024u;
@@ -254,12 +258,14 @@ def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
         timeout=15,
         capture_output=True,
     )
+    binary.chmod(0o700)
     return ApprovedRuntime(
         "ngspice",
         root,
         "fixture",
         hashlib.sha256(binary.read_bytes()).hexdigest(),
         runtime_digest(root),
+        host_digest("ngspice"),
     )
 
 
@@ -333,3 +339,170 @@ def test_native_caller_crash_recovers_private_stage(
             child.kill()
             child.join(timeout=5)
         child.close()
+
+
+@pytest.mark.skipif(
+    os.environ.get("KICAD_MCP_TEST_NATIVE_MCP") != "1",
+    reason="Opt-in full native MCP transport acceptance",
+)
+@pytest.mark.parametrize("cancel_call", [False, True])
+def test_native_mcp_stdio(
+    runtimes: dict[EngineName, ApprovedRuntime], tmp_path: Path, cancel_call: bool
+) -> None:
+    """Exercise production MCP server, actual native execution, and wire cancellation."""
+    import queue
+    import subprocess
+    import sys
+
+    from kicad_mcp.compatibility import MCP_LEGACY_PROTOCOL_VERSION
+
+    manifest = Path(os.environ["KICAD_MCP_TEST_NATIVE_SOLVER_CONFIG"])
+    if cancel_call:
+        runtime = _resource_fixture(tmp_path, "cancel")
+        manifest = tmp_path / "cancel-manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "ngspice": {
+                        "root": str(runtime.root),
+                        "version": runtime.version,
+                        "binary_sha256": runtime.binary_sha256,
+                        "runtime_sha256": runtime.runtime_sha256,
+                        "host_sha256": runtime.host_sha256,
+                    }
+                }
+            )
+        )
+        manifest.chmod(0o600)
+    env = {key: value for key, value in os.environ.items() if not key.startswith("KICAD_MCP_")}
+    env.update(
+        KICAD_MCP_TRANSPORT="stdio",
+        KICAD_MCP_OPERATING_MODE="experimental",
+        KICAD_MCP_PHYSICS_SOLVER_MANIFEST=str(manifest),
+        KICAD_MCP_KICAD_CLI=str(tmp_path / "missing-cli"),
+        KICAD_MCP_LOG_LEVEL="ERROR",
+        KICAD_MCP_LOG_FORMAT="json",
+    )
+    messages: queue.Queue[dict] = queue.Queue()
+    with (tmp_path / "server.log").open("w+") as stderr:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "kicad_mcp.server", "--profile", "simulation"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            env=env,
+            text=True,
+            bufsize=1,
+        )
+        assert process.stdin is not None and process.stdout is not None
+        stream = process.stdout
+
+        def read_messages() -> None:
+            for line in stream:
+                messages.put(json.loads(line))
+
+        reader = Thread(target=read_messages, daemon=True)
+        reader.start()
+
+        def send(method: str, params: dict, request_id: int | None = None) -> None:
+            message = {"jsonrpc": "2.0", "method": method, "params": params}
+            if request_id is not None:
+                message["id"] = request_id
+            assert process.stdin is not None
+            process.stdin.write(json.dumps(message) + "\n")
+            process.stdin.flush()
+
+        def receive(request_id: int, timeout: float = 15) -> dict:
+            end = monotonic() + timeout
+            while monotonic() < end:
+                try:
+                    message = messages.get(timeout=max(0.001, end - monotonic()))
+                except queue.Empty:
+                    break
+                if message.get("id") == request_id:
+                    return message
+            stderr.seek(0)
+            pytest.fail(f"MCP response {request_id} missing: {stderr.read()[-3000:]}")
+
+        def call(request_id: int, request: SolverRequest) -> None:
+            send(
+                "tools/call",
+                {
+                    "name": "sim_run_physics_reference",
+                    "arguments": {"request": request.model_dump(mode="json")},
+                },
+                request_id,
+            )
+
+        request = SolverRequest(
+            problem=DividerProblem(
+                voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000
+            )
+        )
+        try:
+            send(
+                "initialize",
+                {
+                    "protocolVersion": MCP_LEGACY_PROTOCOL_VERSION,
+                    "capabilities": {},
+                    "clientInfo": {"name": "native-physics-test", "version": "1"},
+                },
+                1,
+            )
+            assert "serverInfo" in receive(1)["result"]
+            send("notifications/initialized", {})
+            send("tools/list", {}, 2)
+            assert "sim_run_physics_reference" in {
+                tool["name"] for tool in receive(2)["result"]["tools"]
+            }
+            if cancel_call:
+                call(3, request)
+                directory, unit_env = _environment()
+                end = monotonic() + 8
+                while monotonic() < end and _unit_state(unit_env)["ActiveState"] != "active":
+                    sleep(0.025)
+                assert _unit_state(unit_env)["ActiveState"] == "active"
+                owned_stages = list(directory.glob(f"kicad-physics-{process.pid}-*"))
+                assert len(owned_stages) == 1
+                send("notifications/cancelled", {"requestId": 3, "reason": "test cancellation"})
+                end = monotonic() + 6
+                while monotonic() < end and _unit_state(unit_env)["LoadState"] != "not-found":
+                    sleep(0.05)
+                assert _unit_state(unit_env)["LoadState"] == "not-found", (
+                    "MCP cancellation did not clean up the active service"
+                )
+                while monotonic() < end and any(path.exists() for path in owned_stages):
+                    sleep(0.05)
+                assert not any(path.exists() for path in owned_stages), (
+                    "MCP cancellation left private staging behind"
+                )
+                send("ping", {}, 4)
+                assert "result" in receive(4)
+            else:
+                for request_id, model in ((3, request), (4, _thermal(3))):
+                    call(request_id, model)
+                    result = receive(request_id)["result"]
+                    assert not result.get("isError"), result
+                    payload = json.loads(result["content"][0]["text"])
+                    assert payload["result"]["status"] == "succeeded", payload
+                    assert payload["result"]["release_grade"] is False
+                    measurement = payload["result"]["measurement"]
+                    if request_id == 3:
+                        assert measurement["voltage_v"] == pytest.approx(8)
+                    else:
+                        assert measurement["temperatures_k"] == pytest.approx(
+                            [310, 340, 370] * 3, abs=1e-5
+                        )
+                    assert payload["result"]["engine"]["host_sha256"] in {
+                        r.host_sha256 for r in runtimes.values()
+                    }
+                    assert payload["evidence_graph"] is not None
+                    assert payload["artifacts"] is None
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+            reader.join(timeout=2)
