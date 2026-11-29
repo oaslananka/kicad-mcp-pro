@@ -10,6 +10,7 @@ import stat
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -2519,9 +2520,69 @@ def _local_placement_candidate(
     return None
 
 
+_LOCAL_PLACEMENT_STEPS = 6
+
+
+type _PlacementPreview = tuple[str, PlacementAnalysis, dict[str, str], float]
+
+
+def _local_placement_batch(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    origin: tuple[float, float],
+    grid_mm: float,
+    before_score: int,
+) -> tuple[_PlacementPreview, _PlacementPreview] | None:
+    """Preview a bounded improving sequence against a fixed board frame."""
+    current = board_content
+    entries = footprints
+    positions = components
+    score = before_score
+    cumulative_gain = 0.0
+    combined: dict[str, str] = {}
+    first: _PlacementPreview | None = None
+    batch: _PlacementPreview | None = None
+    for _ in range(_LOCAL_PLACEMENT_STEPS):
+        candidate = _local_placement_candidate(
+            current,
+            entries,
+            positions,
+            nets,
+            origin=origin,
+            grid_mm=grid_mm,
+            before_score=score,
+        )
+        if candidate is None:
+            break
+        if first is None:
+            first = candidate
+        current, analysis, replacements, gain = candidate
+        cumulative_gain += gain
+        combined = {**combined, **replacements}
+        batch = (current, analysis, combined, cumulative_gain)
+        entries = _parse_board_footprint_blocks(current)
+        positions = [
+            replace(
+                comp,
+                x=float(entries[comp.ref]["x_mm"]) - origin[0],
+                y=float(entries[comp.ref]["y_mm"]) - origin[1],
+            )
+            for comp in positions
+        ]
+        score = analysis.score
+    return (first, batch) if first is not None and batch is not None else None
+
+
 def _commit_placement_candidate(
-    board_file: Path, board_content: str, candidate_content: str
-) -> str | None:
+    board_file: Path,
+    board_content: str,
+    candidate_content: str,
+    *,
+    fallback_candidate: str | None = None,
+) -> tuple[str | None, bool]:
     """Apply only a candidate with verified native evidence and unchanged sources."""
     try:
         config = get_config()
@@ -2532,28 +2593,42 @@ def _commit_placement_candidate(
             project_root=config.project_root,
             workspace_root=config.workspace,
             run_cli=_run_cli,
+            fallback_candidate=fallback_candidate,
         )
+        if evidence.used_fallback and fallback_candidate is None:
+            raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
     except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved."
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", False
 
     def commit_if_unchanged(current: str) -> str:
         if current != board_content:
             raise RuntimeError("PCB changed during auto-placement; candidate not applied.")
         evidence.verify_sources()
-        return candidate_content
+        return (
+            fallback_candidate
+            if evidence.used_fallback and fallback_candidate is not None
+            else candidate_content
+        )
 
     # The normal transaction validates the proposed PCB before atomic replacement.
     try:
         _transactional_board_write(commit_if_unchanged)
     except PlacementDrcError as exc:
-        return f"Auto-placement candidate rejected: {exc} Current board preserved."
-    return None
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.", False
+    return None, evidence.used_fallback
 
 
-def _placement_convergence(stats: dict[str, object], local_gain: float | None) -> str:
+def _placement_convergence(
+    stats: dict[str, object], local_gain: float | None, used_fallback: bool
+) -> str:
     if local_gain is not None:
+        outcome = (
+            "local batch rejected by native DRC; first move accepted"
+            if used_fallback
+            else "bounded local grid search accepted"
+        )
         return (
-            "global candidate rejected; bounded local grid move accepted "
+            f"global candidate rejected; {outcome} "
             f"(weighted footprint-origin HPWL proxy improvement {local_gain:.4f})"
         )
     iterations = stats.get("iterations_run")
@@ -2578,12 +2653,48 @@ def _restore_placement_origin(
     )
 
 
+def _finish_placement_preview(
+    board_file: Path,
+    board_content: str,
+    preview: tuple[str, PlacementAnalysis, dict[str, str], float | None],
+    first: _PlacementPreview | None,
+    stats: dict[str, object],
+    before_score: int,
+    net_count: int,
+) -> str:
+    from .validation import _format_placement_score
+
+    candidate_content, candidate_analysis, replacements, local_gain = preview
+    if candidate_content == board_content:
+        return "Auto-placement skipped: candidate leaves footprint positions unchanged."
+
+    refusal, used_fallback = _commit_placement_candidate(
+        board_file,
+        board_content,
+        candidate_content,
+        fallback_candidate=first[0] if first is not None else None,
+    )
+    if refusal is not None:
+        return refusal
+    if used_fallback and first is not None:
+        candidate_content, candidate_analysis, replacements, local_gain = first
+    convergence = _placement_convergence(stats, local_gain, used_fallback)
+    candidate_analysis.score_before = before_score
+    return (
+        "Force-directed auto-placement completed after PCB sync: "
+        f"{len(replacements)} footprint(s), {net_count} weighted net(s); {convergence}.\n\n"
+        + "Native DRC preflight: no new reported findings or additional unconnected items per net. "
+        "Existing findings and disabled checks remain possible.\n\n"
+        + _format_placement_score(candidate_analysis)
+    )
+
+
 def _auto_place_force_directed_board_file(
     *,
     grid_mm: float = 1.0,
     max_seconds: float = 0.0,
 ) -> str:
-    from .validation import _format_placement_score, _placement_analysis_from_content
+    from .validation import _placement_analysis_from_content
 
     board_file = _get_pcb_file_for_sync()
     board_content = _normalize_board_content(
@@ -2650,11 +2761,12 @@ def _auto_place_force_directed_board_file(
         candidate_analysis.hard_failures,
     )
     local_gain = None
+    first: _PlacementPreview | None = None
     if rejection is not None:
         # A bounded local search is only available for a geometrically valid
         # baseline, without an explicit solver wall-clock budget.
         fallback = (
-            _local_placement_candidate(
+            _local_placement_batch(
                 board_content,
                 footprints,
                 components,
@@ -2668,21 +2780,16 @@ def _auto_place_force_directed_board_file(
         )
         if fallback is None:
             return rejection
-        candidate_content, candidate_analysis, replacements, local_gain = fallback
-    if candidate_content == board_content:
-        return "Auto-placement skipped: candidate leaves footprint positions unchanged."
-
-    refusal = _commit_placement_candidate(board_file, board_content, candidate_content)
-    if refusal is not None:
-        return refusal
-    convergence = _placement_convergence(stats, local_gain)
-    candidate_analysis.score_before = before_analysis.score
-    return (
-        "Force-directed auto-placement completed after PCB sync: "
-        f"{len(replacements)} footprint(s), {len(nets)} weighted net(s); {convergence}.\n\n"
-        + "Native DRC preflight: no new reported findings or additional unconnected items per net. "
-        "Existing findings and disabled checks remain possible.\n\n"
-        + _format_placement_score(candidate_analysis)
+        first, final = fallback
+        candidate_content, candidate_analysis, replacements, local_gain = final
+    return _finish_placement_preview(
+        board_file,
+        board_content,
+        (candidate_content, candidate_analysis, replacements, local_gain),
+        first,
+        stats,
+        before_analysis.score,
+        len(nets),
     )
 
 
