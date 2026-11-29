@@ -6,7 +6,7 @@ import json
 import secrets
 import stat
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -211,7 +211,12 @@ def _compare_candidates(
         evidence.verify_sources()
         fallback = _report_for_content(workspace, "fallback", fallback_candidate, evidence, run_cli)
         _compare_reports(before=before, after=fallback)
-        return replace(evidence, used_fallback=True)
+        return PlacementDrcEvidence(
+            project_file=evidence.project_file,
+            project_bytes=evidence.project_bytes,
+            custom_rule_bytes=evidence.custom_rule_bytes,
+            used_fallback=True,
+        )
     return evidence
 
 
