@@ -50,12 +50,16 @@ def _find_pad(
     pads: Iterable[MappedPad],
     reference: str,
     pad_number: str,
+    *,
+    physical_id: str | None = None,
 ) -> MappedPad | None:
     match = None
     for mapped in pads:
         if mapped.reference != reference or str(getattr(mapped.pad, "number", "")) != str(
             pad_number
         ):
+            continue
+        if physical_id is not None and mapped.pad_id != physical_id:
             continue
         if match is not None:
             raise AmbiguousPadError(
