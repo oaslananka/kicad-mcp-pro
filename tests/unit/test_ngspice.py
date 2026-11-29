@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import subprocess
+# Test-only assertion of the DEVNULL sentinel.
+import subprocess  # nosec B404
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
@@ -478,10 +479,18 @@ def test_cli_publishes_fresh_data_without_reusing_optional_artifacts(
 
     def fake_run(cmd: list[str], **kwargs: object) -> SimpleNamespace:
         deck = Path(cmd[-1])
-        assert Path(cmd[0]) == cli.resolve()
+        assert cmd == [
+            str(cli.resolve()),
+            "-n",
+            "-b",
+            "-o",
+            str(deck.with_suffix(".log")),
+            str(deck),
+        ]
         assert kwargs["shell"] is False
         assert kwargs["cwd"] == deck.parent
         assert kwargs["stdin"] == subprocess.DEVNULL
+        assert kwargs["timeout"] == 120.0
         assert deck.parent != output
         deck.with_suffix(".data").write_text("v(out)\n1.25\n", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")

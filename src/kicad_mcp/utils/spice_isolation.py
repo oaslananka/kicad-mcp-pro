@@ -5,7 +5,9 @@ from __future__ import annotations
 import math
 import os
 import platform
-import subprocess
+
+# Fixed, validated sandbox launcher argv only.
+import subprocess  # nosec B404
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
@@ -166,7 +168,10 @@ def run_linux_isolated(
     command = _sandbox_command(cli, snapshot, deck, reports, seconds)
     console = deck.parent / "isolated-console.txt"
     with console.open("xb") as stream:
-        completed = subprocess.run(
+        # Fixed host timeout/bwrap launcher; validated canonical paths are data
+        # arguments, and only private reports are writable. No user-supplied flags.
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
+        completed = subprocess.run(  # nosec B603
             command,
             stdin=subprocess.DEVNULL,
             stdout=stream,

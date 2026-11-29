@@ -623,7 +623,11 @@ class NgspiceRunner:
                     self._cli_timeout,
                 )
             else:
-                completed = subprocess.run(
+                # Trusted-local mode: resolve_cli checks owner selection and project roots.
+                # Only fixed flags and absolute private report/deck paths enter argv.
+                # The literal-argv audit cannot infer the executable trust boundary.
+                # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
+                completed = subprocess.run(  # nosec B603
                     [str(cli), "-n", "-b", "-o", str(log_path), str(deck_path)],
                     capture_output=True,
                     cwd=directory,

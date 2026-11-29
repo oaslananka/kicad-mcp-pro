@@ -89,6 +89,8 @@ def test_isolated_command_uses_only_fixed_report_binds_and_bounded_diagnostics(
         assert "--unshare-all" in command
         assert "--remount-ro" in command
         assert "--clearenv" in command
+        assert command[-6:] == ["/opt/ngspice", "-n", "-b", "-o", str(reports[0]), str(deck)]
+        assert command[-7] == "--"
         assert command.count("--bind") == 3
         for path in reports:
             i = command.index(str(path), command.index("--bind"))
