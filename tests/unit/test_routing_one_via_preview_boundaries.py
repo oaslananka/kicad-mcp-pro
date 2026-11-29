@@ -211,3 +211,24 @@ def test_reverse_back_to_front_transition_is_supported_when_pads_match(
     assert result["status"] == "candidate"
     assert [track["layer"] for track in result["segments"]] == ["B_Cu", "F_Cu"]
     assert result["throughVia"]["net_name"] == "MID"
+
+
+def test_preview_rejects_duplicate_physical_pad_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    _source, _target, _board, calls = _arrange(monkeypatch)
+    mapped = adapter.map_pads_to_footprints([], [])
+    original = mapped[0]
+    duplicate = SimpleNamespace(
+        reference=original.reference,
+        pad=SimpleNamespace(
+            number=original.pad.number,
+            id=SimpleNamespace(value="distinct-physical-id"),
+            position=Vector2.from_xy_mm(12.7, 10.0),
+            net=original.pad.net,
+        ),
+    )
+    monkeypatch.setattr(adapter, "map_pads_to_footprints", lambda *_: [*mapped, duplicate])
+    result = _preview()
+    assert result["status"] == "refused"
+    assert "Ambiguous" in result["reason"]
+    assert "candidateId" not in result
+    assert all(count == 0 for count in calls.values())

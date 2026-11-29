@@ -128,3 +128,32 @@ def test_entirely_existing_route_is_a_read_only_noop_not_an_applied_candidate(
     assert result["candidateOnly"] is True
     assert "already" in result["reason"].lower()
     assert "candidateId" not in result
+
+
+def test_preview_refuses_ambiguous_named_endpoint_before_planning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    _arrange(monkeypatch, [])
+    mapped = adapter.map_pads_to_footprints([], [])
+    target = mapped[1]
+    duplicate = replace(
+        target,
+        pad_id="another-pad",
+        pad=SimpleNamespace(
+            number="1",
+            id=SimpleNamespace(value="another-pad"),
+            position=Vector2.from_xy_mm(5.7, 2.0),
+            net=SimpleNamespace(name="+5V"),
+        ),
+    )
+    monkeypatch.setattr(adapter, "map_pads_to_footprints", lambda *_: [*mapped, duplicate])
+    monkeypatch.setattr(
+        adapter, "plan_hv45_path", lambda *_a, **_kw: pytest.fail("Ambiguous endpoint")
+    )
+    result = _preview()
+    assert result["status"] == "refused"
+    assert "Ambiguous" in result["reason"]
+    assert "U2:1" in result["reason"]
+    assert "candidateId" not in result

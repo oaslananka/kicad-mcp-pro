@@ -42,17 +42,29 @@ TrackWriter = Callable[[str, list[TrackSpec]], None]
 LayerValidator = Callable[[object, object, str], bool]
 
 
+class AmbiguousPadError(ValueError):
+    """A reference and pad number do not select one physical endpoint."""
+
+
 def _find_pad(
     pads: Iterable[MappedPad],
     reference: str,
     pad_number: str,
 ) -> MappedPad | None:
+    match = None
     for mapped in pads:
-        if mapped.reference == reference and str(getattr(mapped.pad, "number", "")) == str(
+        if mapped.reference != reference or str(getattr(mapped.pad, "number", "")) != str(
             pad_number
         ):
-            return mapped
-    return None
+            continue
+        if match is not None:
+            raise AmbiguousPadError(
+                f"Ambiguous pad {reference}:{pad_number}: multiple physical pads share "
+                "this label. Inspect native pad identities and positions; select a "
+                "uniquely identified endpoint instead of guessing."
+            )
+        match = mapped
+    return match
 
 
 def _spec_from_payload(payload: AddTrackInput) -> TrackSpec:
@@ -112,8 +124,11 @@ class RoutingManualTrackService:
         width_mm: float = 0.25,
     ) -> str:
         pads = list(self.list_pads())
-        start = _find_pad(pads, ref1, pad1)
-        end = _find_pad(pads, ref2, pad2)
+        try:
+            start = _find_pad(pads, ref1, pad1)
+            end = _find_pad(pads, ref2, pad2)
+        except AmbiguousPadError as exc:
+            return f"{exc} No track created."
         if start is None or end is None:
             return "One or both pads were not found on the active board."
 
