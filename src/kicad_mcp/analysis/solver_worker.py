@@ -49,6 +49,8 @@ def verify_cgroup(root: Path, memory_mib: int, tasks: int) -> None:
 
 def read_artifact(path: Path) -> bytes:
     """Read one bounded, nonempty regular file without following symlinks or FIFOs."""
+    if sys.platform != "linux":
+        raise ValueError("Linux native artifact boundary is required")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
@@ -224,11 +226,15 @@ def _launch(
         kind, Path(runtime), Path(inputs), Path(__file__).resolve(), int(scratch)
     )
     verify_authorization(Path(authorization), token)
-    # Fixed bubblewrap executable and constructed argv; no shell or caller command.
-    os.execv(command[0], command)  # noqa: S606  # nosec B606
+    # Fixed bubblewrap executable; sandbox_command supplies only fixed options,
+    # operator-approved paths and bounded numeric limits, never caller commands.
+    # nosemgrep: dangerous-os-exec-audit, dangerous-spawn-process-audit
+    os.execv("/usr/bin/bwrap", command)  # noqa: S606  # nosec B606
 
 
 def _capture(kind: str, scratch: str) -> None:
+    if sys.platform != "linux":
+        raise ValueError("Linux scratch quota is required")
     quota = os.statvfs("/scratch")
     if quota.f_frsize * quota.f_blocks != int(scratch) * 1048576:
         raise ValueError("Effective scratch capacity mismatch")

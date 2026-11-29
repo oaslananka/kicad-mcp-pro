@@ -5,8 +5,12 @@ from __future__ import annotations
 import json
 import os
 import platform
+
+# Test-only exception type and mocked calls.
+import subprocess  # nosec B404
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
 import pytest
 
@@ -67,12 +71,17 @@ def test_service_uses_cgroup_exit_and_explicit_start_stop_bounds(tmp_path: Path)
         problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000)
     )
     runtime = ApprovedRuntime("ngspice", tmp_path, "42", "a" * 64, "b" * 64)
-    args = launcher._command(runtime, request, tmp_path / "input", "token")
+    token = "kicad-mcp-physics-" + "a" * 32
+    args = launcher._command(runtime, request, tmp_path / "input", token)
     assert "ExitType=cgroup" in args
     assert "TimeoutStartSec=5s" in args
     assert "Restart=no" in args and "SendSIGKILL=yes" in args
     assert "LimitCORE=0" in args
-    assert args[-2:] == [str(tmp_path / "authorization"), "token"]
+    assert args[-2:] == [str(tmp_path / "authorization"), token]
+    assert args[0] == "/usr/bin/prlimit"
+    assert args[args.index("/usr/bin/python3") - 1] == "--"
+    with pytest.raises(launcher.NativeExecutionError):
+        launcher._command(runtime, request, tmp_path / "input", "--unexpected")
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="Linux process identity")
@@ -96,8 +105,6 @@ def test_recovery_removes_only_private_dead_owner_staging(tmp_path: Path) -> Non
 def test_cleanup_attempted_even_when_launcher_reap_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import subprocess
-
     from kicad_mcp.analysis import solver_worker
 
     request = SolverRequest(
@@ -136,13 +143,13 @@ def test_cleanup_attempted_even_when_launcher_reap_fails(
 
 
 def test_unit_state_missing_properties_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
-    import subprocess
-
     for rc, output in ((1, b""), (0, b"LoadState=loaded\n")):
         monkeypatch.setattr(
             launcher.subprocess,
             "run",
-            lambda *a, rc=rc, output=output, **k: subprocess.CompletedProcess([], rc, output, b""),
+            lambda *a, rc=rc, output=output, **k: SimpleNamespace(
+                returncode=rc, stdout=output, stderr=b""
+            ),
         )
         with pytest.raises(launcher.NativeExecutionError) as error:
             launcher._unit_state({})

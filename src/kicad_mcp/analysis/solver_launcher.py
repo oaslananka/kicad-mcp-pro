@@ -10,11 +10,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-import platform
 import re
 import shutil
 import stat
 import subprocess  # nosec B404
+import sys
 import tempfile
 import time
 import uuid
@@ -52,7 +52,7 @@ class NativeCapture:
 
 
 def _environment() -> tuple[Path, dict[str, str]]:
-    if platform.system() != "Linux" or not Path("/sys/fs/cgroup/cgroup.controllers").is_file():
+    if sys.platform != "linux" or not Path("/sys/fs/cgroup/cgroup.controllers").is_file():
         raise NativeExecutionError("unavailable", "Linux cgroup v2 is required")
     for name in (_SYSTEMCTL, _SYSTEMD_RUN, _PRLIMIT, "/usr/bin/bwrap", "/usr/bin/python3"):
         if not Path(name).is_file() or not os.access(name, os.X_OK):
@@ -77,6 +77,8 @@ def _environment() -> tuple[Path, dict[str, str]]:
 
 @contextmanager
 def _exclusive(directory: Path) -> Iterator[None]:
+    if sys.platform != "linux":
+        raise NativeExecutionError("unavailable", "Linux provider lock is required")
     # POSIX-only import stays behind the Linux capability check.
     import fcntl
 
@@ -169,7 +171,15 @@ def _stop_owned(env: dict[str, str], token: str) -> bool:
 def _command(
     runtime: ApprovedRuntime, request: SolverRequest, inputs: Path, token: str
 ) -> list[str]:
-    limits = request.limits
+    limits = SolverRequest.model_validate(request).limits
+    if runtime.name not in {"ngspice", "elmer"}:
+        raise NativeExecutionError("invalid_input", "Unsupported native engine")
+    if not runtime.root.is_absolute() or not inputs.is_absolute():
+        raise NativeExecutionError(
+            "invalid_input", "Native runtime and staging paths must be absolute"
+        )
+    if re.fullmatch(r"kicad-mcp-physics-[0-9a-f]{32}", token) is None:
+        raise NativeExecutionError("invalid_input", "Invalid service ownership token")
     return [
         _PRLIMIT,
         f"--fsize={_EXPORT_LIMIT}:{_EXPORT_LIMIT}",
@@ -213,6 +223,7 @@ def _command(
         "WorkingDirectory=/",
         "-p",
         "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH PYTHONPATH PYTHONHOME",
+        "--",
         "/usr/bin/python3",
         "-I",
         "-B",
@@ -275,10 +286,13 @@ def _run_service(
         stream.write(f"{token}\n{os.getpid()}\n{solver_worker.process_identity(os.getpid())}\n")
     output, errors = stage / "output.json", stage / "launcher.log"
     with output.open("xb") as stdout, errors.open("xb") as stderr:
-        # Fixed systemd-run/worker argv, private inputs, bounded export files.
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
+        # _command revalidates finite numeric limits, engine allowlist, absolute
+        # operator/staging paths and generated ownership token. No caller executable,
+        # shell or flags; prlimit executable is fixed independently of argv.
+        # nosemgrep: dangerous-subprocess-use-audit, subprocess-injection
         process = subprocess.Popen(  # nosec B603
             command,
+            executable=_PRLIMIT,
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=stderr,
@@ -323,6 +337,8 @@ def _reap_orphans(directory: Path) -> None:
     Called under the exclusive lock, only after the fixed unit is absent.
     Unknown ownership or an inaccessible process is never treated as dead.
     """
+    if sys.platform != "linux":
+        raise NativeExecutionError("unavailable", "Linux staging recovery is required")
     for path in directory.iterdir():
         match = _STAGE_NAME.fullmatch(path.name)
         if match is None:

@@ -11,6 +11,9 @@ import hashlib
 import json
 import os
 import platform
+
+# Fixed test-only compiler and MCP server.
+import subprocess  # nosec B404
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
@@ -225,7 +228,6 @@ def test_native_public_reference_evidence(
 
 def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
     """Compile only fixed, test-owned native programs; never exposed by the tool."""
-    import subprocess
 
     from kicad_mcp.analysis.solver_host import host_digest
     from kicad_mcp.analysis.solver_runtime import runtime_digest
@@ -252,11 +254,13 @@ def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
     source.write_text(
         "#include <stdlib.h>\n#include <unistd.h>\nint main(void) {\n" + body + "\nreturn 0;\n}\n"
     )
-    subprocess.run(
+    # Fixed compiler, generated test-owned source and output paths, no shell.
+    subprocess.run(  # nosec B603
         ["/usr/bin/cc", "-O0", str(source), "-o", str(binary)],
         check=True,
         timeout=15,
         capture_output=True,
+        shell=False,
     )
     binary.chmod(0o700)
     return ApprovedRuntime(
@@ -351,7 +355,6 @@ def test_native_mcp_stdio(
 ) -> None:
     """Exercise production MCP server, actual native execution, and wire cancellation."""
     import queue
-    import subprocess
     import sys
 
     from kicad_mcp.compatibility import MCP_LEGACY_PROTOCOL_VERSION
@@ -385,7 +388,9 @@ def test_native_mcp_stdio(
     )
     messages: queue.Queue[dict] = queue.Queue()
     with (tmp_path / "server.log").open("w+") as stderr:
-        process = subprocess.Popen(
+        # Current test interpreter and fixed production module; no caller argv.
+        # nosemgrep: dangerous-subprocess-use-audit
+        process = subprocess.Popen(  # nosec B603
             [sys.executable, "-m", "kicad_mcp.server", "--profile", "simulation"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -393,6 +398,7 @@ def test_native_mcp_stdio(
             env=env,
             text=True,
             bufsize=1,
+            shell=False,
         )
         assert process.stdin is not None and process.stdout is not None
         stream = process.stdout

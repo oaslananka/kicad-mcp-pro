@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
+import sys
 from importlib import import_module
 from pathlib import Path
 
@@ -12,7 +12,7 @@ import pytest
 from kicad_mcp.analysis.solver_provider import DividerProblem, SolverRequest
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX runtime manifest")
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux runtime manifest")
 def test_manifest_pins_exact_runtime_and_rejects_unsafe_inputs(tmp_path: Path) -> None:
     api = import_module("kicad_mcp.analysis.solver_manifest")
     root = tmp_path / "runtime"

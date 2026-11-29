@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -40,12 +41,10 @@ def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 def load_runtime(path: Path | None, engine: EngineName) -> ApprovedRuntime | None:
     """Configuration is trusted server input, never a tool argument or project file."""
-    if path is None:
+    if sys.platform != "linux" or path is None:
         return None
     if not path.is_absolute() or path.resolve(strict=True) != path:
         raise ValueError("Runtime manifest must be a canonical absolute file")
-    if os.name != "posix":
-        return None
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
