@@ -424,3 +424,118 @@ def test_batch_preflight_preserves_first_move_only_after_verified_regression(
         with pytest.raises(PlacementDrcError):
             run()
     assert calls == expected_names
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected", "selected"),
+    [
+        ("primary", ["baseline", "candidate"], 0),
+        ("batch", ["baseline", "candidate", "fallback"], 1),
+        ("first", ["baseline", "candidate", "fallback", "fallback-2"], 2),
+        ("unknown", ["baseline", "candidate", "fallback"], None),
+        ("timeout", ["baseline", "candidate", "fallback"], None),
+        ("changed", ["baseline", "candidate", "fallback"], None),
+        ("all_bad", ["baseline", "candidate", "fallback", "fallback-2"], None),
+    ],
+)
+def test_three_candidates_share_baseline_and_stop_on_missing_evidence(
+    project: Path,
+    mode: str,
+    expected: list[str],
+    selected: int | None,
+) -> None:
+    calls: list[str] = []
+    batch = "(kicad_pcb (generator batch))"
+    first = "(kicad_pcb (generator first))"
+    original = project.read_bytes()
+
+    def cli(*args: str, timeout: float) -> tuple[int, str, str]:
+        board = Path(args[-1])
+        name = board.parent.name
+        calls.append(name)
+        assert board.with_suffix(".kicad_pro").read_bytes() == original
+        assert (
+            board.read_text(encoding="utf-8")
+            == {
+                "baseline": BASELINE,
+                "candidate": CANDIDATE,
+                "fallback": batch,
+                "fallback-2": first,
+            }[name]
+        )
+        report = _report(nets=("GND",))
+        if name == "candidate" and mode != "primary":
+            report["violations"] = [_finding("primary")]
+        if name == "fallback" and mode not in ("primary", "batch"):
+            report["violations"] = [_finding("batch")]
+            if mode == "unknown":
+                report["unconnected_items"] = [{"items": []}]
+            if mode == "timeout":
+                return 124, "", ""
+            if mode == "changed":
+                project.write_text("{}", encoding="utf-8")
+        if name == "fallback-2" and mode == "all_bad":
+            report["violations"] = [_finding("first")]
+        Path(args[-2]).write_text(json.dumps(report), encoding="utf-8")
+        return 5, "", ""
+
+    def run() -> PlacementDrcEvidence:
+        return run_placement_drc_preflight(
+            BASELINE,
+            CANDIDATE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            run_cli=cli,
+            fallback_candidate=batch,
+            final_fallback_candidate=first,
+        )
+
+    if selected is None:
+        with pytest.raises(PlacementDrcError):
+            run()
+    else:
+        evidence = run()
+        assert evidence.selected_index == selected
+        assert evidence.used_fallback is (selected != 0)
+        evidence.verify_sources()
+    assert calls == expected
+
+
+def test_unchanged_primary_does_not_authorize_alternative(project: Path) -> None:
+    with pytest.raises(PlacementDrcError, match="distinct placement candidate"):
+        run_placement_drc_preflight(
+            BASELINE,
+            BASELINE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            fallback_candidate=CANDIDATE,
+            run_cli=lambda *args, **kwargs: pytest.fail("No candidate regression was established"),
+        )
+
+
+def test_duplicate_alternatives_do_not_repeat_native_checks(project: Path) -> None:
+    calls: list[str] = []
+
+    def cli(*args: str, timeout: float) -> tuple[int, str, str]:
+        board = Path(args[-1])
+        calls.append(board.parent.name)
+        report = _report()
+        if board.parent.name != "baseline":
+            report["violations"] = [_finding("new")]
+        Path(args[-2]).write_text(json.dumps(report), encoding="utf-8")
+        return 5, "", ""
+
+    with pytest.raises(PlacementDrcError, match="introduced"):
+        run_placement_drc_preflight(
+            BASELINE,
+            CANDIDATE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            run_cli=cli,
+            fallback_candidate=CANDIDATE,
+            final_fallback_candidate=BASELINE,
+        )
+    assert calls == ["baseline", "candidate"]
