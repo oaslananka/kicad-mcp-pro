@@ -130,6 +130,7 @@ def success_payload() -> dict[str, object]:
             "runtime_sha256": "b" * 64,
         },
         "generated_input_sha256": "c" * 64,
+        "diagnostics_sha256": "e" * 64,
         "artifact": {"name": "divider.data", "sha256": "d" * 64, "size_bytes": 64},
         "measurement": {"analysis": "dc_divider", "voltage_v": 6.66666667},
     }
@@ -162,6 +163,7 @@ def test_result_records_reference_measurement_and_engine_identity() -> None:
         {"engine": None},
         {"artifact": None},
         {"generated_input_sha256": None},
+        {"diagnostics_sha256": None},
         {
             "engine": {
                 "name": "elmer",
@@ -204,6 +206,7 @@ def thermal_payload() -> dict[str, object]:
             "runtime_sha256": "b" * 64,
         },
         "generated_input_sha256": "c" * 64,
+        "diagnostics_sha256": "e" * 64,
         "artifact": {"name": "thermal.ep", "sha256": "d" * 64, "size_bytes": 500},
         "measurement": {
             "analysis": "steady_thermal_plate",

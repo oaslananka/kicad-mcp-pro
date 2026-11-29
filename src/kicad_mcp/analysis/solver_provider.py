@@ -177,6 +177,7 @@ class SolverResult(SolverContract):
     engine: SolverIdentity | None = None
     generated_input_sha256: Digest | None = None
     artifact: SolverArtifact | None = None
+    diagnostics_sha256: Digest | None = None
     measurement: SolverMeasurement | None = None
     detail: str | None = Field(default=None, min_length=1, max_length=512)
     release_grade: Literal[False] = False
@@ -185,15 +186,24 @@ class SolverResult(SolverContract):
     def validate_outcome(self) -> Self:
         if self.status == "succeeded":
             self._validate_success()
-        elif self.measurement is not None or self.artifact is not None or not self.detail:
+        elif (
+            self.measurement is not None
+            or self.artifact is not None
+            or self.diagnostics_sha256 is not None
+            or not self.detail
+        ):
             raise ValueError(
                 "A failed solve requires a reason and no successful measurement/artifact"
             )
         return self
 
     def _validate_success(self) -> None:
-        if self.engine is None or self.generated_input_sha256 is None:
-            raise ValueError("Successful solve requires engine and generated input identity")
+        if (
+            self.engine is None
+            or self.generated_input_sha256 is None
+            or self.diagnostics_sha256 is None
+        ):
+            raise ValueError("Successful solve requires engine, input and diagnostics identity")
         if self.artifact is None or self.measurement is None or self.detail is not None:
             raise ValueError(
                 "Successful solve requires measurement and artifact, not failure detail"
