@@ -254,3 +254,50 @@ def test_repeated_capture_and_measurement_integrity(outcome) -> None:
             **kwargs,
         )
     assert graph.to_document() == original
+
+
+def test_public_reference_graph_and_artifact_opt_in(outcome, monkeypatch) -> None:
+    import base64
+
+    from kicad_mcp.analysis import solver_public
+
+    monkeypatch.setattr(solver_public, "solve", lambda *args, **kwargs: outcome)
+    request = outcome.result.request
+    without = solver_public.run_reference(request, None)
+    assert without["result"]["status"] == "succeeded"
+    assert without["result"]["release_grade"] is False
+    assert without["artifacts"] is None
+    assert without["evidence_record"]["dependency_manifest_complete"] is True
+    graph = EngineeringGraph.from_document(without["evidence_graph"])
+    assert graph.project_key == "solver-reference:" + request.input_sha256
+    with_artifacts = solver_public.run_reference(request, None, include_artifacts=True)
+    assert (
+        base64.b64decode(with_artifacts["artifacts"]["measurement"], validate=True)
+        == outcome.artifact
+    )
+    assert (
+        base64.b64decode(with_artifacts["artifacts"]["diagnostics"], validate=True) == outcome.log
+    )
+    assert with_artifacts["evidence_sha256"] == outcome.result.evidence_sha256
+
+
+def test_missing_bytes_and_reserved_solver_dependency_rejected(outcome) -> None:
+    graph, hashes = _graph()
+    original = graph.to_document()
+    kwargs = dict(
+        case_id="divider",
+        source_revision="r1",
+        source_sha256="d" * 64,
+        project_inputs=hashes,
+        captured_at=NOW,
+    )
+    with pytest.raises(ValueError, match="Missing native evidence bytes"):
+        api.attach_solver_evidence(graph, solver_service.SolveOutcome(outcome.result), **kwargs)
+    with pytest.raises(ValueError, match="case identity"):
+        api.attach_solver_evidence(graph, outcome, **{**kwargs, "case_id": "../invalid"})
+    reserved = api.solver_input_hashes(
+        graph.project_key, "divider", outcome.result.request, outcome.result.engine
+    )
+    with pytest.raises(ValueError, match="overlaps reserved"):
+        api.attach_solver_evidence(graph, outcome, **{**kwargs, "project_inputs": reserved})
+    assert graph.to_document() == original

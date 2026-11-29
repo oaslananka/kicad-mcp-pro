@@ -96,3 +96,63 @@ def test_host_identity_binds_shared_library_bytes_and_requires_approval(
         runtime.identify_runtime(approved)
     library.write_bytes(b"first library")
     assert runtime.identify_runtime(approved).host_sha256 == first
+
+
+def test_host_baseline_engine_specific_dependencies_and_bounds(tmp_path, monkeypatch) -> None:
+    host = import_module("kicad_mcp.analysis.solver_host")
+    common = set(host._host_paths("ngspice"))
+    thermal = set(host._host_paths("elmer"))
+    assert common < thermal
+    assert {p.name for p in thermal - common} == {
+        "libgfortran.so.5",
+        "libquadmath.so.0",
+        "libblas.so.3-x86_64-linux-gnu",
+        "liblapack.so.3-x86_64-linux-gnu",
+    }
+    monkeypatch.setattr(host.platform, "machine", lambda: "aarch64")
+    with pytest.raises(ValueError, match="Linux x86-64"):
+        host.host_digest("ngspice")
+    monkeypatch.setattr(host.platform, "machine", lambda: "x86_64")
+    path = tmp_path / "lib"
+    path.write_bytes(b"data")
+    path.chmod(0o600)
+    monkeypatch.setattr(host, "_host_paths", lambda name: (path,))
+    assert host.host_digest("ngspice") != host.host_digest("elmer")
+    path.chmod(0o666)
+    with pytest.raises(ValueError, match="Unsafe or oversized"):
+        host.host_digest("ngspice")
+    path.chmod(0o600)
+    monkeypatch.setattr(host, "_MAX_FILE", 3)
+    with pytest.raises(ValueError, match="Unsafe or oversized"):
+        host.host_digest("ngspice")
+
+
+def test_runtime_refuses_writable_special_or_oversized_content(tmp_path, monkeypatch) -> None:
+    import os
+
+    runtime = import_module("kicad_mcp.analysis.solver_runtime")
+    root = tmp_path / "runtime"
+    root.mkdir(mode=0o700)
+    root.chmod(0o777)
+    with pytest.raises(ValueError, match="group/world-writable"):
+        runtime.runtime_digest(root)
+    root.chmod(0o700)
+    with pytest.raises(ValueError, match="canonical absolute"):
+        runtime.runtime_digest(Path("runtime"))
+    item = root / "data"
+    item.write_bytes(b"content")
+    item.chmod(0o666)
+    with pytest.raises(ValueError, match="group/world-writable"):
+        runtime.runtime_digest(root)
+    item.chmod(0o600)
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "_MAX_RUNTIME_BYTES", 3)
+        with pytest.raises(ValueError, match="byte limit"):
+            runtime.runtime_digest(root)
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "_MAX_ENTRIES", 0)
+        with pytest.raises(ValueError, match="entry limit"):
+            runtime.runtime_digest(root)
+    os.mkfifo(root / "fifo")
+    with pytest.raises(ValueError, match="special file"):
+        runtime.runtime_digest(root)

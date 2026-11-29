@@ -123,3 +123,67 @@ async def test_registered_mcp_tool_returns_unavailable_without_config(
 def test_runtime_preflight_without_manifest_is_unavailable() -> None:
     api = import_module("kicad_mcp.analysis.solver_manifest")
     assert api.physics_preflight(None) is False
+
+
+def test_preflight_only_advertises_verified_runtime(tmp_path, monkeypatch) -> None:
+    from kicad_mcp.analysis import solver_launcher, solver_manifest, solver_runtime
+
+    monkeypatch.setattr(solver_launcher, "_environment", lambda: (tmp_path, {}))
+    monkeypatch.setattr(solver_launcher, "_unit_state", lambda env: {})
+    monkeypatch.setattr(solver_manifest, "load_runtime", lambda path, name: None)
+    assert not solver_manifest.physics_preflight(tmp_path / "manifest")
+    approved = solver_runtime.ApprovedRuntime(
+        "elmer", tmp_path, "26.2", "a" * 64, "b" * 64, "c" * 64
+    )
+    monkeypatch.setattr(
+        solver_manifest, "load_runtime", lambda path, name: approved if name == "elmer" else None
+    )
+    seen = []
+    monkeypatch.setattr(solver_runtime, "identify_runtime", lambda runtime: seen.append(runtime))
+    assert solver_manifest.physics_preflight(tmp_path / "manifest")
+    assert seen == [approved]
+
+    def invalid(runtime):
+        raise ValueError("changed host")
+
+    monkeypatch.setattr(solver_runtime, "identify_runtime", invalid)
+    assert not solver_manifest.physics_preflight(tmp_path / "manifest")
+
+
+def test_preflight_service_timeout_is_unavailable(tmp_path, monkeypatch) -> None:
+    from kicad_mcp.analysis import solver_launcher, solver_manifest
+
+    monkeypatch.setattr(solver_launcher, "_environment", lambda: (tmp_path, {}))
+
+    def timed_out(env):
+        raise solver_launcher.subprocess.TimeoutExpired("systemctl", 4)
+
+    monkeypatch.setattr(solver_launcher, "_unit_state", timed_out)
+    assert not solver_manifest.physics_preflight(tmp_path / "manifest")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux manifest boundary")
+def test_duplicate_manifest_keys_rejected(tmp_path) -> None:
+    from kicad_mcp.analysis import solver_manifest
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"ngspice":null,"ngspice":null}')
+    manifest.chmod(0o600)
+    with pytest.raises(ValueError, match="Duplicate"):
+        solver_manifest.load_runtime(manifest, "ngspice")
+
+
+def test_public_invalid_manifest_returns_unavailable(monkeypatch) -> None:
+    from kicad_mcp.analysis import solver_public
+
+    request = SolverRequest(
+        problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000)
+    )
+
+    def invalid(path, engine):
+        raise ValueError("invalid manifest")
+
+    monkeypatch.setattr(solver_public, "load_runtime", invalid)
+    result = solver_public.run_reference(request, Path("invalid"), include_artifacts=True)
+    assert result["result"]["status"] == "unavailable"
+    assert result["evidence_graph"] is None and result["artifacts"] is None

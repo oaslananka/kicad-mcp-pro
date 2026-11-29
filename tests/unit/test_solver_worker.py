@@ -87,3 +87,98 @@ def test_sandbox_argv_contains_no_host_writable_bind(tmp_path: Path) -> None:
     assert all(mount in args for mount in ("/dev/pts", "/proc", "/dev", "/"))
     with pytest.raises(ValueError):
         worker.sandbox_command("ngspice", tmp_path, tmp_path, tmp_path, 65)
+
+
+@pytest.mark.parametrize("kind", ["ngspice", "elmer"])
+@pytest.mark.parametrize("failure", ["none", "quota", "exit", "log_limit"])
+def test_capture_exports_only_fixed_artifacts(tmp_path, monkeypatch, capsys, kind, failure) -> None:
+    import base64
+    import json
+    from types import SimpleNamespace
+
+    worker = import_module("kicad_mcp.analysis.solver_worker")
+    scratch = tmp_path / "scratch"
+    output = tmp_path / "output"
+    scratch.mkdir()
+    output.mkdir()
+    artifact_name = "divider.data" if kind == "ngspice" else "thermal.ep"
+    (output / artifact_name).write_bytes(b"measurement")
+    (scratch / "native.log").write_bytes(b"native log")
+    monkeypatch.setattr(worker, "Path", lambda path: tmp_path / str(path).lstrip("/"))
+    monkeypatch.setattr(
+        worker.os,
+        "statvfs",
+        lambda path: SimpleNamespace(f_frsize=4096, f_blocks=1 if failure == "quota" else 256),
+    )
+    called = []
+
+    def run(args, **kwargs: object):
+        called.append(args)
+        assert args[0] == (
+            "/runtime/usr/bin/ngspice" if kind == "ngspice" else "/runtime/usr/bin/ElmerSolver_mpi"
+        )
+        assert kwargs["shell"] is False
+        kwargs["stdout"].write(b"console")
+        return SimpleNamespace(returncode=int(failure == "exit"))
+
+    monkeypatch.setattr(worker.subprocess, "run", run)
+    if failure == "log_limit":
+        monkeypatch.setattr(worker, "_MAX_BYTES", 12)
+        if kind == "elmer":
+            (output / artifact_name).write_bytes(b"x" * 13)
+    if failure != "none":
+        with pytest.raises(ValueError):
+            worker._capture(kind, "1")
+        assert capsys.readouterr().out == ""
+        assert bool(called) == (failure != "quota")
+        return
+    worker._capture(kind, "1")
+    payload = json.loads(capsys.readouterr().out)
+    assert base64.b64decode(payload["artifact"]) == b"measurement"
+    assert base64.b64decode(payload["log"]) == (
+        b"console\nnative log" if kind == "ngspice" else b"console"
+    )
+
+
+def test_launch_requires_correct_cgroup_and_checks_authorization_twice(
+    tmp_path, monkeypatch
+) -> None:
+    worker = import_module("kicad_mcp.analysis.solver_worker")
+    cgroup = tmp_path / "cgroup"
+    cgroup.write_text("0::/other.service")
+    original_path = worker.Path
+    monkeypatch.setattr(
+        worker, "Path", lambda path: cgroup if path == "/proc/self/cgroup" else original_path(path)
+    )
+    calls = []
+    monkeypatch.setattr(
+        worker, "verify_authorization", lambda marker, token: calls.append((marker, token))
+    )
+    monkeypatch.setattr(
+        worker, "verify_cgroup", lambda root, memory, tasks: calls.append((root, memory, tasks))
+    )
+    monkeypatch.setattr(
+        worker, "sandbox_command", lambda *args: ["/usr/bin/bwrap", "--unshare-all"]
+    )
+    monkeypatch.setattr(
+        worker.os, "execv", lambda executable, args: calls.append((executable, args))
+    )
+    args = (
+        "ngspice",
+        str(tmp_path),
+        str(tmp_path / "input"),
+        "128",
+        "8",
+        "1",
+        str(tmp_path / "authorization"),
+        "token",
+    )
+    with pytest.raises(ValueError, match="dedicated cgroup"):
+        worker._launch(*args)
+    assert len(calls) == 1
+    calls.clear()
+    cgroup.write_text("0::/test/kicad-mcp-physics.service")
+    worker._launch(*args)
+    assert calls[0] == calls[2] == (tmp_path / "authorization", "token")
+    assert calls[1] == (Path("/sys/fs/cgroup/test/kicad-mcp-physics.service"), 128, 8)
+    assert calls[3] == ("/usr/bin/bwrap", ["/usr/bin/bwrap", "--unshare-all"])

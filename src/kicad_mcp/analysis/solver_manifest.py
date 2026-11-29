@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 from typing import Any
@@ -94,6 +95,6 @@ def physics_preflight(path: Path | None) -> bool:
             if runtime is not None:
                 identify_runtime(runtime)
                 return True
-    except (OSError, ValueError, RuntimeError, NativeExecutionError):
+    except (OSError, ValueError, RuntimeError, NativeExecutionError, subprocess.SubprocessError):
         return False
     return False
