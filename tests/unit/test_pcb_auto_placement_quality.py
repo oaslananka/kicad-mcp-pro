@@ -572,5 +572,7 @@ def test_courtyard_preview_commits_only_native_selected_candidate(
     assert ("courtyard-guided placement accepted" in message) is (selection == 0)
     assert ("first move accepted" in message) is (selection == 2)
     entries = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
-    assert (entries["R2"]["x_mm"], entries["R2"]["y_mm"]) == candidates[selection]
+    actual_position = (entries["R2"]["x_mm"], entries["R2"]["y_mm"])
+    expected_position = candidates[selection]
+    assert actual_position == expected_position
     assert entries["R1"]["block"] == pcb._parse_board_footprint_blocks(original)["R1"]["block"]

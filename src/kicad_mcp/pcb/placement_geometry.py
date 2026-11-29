@@ -218,10 +218,7 @@ def _on_edge_cuts(item: str) -> bool:
     )
 
 
-def rectangular_board_frame(content: str) -> Rectangle | None:
-    """Qualify one rectangular, unrouted board; never infer a frame from footprints."""
-    if len(content) > 8_388_608:
-        return None
+def _rectangular_outline(content: str) -> str | None:
     outline = []
     for kind, item in iter_root_children(content):
         if kind in ("segment", "arc", "via", "zone"):
@@ -235,10 +232,18 @@ def rectangular_board_frame(content: str) -> Rectangle | None:
         if kind != "gr_rect":
             return None
         outline.append(item)
-    if len(outline) != 1:
+    return outline[0] if len(outline) == 1 else None
+
+
+def rectangular_board_frame(content: str) -> Rectangle | None:
+    """Qualify one rectangular, unrouted board; never infer a frame from footprints."""
+    if len(content) > 8_388_608:
+        return None
+    outline = _rectangular_outline(content)
+    if outline is None:
         return None
     try:
-        a, b = _coordinate(outline[0], "start"), _coordinate(outline[0], "end")
+        a, b = _coordinate(outline, "start"), _coordinate(outline, "end")
         if a[0] == b[0] or a[1] == b[1]:
             return None
         return _edge_box((a, b))
