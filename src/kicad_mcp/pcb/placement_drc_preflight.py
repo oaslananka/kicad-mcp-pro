@@ -14,6 +14,7 @@ from typing import cast
 from ..path_safety import assert_within
 from ..validation.drc_report import (
     Report,
+    ReportEntry,
     connectivity_evidence_problems,
     newly_reported_drc_violations,
     report_entries,
@@ -161,6 +162,34 @@ def _verify_rule_loading(run_cli: RunCli, probe: Path, report: Report) -> None:
         )
 
 
+def _unconnected_regression_message(
+    previous: dict[str, list[ReportEntry]], current: dict[str, list[ReportEntry]]
+) -> str | None:
+    increases = []
+    for net, entries in current.items():
+        before, after = len(previous.get(net, [])), len(entries)
+        if after > before:
+            increases.append((net, before, after))
+    if not increases:
+        return None
+    details = []
+    for net, before, after in sorted(increases)[:5]:
+        # Net names are report data, not instructions. Quote control characters
+        # and bound diagnostic size without changing the comparison identity.
+        name = json.dumps(net[:80])
+        if len(net) > 80:
+            name += " (truncated)"
+        details.append(f"{name}: {before} -> {after} (+{after - before})")
+    if len(increases) > 5:
+        details.append(f"{len(increases) - 5} more net(s)")
+    return (
+        "Native DRC found additional unconnected items on a net: "
+        + "; ".join(details)
+        + ". Inspect these nets for unintended pad contact or disconnected copper "
+        "before retrying. This is not proof that the board is infeasible."
+    )
+
+
 def _compare_reports(before: Report, after: Report) -> None:
     if before["ignored_checks"] != after["ignored_checks"]:
         raise PlacementDrcError("Native DRC check settings changed during auto-placement.")
@@ -174,10 +203,9 @@ def _compare_reports(before: Report, after: Report) -> None:
         raise _PlacementDrcRegressionError(
             f"Native DRC introduced {len(introduced)} finding(s): " + ", ".join(kinds[:5])
         )
-    if any(len(entries) > len(previous.get(net, [])) for net, entries in current.items()):
-        raise _PlacementDrcRegressionError(
-            "Native DRC found additional unconnected items on a net."
-        )
+    regression = _unconnected_regression_message(previous, current)
+    if regression is not None:
+        raise _PlacementDrcRegressionError(regression)
 
 
 def _report_for_content(
