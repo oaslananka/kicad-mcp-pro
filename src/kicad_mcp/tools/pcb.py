@@ -2572,6 +2572,8 @@ def _local_placement_batch(
     before_analysis: PlacementAnalysis,
 ) -> tuple[_PlacementPreview, _PlacementPreview] | None:
     """Preview a bounded improving sequence against a fixed board frame."""
+    if before_analysis.hard_failures:
+        return None
     current = board_content
     entries = footprints
     positions = components
@@ -2909,7 +2911,7 @@ def _auto_place_force_directed_board_file(
             before_analysis.score,
             len(nets),
         )
-    if before_analysis.hard_failures or max_seconds != 0:
+    if max_seconds != 0:
         return rejection
     fallback = _local_placement_batch(
         board_content,

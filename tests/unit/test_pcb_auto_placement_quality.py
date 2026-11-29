@@ -713,3 +713,74 @@ def test_local_hpwl_gain_cannot_override_decoupling_intent(
     message = pcb._auto_place_force_directed_board_file()
     assert "rejected" in message, message
     assert board.read_bytes() == before
+
+
+@pytest.mark.parametrize("mode", ["accept", "native-refused", "budget", "missing-intent"])
+def test_outside_board_repair_requires_complete_qualified_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_project: Path,
+    mode: str,
+) -> None:
+    from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
+    from kicad_mcp.tools import design_intent_state
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    board = sample_project / "demo.kicad_pcb"
+    anchor = _footprint_block("R1", "10k", 70, 50, net_name="SIGNAL")
+    anchor = anchor.replace('(layer "F.Cu")', '(locked yes) (layer "F.Cu")', 1)
+    original = (
+        pcb._default_board_text().rstrip()[:-1]
+        + '(gr_rect (start 60 40) (end 100 70) (layer "Edge.Cuts"))'
+        + anchor
+        + _footprint_block("R2", "10k", 105, 60, net_name="SIGNAL")
+        + ")"
+    )
+    board.write_bytes(original.encode("utf-8"))
+    before = board.read_bytes()
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+    intent = design_intent_state.ProjectDesignIntent(
+        connector_refs=["J404"] if mode == "missing-intent" else []
+    )
+    monkeypatch.setattr(
+        design_intent_state,
+        "resolve_design_intent",
+        lambda: SimpleNamespace(resolved=intent),
+    )
+    initial = validation._placement_analysis_from_content(original)
+    assert initial is not None
+    assert "Outside-board refs: R2" in initial.hard_failures
+    monkeypatch.setattr(
+        pcb,
+        "force_directed_placement",
+        lambda components, _nets, _config, *, stats: [
+            c if c.fixed else replace(c, x=10, y=10) for c in components
+        ],
+    )
+    previews: list[str] = []
+
+    def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
+        assert board.read_bytes() == before
+        assert args[0] == original
+        assert kwargs["fallback_candidate"] is None
+        assert kwargs["final_fallback_candidate"] is None
+        content = str(args[1])
+        previews.append(content)
+        report = validation._placement_analysis_from_content(content)
+        assert report is not None
+        assert not report.hard_failures
+        if mode == "native-refused":
+            raise PlacementDrcError("Native evidence unavailable.")
+        return SimpleNamespace(selected_index=0, verify_sources=lambda: None)
+
+    monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
+    message = pcb._auto_place_force_directed_board_file(max_seconds=1 if mode == "budget" else 0)
+    assert len(previews) == (1 if mode in ("accept", "native-refused") else 0)
+    if mode == "accept":
+        assert "courtyard-guided placement accepted" in message
+        entries = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+        position = (entries["R2"]["x_mm"], entries["R2"]["y_mm"])
+        assert position == (70, 46)
+        assert entries["R1"]["block"] == pcb._parse_board_footprint_blocks(original)["R1"]["block"]
+    else:
+        assert "rejected" in message
+        assert board.read_bytes() == before
