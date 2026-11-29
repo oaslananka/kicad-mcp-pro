@@ -168,11 +168,11 @@ def test_rejects_missing_report(project: Path) -> None:
         )
 
 
-@pytest.mark.parametrize("change", ["custom", "missing", "malformed", "outside"])
+@pytest.mark.parametrize("change", ["directory", "missing", "malformed", "outside"])
 def test_rejects_unverified_rule_context_without_running_cli(project: Path, change: str) -> None:
     root = project.parent
-    if change == "custom":
-        project.with_suffix(".kicad_dru").write_text("(version 1)", encoding="utf-8")
+    if change == "directory":
+        project.with_suffix(".kicad_dru").mkdir()
     elif change == "missing":
         project.unlink()
     elif change == "malformed":
@@ -201,3 +201,157 @@ def test_rejects_rule_changes_after_preflight(project: Path, change: str) -> Non
         project.with_suffix(".kicad_dru").write_text("(version 1)", encoding="utf-8")
     with pytest.raises(PlacementDrcError):
         evidence.verify_sources()
+
+
+_CUSTOM_RULES = b'(version 1)\n(rule "user courtyard" (constraint courtyard_clearance (min 1mm)))\n'
+
+
+def _custom_probe_report(data: bytes, markers: set[str], failure: str | None) -> dict[str, object]:
+    assert data.startswith(_CUSTOM_RULES)
+    marker = data[len(_CUSTOM_RULES) :].decode().split('"')[1]
+    assert marker.startswith("KICAD_MCP_PLACEMENT_RULE_WITNESS_")
+    assert marker not in markers
+    markers.add(marker)
+    finding = {
+        **_finding("witness"),
+        "type": "courtyards_overlap",
+        "severity": "error",
+        "description": f"Rule '{marker}'",
+    }
+    if failure == "missing":
+        return _report()
+    report = _report(violations=[finding])
+    if failure == "ignored":
+        report["ignored_checks"] = [{"key": "courtyards_overlap"}]
+    elif failure:
+        key = {"marker": "description", "severity": "severity", "type": "type"}[failure]
+        finding[key] = "wrong"
+    return report
+
+
+def _run_custom(
+    project: Path,
+    *,
+    witness_failure: tuple[str, str] | None = None,
+    change_rules: bool = False,
+    disabled: bool = False,
+    candidate_report: dict[str, object] | None = None,
+) -> PlacementDrcEvidence:
+    rules = project.with_suffix(".kicad_dru")
+    rules.write_bytes(_CUSTOM_RULES)
+    original = project.read_bytes()
+    calls: list[Path] = []
+    markers: set[str] = set()
+
+    def cli(*args: str, timeout: float) -> tuple[int, str, str]:
+        board = Path(args[-1])
+        name = board.parent.name
+        assert timeout == 15
+        assert board.with_suffix(".kicad_pro").read_bytes() == original
+        assert board.read_text(encoding="utf-8") == (
+            BASELINE if name.startswith("baseline") else CANDIDATE
+        )
+        data = board.with_suffix(".kicad_dru").read_bytes()
+        calls.append(board)
+        report = candidate_report if name == "candidate" and candidate_report else _report()
+        if name.endswith("-probe"):
+            failure = witness_failure[1] if witness_failure and name == witness_failure[0] else None
+            report = _custom_probe_report(data, markers, failure)
+        else:
+            assert data == _CUSTOM_RULES
+        if disabled:
+            report["ignored_checks"] = [{"key": "courtyards_overlap"}]
+        if change_rules and name == "candidate-probe":
+            rules.write_bytes(b"(version 1)\n")
+        Path(args[-2]).write_text(json.dumps(report), encoding="utf-8")
+        return 5 if report.get("violations") else 0, "", ""
+
+    evidence = run_placement_drc_preflight(
+        BASELINE,
+        CANDIDATE,
+        project_file=project,
+        project_root=project.parent,
+        workspace_root=project.parent,
+        run_cli=cli,
+    )
+    assert [board.parent.name for board in calls] == [
+        "baseline",
+        "baseline-probe",
+        "candidate",
+        "candidate-probe",
+    ]
+    assert len(markers) == 2
+    assert not any(board.exists() for board in calls)
+    assert rules.read_bytes() == _CUSTOM_RULES
+    return evidence
+
+
+def test_custom_rules_require_independent_witnesses(project: Path) -> None:
+    evidence = _run_custom(project)
+    evidence.verify_sources()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ("baseline-probe", "missing"),
+        ("candidate-probe", "missing"),
+        ("candidate-probe", "marker"),
+        ("candidate-probe", "severity"),
+        ("candidate-probe", "type"),
+        ("candidate-probe", "ignored"),
+    ],
+)
+def test_custom_rule_missing_or_invalid_witness_refuses_placement(
+    project: Path, failure: tuple[str, str]
+) -> None:
+    with pytest.raises(PlacementDrcError, match="rule loading"):
+        _run_custom(project, witness_failure=failure)
+    assert project.with_suffix(".kicad_dru").read_bytes() == _CUSTOM_RULES
+
+
+def test_custom_rule_witness_does_not_replace_actual_findings(project: Path) -> None:
+    candidate = _report(violations=[_finding("new")])
+    with pytest.raises(PlacementDrcError, match="silk_edge_clearance"):
+        _run_custom(project, candidate_report=candidate)
+
+
+def test_custom_rule_change_during_preflight_rejected(project: Path) -> None:
+    with pytest.raises(PlacementDrcError, match="custom rules changed"):
+        _run_custom(project, change_rules=True)
+
+
+@pytest.mark.parametrize("remove", [False, True])
+def test_custom_rule_change_after_preflight_rejected(project: Path, remove: bool) -> None:
+    evidence = _run_custom(project)
+    rules = project.with_suffix(".kicad_dru")
+    if remove:
+        rules.unlink()
+    else:
+        rules.write_bytes(b"(version 1)\n")
+    with pytest.raises(PlacementDrcError, match="custom rules changed"):
+        evidence.verify_sources()
+
+
+def test_custom_rule_symlink_rejected(project: Path) -> None:
+    target = project.parent / "other.kicad_dru"
+    target.write_bytes(_CUSTOM_RULES)
+    try:
+        project.with_suffix(".kicad_dru").symlink_to(target)
+    except OSError:
+        pytest.skip("Symlinks unavailable on this device")
+    with pytest.raises(PlacementDrcError, match="regular project file"):
+        run_placement_drc_preflight(
+            BASELINE,
+            CANDIDATE,
+            project_file=project,
+            project_root=project.parent,
+            workspace_root=project.parent,
+            run_cli=lambda *args, **kwargs: pytest.fail("Must not follow custom-rule symlinks"),
+        )
+    assert target.read_bytes() == _CUSTOM_RULES
+
+
+def test_disabled_courtyard_check_cannot_prove_rule_loading(project: Path) -> None:
+    with pytest.raises(PlacementDrcError, match="rule loading"):
+        _run_custom(project, disabled=True)

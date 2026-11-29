@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import secrets
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,23 +34,32 @@ class PlacementDrcEvidence:
 
     project_file: Path
     project_bytes: bytes
+    custom_rule_bytes: bytes | None = None
 
     def verify_sources(self) -> None:
-        rules = self.project_file.with_suffix(".kicad_dru")
-        if rules.exists() or rules.is_symlink():
-            raise PlacementDrcError(
-                "Custom DRC rule loading is not verified for auto-placement; "
-                "place manually or disable auto_place."
-            )
         try:
             unchanged = (
                 not self.project_file.is_symlink()
                 and self.project_file.read_bytes() == self.project_bytes
+                and _read_custom_rules(self.project_file.with_suffix(".kicad_dru"))
+                == self.custom_rule_bytes
             )
         except OSError as exc:
             raise PlacementDrcError("Project DRC settings are unavailable.") from exc
         if not unchanged:
-            raise PlacementDrcError("Project DRC settings changed during auto-placement.")
+            raise PlacementDrcError(
+                "Project DRC settings or custom rules changed during auto-placement."
+            )
+
+
+def _read_custom_rules(rules_file: Path) -> bytes | None:
+    try:
+        mode = rules_file.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(mode):
+        raise PlacementDrcError("Custom DRC rules must be a regular project file.")
+    return rules_file.read_bytes()
 
 
 def _capture_project(project_file: Path) -> PlacementDrcEvidence:
@@ -57,7 +68,8 @@ def _capture_project(project_file: Path) -> PlacementDrcEvidence:
     data = project_file.read_bytes()
     if not isinstance(json.loads(data), dict):
         raise PlacementDrcError("Native project DRC settings are malformed.")
-    evidence = PlacementDrcEvidence(project_file, data)
+    rules = _read_custom_rules(project_file.with_suffix(".kicad_dru"))
+    evidence = PlacementDrcEvidence(project_file, data, rules)
     evidence.verify_sources()
     return evidence
 
@@ -98,6 +110,47 @@ def _run_report(run_cli: RunCli, board: Path) -> Report:
     return report
 
 
+def _prepare_board(folder: Path, content: str, evidence: PlacementDrcEvidence) -> Path:
+    folder.mkdir()
+    project = folder / evidence.project_file.name
+    project.write_bytes(evidence.project_bytes)
+    if evidence.custom_rule_bytes is not None:
+        project.with_suffix(".kicad_dru").write_bytes(evidence.custom_rule_bytes)
+    board = project.with_suffix(".kicad_pcb")
+    board.write_text(content, encoding="utf-8")
+    return board
+
+
+def _verify_rule_loading(run_cli: RunCli, probe: Path, report: Report) -> None:
+    # Only the disposable probe receives the marker. The original rule bytes
+    # remain intact on the two boards used for the actual comparison.
+    marker = f"KICAD_MCP_PLACEMENT_RULE_WITNESS_{secrets.token_hex(8)}"
+    sentinel = (
+        f'\n(rule "{marker}" (constraint courtyard_clearance (min 500mm)) (severity error))\n'
+    )
+    with probe.with_suffix(".kicad_dru").open("ab") as rules:
+        rules.write(sentinel.encode("utf-8"))
+    witnessed = _run_report(run_cli, probe)
+    ignored_courtyard = any(
+        entry.get("key") == "courtyards_overlap"
+        for entry in report_entries(report, "ignored_checks")
+    )
+    if (
+        ignored_courtyard
+        or witnessed["ignored_checks"] != report["ignored_checks"]
+        or not any(
+            entry.get("type") == "courtyards_overlap"
+            and entry.get("severity") == "error"
+            and marker in str(entry.get("description", ""))
+            for entry in report_entries(witnessed, "violations")
+        )
+    ):
+        raise PlacementDrcError(
+            "Native custom DRC rule loading could not be verified for auto-placement; "
+            "place manually or disable auto_place."
+        )
+
+
 def _compare_reports(before: Report, after: Report) -> None:
     if before["ignored_checks"] != after["ignored_checks"]:
         raise PlacementDrcError("Native DRC check settings changed during auto-placement.")
@@ -126,23 +179,26 @@ def run_placement_drc_preflight(
 ) -> PlacementDrcEvidence:
     """Compare native DRC findings before any candidate is written to the real board.
 
-    Both runs use the same captured project settings. Custom rules are deliberately
-    not accepted until their native loading can be verified for placement-only boards.
+    Both runs use the same captured project settings and custom rule bytes.
+    Custom rules additionally require a native courtyard witness on separate copies.
     This is non-regression of reported checks, not a clean DRC or manufacturing claim.
     """
     try:
         assert_within(project_root, project_file)
         assert_within(workspace_root, project_file)
+        rules_file = project_file.with_suffix(".kicad_dru")
+        assert_within(project_root, rules_file)
+        assert_within(workspace_root, rules_file)
         evidence = _capture_project(project_file)
         with TemporaryDirectory(prefix="kicad-placement-drc-") as workspace:
             reports = []
             for name, content in (("baseline", baseline), ("candidate", candidate)):
-                folder = Path(workspace) / name
-                folder.mkdir()
-                (folder / project_file.name).write_bytes(evidence.project_bytes)
-                board = folder / project_file.with_suffix(".kicad_pcb").name
-                board.write_text(content, encoding="utf-8")
-                reports.append(_run_report(run_cli, board))
+                board = _prepare_board(Path(workspace) / name, content, evidence)
+                report = _run_report(run_cli, board)
+                if evidence.custom_rule_bytes is not None:
+                    probe = _prepare_board(Path(workspace) / f"{name}-probe", content, evidence)
+                    _verify_rule_loading(run_cli, probe, report)
+                reports.append(report)
             before, after = reports
             _compare_reports(before=before, after=after)
         evidence.verify_sources()
