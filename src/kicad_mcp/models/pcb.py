@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 LayerName = Literal[
     "F_Cu",
@@ -56,6 +56,14 @@ WidthMM = Annotated[
     float,
     Field(gt=0.0, le=10.0, description="Width in millimeters."),
 ]
+
+
+class PhysicalPadSelector(BaseModel):
+    """One native pad identity, qualified by its user-visible pad number."""
+
+    model_config = ConfigDict(extra="forbid")
+    number: str = Field(min_length=1, max_length=128)
+    uuid: str = Field(min_length=1, max_length=128)
 
 
 class AddTrackInput(BaseModel):
