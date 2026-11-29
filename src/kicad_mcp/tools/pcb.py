@@ -2504,6 +2504,34 @@ def _placement_candidate_replacements(
     return replacements
 
 
+def _decoupling_regressions(before: PlacementAnalysis, after: PlacementAnalysis) -> list[str]:
+    """Protect measured intent-limit excess; never promote center proxies to evidence."""
+    problems = []
+    for key, old in before.decoupling_pad_distances.items():
+        ic, caps, limit = key
+        new = after.decoupling_pad_distances.get(key)
+        label = f"{ic} / {', '.join(caps)}"
+        if new is None or not math.isfinite(new):
+            problems.append(f"{label}: measured decoupling pad-distance evidence unavailable.")
+        elif new > max(old, limit) + 1e-6:
+            problems.append(
+                f"{label}: decoupling pad distance would increase from {old:.2f} to "
+                f"{new:.2f} mm (intent limit {limit:.2f} mm)."
+            )
+    return problems
+
+
+def _placement_preview_acceptable(
+    before: PlacementAnalysis, after: PlacementAnalysis | None
+) -> bool:
+    return (
+        after is not None
+        and after.score >= before.score
+        and not after.hard_failures
+        and not _decoupling_regressions(before, after)
+    )
+
+
 def _local_placement_candidate(
     board_content: str,
     footprints: dict[str, dict[str, Any]],
@@ -2512,7 +2540,7 @@ def _local_placement_candidate(
     *,
     origin: tuple[float, float],
     grid_mm: float,
-    before_score: int,
+    before_analysis: PlacementAnalysis,
 ) -> tuple[str, PlacementAnalysis, dict[str, str], float] | None:
     from .validation import _placement_analysis_from_content
 
@@ -2522,7 +2550,7 @@ def _local_placement_candidate(
         replacements = _placement_candidate_replacements(footprints, [move])
         candidate = _replace_board_blocks(board_content, replacements, [])
         analysis = _placement_analysis_from_content(candidate)
-        if analysis is not None and analysis.score >= before_score and not analysis.hard_failures:
+        if analysis is not None and _placement_preview_acceptable(before_analysis, analysis):
             return candidate, analysis, replacements, gain
     return None
 
@@ -2541,13 +2569,13 @@ def _local_placement_batch(
     *,
     origin: tuple[float, float],
     grid_mm: float,
-    before_score: int,
+    before_analysis: PlacementAnalysis,
 ) -> tuple[_PlacementPreview, _PlacementPreview] | None:
     """Preview a bounded improving sequence against a fixed board frame."""
     current = board_content
     entries = footprints
     positions = components
-    score = before_score
+    current_analysis = before_analysis
     cumulative_gain = 0.0
     combined: dict[str, str] = {}
     first: _PlacementPreview | None = None
@@ -2560,7 +2588,7 @@ def _local_placement_batch(
             nets,
             origin=origin,
             grid_mm=grid_mm,
-            before_score=score,
+            before_analysis=current_analysis,
         )
         if candidate is None:
             break
@@ -2579,7 +2607,7 @@ def _local_placement_batch(
             )
             for comp in positions
         ]
-        score = analysis.score
+        current_analysis = analysis
     return (first, batch) if first is not None and batch is not None else None
 
 
@@ -2622,7 +2650,7 @@ def _courtyard_placement_preview(
     nets: list[PlacementNet],
     *,
     grid_mm: float,
-    before_score: int,
+    before_analysis: PlacementAnalysis,
 ) -> _PlacementPreview | None:
     from .validation import _placement_analysis_from_content
 
@@ -2660,7 +2688,7 @@ def _courtyard_placement_preview(
     replacements = _placement_candidate_replacements(footprints, changed)
     candidate = _replace_board_blocks(board_content, replacements, [])
     analysis = _placement_analysis_from_content(candidate)
-    if analysis is None or analysis.score < before_score or analysis.hard_failures:
+    if analysis is None or not _placement_preview_acceptable(before_analysis, analysis):
         return None
     return candidate, analysis, replacements, gain
 
@@ -2781,6 +2809,28 @@ def _finish_placement_preview(
     )
 
 
+def _placement_candidate_rejection(
+    before: PlacementAnalysis, after: PlacementAnalysis
+) -> str | None:
+    rejection = _degrading_placement_message(
+        before.score,
+        before.hard_failures,
+        after.score,
+        after.hard_failures,
+    )
+    decoupling = _decoupling_regressions(before, after)
+    if decoupling:
+        detail = "\n- ".join(decoupling[:5])
+        rejection = (
+            (rejection or "Auto-placement candidate rejected: Current board preserved.")
+            + "\nDecoupling intent regression:\n- "
+            + detail
+            + "\nThis is not proof that the board is infeasible. Review measured "
+            "supply-pad proximity and adjust placement before retrying."
+        )
+    return rejection
+
+
 def _auto_place_force_directed_board_file(
     *,
     grid_mm: float = 1.0,
@@ -2846,12 +2896,7 @@ def _auto_place_force_directed_board_file(
     candidate_analysis = _placement_analysis_from_content(candidate_content)
     if candidate_analysis is None:
         return "Auto-placement candidate rejected: placement could not be evaluated."
-    rejection = _degrading_placement_message(
-        before_analysis.score,
-        before_analysis.hard_failures,
-        candidate_analysis.score,
-        candidate_analysis.hard_failures,
-    )
+    rejection = _placement_candidate_rejection(before_analysis, candidate_analysis)
     preview = (candidate_content, candidate_analysis, replacements, None)
     if rejection is None:
         return _finish_placement_preview(
@@ -2873,7 +2918,7 @@ def _auto_place_force_directed_board_file(
         nets,
         origin=(x_min, y_min),
         grid_mm=grid_mm,
-        before_score=before_analysis.score,
+        before_analysis=before_analysis,
     )
     geometry = _courtyard_placement_preview(
         board_content,
@@ -2882,7 +2927,7 @@ def _auto_place_force_directed_board_file(
         result,
         nets,
         grid_mm=grid_mm,
-        before_score=before_analysis.score,
+        before_analysis=before_analysis,
     )
     first, batch = fallback if fallback is not None else (None, None)
     if geometry is not None and (batch is None or geometry[3] > batch[3]):

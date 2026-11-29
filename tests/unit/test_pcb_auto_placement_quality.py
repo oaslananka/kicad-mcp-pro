@@ -576,3 +576,140 @@ def test_courtyard_preview_commits_only_native_selected_candidate(
     expected_position = candidates[selection]
     assert actual_position == expected_position
     assert entries["R1"]["block"] == pcb._parse_board_footprint_blocks(original)["R1"]["block"]
+
+
+@pytest.mark.parametrize(("destination", "accepted"), [(90, False), (82, True), (81, True)])
+def test_existing_decoupling_warning_cannot_worsen_during_placement(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_project: Path,
+    destination: int,
+    accepted: bool,
+) -> None:
+    from kicad_mcp.tools import design_intent_state
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    board = sample_project / "demo.kicad_pcb"
+    anchor = _footprint_block("U1", "MCU", 70, 50, net_name="3V3")
+    anchor = anchor.replace('(layer "F.Cu")', '(locked yes) (layer "F.Cu")', 1)
+    original = (
+        pcb._default_board_text().rstrip()[:-1]
+        + '(gr_rect (start 60 40) (end 100 70) (layer "Edge.Cuts"))'
+        + anchor
+        + _footprint_block("C1", "100n", 83, 50, net_name="3V3")
+        + ")"
+    )
+    board.write_text(original, encoding="utf-8")
+    before = board.read_bytes()
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+    intent = design_intent_state.ProjectDesignIntent(
+        decoupling_pairs=[{"ic_ref": "U1", "cap_refs": ["C1"], "max_distance_mm": 3}]
+    )
+    monkeypatch.setattr(
+        design_intent_state,
+        "resolve_design_intent",
+        lambda: SimpleNamespace(resolved=intent),
+    )
+    # Explicit solver budget disables the fallback; isolate global acceptance.
+    monkeypatch.setattr(
+        pcb,
+        "force_directed_placement",
+        lambda components, _nets, _config, *, stats: [
+            c if c.fixed else replace(c, x=destination - 60) for c in components
+        ],
+    )
+    message = pcb._auto_place_force_directed_board_file(max_seconds=1)
+    if not accepted:
+        assert "decoupling" in message.lower()
+        assert "rejected" in message
+        assert board.read_bytes() == before
+    else:
+        assert "completed" in message, message
+        entries = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+        assert entries["C1"]["x_mm"] == destination
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "regression"),
+    [
+        (2.0, 3.0, False),
+        (2.0, 3.01, True),
+        (5.0, 5.0, False),
+        (5.0, 4.0, False),
+        (5.0, 5.01, True),
+        (5.0, None, True),
+        (None, None, False),
+        (5.0, float("nan"), True),
+    ],
+)
+def test_decoupling_guard_uses_measured_limit_excess(
+    old: float | None,
+    new: float | None,
+    regression: bool,
+) -> None:
+    before = _score(90)
+    after = _score(90)
+    key = ("U1", ("C1",), 3.0)
+    if old is not None:
+        before.decoupling_pad_distances[key] = old
+    if new is not None:
+        after.decoupling_pad_distances[key] = new
+    assert bool(pcb._decoupling_regressions(before, after)) is regression
+
+
+def test_local_hpwl_gain_cannot_override_decoupling_intent(
+    monkeypatch: pytest.MonkeyPatch,
+    sample_project: Path,
+) -> None:
+    from kicad_mcp.tools import design_intent_state
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    board = sample_project / "demo.kicad_pcb"
+    u1 = _footprint_block("U1", "MCU", 70, 50, net_name="3V3")
+    r1 = _footprint_block("R1", "test", 96, 50, net_name="USB_D_P")
+    anchors = "".join(
+        block.replace('(layer "F.Cu")', '(locked yes) (layer "F.Cu")', 1) for block in (u1, r1)
+    )
+    cap = _footprint_block("C1", "100n", 83, 50, net_name="3V3")
+    cap = cap.rstrip()[:-1] + (
+        '(pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste") '
+        '(net 2 "USB_D_P")))'
+    )
+    original = (
+        pcb._default_board_text().rstrip()[:-1]
+        + '(gr_rect (start 60 40) (end 100 70) (layer "Edge.Cuts"))'
+        + anchors
+        + cap
+        + ")"
+    )
+    board.write_text(original, encoding="utf-8")
+    before = board.read_bytes()
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+    intent = design_intent_state.ProjectDesignIntent(
+        decoupling_pairs=[{"ic_ref": "U1", "cap_refs": ["C1"], "max_distance_mm": 3}]
+    )
+    monkeypatch.setattr(
+        design_intent_state,
+        "resolve_design_intent",
+        lambda: SimpleNamespace(resolved=intent),
+    )
+    initial = validation._placement_analysis_from_content(original)
+    assert initial is not None
+    assert not initial.hard_failures
+    assert initial.decoupling_pad_distances[("U1", ("C1",), 3.0)] == pytest.approx(13.0)
+    # Overlapping global target; the local HPWL optimum moves C1 toward R1,
+    # away from its declared supply pad. Neither candidate should be saved.
+    monkeypatch.setattr(
+        pcb,
+        "force_directed_placement",
+        lambda components, _nets, _config, *, stats: [
+            c if c.fixed else replace(c, x=10, y=10) for c in components
+        ],
+    )
+    monkeypatch.setattr(
+        pcb,
+        "run_placement_drc_preflight",
+        lambda *args, **kwargs: pytest.fail("Regressing preview must not reach native DRC"),
+    )
+    message = pcb._auto_place_force_directed_board_file()
+    assert "rejected" in message, message
+    assert board.read_bytes() == before
