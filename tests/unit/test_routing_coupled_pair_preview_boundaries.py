@@ -304,3 +304,24 @@ def test_preview_refuses_unphysical_pair_rules(
     result = _preview(**{name: value})
     assert result["status"] == "refused"
     assert reason.lower() in result["reason"].lower()
+
+
+def test_preview_rejects_duplicate_physical_pad_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    _pads, _board, calls = _arrange(monkeypatch)
+    mapped = adapter.map_pads_to_footprints([], [])
+    original = mapped[0]
+    duplicate = SimpleNamespace(
+        reference=original.reference,
+        pad=SimpleNamespace(
+            number=original.pad.number,
+            id=SimpleNamespace(value="distinct-physical-id"),
+            position=Vector2.from_xy_mm(12.7, 10.0),
+            net=original.pad.net,
+        ),
+    )
+    monkeypatch.setattr(adapter, "map_pads_to_footprints", lambda *_: [*mapped, duplicate])
+    result = _preview()
+    assert result["status"] == "refused"
+    assert "Ambiguous" in result["reason"]
+    assert "candidateId" not in result
+    assert all(count == 0 for count in calls.values())
