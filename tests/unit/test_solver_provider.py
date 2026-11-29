@@ -104,10 +104,9 @@ def test_request_limits_are_bounded_and_part_of_execution_identity() -> None:
         {"scratch_mib": 0},
         {"tasks": True},
     ):
+        payload = {"problem": original.problem.model_dump(), "limits": limits}
         with pytest.raises(ValidationError):
-            api.SolverRequest.model_validate(
-                {"problem": original.problem.model_dump(), "limits": limits}
-            )
+            api.SolverRequest.model_validate(payload)
 
 
 def test_constructed_invalid_request_is_revalidated() -> None:
@@ -180,8 +179,9 @@ def test_result_records_reference_measurement_and_engine_identity() -> None:
     ],
 )
 def test_invalid_or_mismatched_success_cannot_become_evidence(changes) -> None:
+    payload = {**success_payload(), **changes}
     with pytest.raises(ValidationError):
-        api.SolverResult.model_validate({**success_payload(), **changes})
+        api.SolverResult.model_validate(payload)
 
 
 @pytest.mark.parametrize(
@@ -237,22 +237,18 @@ def test_thermal_success_requires_all_nodes_and_convergence() -> None:
 
 
 def test_result_rejects_measurement_from_other_capability() -> None:
+    electrical = {**success_payload(), "measurement": thermal_payload()["measurement"]}
+    thermal_result = {**thermal_payload(), "measurement": success_payload()["measurement"]}
     with pytest.raises(ValidationError, match="Electrical measurement capability mismatch"):
-        api.SolverResult.model_validate(
-            {**success_payload(), "measurement": thermal_payload()["measurement"]}
-        )
+        api.SolverResult.model_validate(electrical)
     with pytest.raises(ValidationError, match="Thermal measurement capability mismatch"):
-        api.SolverResult.model_validate(
-            {**thermal_payload(), "measurement": success_payload()["measurement"]}
-        )
+        api.SolverResult.model_validate(thermal_result)
 
 
 def test_result_rejects_wrong_grid_size_and_engine() -> None:
+    wrong_grid = {**thermal_payload(), "request": thermal(grid_nodes_per_side=5)}
+    wrong_engine = {**thermal_payload(), "engine": success_payload()["engine"]}
     with pytest.raises(ValidationError, match="requires every grid node"):
-        api.SolverResult.model_validate(
-            {**thermal_payload(), "request": thermal(grid_nodes_per_side=5)}
-        )
+        api.SolverResult.model_validate(wrong_grid)
     with pytest.raises(ValidationError, match="Thermal engine or artifact mismatch"):
-        api.SolverResult.model_validate(
-            {**thermal_payload(), "engine": success_payload()["engine"]}
-        )
+        api.SolverResult.model_validate(wrong_engine)

@@ -48,6 +48,27 @@ def _raise_walk_error(error: OSError) -> None:
     raise error
 
 
+def _entry_content(path: Path, root: Path, info: os.stat_result, size: int) -> tuple[str, int]:
+    mode = info.st_mode
+    if stat.S_ISLNK(mode):
+        target = os.readlink(path)
+        if Path(target).is_absolute() or not path.resolve().is_relative_to(root):
+            raise ValueError("Runtime symlink escapes the approved tree")
+        return target, size
+    if stat.S_ISREG(mode):
+        size += info.st_size
+        if size > _MAX_RUNTIME_BYTES:
+            raise ValueError("Runtime byte limit exceeded")
+        content = _file_digest(path)
+    elif stat.S_ISDIR(mode):
+        content = ""
+    else:
+        raise ValueError("Runtime contains a special file")
+    if mode & 0o022:
+        raise ValueError("Runtime contains group/world-writable content")
+    return content, size
+
+
 def runtime_digest(root: Path) -> str:
     """Hash bounded tree contents, modes, relative paths and symlink targets.
 
@@ -65,24 +86,8 @@ def runtime_digest(root: Path) -> str:
             count += 1
             if count > _MAX_ENTRIES:
                 raise ValueError("Runtime entry limit exceeded")
-            mode = info.st_mode
-            if stat.S_ISLNK(mode):
-                target = os.readlink(path)
-                if Path(target).is_absolute() or not path.resolve().is_relative_to(root):
-                    raise ValueError("Runtime symlink escapes the approved tree")
-                content = target
-            elif stat.S_ISREG(mode):
-                size += info.st_size
-                if size > _MAX_RUNTIME_BYTES:
-                    raise ValueError("Runtime byte limit exceeded")
-                content = _file_digest(path)
-            elif stat.S_ISDIR(mode):
-                content = ""
-            else:
-                raise ValueError("Runtime contains a special file")
-            if not stat.S_ISLNK(mode) and mode & 0o022:
-                raise ValueError("Runtime contains group/world-writable content")
-            entry = (path.relative_to(root).as_posix(), mode, content)
+            content, size = _entry_content(path, root, info, size)
+            entry = (path.relative_to(root).as_posix(), info.st_mode, content)
             digest.update(json.dumps(entry, separators=(",", ":")).encode() + b"\n")
     return digest.hexdigest()
 

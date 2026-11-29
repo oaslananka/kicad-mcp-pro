@@ -137,5 +137,6 @@ def test_changed_host_baseline_cannot_produce_success(
 
     monkeypatch.setattr(solver_service, "execute_native", changed)
     outcome = solver_service.solve(_request(), runtime)
-    assert outcome.result.status == "failed" and outcome.result.evidence_sha256 is None
+    assert outcome.result.status == "failed"
+    assert outcome.result.evidence_sha256 is None
     assert solver_service.solve(_request(), runtime).result.status == "unavailable"

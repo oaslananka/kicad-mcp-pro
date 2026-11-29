@@ -28,7 +28,8 @@ def test_manifest_pins_exact_runtime_and_rejects_unsafe_inputs(tmp_path: Path) -
     path.write_text(json.dumps({"ngspice": entry}))
     path.chmod(0o600)
     runtime = api.load_runtime(path, "ngspice")
-    assert runtime.root == root and runtime.runtime_sha256 == "b" * 64
+    assert runtime.root == root
+    assert runtime.runtime_sha256 == "b" * 64
     assert api.load_runtime(path, "elmer") is None
     assert api.load_runtime(None, "ngspice") is None
     with pytest.raises(ValueError):
@@ -74,7 +75,9 @@ def test_public_tool_registry_and_experimental_mode() -> None:
         assert name not in tools_for_profile(profile)
     assert tool_required_mode(name) == OperatingMode.EXPERIMENTAL
     record = get(name)
-    assert record is not None and record.tier == AccessTier.READ and not record.writes_files
+    assert record is not None
+    assert record.tier == AccessTier.READ
+    assert not record.writes_files
     assert record.runtime.value == "local_physics"
 
 
@@ -85,7 +88,8 @@ def test_adapter_does_not_treat_ngspice_installation_as_bounded_physics() -> Non
     blocked = decision_for_tool(name, AdapterRuntimeContext(ngspice_available=True))
     assert not blocked.available
     available = decision_for_tool(name, AdapterRuntimeContext(local_physics_available=True))
-    assert available.available and available.backend.value == "local-physics"
+    assert available.available
+    assert available.backend.value == "local-physics"
 
 
 @pytest.mark.asyncio
@@ -186,4 +190,5 @@ def test_public_invalid_manifest_returns_unavailable(monkeypatch) -> None:
     monkeypatch.setattr(solver_public, "load_runtime", invalid)
     result = solver_public.run_reference(request, Path("invalid"), include_artifacts=True)
     assert result["result"]["status"] == "unavailable"
-    assert result["evidence_graph"] is None and result["artifacts"] is None
+    assert result["evidence_graph"] is None
+    assert result["artifacts"] is None

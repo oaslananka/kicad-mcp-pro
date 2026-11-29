@@ -126,7 +126,7 @@ def attach_solver_evidence(
     hashes = {node.entity_id: canonical_graph_entity_sha256(node) for node in nodes}
     if hashes.keys() & project_inputs.keys():
         raise ValueError("Project input overlaps reserved solver dependency")
-    if not project_inputs.keys() <= graph.entities.keys():
+    if project_inputs.keys() - graph.entities.keys():
         raise ValueError("Missing authoritative project input")
     capture_id = _digest(
         {

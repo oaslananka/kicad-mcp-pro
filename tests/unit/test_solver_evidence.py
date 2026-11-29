@@ -229,9 +229,8 @@ def test_repeated_capture_and_measurement_integrity(outcome) -> None:
     )
     assert first.evidence_id != second.evidence_id
     stored = graph.entity(evidence_graph_id(first))
-    assert stored is not None and stored.attributes["solver_result"] == outcome.result.model_dump(
-        mode="json"
-    )
+    assert stored is not None
+    assert stored.attributes["solver_result"] == outcome.result.model_dump(mode="json")
     assert (
         len(
             [

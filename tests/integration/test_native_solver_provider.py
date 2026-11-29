@@ -71,7 +71,9 @@ def _assert_success(outcome: SolveOutcome) -> None:
     result = outcome.result
     assert result.status == "succeeded", result.detail
     assert result.release_grade is False
-    assert result.artifact and outcome.artifact and outcome.log
+    assert result.artifact
+    assert outcome.artifact
+    assert outcome.log
     assert result.artifact.sha256 == hashlib.sha256(outcome.artifact).hexdigest()
     assert result.diagnostics_sha256 == hashlib.sha256(outcome.log).hexdigest()
     _, env = _environment()
@@ -84,7 +86,8 @@ def test_native_divider(runtimes: dict[EngineName, ApprovedRuntime]) -> None:
     )
     outcome = solve(request, runtimes["ngspice"])
     _assert_success(outcome)
-    assert outcome.result.measurement and outcome.result.measurement.analysis == "dc_divider"
+    assert outcome.result.measurement
+    assert outcome.result.measurement.analysis == "dc_divider"
     assert outcome.result.measurement.voltage_v == pytest.approx(8)
 
 
@@ -93,7 +96,8 @@ def test_native_thermal(runtimes: dict[EngineName, ApprovedRuntime], n: int) -> 
     outcome = solve(_thermal(n), runtimes["elmer"])
     _assert_success(outcome)
     measurement = outcome.result.measurement
-    assert measurement and measurement.analysis == "steady_thermal_plate"
+    assert measurement
+    assert measurement.analysis == "steady_thermal_plate"
     expected = tuple(310 + 60 * x / (n - 1) for _ in range(n) for x in range(n))
     assert measurement.temperatures_k == pytest.approx(expected, abs=1e-5)
     assert measurement.relative_change <= 1e-10
@@ -104,7 +108,8 @@ def test_native_busy(runtimes: dict[EngineName, ApprovedRuntime]) -> None:
     with _exclusive(directory):
         outcome = solve(_thermal(3), runtimes["elmer"])
     assert outcome.result.status == "busy"
-    assert outcome.artifact is None and outcome.result.evidence_sha256 is None
+    assert outcome.artifact is None
+    assert outcome.result.evidence_sha256 is None
 
 
 def test_native_active_cancellation(runtimes: dict[EngineName, ApprovedRuntime]) -> None:
@@ -129,9 +134,12 @@ def test_native_active_cancellation(runtimes: dict[EngineName, ApprovedRuntime])
     finally:
         cancel.set()
         thread.join(timeout=35)
-    assert observed and not thread.is_alive() and outcomes
+    assert observed
+    assert not thread.is_alive()
+    assert outcomes
     assert outcomes[0].result.status == "cancelled"
-    assert outcomes[0].artifact is None and outcomes[0].result.evidence_sha256 is None
+    assert outcomes[0].artifact is None
+    assert outcomes[0].result.evidence_sha256 is None
     assert _unit_state(env)["ActiveState"] == "inactive"
 
 
@@ -197,7 +205,8 @@ def test_native_public_reference_evidence(
     from kicad_mcp.analysis.solver_public import run_reference
 
     manifest = Path(os.environ["KICAD_MCP_TEST_NATIVE_SOLVER_CONFIG"])
-    assert manifest.is_file() and physics_preflight(manifest)
+    assert manifest.is_file()
+    assert physics_preflight(manifest)
     request = (
         _thermal(3)
         if engine == "elmer"
@@ -288,9 +297,9 @@ def test_native_service_resource_failure(
     )
     outcome = solve(request, runtime)
     assert outcome.result.status == expected, outcome.result
-    assert (
-        outcome.artifact is None and outcome.log is None and outcome.result.evidence_sha256 is None
-    )
+    assert outcome.artifact is None
+    assert outcome.log is None
+    assert outcome.result.evidence_sha256 is None
     _, env = _environment()
     assert _unit_state(env)["ActiveState"] == "inactive"
     recovered = solve(SolverRequest(problem=request.problem), runtimes["ngspice"])
@@ -330,7 +339,8 @@ def test_native_caller_crash_recovers_private_stage(
         assert stage is not None, "Did not observe owned active service before crash"
         child.kill()
         child.join(timeout=5)
-        assert not child.is_alive() and stage.is_dir()
+        assert not child.is_alive()
+        assert stage.is_dir()
         deadline = monotonic() + 10
         while monotonic() < deadline and _unit_state(env)["LoadState"] != "not-found":
             sleep(0.05)
@@ -400,7 +410,8 @@ def test_native_mcp_stdio(
             bufsize=1,
             shell=False,
         )
-        assert process.stdin is not None and process.stdout is not None
+        assert process.stdin is not None
+        assert process.stdout is not None
         stream = process.stdout
 
         def read_messages() -> None:

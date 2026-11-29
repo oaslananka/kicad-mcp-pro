@@ -79,8 +79,10 @@ def test_sandbox_argv_contains_no_host_writable_bind(tmp_path: Path) -> None:
     args = worker.sandbox_command(
         "ngspice", tmp_path, tmp_path / "input", tmp_path / "worker.py", 8
     )
-    assert "--unshare-all" in args and "--clearenv" in args
-    assert "--bind" not in args and "--bind-try" not in args
+    assert "--unshare-all" in args
+    assert "--clearenv" in args
+    assert "--bind" not in args
+    assert "--bind-try" not in args
     assert args[args.index("--size") + 1] == str(8 * 1048576)
     assert args[args.index("--tmpfs") + 1] == "/scratch"
     assert args[-2:] == ["ngspice", "8"]
@@ -150,6 +152,7 @@ def test_launch_requires_correct_cgroup_and_checks_authorization_twice(
     monkeypatch.setattr(
         worker, "Path", lambda path: cgroup if path == "/proc/self/cgroup" else original_path(path)
     )
+    monkeypatch.setattr(worker, "_stage_directory", lambda: tmp_path, raising=False)
     calls = []
     monkeypatch.setattr(
         worker, "verify_authorization", lambda marker, token: calls.append((marker, token))
@@ -166,11 +169,9 @@ def test_launch_requires_correct_cgroup_and_checks_authorization_twice(
     args = (
         "ngspice",
         str(tmp_path),
-        str(tmp_path / "input"),
         "128",
         "8",
         "1",
-        str(tmp_path / "authorization"),
         "token",
     )
     with pytest.raises(ValueError, match="dedicated cgroup"):
@@ -182,3 +183,30 @@ def test_launch_requires_correct_cgroup_and_checks_authorization_twice(
     assert calls[0] == calls[2] == (tmp_path / "authorization", "token")
     assert calls[1] == (Path("/sys/fs/cgroup/test/kicad-mcp-physics.service"), 128, 8)
     assert calls[3] == ("/usr/bin/bwrap", ["/usr/bin/bwrap", "--unshare-all"])
+
+
+def test_stage_directory_rejects_unrelated_or_nonprivate_working_directory(
+    tmp_path, monkeypatch
+) -> None:
+    worker = import_module("kicad_mcp.analysis.solver_worker")
+    uid = os.getuid()
+    runtime = tmp_path / str(uid)
+    runtime.mkdir(mode=0o700)
+    stage = runtime / "kicad-physics-123-456-abcdefgh"
+    stage.mkdir(mode=0o700)
+
+    class StagePath:
+        def __new__(cls, value: str) -> Path:
+            return tmp_path if value == "/run/user" else Path(value)
+
+        cwd = staticmethod(Path.cwd)
+
+    monkeypatch.setattr(worker, "Path", StagePath)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="private solver staging"):
+        worker._stage_directory()
+    monkeypatch.chdir(stage)
+    assert worker._stage_directory() == stage
+    stage.chmod(0o755)
+    with pytest.raises(ValueError, match="Unsafe solver staging"):
+        worker._stage_directory()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import stat
 
 # Fixed engine argv only.
@@ -19,6 +20,8 @@ from pathlib import Path
 
 _MAX_BYTES = 1024 * 1024
 _UNIT = "kicad-mcp-physics.service"
+_PYTHON = "/usr/bin/python3"
+_PROC = "/proc"
 _ENGINES = {
     "ngspice": (
         ["/runtime/usr/bin/ngspice", "-n", "-b", "-o", "/scratch/native.log", "/input/divider.cir"],
@@ -92,8 +95,8 @@ def sandbox_command(
         "/lib64",
         "/lib64",
         "--ro-bind",
-        str(Path("/usr/bin/python3").resolve(strict=True)),
-        "/usr/bin/python3",
+        str(Path(_PYTHON).resolve(strict=True)),
+        _PYTHON,
         "--ro-bind",
         "/sys/devices/system/cpu",
         "/sys/devices/system/cpu",
@@ -114,7 +117,7 @@ def sandbox_command(
             str(worker),
             "/worker.py",
             "--proc",
-            "/proc",
+            _PROC,
             "--dev",
             "/dev",
             "--size",
@@ -167,13 +170,13 @@ def sandbox_command(
             "--remount-ro",
             "/dev",
             "--remount-ro",
-            "/proc",
+            _PROC,
             "--remount-ro",
             "/",
             "--chdir",
             "/input",
             "--",
-            "/usr/bin/python3",
+            _PYTHON,
             "-I",
             "-B",
             "/worker.py",
@@ -189,7 +192,7 @@ def process_identity(pid: int) -> str:
     """Linux process start time; reject dead or zombie owners and PID reuse."""
     if pid <= 0:
         raise ValueError("Invalid launcher PID")
-    fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+    fields = (Path(_PROC) / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
     if len(fields) < 20 or fields[0] in {"Z", "X", "x"} or not fields[19].isdecimal():
         raise ValueError("Launcher process is not alive")
     return fields[19]
@@ -205,17 +208,32 @@ def verify_authorization(marker: Path, token: str) -> None:
         raise ValueError("Launcher authorization is no longer valid")
 
 
+def _stage_directory() -> Path:
+    """Use the service-owned working directory, never an argv-supplied marker path."""
+    if sys.platform != "linux":
+        raise ValueError("Linux private staging directory is required")
+    stage = Path.cwd()
+    if stage.parent != Path("/run/user") / str(os.getuid()) or not re.fullmatch(
+        r"kicad-physics-[1-9]\d{0,9}-\d{1,20}-[a-z0-9_]{8}", stage.name, flags=re.ASCII
+    ):
+        raise ValueError("Expected private solver staging directory")
+    info = stage.stat()
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Unsafe solver staging directory")
+    return stage
+
+
 def _launch(
     kind: str,
     runtime: str,
-    inputs: str,
     memory: str,
     tasks: str,
     scratch: str,
-    authorization: str,
     token: str,
 ) -> None:
-    verify_authorization(Path(authorization), token)
+    stage = _stage_directory()
+    marker = stage / "authorization"
+    verify_authorization(marker, token)
     line = Path("/proc/self/cgroup").read_text().strip()
     prefix = "0::/"
     if not line.startswith(prefix) or not line.endswith("/" + _UNIT):
@@ -223,9 +241,9 @@ def _launch(
     root = Path("/sys/fs/cgroup") / line[len(prefix) :]
     verify_cgroup(root, int(memory), int(tasks))
     command = sandbox_command(
-        kind, Path(runtime), Path(inputs), Path(__file__).resolve(), int(scratch)
+        kind, Path(runtime), stage / "input", Path(__file__).resolve(), int(scratch)
     )
-    verify_authorization(Path(authorization), token)
+    verify_authorization(marker, token)
     # Fixed bubblewrap executable; sandbox_command supplies only fixed options,
     # operator-approved paths and bounded numeric limits, never caller commands.
     # nosemgrep: dangerous-os-exec-audit, dangerous-spawn-process-audit

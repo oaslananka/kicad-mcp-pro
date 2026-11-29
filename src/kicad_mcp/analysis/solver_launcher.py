@@ -130,9 +130,12 @@ def _unit_state(env: dict[str, str]) -> dict[str, str]:
     )
     if result.returncode:
         raise NativeExecutionError("unavailable", "Cannot inspect local solver service")
-    values = dict(
-        line.split("=", 1) for line in result.stdout.decode("utf-8").splitlines() if "=" in line
-    )
+    values = {
+        key: value
+        for line in result.stdout.decode("utf-8").splitlines()
+        if "=" in line
+        for key, value in [line.split("=", 1)]
+    }
     if not {"LoadState", "ActiveState", "Description"} <= values.keys():
         raise NativeExecutionError("unavailable", "Incomplete local solver service state")
     return values
@@ -220,7 +223,7 @@ def _command(
         "-p",
         "KillMode=control-group",
         "-p",
-        "WorkingDirectory=/",
+        f"WorkingDirectory={inputs.parent}",
         "-p",
         "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH PYTHONPATH PYTHONHOME",
         "--",
@@ -231,11 +234,9 @@ def _command(
         "launch",
         runtime.name,
         str(runtime.root),
-        str(inputs),
         str(limits.memory_mib),
         str(limits.tasks),
         str(limits.scratch_mib),
-        str(inputs.parent / "authorization"),
         token,
     ]
 
@@ -328,7 +329,7 @@ def _run_service(
     return _decode_capture(output)
 
 
-_STAGE_NAME = re.compile(r"kicad-physics-([1-9][0-9]{0,9})-([0-9]{1,20})-[a-z0-9_]{8}")
+_STAGE_NAME = re.compile(r"kicad-physics-([1-9]\d{0,9})-(\d{1,20})-[a-z0-9_]{8}", re.ASCII)
 
 
 def _reap_orphans(directory: Path) -> None:

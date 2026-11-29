@@ -75,9 +75,13 @@ def test_service_uses_cgroup_exit_and_explicit_start_stop_bounds(tmp_path: Path)
     args = launcher._command(runtime, request, tmp_path / "input", token)
     assert "ExitType=cgroup" in args
     assert "TimeoutStartSec=5s" in args
-    assert "Restart=no" in args and "SendSIGKILL=yes" in args
+    assert "Restart=no" in args
+    assert "SendSIGKILL=yes" in args
     assert "LimitCORE=0" in args
-    assert args[-2:] == [str(tmp_path / "authorization"), token]
+    assert args[-1] == token
+    assert str(tmp_path / "authorization") not in args
+    assert str(tmp_path / "input") not in args
+    assert f"WorkingDirectory={tmp_path}" in args
     assert args[0] == "/usr/bin/prlimit"
     assert args[args.index("/usr/bin/python3") - 1] == "--"
     with pytest.raises(launcher.NativeExecutionError):
@@ -99,7 +103,9 @@ def test_recovery_removes_only_private_dead_owner_staging(tmp_path: Path) -> Non
     link.symlink_to(unrelated, target_is_directory=True)
     launcher._reap_orphans(tmp_path)
     assert not dead.exists()
-    assert live.is_dir() and unrelated.is_dir() and link.is_symlink()
+    assert live.is_dir()
+    assert unrelated.is_dir()
+    assert link.is_symlink()
 
 
 def test_cleanup_attempted_even_when_launcher_reap_fails(
@@ -158,11 +164,18 @@ def test_unit_state_missing_properties_fails_closed(monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="Linux flock")
 def test_exclusive_lock_is_released_after_exception(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError), launcher._exclusive(tmp_path):
-        with pytest.raises(launcher.NativeExecutionError) as error, launcher._exclusive(tmp_path):
-            pytest.fail("Concurrent lock acquired")
-        assert error.value.status == "busy"
-        raise RuntimeError("caller failure")
+    def fail_while_locked() -> None:
+        with launcher._exclusive(tmp_path):
+            with (
+                pytest.raises(launcher.NativeExecutionError) as error,
+                launcher._exclusive(tmp_path),
+            ):
+                pytest.fail("Concurrent lock acquired")
+            assert error.value.status == "busy"
+            raise RuntimeError("caller failure")
+
+    with pytest.raises(RuntimeError, match="caller failure"):
+        fail_while_locked()
     with launcher._exclusive(tmp_path):
         assert (tmp_path / "kicad-mcp-physics.lock").is_file()
 
@@ -230,7 +243,8 @@ def test_unit_state_and_owned_stop_verify_terminal_state(monkeypatch) -> None:
     def run(args, **kwargs: object):
         calls.append(args)
         assert args[:2] == ["/usr/bin/systemctl", "--user"]
-        assert kwargs["shell"] is False and kwargs["timeout"] <= 5
+        assert kwargs["shell"] is False
+        assert kwargs["timeout"] <= 5
         return SimpleNamespace(returncode=0, stdout=next(replies))
 
     monkeypatch.setattr(launcher.subprocess, "run", run)
@@ -282,7 +296,8 @@ def test_run_service_classifies_exit_and_revokes_authorization(
     stopped = []
 
     def spawn(args, **kwargs: object):
-        assert kwargs["executable"] == "/usr/bin/prlimit" and kwargs["shell"] is False
+        assert kwargs["executable"] == "/usr/bin/prlimit"
+        assert kwargs["shell"] is False
         assert (tmp_path / "authorization").exists()
         kwargs["stdout"].write(b'{"artifact":"YQ==","log":"Yg=="}')
         kwargs["stderr"].write(diagnostic)
@@ -331,7 +346,9 @@ def test_execute_native_stages_only_generated_inputs_and_removes_private_stage(
     stages = []
 
     def run(approved, actual, stage, env, event):
-        assert approved == runtime and actual == request and event is cancel
+        assert approved == runtime
+        assert actual == request
+        assert event is cancel
         assert stage.stat().st_mode & 0o077 == 0
         assert {
             str(path.relative_to(stage / "input")): path.read_bytes()
@@ -346,11 +363,13 @@ def test_execute_native_stages_only_generated_inputs_and_removes_private_stage(
         assert launcher.execute_native(runtime, request, bundle, cancel) == launcher.NativeCapture(
             b"a", b"b"
         )
-        assert len(stages) == 1 and not stages[0].exists()
+        assert len(stages) == 1
+        assert not stages[0].exists()
     else:
         with pytest.raises(launcher.NativeExecutionError) as error:
             launcher.execute_native(runtime, request, bundle, cancel)
-        assert error.value.status == mode and not stages
+        assert error.value.status == mode
+        assert not stages
 
 
 @pytest.mark.skipif(platform.system() != "Linux", reason="Linux file ownership")
