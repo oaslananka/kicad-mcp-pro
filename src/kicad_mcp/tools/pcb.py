@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Sequence
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
 import structlog
 from kipy.board import Board
@@ -99,6 +99,7 @@ from ..pcb.live_edit_runtime import (
 )
 from ..pcb.origin_management import PcbOriginService
 from ..pcb.placement_drc_preflight import PlacementDrcError, run_placement_drc_preflight
+from ..pcb.placement_fallback import rank_local_moves
 from ..pcb.rule_layer_intent import (
     COPPER_LAYERS,
     mark_library_keepout_intent,
@@ -151,6 +152,9 @@ from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
 from .schematic import _iter_child_sheet_paths, _symbol_property_values, parse_schematic_file
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
+
+if TYPE_CHECKING:
+    from .validation import PlacementAnalysis
 
 logger = structlog.get_logger(__name__)
 _BOARD_FILE_WRITE_LOCK = threading.RLock()
@@ -2492,6 +2496,29 @@ def _placement_candidate_replacements(
     return replacements
 
 
+def _local_placement_candidate(
+    board_content: str,
+    footprints: dict[str, dict[str, Any]],
+    components: list[PlacementComponent],
+    nets: list[PlacementNet],
+    *,
+    origin: tuple[float, float],
+    grid_mm: float,
+    before_score: int,
+) -> tuple[str, PlacementAnalysis, dict[str, str], float] | None:
+    from .validation import _placement_analysis_from_content
+
+    for gain, move in rank_local_moves(components, nets, grid_mm):
+        move.x += origin[0]
+        move.y += origin[1]
+        replacements = _placement_candidate_replacements(footprints, [move])
+        candidate = _replace_board_blocks(board_content, replacements, [])
+        analysis = _placement_analysis_from_content(candidate)
+        if analysis is not None and analysis.score >= before_score and not analysis.hard_failures:
+            return candidate, analysis, replacements, gain
+    return None
+
+
 def _auto_place_force_directed_board_file(
     *,
     grid_mm: float = 1.0,
@@ -2571,8 +2598,26 @@ def _auto_place_force_directed_board_file(
         candidate_analysis.score,
         candidate_analysis.hard_failures,
     )
+    local_gain = None
     if rejection is not None:
-        return rejection
+        # A bounded local search is only available for a geometrically valid
+        # baseline, without an explicit solver wall-clock budget.
+        fallback = (
+            _local_placement_candidate(
+                board_content,
+                footprints,
+                components,
+                nets,
+                origin=(x_min, y_min),
+                grid_mm=grid_mm,
+                before_score=before_analysis.score,
+            )
+            if not before_analysis.hard_failures and max_seconds == 0
+            else None
+        )
+        if fallback is None:
+            return rejection
+        candidate_content, candidate_analysis, replacements, local_gain = fallback
     if candidate_content == board_content:
         return "Auto-placement skipped: candidate leaves footprint positions unchanged."
 
@@ -2606,6 +2651,11 @@ def _auto_place_force_directed_board_file(
         else f"stopped after {stats.get('iterations_run')} iterations (iteration ceiling)"
     )
     candidate_analysis.score_before = before_analysis.score
+    if local_gain is not None:
+        convergence = (
+            "global candidate rejected; bounded local grid move accepted "
+            f"(weighted footprint-origin HPWL proxy improvement {local_gain:.4f})"
+        )
     return (
         "Force-directed auto-placement completed after PCB sync: "
         f"{len(replacements)} footprint(s), {len(nets)} weighted net(s); {convergence}.\n\n"

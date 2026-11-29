@@ -10,6 +10,7 @@ import pytest
 
 from kicad_mcp.tools import pcb, validation
 from kicad_mcp.tools.validation import PlacementAnalysis
+from kicad_mcp.utils.placement import PlacementNet
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +82,9 @@ def test_force_directed_placement_accepts_only_nonregressing_candidates(
     before = _board_text()
     board.write_text(before, encoding="utf-8")
     monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
-    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb, "_placement_nets_from_footprints", lambda *_: [PlacementNet("SIGNAL", ["R1", "R2"])]
+    )
 
     def place(components, _nets, _config, *, stats):
         stats.update(iterations_run=10, converged=False)
@@ -89,10 +92,13 @@ def test_force_directed_placement_accepts_only_nonregressing_candidates(
 
     monkeypatch.setattr(pcb, "force_directed_placement", place)
 
-    analyses = iter([_score(original_score, original_failures), _score(new_score, new_failures)])
+    analyses = iter([_score(original_score, original_failures)])
     monkeypatch.setattr(validation, "_placement_analysis", lambda: (next(analyses), None))
     monkeypatch.setattr(
-        validation, "_placement_analysis_from_content", lambda *_: next(analyses), raising=False
+        validation,
+        "_placement_analysis_from_content",
+        lambda *_: next(analyses, _score(new_score, new_failures)),
+        raising=False,
     )
     writes = []
 
@@ -122,7 +128,9 @@ def test_unchanged_solver_positions_do_not_rewrite_board(
     original = _board_text()
     board.write_text(original, encoding="utf-8")
     monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
-    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb, "_placement_nets_from_footprints", lambda *_: [PlacementNet("SIGNAL", ["R1", "R2"])]
+    )
 
     def unchanged(components, _nets, _config, *, stats):
         stats.update(iterations_run=1, converged=True)
@@ -147,7 +155,9 @@ def test_candidate_evaluation_failure_preserves_board(
     original = _board_text()
     board.write_text(original, encoding="utf-8")
     monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
-    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb, "_placement_nets_from_footprints", lambda *_: [PlacementNet("SIGNAL", ["R1", "R2"])]
+    )
     monkeypatch.setattr(
         pcb,
         "force_directed_placement",
@@ -170,7 +180,9 @@ def test_candidate_aborts_if_board_changes_before_commit(
     board = tmp_path / "demo.kicad_pcb"
     board.write_text(_board_text(), encoding="utf-8")
     monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
-    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb, "_placement_nets_from_footprints", lambda *_: [PlacementNet("SIGNAL", ["R1", "R2"])]
+    )
     monkeypatch.setattr(
         pcb,
         "force_directed_placement",
@@ -375,9 +387,11 @@ def test_rejected_candidate_reports_actionable_hard_failure_details() -> None:
     assert "not proof" in message
 
 
-def test_rf_keepout_rejection_preserves_translated_board(
-    monkeypatch: pytest.MonkeyPatch, sample_project: Path
+@pytest.mark.parametrize("mode", ["accept", "native_refusal", "late_refusal", "budget"])
+def test_rf_keepout_rejection_uses_safe_local_move(
+    monkeypatch: pytest.MonkeyPatch, sample_project: Path, mode: str
 ) -> None:
+    from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -406,10 +420,40 @@ def test_rf_keepout_rejection_preserves_translated_board(
     initial = validation._placement_analysis_from_content(original)
     assert initial is not None
     assert not initial.hard_failures
-    message = pcb._auto_place_force_directed_board_file()
-    assert "rejected" in message
-    assert "R1 overlaps RF keepout 'Antenna'." in message
-    assert board.read_bytes() == before
+    calls = []
+
+    def refuse() -> None:
+        raise PlacementDrcError("Native DRC evidence unavailable.")
+
+    def preflight(*args: object, **kwargs: object) -> SimpleNamespace:
+        calls.append(True)
+        if mode == "native_refusal":
+            refuse()
+        return SimpleNamespace(verify_sources=refuse if mode == "late_refusal" else lambda: None)
+
+    monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
+    message = pcb._auto_place_force_directed_board_file(
+        max_seconds=1.0 if mode == "budget" else 0.0
+    )
+    if mode != "accept":
+        assert "rejected" in message
+        assert board.read_bytes() == before
+        assert len(calls) == (0 if mode == "budget" else 1)
+        if mode != "budget":
+            assert "Native DRC evidence unavailable" in message
+        return
+    assert len(calls) == 1
+    assert "completed" in message
+    assert "global candidate rejected" in message
+    assert board.read_bytes() != before
+    saved = board.read_text(encoding="utf-8")
+    analysis = validation._placement_analysis_from_content(saved)
+    assert analysis is not None
+    assert analysis.score >= initial.score
+    assert not analysis.hard_failures
+    entries = pcb._parse_board_footprint_blocks(saved)
+    assert (entries["R1"]["x_mm"], entries["R1"]["y_mm"]) == (70, 51)
+    assert (entries["R2"]["x_mm"], entries["R2"]["y_mm"]) == (90, 60)
 
 
 @pytest.mark.parametrize("late", [False, True])
@@ -422,7 +466,9 @@ def test_native_drc_refusal_preserves_existing_placement(
     before = _board_text().encode("utf-8")
     board.write_bytes(before)
     monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
-    monkeypatch.setattr(pcb, "_placement_nets_from_footprints", lambda *_: [object()])
+    monkeypatch.setattr(
+        pcb, "_placement_nets_from_footprints", lambda *_: [PlacementNet("SIGNAL", ["R1", "R2"])]
+    )
     monkeypatch.setattr(
         pcb,
         "force_directed_placement",
