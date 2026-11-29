@@ -373,3 +373,19 @@ def test_public_uuid_review_avoids_unselected_same_net_pad(
         )
 
     anyio.run(verify)
+
+
+def test_preview_refuses_unavailable_native_pad_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _arrange(monkeypatch, [])
+    mapped = adapter.map_pads_to_footprints([], [])
+    mapped[1].pad.id.value = ""
+    monkeypatch.setattr(adapter, "map_pads_to_footprints", lambda *_: mapped)
+    monkeypatch.setattr(
+        adapter, "plan_hv45_path", lambda *_a, **_kw: pytest.fail("Missing identity")
+    )
+    result = _preview()
+    assert result["status"] == "refused"
+    assert result["reason"] == "Native pad identities unavailable"
+    assert "candidateId" not in result

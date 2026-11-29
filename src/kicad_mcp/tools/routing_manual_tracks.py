@@ -186,6 +186,17 @@ def _resolve_preview_endpoints(
     return start, end, identities
 
 
+def _validated_preview_pad_ids(
+    start_pad: Pad, end_pad: Pad, expected: tuple[str, str] | None
+) -> tuple[str, str]:
+    identities = (start_pad.id.value, end_pad.id.value)
+    if not all(identities):
+        raise RoutePlanningError("Native pad identities unavailable")
+    if expected is not None and expected != identities:
+        raise RoutePlanningError("Native pad UUID identity changed while resolving endpoints")
+    return identities
+
+
 def _preview_route_between_pads(
     ref1: str,
     pad1: str | PhysicalPadSelector,
@@ -210,11 +221,7 @@ def _preview_route_between_pads(
             raise RoutePlanningError("Pads must belong to the same nonempty net")
         if not _validate_endpoint_layer(start_pad, end_pad, layer):
             raise RoutePlanningError("Pads do not support the requested enabled copper layer")
-        identities = (start_pad.id.value, end_pad.id.value)
-        if not all(identities):
-            raise RoutePlanningError("Native pad identities unavailable")
-        if endpoint_uuids is not None and endpoint_uuids != identities:
-            raise RoutePlanningError("Native pad UUID identity changed while resolving endpoints")
+        identities = _validated_preview_pad_ids(start_pad, end_pad, endpoint_uuids)
         obstacles = snapshot_route_obstacles(
             board,
             layer,
