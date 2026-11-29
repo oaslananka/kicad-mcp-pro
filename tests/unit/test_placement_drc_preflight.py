@@ -130,8 +130,10 @@ def test_refusal_limits_net_details_and_escapes_untrusted_names(project: Path) -
     long_name = "A" * 5000
     untrusted = 'B\n\x1b"\u202e'
     names = (long_name, untrusted, "C", "D", "E", "F", "G")
+    before = _report()
+    after = _report(nets=tuple(reversed(names)))
     with pytest.raises(PlacementDrcError, match="additional unconnected") as error:
-        _run(project, _report(), _report(nets=tuple(reversed(names))))
+        _run(project, before, after)
     message = str(error.value)
     assert "2 more net(s)" in message
     assert '"C": 0 -> 1 (+1)' in message
