@@ -22,6 +22,7 @@ from ..validation.drc_report import (
 from ..validation.drc_runner import classify_drc_report
 
 RunCli = Callable[..., tuple[int, str, str]]
+_CUSTOM_RULE_SUFFIX = ".kicad_dru"
 
 
 class PlacementDrcError(ValueError):
@@ -41,7 +42,7 @@ class PlacementDrcEvidence:
             unchanged = (
                 not self.project_file.is_symlink()
                 and self.project_file.read_bytes() == self.project_bytes
-                and _read_custom_rules(self.project_file.with_suffix(".kicad_dru"))
+                and _read_custom_rules(self.project_file.with_suffix(_CUSTOM_RULE_SUFFIX))
                 == self.custom_rule_bytes
             )
         except OSError as exc:
@@ -68,7 +69,7 @@ def _capture_project(project_file: Path) -> PlacementDrcEvidence:
     data = project_file.read_bytes()
     if not isinstance(json.loads(data), dict):
         raise PlacementDrcError("Native project DRC settings are malformed.")
-    rules = _read_custom_rules(project_file.with_suffix(".kicad_dru"))
+    rules = _read_custom_rules(project_file.with_suffix(_CUSTOM_RULE_SUFFIX))
     evidence = PlacementDrcEvidence(project_file, data, rules)
     evidence.verify_sources()
     return evidence
@@ -115,7 +116,7 @@ def _prepare_board(folder: Path, content: str, evidence: PlacementDrcEvidence) -
     project = folder / evidence.project_file.name
     project.write_bytes(evidence.project_bytes)
     if evidence.custom_rule_bytes is not None:
-        project.with_suffix(".kicad_dru").write_bytes(evidence.custom_rule_bytes)
+        project.with_suffix(_CUSTOM_RULE_SUFFIX).write_bytes(evidence.custom_rule_bytes)
     board = project.with_suffix(".kicad_pcb")
     board.write_text(content, encoding="utf-8")
     return board
@@ -128,7 +129,7 @@ def _verify_rule_loading(run_cli: RunCli, probe: Path, report: Report) -> None:
     sentinel = (
         f'\n(rule "{marker}" (constraint courtyard_clearance (min 500mm)) (severity error))\n'
     )
-    with probe.with_suffix(".kicad_dru").open("ab") as rules:
+    with probe.with_suffix(_CUSTOM_RULE_SUFFIX).open("ab") as rules:
         rules.write(sentinel.encode("utf-8"))
     witnessed = _run_report(run_cli, probe)
     ignored_courtyard = any(
@@ -186,7 +187,7 @@ def run_placement_drc_preflight(
     try:
         assert_within(project_root, project_file)
         assert_within(workspace_root, project_file)
-        rules_file = project_file.with_suffix(".kicad_dru")
+        rules_file = project_file.with_suffix(_CUSTOM_RULE_SUFFIX)
         assert_within(project_root, rules_file)
         assert_within(workspace_root, rules_file)
         evidence = _capture_project(project_file)
