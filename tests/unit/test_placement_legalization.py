@@ -70,8 +70,10 @@ def test_projection_leaves_position_if_no_closer_legal_grid_point() -> None:
     assert result == original
 
 
+@pytest.mark.parametrize("repair_invalid", [False, True])
 def test_projection_exhausted_work_budget_returns_no_partial_candidate(
     monkeypatch: pytest.MonkeyPatch,
+    repair_invalid: bool,
 ) -> None:
     from kicad_mcp.pcb import placement_legalization
 
@@ -79,7 +81,18 @@ def test_projection_exhausted_work_budget_returns_no_partial_candidate(
     target = [original[0], replace(original[1], x=14, y=10)]
     budget = placement_legalization._SearchBudget(remaining=0)
     monkeypatch.setattr(placement_legalization, "_SearchBudget", lambda: budget)
-    assert legalize_positions(original, target, _SHAPES, (), _FRAME, grid_mm=1) is None
+    assert (
+        legalize_positions(
+            original,
+            target,
+            _SHAPES,
+            (),
+            _FRAME,
+            grid_mm=1,
+            repair_invalid=repair_invalid,
+        )
+        is None
+    )
     assert (original[1].x, original[1].y) == (17, 16)
 
 
@@ -95,3 +108,58 @@ def test_projection_rejects_unbounded_or_nonfinite_geometry() -> None:
         is None
     )
     assert legalize_positions(original[:1], target[:1], _SHAPES, (), _FRAME, grid_mm=1) is None
+
+
+@pytest.mark.parametrize("repair_invalid, expected", [(False, (10, 10)), (True, (7, 10))])
+def test_repair_may_move_invalid_position_farther_from_target(
+    repair_invalid: bool,
+    expected: tuple[int, int],
+) -> None:
+    original = [
+        PlacementComponent("U1", 10, 10, fixed=True),
+        PlacementComponent("R1", 10, 10, w=1, h=1),
+    ]
+    shapes = {"U1": ((-1.0, -1.0, 1.0, 1.0),), "R1": _SHAPES["R1"]}
+    result = legalize_positions(
+        original,
+        original,
+        shapes,
+        (),
+        _FRAME,
+        grid_mm=1,
+        repair_invalid=repair_invalid,
+    )
+    assert result is not None
+    assert result[0] == original[0]
+    position = (result[1].x, result[1].y)
+    assert position == expected
+    assert (original[1].x, original[1].y) == (10, 10)
+
+
+def test_repair_does_not_move_legal_position_away_from_target() -> None:
+    original = _components()
+    result = legalize_positions(
+        original,
+        original,
+        _SHAPES,
+        (),
+        _FRAME,
+        grid_mm=1,
+        repair_invalid=True,
+    )
+    assert result == original
+
+
+def test_repair_does_not_invent_legal_slot() -> None:
+    original = _components()
+    target = [original[0], replace(original[1], x=14, y=10)]
+    result = legalize_positions(
+        original,
+        target,
+        _SHAPES,
+        (("U1", (0, 0, 20, 20)),),
+        _FRAME,
+        grid_mm=1,
+        repair_invalid=True,
+    )
+    assert result == original

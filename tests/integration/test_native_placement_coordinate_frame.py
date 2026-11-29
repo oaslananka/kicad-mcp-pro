@@ -325,7 +325,10 @@ def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str
     return specs
 
 
-@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch", "decoupling", "outside"])
+@pytest.mark.parametrize(
+    "rule_mode",
+    ["none", "legalization", "batch", "decoupling", "outside", "overlap", "short-overlap"],
+)
 def test_native_mixed_board_selects_nonregressing_placement(
     monkeypatch: pytest.MonkeyPatch,
     rule_mode: str,
@@ -377,12 +380,13 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 board,
                 env=env,
             )
-            if rule_mode == "outside":
-                # A previously feasible board now has one movable part outside
-                # its outline. The global solver introduces new overlaps.
+            displaced = {"outside": (95, 92), "overlap": (79, 83), "short-overlap": (76, 83)}
+            if rule_mode in displaced:
+                # A previously feasible board now has one invalid movable part.
+                x, y = displaced[rule_mode]
                 original_content = board.read_text(encoding="utf-8")
                 r16 = pcb._parse_board_footprint_blocks(original_content)["R16"]
-                moved = pcb._replace_root_at(r16["block"], x_mm=95, y_mm=92, rotation=0)
+                moved = pcb._replace_root_at(r16["block"], x_mm=x, y_mm=y, rotation=0)
                 board.write_bytes(
                     pcb._replace_board_blocks(original_content, {"R16": moved}, []).encode("utf-8")
                 )
@@ -432,9 +436,18 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 )
             initial = validation._placement_analysis_from_content(before)
             assert initial is not None
-            expected_initial_score = {"decoupling": 90, "outside": 75}.get(rule_mode, 95)
+            expected_initial_score = {
+                "outside": 75,
+                "overlap": 75,
+                "short-overlap": 75,
+                "decoupling": 90,
+            }.get(rule_mode, 95)
             assert initial.score == expected_initial_score
-            expected_hard = ["Outside-board refs: R16"] if rule_mode == "outside" else []
+            expected_hard = {
+                "outside": ["Outside-board refs: R16"],
+                "overlap": ["Overlap refs: R16/U2"],
+                "short-overlap": ["Overlap refs: R16/U2"],
+            }.get(rule_mode, [])
             assert initial.hard_failures == expected_hard
             rules = board.with_suffix(".kicad_dru")
             custom_rule = (
@@ -454,13 +467,23 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                     geometry_rule += custom_rule.split(b"\n", 1)[1]
                 rules.write_bytes(geometry_rule)
             before_report = board.with_name("before.json")
-            assert sorted(_drc_types(board, before_report)) == (
-                ["drill_out_of_range"] * 12 + ["hole_clearance"] * 4
-            )
+            types = sorted(_drc_types(board, before_report))
+            if rule_mode in ("overlap", "short-overlap"):
+                assert "courtyards_overlap" in types
+                expected_findings = 28 if rule_mode == "overlap" else 25
+                assert len(types) == expected_findings
+            else:
+                assert types == ["drill_out_of_range"] * 12 + ["hole_clearance"] * 4
+            before_bytes = board.read_bytes()
             message = pcb._auto_place_force_directed_board_file()
+            if rule_mode == "short-overlap":
+                assert "additional unconnected items" in message
+                assert board.read_bytes() == before_bytes
+                assert all(source.read_bytes() == data for source, data in original_bytes.items())
+                return
             assert "completed" in message, message
             assert ("courtyard-guided placement accepted" in message) is (
-                rule_mode in ("none", "outside")
+                rule_mode in ("none", "outside", "overlap")
             ), message
             after = board.read_text(encoding="utf-8")
             actual = pcb._parse_board_footprint_blocks(after)
@@ -474,6 +497,11 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 assert (actual["C1"]["x_mm"], actual["C1"]["y_mm"]) == (80, 73)
                 assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (87, 79)
                 assert "121.0000" in message
+            elif rule_mode == "overlap":
+                assert len(changed) == 30
+                position = (actual["R16"]["x_mm"], actual["R16"]["y_mm"])
+                assert position == (70, 72)
+                assert "19.0000" in message
             elif rule_mode == "outside":
                 assert len(changed) == 29
                 position = (actual["R16"]["x_mm"], actual["R16"]["y_mm"])
@@ -496,7 +524,7 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             final = validation._placement_analysis_from_content(after)
             assert final is not None
             assert final.score >= initial.score
-            if rule_mode == "outside":
+            if rule_mode in ("outside", "overlap"):
                 assert final.score == 95
             assert not final.hard_failures
             if rule_mode == "decoupling":

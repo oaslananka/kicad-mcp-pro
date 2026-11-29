@@ -91,6 +91,19 @@ def _inside(box: Rectangle, frame: Rectangle) -> bool:
     )
 
 
+def _position_is_legal(
+    point: Point,
+    shapes: tuple[Rectangle, ...],
+    occupied: list[Rectangle],
+    frame: Rectangle,
+    budget: _SearchBudget,
+) -> bool:
+    boxes = _translated(shapes, point)
+    return all(_inside(box, frame) for box in boxes) and not any(
+        budget.intersects(box, other) for box in boxes for other in occupied
+    )
+
+
 def _nearest_position(
     current: Point,
     target: Point,
@@ -99,17 +112,17 @@ def _nearest_position(
     occupied: list[Rectangle],
     frame: Rectangle,
     budget: _SearchBudget,
+    *,
+    repair_invalid: bool,
 ) -> Point:
     previous_distance = math.dist(current, target)
+    if repair_invalid and not _position_is_legal(current, shapes, occupied, frame, budget):
+        previous_distance = math.inf
     for point in sorted(grid, key=lambda p: (math.dist(p, target), p)):
         if math.dist(point, target) >= previous_distance:
             break
-        boxes = _translated(shapes, point)
-        if not all(_inside(box, frame) for box in boxes):
-            continue
-        if any(budget.intersects(box, other) for box in boxes for other in occupied):
-            continue
-        return point
+        if _position_is_legal(point, shapes, occupied, frame, budget):
+            return point
     return current
 
 
@@ -122,6 +135,8 @@ def _project_pass(
     frame: Rectangle,
     grid: list[Point],
     budget: _SearchBudget,
+    *,
+    repair_invalid: bool,
 ) -> None:
     order = sorted(movable, key=lambda r: (-math.dist(positions[r], targets[r]), r))
     for ref in order:
@@ -133,7 +148,14 @@ def _project_pass(
         ]
         occupied.extend(box for owner, box in obstacles if owner != ref)
         positions[ref] = _nearest_position(
-            positions[ref], targets[ref], grid, shapes[ref], occupied, frame, budget
+            positions[ref],
+            targets[ref],
+            grid,
+            shapes[ref],
+            occupied,
+            frame,
+            budget,
+            repair_invalid=repair_invalid,
         )
 
 
@@ -145,11 +167,14 @@ def legalize_positions(
     frame: Rectangle,
     *,
     grid_mm: float,
+    repair_invalid: bool = False,
 ) -> list[PlacementComponent] | None:
     """Preview closer legal grid positions without mutating inputs or doing I/O.
 
     All coordinates are in the original board frame. Fixed references are
-    never moved. Retaining a position does not prove that it was legal;
+    never moved. When repair_invalid is enabled, a position violating the
+    conservative geometry may move farther from its target to reach a legal
+    grid point. Retaining a position does not prove that it was legal;
     the caller must validate the entire final candidate using native DRC.
     """
     if not 2 <= len(components) <= _MAX_COMPONENTS or len(targets) != len(components):
@@ -166,7 +191,17 @@ def legalize_positions(
     budget = _SearchBudget()
     try:
         for _ in range(_PASSES):
-            _project_pass(initial, desired, movable, shapes, obstacles, frame, grid, budget)
+            _project_pass(
+                initial,
+                desired,
+                movable,
+                shapes,
+                obstacles,
+                frame,
+                grid,
+                budget,
+                repair_invalid=repair_invalid,
+            )
     except _WorkLimitError:
         return None
     return [
