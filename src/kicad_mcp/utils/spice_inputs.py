@@ -13,8 +13,8 @@ _MAX_BYTES = 8 * 1024 * 1024
 _MAX_DEPTH = 8
 _FILE = r'(?:"([^"\r\n]+)"|([^\s"\x00]+))'
 _INCLUDE = re.compile(r"\s*\.(?:include|inc)\s+" + _FILE + r"\s*", re.I)
-_LIB = re.compile(r"\s*\.lib\s+" + _FILE + r"\s+([A-Za-z0-9_+-]+)\s*", re.I)
-_SECTION = re.compile(r"\s*\.lib\s+[A-Za-z0-9_+-]+\s*", re.I)
+_LIB = re.compile(r"\s*\.lib\s+" + _FILE + r"\s+([a-z0-9_+-]+)\s*", re.I)
+_SECTION = re.compile(r"\s*\.lib\s+[a-z0-9_+-]+\s*", re.I)
 _REFERENCE = re.compile(r"\s*\.(?:include|inc|incpslt|lib)\b", re.I)
 _CONTROL = re.compile(r"\s*(?:\.control\b|\.endc\b|!)", re.I)
 

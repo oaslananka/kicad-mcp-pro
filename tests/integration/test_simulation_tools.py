@@ -303,7 +303,8 @@ async def test_simulation_rejects_active_included_model_before_backend(
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
     result = await call_tool_text(server, "sim_run_operating_point", {"netlist_path": "custom.cir"})
     assert "Untrusted SPICE control statements" in result
-    assert (net.read_bytes(), model.read_bytes()) == before
+    after = net.read_bytes(), model.read_bytes()
+    assert after == before
 
 
 @pytest.mark.anyio
