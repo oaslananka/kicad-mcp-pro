@@ -220,3 +220,116 @@ def test_native_public_reference_evidence(
         hashlib.sha256(base64.b64decode(raw["diagnostics"], validate=True)).hexdigest()
         == result["diagnostics_sha256"]
     )
+
+
+def _resource_fixture(tmp_path: Path, scenario: str) -> ApprovedRuntime:
+    """Compile only fixed, test-owned native programs; never exposed by the tool."""
+    import subprocess
+
+    from kicad_mcp.analysis.solver_runtime import runtime_digest
+
+    root = tmp_path / "approved-test-runtime"
+    binary = root / "usr/bin/ngspice"
+    binary.parent.mkdir(parents=True)
+    for directory in (root, root / "usr", binary.parent):
+        directory.chmod(0o700)
+    source = tmp_path / "fixture.c"
+    body = (
+        "sleep(4);"
+        if scenario == "timeout"
+        else """
+        size_t n = 160u * 1024u * 1024u;
+        volatile unsigned char *p = malloc(n);
+        if (!p) return 2;
+        for (size_t i = 0; i < n; i += 4096) p[i] = 1;
+        sleep(2);
+    """
+    )
+    source.write_text(
+        "#include <stdlib.h>\n#include <unistd.h>\nint main(void) {\n" + body + "\nreturn 0;\n}\n"
+    )
+    subprocess.run(
+        ["/usr/bin/cc", "-O0", str(source), "-o", str(binary)],
+        check=True,
+        timeout=15,
+        capture_output=True,
+    )
+    return ApprovedRuntime(
+        "ngspice",
+        root,
+        "fixture",
+        hashlib.sha256(binary.read_bytes()).hexdigest(),
+        runtime_digest(root),
+    )
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"), [("timeout", "timeout"), ("oom", "resource_limit")]
+)
+def test_native_service_resource_failure(
+    runtimes: dict[EngineName, ApprovedRuntime], tmp_path: Path, scenario: str, expected: str
+) -> None:
+    from kicad_mcp.analysis.solver_provider import SolverLimits
+
+    runtime = _resource_fixture(tmp_path, scenario)
+    request = SolverRequest(
+        problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000),
+        limits=SolverLimits(wall_seconds=1 if scenario == "timeout" else 10, memory_mib=128),
+    )
+    outcome = solve(request, runtime)
+    assert outcome.result.status == expected, outcome.result
+    assert (
+        outcome.artifact is None and outcome.log is None and outcome.result.evidence_sha256 is None
+    )
+    _, env = _environment()
+    assert _unit_state(env)["ActiveState"] == "inactive"
+    recovered = solve(SolverRequest(problem=request.problem), runtimes["ngspice"])
+    _assert_success(recovered)
+
+
+def test_native_caller_crash_recovers_private_stage(
+    runtimes: dict[EngineName, ApprovedRuntime], tmp_path: Path
+) -> None:
+    import multiprocessing
+
+    from kicad_mcp.analysis.solver_provider import SolverLimits
+
+    runtime = _resource_fixture(tmp_path, "timeout")
+    request = SolverRequest(
+        problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000),
+        limits=SolverLimits(wall_seconds=5),
+    )
+    directory, env = _environment()
+    child = multiprocessing.get_context("spawn").Process(target=solve, args=(request, runtime))
+    child.start()
+    try:
+        deadline = monotonic() + 8
+        stage = None
+        while child.is_alive() and monotonic() < deadline:
+            for path in directory.glob(f"kicad-physics-{child.pid}-*"):
+                marker = path / "authorization"
+                if marker.is_file():
+                    token = marker.read_text().splitlines()[0]
+                    state = _unit_state(env)
+                    if state["Description"] == token and state["ActiveState"] == "active":
+                        stage = path
+                        break
+            if stage is not None:
+                break
+            sleep(0.025)
+        assert stage is not None, "Did not observe owned active service before crash"
+        child.kill()
+        child.join(timeout=5)
+        assert not child.is_alive() and stage.is_dir()
+        deadline = monotonic() + 10
+        while monotonic() < deadline and _unit_state(env)["LoadState"] != "not-found":
+            sleep(0.05)
+        assert _unit_state(env)["LoadState"] == "not-found"
+        recovered = solve(SolverRequest(problem=request.problem), runtimes["ngspice"])
+        _assert_success(recovered)
+        assert not stage.exists()
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join(timeout=5)
+        child.close()

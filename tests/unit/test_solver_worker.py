@@ -55,3 +55,35 @@ def test_capture_rejects_symlink_fifo_and_oversized_file(tmp_path: Path) -> None
     output.write_bytes(b"")
     with pytest.raises(ValueError):
         worker.read_artifact(output)
+
+
+def test_launch_authorization_rejects_revoked_or_dead_owner(tmp_path: Path) -> None:
+    worker = import_module("kicad_mcp.analysis.solver_worker")
+    marker = tmp_path / "authorization"
+    token = "kicad-mcp-physics-" + "a" * 32
+    identity = worker.process_identity(os.getpid())
+    marker.write_text(f"{token}\n{os.getpid()}\n{identity}\n")
+    worker.verify_authorization(marker, token)
+    with pytest.raises(ValueError):
+        worker.verify_authorization(marker, "wrong-token")
+    marker.write_text(f"{token}\n{os.getpid()}\n0\n")
+    with pytest.raises(ValueError):
+        worker.verify_authorization(marker, token)
+    marker.unlink()
+    with pytest.raises(OSError):
+        worker.verify_authorization(marker, token)
+
+
+def test_sandbox_argv_contains_no_host_writable_bind(tmp_path: Path) -> None:
+    worker = import_module("kicad_mcp.analysis.solver_worker")
+    args = worker.sandbox_command(
+        "ngspice", tmp_path, tmp_path / "input", tmp_path / "worker.py", 8
+    )
+    assert "--unshare-all" in args and "--clearenv" in args
+    assert "--bind" not in args and "--bind-try" not in args
+    assert args[args.index("--size") + 1] == str(8 * 1048576)
+    assert args[args.index("--tmpfs") + 1] == "/scratch"
+    assert args[-2:] == ["ngspice", "8"]
+    assert all(mount in args for mount in ("/dev/pts", "/proc", "/dev", "/"))
+    with pytest.raises(ValueError):
+        worker.sandbox_command("ngspice", tmp_path, tmp_path, tmp_path, 65)

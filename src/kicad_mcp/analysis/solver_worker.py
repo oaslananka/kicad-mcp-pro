@@ -183,7 +183,37 @@ def sandbox_command(
     return command
 
 
-def _launch(kind: str, runtime: str, inputs: str, memory: str, tasks: str, scratch: str) -> None:
+def process_identity(pid: int) -> str:
+    """Linux process start time; reject dead or zombie owners and PID reuse."""
+    if pid <= 0:
+        raise ValueError("Invalid launcher PID")
+    fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
+    if len(fields) < 20 or fields[0] in {"Z", "X", "x"} or not fields[19].isdecimal():
+        raise ValueError("Launcher process is not alive")
+    return fields[19]
+
+
+def verify_authorization(marker: Path, token: str) -> None:
+    """Reject late service registration after caller death or gate revocation."""
+    content = read_artifact(marker)
+    if len(content) > 256:
+        raise ValueError("Invalid launcher authorization")
+    recorded, pid, started = content.decode("ascii").splitlines()
+    if recorded != token or not pid.isdecimal() or process_identity(int(pid)) != started:
+        raise ValueError("Launcher authorization is no longer valid")
+
+
+def _launch(
+    kind: str,
+    runtime: str,
+    inputs: str,
+    memory: str,
+    tasks: str,
+    scratch: str,
+    authorization: str,
+    token: str,
+) -> None:
+    verify_authorization(Path(authorization), token)
     line = Path("/proc/self/cgroup").read_text().strip()
     prefix = "0::/"
     if not line.startswith(prefix) or not line.endswith("/" + _UNIT):
@@ -193,6 +223,7 @@ def _launch(kind: str, runtime: str, inputs: str, memory: str, tasks: str, scrat
     command = sandbox_command(
         kind, Path(runtime), Path(inputs), Path(__file__).resolve(), int(scratch)
     )
+    verify_authorization(Path(authorization), token)
     # Fixed bubblewrap executable and constructed argv; no shell or caller command.
     os.execv(command[0], command)  # noqa: S606  # nosec B606
 

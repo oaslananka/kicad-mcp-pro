@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
 from pathlib import Path
 from threading import Event
 
@@ -58,3 +60,101 @@ def test_invalid_native_export_is_rejected(tmp_path: Path) -> None:
             launcher._decode_capture(file)
     file.write_text(json.dumps({"artifact": "YQ==", "log": "Yg=="}))
     assert launcher._decode_capture(file) == launcher.NativeCapture(b"a", b"b")
+
+
+def test_service_uses_cgroup_exit_and_explicit_start_stop_bounds(tmp_path: Path) -> None:
+    request = SolverRequest(
+        problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000)
+    )
+    runtime = ApprovedRuntime("ngspice", tmp_path, "42", "a" * 64, "b" * 64)
+    args = launcher._command(runtime, request, tmp_path / "input", "token")
+    assert "ExitType=cgroup" in args
+    assert "TimeoutStartSec=5s" in args
+    assert "Restart=no" in args and "SendSIGKILL=yes" in args
+    assert "LimitCORE=0" in args
+    assert args[-2:] == [str(tmp_path / "authorization"), "token"]
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="Linux process identity")
+def test_recovery_removes_only_private_dead_owner_staging(tmp_path: Path) -> None:
+    from kicad_mcp.analysis import solver_worker
+
+    identity = solver_worker.process_identity(os.getpid())
+    live = tmp_path / f"kicad-physics-{os.getpid()}-{identity}-abcdefgh"
+    dead = tmp_path / f"kicad-physics-{os.getpid()}-0-abcdefgh"
+    unrelated = tmp_path / "kicad-physics-legacy"
+    for path in (live, dead, unrelated):
+        path.mkdir(mode=0o700)
+        (path / "data").write_text("test")
+    link = tmp_path / f"kicad-physics-{os.getpid()}-0-ijklmnop"
+    link.symlink_to(unrelated, target_is_directory=True)
+    launcher._reap_orphans(tmp_path)
+    assert not dead.exists()
+    assert live.is_dir() and unrelated.is_dir() and link.is_symlink()
+
+
+def test_cleanup_attempted_even_when_launcher_reap_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    from kicad_mcp.analysis import solver_worker
+
+    request = SolverRequest(
+        problem=DividerProblem(voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000)
+    )
+    runtime = ApprovedRuntime("ngspice", tmp_path, "42", "a" * 64, "b" * 64)
+
+    class StuckLauncher:
+        def poll(self):
+            return None
+
+        def kill(self):
+            pass
+
+        def wait(self, timeout):
+            raise subprocess.TimeoutExpired("launcher", timeout)
+
+    monkeypatch.setattr(solver_worker, "process_identity", lambda pid: "123")
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **k: StuckLauncher())
+
+    def wait(*args: object) -> None:
+        raise launcher.NativeExecutionError("timeout", "timeout")
+
+    monkeypatch.setattr(launcher, "_wait", wait)
+    cleaned = []
+
+    def stop(env, token):
+        assert not (tmp_path / "authorization").exists()
+        cleaned.append(token)
+        return True
+
+    monkeypatch.setattr(launcher, "_stop_owned", stop)
+    with pytest.raises(subprocess.TimeoutExpired):
+        launcher._run_service(runtime, request, tmp_path, {}, Event())
+    assert len(cleaned) == 1
+
+
+def test_unit_state_missing_properties_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    for rc, output in ((1, b""), (0, b"LoadState=loaded\n")):
+        monkeypatch.setattr(
+            launcher.subprocess,
+            "run",
+            lambda *a, rc=rc, output=output, **k: subprocess.CompletedProcess([], rc, output, b""),
+        )
+        with pytest.raises(launcher.NativeExecutionError) as error:
+            launcher._unit_state({})
+        assert error.value.status == "unavailable"
+
+
+@pytest.mark.skipif(platform.system() != "Linux", reason="Linux flock")
+def test_exclusive_lock_is_released_after_exception(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError), launcher._exclusive(tmp_path):
+        with pytest.raises(launcher.NativeExecutionError) as error, launcher._exclusive(tmp_path):
+            pytest.fail("Concurrent lock acquired")
+        assert error.value.status == "busy"
+        raise RuntimeError("caller failure")
+    with launcher._exclusive(tmp_path):
+        assert (tmp_path / "kicad-mcp-physics.lock").is_file()

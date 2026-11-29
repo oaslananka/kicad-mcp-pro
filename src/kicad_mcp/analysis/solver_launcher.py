@@ -11,6 +11,8 @@ import base64
 import json
 import os
 import platform
+import re
+import shutil
 import stat
 import subprocess  # nosec B404
 import tempfile
@@ -182,6 +184,16 @@ def _command(
         "-p",
         "Type=exec",
         "-p",
+        "ExitType=cgroup",
+        "-p",
+        "TimeoutStartSec=5s",
+        "-p",
+        "Restart=no",
+        "-p",
+        "SendSIGKILL=yes",
+        "-p",
+        "LimitCORE=0",
+        "-p",
         f"MemoryMax={limits.memory_mib}M",
         "-p",
         "MemorySwapMax=0",
@@ -212,25 +224,20 @@ def _command(
         str(limits.memory_mib),
         str(limits.tasks),
         str(limits.scratch_mib),
+        str(inputs.parent / "authorization"),
+        token,
     ]
 
 
 def _wait(
     process: subprocess.Popen[bytes],
-    env: dict[str, str],
-    token: str,
     deadline: float,
     cancel: Event,
 ) -> None:
     while process.poll() is None:
         if cancel.is_set():
-            state = _unit_state(env)
-            # Do not acknowledge cancellation before the service registration is visible.
-            if state["Description"] == token:
-                if not _stop_owned(env, token):
-                    raise NativeExecutionError("failed", "Could not verify native cancellation")
-                process.wait(timeout=5)
-                raise NativeExecutionError("cancelled", "Local solver cancelled")
+            # Revocation in finally prevents even a not-yet-registered worker starting.
+            raise NativeExecutionError("cancelled", "Local solver cancelled")
         if time.monotonic() >= deadline:
             raise NativeExecutionError(
                 "timeout", "Native execution did not return within its bound"
@@ -263,6 +270,9 @@ def _run_service(
 ) -> NativeCapture:
     token = "kicad-mcp-physics-" + uuid.uuid4().hex
     command = _command(runtime, request, stage / "input", token)
+    authorization = stage / "authorization"
+    with authorization.open("x", encoding="ascii") as stream:
+        stream.write(f"{token}\n{os.getpid()}\n{solver_worker.process_identity(os.getpid())}\n")
     output, errors = stage / "output.json", stage / "launcher.log"
     with output.open("xb") as stdout, errors.open("xb") as stderr:
         # Fixed systemd-run/worker argv, private inputs, bounded export files.
@@ -277,15 +287,18 @@ def _run_service(
             shell=False,
         )
         try:
-            _wait(process, env, token, time.monotonic() + request.limits.wall_seconds + 10, cancel)
+            _wait(process, time.monotonic() + request.limits.wall_seconds + 10, cancel)
         finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
-            if not _stop_owned(env, token):
-                raise NativeExecutionError(
-                    "failed", "Native service cleanup could not be confirmed"
-                )
+            authorization.unlink(missing_ok=True)
+            try:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
+            finally:
+                if not _stop_owned(env, token):
+                    raise NativeExecutionError(
+                        "failed", "Native service cleanup could not be confirmed"
+                    )
     if cancel.is_set():
         raise NativeExecutionError("cancelled", "Local solver cancelled")
     if process.returncode:
@@ -299,6 +312,31 @@ def _run_service(
             "failed", "Native isolated service did not complete successfully"
         )
     return _decode_capture(output)
+
+
+_STAGE_NAME = re.compile(r"kicad-physics-([1-9][0-9]{0,9})-([0-9]{1,20})-[a-z0-9_]{8}")
+
+
+def _reap_orphans(directory: Path) -> None:
+    """Remove only our private staging directories belonging to departed owners.
+
+    Called under the exclusive lock, only after the fixed unit is absent.
+    Unknown ownership or an inaccessible process is never treated as dead.
+    """
+    for path in directory.iterdir():
+        match = _STAGE_NAME.fullmatch(path.name)
+        if match is None:
+            continue
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            continue
+        pid, started = match.groups()
+        try:
+            alive = solver_worker.process_identity(int(pid)) == started
+        except (FileNotFoundError, ValueError):
+            alive = False
+        if not alive:
+            shutil.rmtree(path)
 
 
 def execute_native(
@@ -315,7 +353,9 @@ def execute_native(
             raise NativeExecutionError("busy", "A local solver service already exists")
         if cancel.is_set():
             raise NativeExecutionError("cancelled", "Local solver cancelled before start")
-        with tempfile.TemporaryDirectory(prefix="kicad-physics-", dir=directory) as temp:
+        _reap_orphans(directory)
+        prefix = f"kicad-physics-{os.getpid()}-{solver_worker.process_identity(os.getpid())}-"
+        with tempfile.TemporaryDirectory(prefix=prefix, dir=directory) as temp:
             stage = Path(temp)
             inputs = stage / "input"
             inputs.mkdir(mode=0o700)
