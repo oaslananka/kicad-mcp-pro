@@ -11,16 +11,25 @@ import hashlib
 import json
 import os
 import platform
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Thread
 from time import monotonic, sleep
 
 import pytest
 
+from kicad_mcp.analysis.solver_evidence import attach_solver_evidence, solver_input_hashes
 from kicad_mcp.analysis.solver_launcher import _environment, _exclusive, _unit_state
 from kicad_mcp.analysis.solver_provider import DividerProblem, SolverRequest, ThermalPlateProblem
-from kicad_mcp.analysis.solver_runtime import ApprovedRuntime, EngineName
+from kicad_mcp.analysis.solver_runtime import ApprovedRuntime, EngineName, identify_runtime
 from kicad_mcp.analysis.solver_service import SolveOutcome, solve
+from kicad_mcp.ir.engineering_graph import (
+    EngineeringGraph,
+    GraphEntity,
+    GraphEntityKind,
+    canonical_entity_id,
+)
+from kicad_mcp.project.evidence_freshness import EvidenceFreshnessState, assess_evidence_freshness
 
 
 @pytest.fixture
@@ -120,3 +129,55 @@ def test_native_active_cancellation(runtimes: dict[EngineName, ApprovedRuntime])
     assert outcomes[0].result.status == "cancelled"
     assert outcomes[0].artifact is None and outcomes[0].result.evidence_sha256 is None
     assert _unit_state(env)["ActiveState"] == "inactive"
+
+
+@pytest.mark.parametrize("engine", ["ngspice", "elmer"])
+def test_native_evidence_freshness(
+    runtimes: dict[EngineName, ApprovedRuntime], engine: EngineName
+) -> None:
+    request = (
+        _thermal(3)
+        if engine == "elmer"
+        else SolverRequest(
+            problem=DividerProblem(
+                voltage_v=12, series_resistance_ohm=1500, load_resistance_ohm=3000
+            )
+        )
+    )
+    outcome = solve(request, runtimes[engine])
+    _assert_success(outcome)
+    graph = EngineeringGraph("native-reference-fixture")
+    dependency = canonical_entity_id(
+        graph.project_key, GraphEntityKind.CONSTRAINT, "fixture-geometry"
+    )
+    graph.add_entity(GraphEntity(dependency, GraphEntityKind.CONSTRAINT, "fixture-geometry"))
+    record = attach_solver_evidence(
+        graph,
+        outcome,
+        case_id=engine,
+        source_revision="fixture-v1",
+        source_sha256=request.input_sha256,
+        project_inputs={dependency: "a" * 64},
+        captured_at=datetime.now(UTC),
+        dependency_manifest_complete=True,
+    )
+    before = EngineeringGraph.from_document(graph.to_document())
+    hashes = {
+        dependency: "a" * 64,
+        **solver_input_hashes(
+            graph.project_key, engine, request, identify_runtime(runtimes[engine])
+        ),
+    }
+    assert (
+        assess_evidence_freshness(
+            record, before=before, after=graph, current_hashes=hashes, mutation_scope_known=True
+        ).state
+        == EvidenceFreshnessState.STILL_VALID
+    )
+    hashes[dependency] = "b" * 64
+    assert (
+        assess_evidence_freshness(
+            record, before=before, after=graph, current_hashes=hashes, mutation_scope_known=True
+        ).state
+        == EvidenceFreshnessState.INVALIDATED
+    )
