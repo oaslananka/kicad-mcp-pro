@@ -325,7 +325,7 @@ def _mixed_footprint_specs() -> list[tuple[str, str, str, float, float, dict[str
     return specs
 
 
-@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch", "decoupling"])
+@pytest.mark.parametrize("rule_mode", ["none", "legalization", "batch", "decoupling", "outside"])
 def test_native_mixed_board_selects_nonregressing_placement(
     monkeypatch: pytest.MonkeyPatch,
     rule_mode: str,
@@ -377,6 +377,15 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 board,
                 env=env,
             )
+            if rule_mode == "outside":
+                # A previously feasible board now has one movable part outside
+                # its outline. The global solver introduces new overlaps.
+                original_content = board.read_text(encoding="utf-8")
+                r16 = pcb._parse_board_footprint_blocks(original_content)["R16"]
+                moved = pcb._replace_root_at(r16["block"], x_mm=95, y_mm=92, rotation=0)
+                board.write_bytes(
+                    pcb._replace_board_blocks(original_content, {"R16": moved}, []).encode("utf-8")
+                )
             before = board.read_text(encoding="utf-8")
             original = pcb._parse_board_footprint_blocks(before)
             assert len(original) == 36
@@ -423,8 +432,10 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 )
             initial = validation._placement_analysis_from_content(before)
             assert initial is not None
-            assert initial.score == (90 if rule_mode == "decoupling" else 95)
-            assert not initial.hard_failures
+            expected_initial_score = {"decoupling": 90, "outside": 75}.get(rule_mode, 95)
+            assert initial.score == expected_initial_score
+            expected_hard = ["Outside-board refs: R16"] if rule_mode == "outside" else []
+            assert initial.hard_failures == expected_hard
             rules = board.with_suffix(".kicad_dru")
             custom_rule = (
                 b'(version 1)\n(rule "R16 connector clearance" '
@@ -448,9 +459,9 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             )
             message = pcb._auto_place_force_directed_board_file()
             assert "completed" in message, message
-            assert ("courtyard-guided placement accepted" in message) is (rule_mode == "none"), (
-                message
-            )
+            assert ("courtyard-guided placement accepted" in message) is (
+                rule_mode in ("none", "outside")
+            ), message
             after = board.read_text(encoding="utf-8")
             actual = pcb._parse_board_footprint_blocks(after)
             assert set(actual) == set(original)
@@ -463,6 +474,11 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
                 assert (actual["C1"]["x_mm"], actual["C1"]["y_mm"]) == (80, 73)
                 assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (87, 79)
                 assert "121.0000" in message
+            elif rule_mode == "outside":
+                assert len(changed) == 29
+                position = (actual["R16"]["x_mm"], actual["R16"]["y_mm"])
+                assert position == (87, 87)
+                assert "134.0000" in message
             else:
                 assert changed == ["R16"]
                 assert (actual["R16"]["x_mm"], actual["R16"]["y_mm"]) == (
@@ -480,6 +496,8 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             final = validation._placement_analysis_from_content(after)
             assert final is not None
             assert final.score >= initial.score
+            if rule_mode == "outside":
+                assert final.score == 95
             assert not final.hard_failures
             if rule_mode == "decoupling":
                 assert (
