@@ -114,6 +114,39 @@ def test_rejects_regression_on_already_open_net(project: Path) -> None:
         _run(project, before, after)
 
 
+def test_refusal_identifies_net_and_before_after_counts(project: Path) -> None:
+    before = _report(nets=("GND", "GND", "UART_RX"))
+    after = _report(nets=("GND", "GND", "GND", "USB_D_P"))
+    with pytest.raises(PlacementDrcError, match="additional unconnected") as error:
+        _run(project, before, after)
+    message = str(error.value)
+    assert '"GND": 2 -> 3 (+1)' in message
+    assert '"USB_D_P": 0 -> 1 (+1)' in message
+    assert "UART_RX" not in message
+    assert "Inspect" in message
+
+
+def test_refusal_limits_net_details_and_escapes_untrusted_names(project: Path) -> None:
+    long_name = "A" * 5000
+    untrusted = 'B\n\x1b"\u202e'
+    names = (long_name, untrusted, "C", "D", "E", "F", "G")
+    before = _report()
+    after = _report(nets=tuple(reversed(names)))
+    with pytest.raises(PlacementDrcError, match="additional unconnected") as error:
+        _run(project, before, after)
+    message = str(error.value)
+    assert "2 more net(s)" in message
+    assert '"C": 0 -> 1 (+1)' in message
+    assert '"E": 0 -> 1 (+1)' in message
+    assert '"F":' not in message
+    assert json.dumps(untrusted) in message
+    assert "\n" not in message
+    assert "\x1b" not in message
+    assert "\u202e" not in message
+    assert len(message) < 1000
+    assert long_name not in message
+
+
 def test_accepts_fewer_unconnected_items(project: Path) -> None:
     _run(project, _report(nets=("GND", "GND")), _report(nets=("GND",)))
 

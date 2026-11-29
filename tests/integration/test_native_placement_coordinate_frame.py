@@ -478,6 +478,8 @@ assert pcbnew.SaveBoard(sys.argv[1], board)
             message = pcb._auto_place_force_directed_board_file()
             if rule_mode == "short-overlap":
                 assert "additional unconnected items" in message
+                assert '"GND": 41 -> 42 (+1)' in message
+                assert "Inspect these nets" in message
                 assert board.read_bytes() == before_bytes
                 assert all(source.read_bytes() == data for source, data in original_bytes.items())
                 return
