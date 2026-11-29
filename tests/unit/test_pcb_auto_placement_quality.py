@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -715,13 +716,18 @@ def test_local_hpwl_gain_cannot_override_decoupling_intent(
     assert board.read_bytes() == before
 
 
-@pytest.mark.parametrize("mode", ["accept", "native-refused", "budget", "missing-intent"])
+@pytest.mark.parametrize(
+    "mode", ["accept", "native-refused", "connectivity-refused", "budget", "missing-intent"]
+)
 def test_outside_board_repair_requires_complete_qualified_candidate(
     monkeypatch: pytest.MonkeyPatch,
     sample_project: Path,
     mode: str,
 ) -> None:
-    from kicad_mcp.pcb.placement_drc_preflight import PlacementDrcError
+    from kicad_mcp.pcb.placement_drc_preflight import (
+        PlacementConnectivityRegressionError,
+        PlacementDrcError,
+    )
     from kicad_mcp.tools import design_intent_state
     from tests.integration.test_placement_quality_gate import _footprint_block
 
@@ -770,11 +776,17 @@ def test_outside_board_repair_requires_complete_qualified_candidate(
         assert not report.hard_failures
         if mode == "native-refused":
             raise PlacementDrcError("Native evidence unavailable.")
+        if mode == "connectivity-refused":
+            raise PlacementConnectivityRegressionError(
+                "Native DRC found additional unconnected items."
+            )
         return SimpleNamespace(selected_index=0, verify_sources=lambda: None)
 
     monkeypatch.setattr(pcb, "run_placement_drc_preflight", preflight)
     message = pcb._auto_place_force_directed_board_file(max_seconds=1 if mode == "budget" else 0)
-    assert len(previews) == (1 if mode in ("accept", "native-refused") else 0)
+    assert len(previews) == (
+        1 if mode in ("accept", "native-refused", "connectivity-refused") else 0
+    )
     if mode == "accept":
         assert "courtyard-guided placement accepted" in message
         entries = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
@@ -784,3 +796,47 @@ def test_outside_board_repair_requires_complete_qualified_candidate(
     else:
         assert "rejected" in message
         assert board.read_bytes() == before
+    if mode == "connectivity-refused":
+        assert "Review only: rejected placement" in message
+        assert "Do not apply" in message
+        assert "absolute board mm" in message
+        preview = json.loads(message.split("Proposed moves (JSON):\n", 1)[1])
+        assert preview == [{"ref": "R2", "from_mm": [105.0, 60.0], "to_mm": [70.0, 46.0]}]
+    else:
+        assert "Proposed moves (JSON)" not in message
+
+
+@pytest.mark.parametrize("alternatives", [False, True])
+def test_connectivity_review_requires_one_candidate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, alternatives: bool
+) -> None:
+    from kicad_mcp.pcb.placement_drc_preflight import PlacementConnectivityRegressionError
+    from tests.integration.test_placement_quality_gate import _footprint_block
+
+    board = tmp_path / "demo.kicad_pcb"
+    outline = '(gr_rect (start 0 0) (end 100 70) (layer "Edge.Cuts"))'
+    anchor = _footprint_block("R1", "10k", 20, 20, net_name="GND")
+    baseline = (
+        pcb._default_board_text().rstrip()[:-1]
+        + outline
+        + anchor
+        + _footprint_block("R2", "10k", 40, 40, net_name="GND")
+        + ")"
+    )
+    original = pcb._parse_board_footprint_blocks(baseline)["R2"]["block"]
+    moved = pcb._replace_root_at(original, x_mm=30, y_mm=30, rotation=0)
+    candidate = pcb._replace_board_blocks(baseline, {"R2": moved}, [])
+    assert candidate != baseline
+    board.write_bytes(baseline.encode("utf-8"))
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise PlacementConnectivityRegressionError("Native DRC found additional unconnected items.")
+
+    monkeypatch.setattr(pcb, "run_placement_drc_preflight", refuse)
+    monkeypatch.setattr(pcb, "_transactional_board_write", lambda *_: pytest.fail("No write"))
+    refusal, _ = pcb._commit_placement_candidate(
+        board, baseline, candidate, fallback_candidate=baseline if alternatives else None
+    )
+    assert refusal is not None
+    assert ("Proposed moves (JSON)" in refusal) is not alternatives
+    assert board.read_bytes() == baseline.encode("utf-8")

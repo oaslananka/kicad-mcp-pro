@@ -99,7 +99,11 @@ from ..pcb.live_edit_runtime import (
     get_live_edit_service,
 )
 from ..pcb.origin_management import PcbOriginService
-from ..pcb.placement_drc_preflight import PlacementDrcError, run_placement_drc_preflight
+from ..pcb.placement_drc_preflight import (
+    PlacementConnectivityRegressionError,
+    PlacementDrcError,
+    run_placement_drc_preflight,
+)
 from ..pcb.placement_fallback import rank_local_moves
 from ..pcb.placement_geometry import (
     Rectangle,
@@ -2722,6 +2726,43 @@ def _courtyard_placement_preview(
     return None
 
 
+def _rejected_placement_review(baseline: str, candidate: str) -> str:
+    """Describe a bounded unrouted proposal without making it an apply contract."""
+    frame = rectangular_board_frame(baseline)
+    if frame is None or rectangular_board_frame(candidate) != frame:
+        return ""
+    before = _parse_board_footprint_blocks(baseline)
+    after = _parse_board_footprint_blocks(candidate)
+    if not 2 <= len(before) <= 64 or before.keys() != after.keys():
+        return ""
+    moves = []
+    for ref, original in sorted(before.items()):
+        new = after[ref]
+        start = (original["x_mm"], original["y_mm"])
+        end = (new["x_mm"], new["y_mm"])
+        if start == end:
+            continue
+        if (
+            len(ref) > 80
+            or _footprint_placement_locked(str(original["block"]))
+            or original["rotation"] != new["rotation"]
+            or not all(isinstance(v, (float, int)) and math.isfinite(v) for v in (*start, *end))
+        ):
+            return ""
+        moves.append({"ref": ref, "from_mm": start, "to_mm": end})
+    if not moves:
+        return ""
+    return (
+        "\n\nReview only: rejected placement; no candidate moves or copper applied. "
+        "Do not apply these coordinates as an approved placement. "
+        "Inspect the proposal on a disposable board copy, verify required pad "
+        "connections and rerun native DRC before considering any application. "
+        "Coordinates are absolute board mm for the evaluated snapshot. "
+        "Recompute if the board changes.\nProposed moves (JSON):\n"
+        + json.dumps(moves, ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    )
+
+
 def _commit_placement_candidate(
     board_file: Path,
     board_content: str,
@@ -2750,6 +2791,13 @@ def _commit_placement_candidate(
         selected = choices[index]
         if selected is None:
             raise PlacementDrcError("Native DRC selected an unavailable fallback candidate.")
+    except PlacementConnectivityRegressionError as exc:
+        review = (
+            _rejected_placement_review(board_content, candidate_content)
+            if fallback_candidate is None and final_fallback_candidate is None
+            else ""
+        )
+        return f"Auto-placement candidate rejected: {exc} Current board preserved.{review}", 0
     except PlacementDrcError as exc:
         return f"Auto-placement candidate rejected: {exc} Current board preserved.", 0
 

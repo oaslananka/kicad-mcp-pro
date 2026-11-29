@@ -34,6 +34,10 @@ class _PlacementDrcRegressionError(PlacementDrcError):
     """Complete evidence establishes a candidate regression."""
 
 
+class PlacementConnectivityRegressionError(_PlacementDrcRegressionError):
+    """Comparable native reports show additional unconnected items on a net."""
+
+
 @dataclass(frozen=True, slots=True)
 class PlacementDrcEvidence:
     """Project settings captured for the disposable native DRC runs."""
@@ -205,7 +209,7 @@ def _compare_reports(before: Report, after: Report) -> None:
         )
     regression = _unconnected_regression_message(previous, current)
     if regression is not None:
-        raise _PlacementDrcRegressionError(regression)
+        raise PlacementConnectivityRegressionError(regression)
 
 
 def _report_for_content(
@@ -252,6 +256,7 @@ def _compare_candidates(
             selected_index=index,
         )
     if regression is not None:
+        evidence.verify_sources()
         raise regression
     raise PlacementDrcError("No distinct placement candidate could be verified.")
 
