@@ -8,6 +8,7 @@ const template=readFileSync(fileURLToPath(new URL("../src/project-review.html",i
 const script=readFileSync(fileURLToPath(new URL("../src/project-review-app.ts",import.meta.url)),"utf8");
 
 test("portable MCP App presents an accessible, host-adaptive project review",()=>{
+  assert.match(template,/<title>KiCad Project Review<\/title>/);
   assert.match(template,/name="viewport"/);
   assert.match(template,/role="status" aria-live="polite"/);
   assert.match(template,/id="details"[^>]*hidden/);
@@ -184,6 +185,7 @@ test("a revoked project invalidates in-flight PCB editor tool discovery",async()
 
 test("generated project review HTML contains valid inline JavaScript",()=>{
   const rendered=readFileSync(fileURLToPath(new URL("../dist/project-review.html",import.meta.url)),"utf8");
+  assert.match(rendered,/<title>KiCad Project Review<\/title>/);
   const scriptMatch=rendered.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(scriptMatch,"Expected one inline MCP App script");
   assert.equal((rendered.match(/<script\b/gi)||[]).length,1,
