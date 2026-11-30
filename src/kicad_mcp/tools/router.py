@@ -684,7 +684,6 @@ _BUILD_TOOLS: tuple[str, ...] = (
     "sch_rollback_plan",
     "pcb_get_tracks",
     "pcb_get_vias",
-    "pcb_apply_edit_group",
     "pcb_begin_commit",
     "pcb_delete_items",
     "pcb_delete_object",

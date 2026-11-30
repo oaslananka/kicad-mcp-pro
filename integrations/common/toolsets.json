@@ -75,7 +75,6 @@
         "kicad_get_tools_in_category",
         "kicad_list_tool_categories",
         "kicad_set_project",
-        "pcb_apply_edit_group",
         "pcb_begin_commit",
         "pcb_delete_items",
         "pcb_delete_object",

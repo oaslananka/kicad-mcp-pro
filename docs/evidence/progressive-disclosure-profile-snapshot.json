@@ -1,11 +1,11 @@
 {
   "profiles": {
     "build": {
-      "callableTools": 25,
-      "catalogCharacters": 14335,
-      "catalogReductionVsExpertPct": 94.3,
-      "declaredTools": 25,
-      "estimatedCatalogTokens": 3584,
+      "callableTools": 24,
+      "catalogCharacters": 9486,
+      "catalogReductionVsExpertPct": 96.2,
+      "declaredTools": 24,
+      "estimatedCatalogTokens": 2372,
       "forbiddenToolExposures": 2,
       "goldenCases": 65,
       "goldenCasesCovered": 7,
@@ -18,13 +18,12 @@
       "readOnlyCases": 25,
       "readOnlyCasesCovered": 5,
       "readOnlyCoveragePct": 20.0,
-      "toolReductionVsExpertPct": 93.7,
+      "toolReductionVsExpertPct": 94.0,
       "tools": [
         "kicad_get_project_info",
         "kicad_get_tools_in_category",
         "kicad_list_tool_categories",
         "kicad_set_project",
-        "pcb_apply_edit_group",
         "pcb_begin_commit",
         "pcb_delete_items",
         "pcb_delete_object",
