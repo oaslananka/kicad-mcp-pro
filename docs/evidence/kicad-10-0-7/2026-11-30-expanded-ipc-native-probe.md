@@ -29,10 +29,11 @@ required PR gate, and never promotes product compatibility automatically.
   SHA-256 `efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c`.
 - Exact executed probe: [revision a73e3120](https://github.com/oaslananka/kicad-mcp-pro/blob/a73e3120f533ee94942cc49db19a85a8c8843627/scripts/kicad_expanded_ipc_native_probe.py),
   SHA-256 `79f2ad2afb93997dd81922216dd0abb622dc1ec593f53a4715980793f6be7875`.
-- Subsequent comparison refactor (SHA-256
-  `09f39429d626ee554dcb5a19302a2ba99e7eb9b6016defcdfa2ed3ae251f0f9b`):
+- Subsequent comparison and import refactor (SHA-256
+  `2191a465b443e1ab0ddfec8b5d66c9e376fe6cc49f68dc09358cbd7c700dad32`):
   the shared predicate requires the requested state to equal both independent
-  snapshots, and the replacement filename is a constant. Positive and negative
+  snapshots, the replacement filename is a constant, and the existing pytest
+  token-isolation context uses the module-qualified import. Positive and negative
   unit cases cover this predicate, including changed UUIDs. The revised bytes
   have not been rerun on the Windows editor; the native results below refer to
   the executed revision above.

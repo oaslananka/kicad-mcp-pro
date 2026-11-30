@@ -116,14 +116,14 @@ def _prepare(root: Path, bin_dir: Path) -> tuple[Path, dict[str, str], str]:
 def _editor(
     executable: Path, board: Path, env: dict[str, str], endpoint: str
 ) -> Iterator[tuple[str, Board]]:
+    import pytest
     from kipy import KiCad
-    from pytest import MonkeyPatch
 
     from tests.gui.test_kicad_gui_live_context import _launch_process, _stop_process
 
     # Reuse the owned editor lifecycle used by the native GUI recovery tests.
     # The caller's token cannot identify this newly created private instance.
-    with MonkeyPatch.context() as isolated:
+    with pytest.MonkeyPatch.context() as isolated:
         isolated.delenv("KICAD_API_TOKEN", raising=False)
         managed = _launch_process("expanded-ipc", executable, board, board.parent / "logs", env=env)
         try:
