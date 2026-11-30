@@ -306,3 +306,73 @@ async def test_reviewed_cloud_pilot_matches_expert_write_worker_schemas(tmp_path
         exposed = visible_by_name[name]
         assert canonical(exposed["inputSchema"]) == canonical(expected["inputSchema"])
         assert exposed["accessMode"] == expected["accessMode"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({}, True),
+        ({"success": False, "outcome": "dropped", "reason": "edit_group_rolled_back"}, True),
+        (
+            {
+                "success": False,
+                "outcome": "not_started",
+                "reason": "selected_board_required",
+                "mutation_count": 0,
+            },
+            True,
+        ),
+        (
+            {
+                "success": False,
+                "outcome": "not_started",
+                "reason": "native_transaction_unavailable",
+                "mutation_count": 0,
+            },
+            True,
+        ),
+        ({"success": False, "outcome": "not_started", "reason": "unverified"}, False),
+        ({"success": None}, False),
+        ({"success": True, "mutation_count": 0}, False),
+        ({"mutation_count": True}, False),
+        ({"mutation_count": 2}, False),
+        ({"recovery_required": True}, False),
+        ({"saved_to_disk": True}, False),
+        ({"outcome": "dropped"}, False),
+    ],
+)
+def test_group_terminal_requires_verified_outcome_and_receipts(changes, expected) -> None:
+    from kicad_mcp.cloud_generic_mcp_bridge import _verified_group_terminal
+
+    result = {
+        "success": True,
+        "outcome": "committed",
+        "reason": "verified",
+        "mutation_count": 1,
+        "saved_to_disk": False,
+        "recovery_required": False,
+    }
+    result.update(changes)
+    assert (
+        _verified_group_terminal(
+            {"structuredContent": result, "isError": False}, count=1, disposition="commit"
+        )
+        is expected
+    )
+    assert not _verified_group_terminal(
+        {"structuredContent": result, "isError": True}, count=1, disposition="commit"
+    )
+    assert not _verified_group_terminal({}, count=1, disposition="commit")
+
+
+def test_typed_group_rejects_missing_or_invalid_operation_before_marker() -> None:
+    from kicad_mcp.cloud_generic_mcp_bridge import _safe_arguments, _validated_group_count
+
+    for args in ({}, {"operations": [{"tool_name": "pcb_move_footprint"}]}):
+        with pytest.raises(GenericMcpDeniedError, match="invalid_native_edit_group"):
+            _validated_group_count(args)
+    for args in (
+        {"operations": ["invalid"]},
+        {"operations": [{"tool_name": "pcb_move_footprint"}], "disposition": "invalid"},
+    ):
+        assert not _safe_arguments(args, tool_name="pcb_apply_edit_group")

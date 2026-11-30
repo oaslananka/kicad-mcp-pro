@@ -141,6 +141,7 @@ from ..utils.units import _coord_nm, mm_to_nm, nm_to_mm
 from . import (
     pcb_basic_inspection,
     pcb_board_inspection,
+    pcb_edit_group,
     pcb_file_inspection,
     pcb_groups_inspection,
     pcb_origin_management,
@@ -4254,7 +4255,7 @@ def _register_board_rules_tools(mcp: FastMCP) -> None:
     _register_board_rules_mutation_tools(mcp)
 
 
-def _register_track_authoring_tools(mcp: FastMCP) -> None:
+def _register_track_authoring_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the track authoring tools."""
 
     @mcp.tool()
@@ -4363,8 +4364,10 @@ def _register_track_authoring_tools(mcp: FastMCP) -> None:
         )
         return f"Added {len(created)} tracks."
 
+    return pcb_add_track
 
-def _register_standard_via_tools(mcp: FastMCP) -> None:
+
+def _register_standard_via_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the standard via tools."""
 
     @mcp.tool()
@@ -4414,6 +4417,8 @@ def _register_standard_via_tools(mcp: FastMCP) -> None:
         if _native_live_transaction_active():
             return _staged_message("Via")
         return "Via added successfully."
+
+    return pcb_add_via
 
 
 def _register_blind_via_tools(mcp: FastMCP) -> None:
@@ -4546,14 +4551,15 @@ def _register_track_segment_tools(mcp: FastMCP) -> None:
         return "Graphic segment added successfully."
 
 
-def _register_routing_authoring_tools(mcp: FastMCP) -> None:
+def _register_routing_authoring_tools(mcp: FastMCP) -> dict[str, pcb_edit_group.NativeMutation]:
     """Register track, via, and segment authoring tools."""
 
-    _register_track_authoring_tools(mcp)
-    _register_standard_via_tools(mcp)
+    track = _register_track_authoring_tools(mcp)
+    via = _register_standard_via_tools(mcp)
     _register_blind_via_tools(mcp)
     _register_microvia_tools(mcp)
     _register_track_segment_tools(mcp)
+    return {"pcb_add_track": track, "pcb_add_via": via}
 
 
 def _rectangle_corner_radius_nm(rectangle: BoardRectangle) -> int:
@@ -4862,7 +4868,7 @@ def _validated_delete_kiids(item_ids: list[str]) -> list[Any] | str:
     return kiids
 
 
-def _register_board_deletion_tools(mcp: FastMCP) -> None:
+def _register_board_deletion_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the board deletion tools."""
 
     @mcp.tool()
@@ -4889,6 +4895,8 @@ def _register_board_deletion_tools(mcp: FastMCP) -> None:
     def pcb_delete_object(object_id: str) -> str:
         """Delete a single PCB object by UUID through KiCad IPC."""
         return str(pcb_delete_items([object_id]))
+
+    return pcb_delete_items
 
 
 def _register_board_state_tools(mcp: FastMCP, saved_state: SavedPcbStateService) -> None:
@@ -4941,7 +4949,7 @@ def _register_board_state_tools(mcp: FastMCP, saved_state: SavedPcbStateService)
         )
 
 
-def _register_footprint_placement_tools(mcp: FastMCP) -> None:
+def _register_footprint_placement_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the footprint placement tools."""
 
     @mcp.tool()
@@ -5032,6 +5040,8 @@ def _register_footprint_placement_tools(mcp: FastMCP) -> None:
             f"with verified rotation {actual_rotation:.3f} degrees."
         )
 
+    return pcb_move_footprint
+
 
 _FootprintSideAction = Literal["already", "flip", "restore_children", "restore_tag"]
 
@@ -5113,7 +5123,7 @@ def _footprint_side_result(reference: str, target_name: str, action: _FootprintS
     )
 
 
-def _register_footprint_layer_tools(mcp: FastMCP) -> None:
+def _register_footprint_layer_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the footprint layer tools."""
 
     @mcp.tool()
@@ -5166,6 +5176,8 @@ def _register_footprint_layer_tools(mcp: FastMCP) -> None:
         if transaction_active:
             return _staged_message(f"Footprint layer update for '{reference}'")
         return _footprint_side_result(reference, target_name, action)
+
+    return pcb_set_footprint_layer
 
 
 def _register_inner_layer_graphic_tools(mcp: FastMCP) -> None:
@@ -5242,14 +5254,17 @@ def _register_inner_layer_graphic_tools(mcp: FastMCP) -> None:
         )
 
 
-def _register_board_mutation_tools(mcp: FastMCP, saved_state: SavedPcbStateService) -> None:
+def _register_board_mutation_tools(
+    mcp: FastMCP, saved_state: SavedPcbStateService
+) -> dict[str, pcb_edit_group.NativeMutation]:
     """Register board mutation and basic placement tools."""
 
-    _register_board_deletion_tools(mcp)
+    delete = _register_board_deletion_tools(mcp)
     _register_board_state_tools(mcp, saved_state)
-    _register_footprint_placement_tools(mcp)
+    move = _register_footprint_placement_tools(mcp)
     _register_footprint_layer_tools(mcp)
     _register_inner_layer_graphic_tools(mcp)
+    return {"pcb_delete_items": delete, "pcb_move_footprint": move}
 
 
 def _validate_pcb_sync_preconditions(
@@ -6983,11 +6998,17 @@ def register(mcp: FastMCP) -> None:
 
     _register_board_rules_tools(mcp)
 
-    _register_routing_authoring_tools(mcp)
+    routing_mutations = _register_routing_authoring_tools(mcp)
 
     _register_board_graphics_tools(mcp)
 
-    _register_board_mutation_tools(mcp, saved_state)
+    board_mutations = _register_board_mutation_tools(mcp, saved_state)
+    pcb_edit_group.register(
+        mcp,
+        get_service=get_live_edit_service,
+        get_expected_board=_configured_board_file,
+        mutations=routing_mutations | board_mutations,
+    )
 
     _register_schematic_sync_tools(mcp)
 

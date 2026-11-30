@@ -49,7 +49,7 @@
     "default": {
       "callableTools": 25,
       "catalogCharacters": 9612,
-      "catalogReductionVsExpertPct": 96.1,
+      "catalogReductionVsExpertPct": 96.2,
       "declaredTools": 25,
       "estimatedCatalogTokens": 2403,
       "forbiddenToolExposures": 0,
@@ -94,11 +94,11 @@
       ]
     },
     "expert": {
-      "callableTools": 397,
-      "catalogCharacters": 247326,
+      "callableTools": 398,
+      "catalogCharacters": 251869,
       "catalogReductionVsExpertPct": 0.0,
-      "declaredTools": 397,
-      "estimatedCatalogTokens": 61832,
+      "declaredTools": 398,
+      "estimatedCatalogTokens": 62968,
       "forbiddenToolExposures": 8,
       "goldenCases": 65,
       "goldenCasesCovered": 55,
@@ -254,6 +254,7 @@
         "pcb_add_via",
         "pcb_add_zone",
         "pcb_align_footprints",
+        "pcb_apply_edit_group",
         "pcb_auto_place_by_schematic",
         "pcb_auto_place_force_directed",
         "pcb_begin_commit",
@@ -561,7 +562,7 @@
     "review": {
       "callableTools": 25,
       "catalogCharacters": 9612,
-      "catalogReductionVsExpertPct": 96.1,
+      "catalogReductionVsExpertPct": 96.2,
       "declaredTools": 25,
       "estimatedCatalogTokens": 2403,
       "forbiddenToolExposures": 0,

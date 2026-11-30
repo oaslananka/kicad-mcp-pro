@@ -19,9 +19,15 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mcp.client.session import ClientSession
 
-from kicad_mcp.cloud_generic_mcp_bridge import GenericProjectMcpBridge
+from kicad_mcp.cloud_generic_mcp_bridge import (
+    GenericProjectMcpBridge,
+    native_group_reconciled_result,
+    native_group_recovery_result,
+)
 from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_proof
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
+from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance, probe_native_pcb_instance
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
 from kicad_mcp.project.stdio_worker import project_stdio_worker
@@ -190,6 +196,9 @@ def _unique_owner_file(root: Path, stem: str, suffix: str, resolved: Path) -> Pa
     return selected
 
 
+_PROJECT_SUFFIX = ".kicad_pro"
+
+
 def _owner_project_files(project: OperatorProject) -> dict[str, str]:
     """Pin the exactly selected local KiCad project, never Cloud-provided paths."""
     if not isinstance(project, OperatorProject):
@@ -202,7 +211,7 @@ def _owner_project_files(project: OperatorProject) -> dict[str, str]:
         resolved = root.resolve(strict=True)
         if not root.is_dir() or root.is_symlink():
             raise GenericMcpTransportError(_DENIED)
-        if _unique_owner_file(root, stem, ".kicad_pro", resolved) is None:
+        if _unique_owner_file(root, stem, _PROJECT_SUFFIX, resolved) is None:
             raise GenericMcpTransportError(_DENIED)
         selected = {"project_dir": str(resolved)}
         for suffix, field in ((".kicad_pcb", "pcb_file"), (".kicad_sch", "sch_file")):
@@ -299,6 +308,7 @@ class GenericProjectMcpService:
         allow_native_write: bool = False,
         trusted_issuer_key: Ed25519PublicKey | None = None,
         consume_once: Callable[[str, str], bool] | None = None,
+        recovery_fence: PcbGroupRecoveryFence | None = None,
     ) -> None:
         if (
             not isinstance(receipt, HandshakeReceipt)
@@ -320,6 +330,7 @@ class GenericProjectMcpService:
         self.allow_write = allow_native_write
         self.issuer = trusted_issuer_key
         self.consume_once = consume_once
+        self.recovery_fence = recovery_fence
 
     def _current_project(self, project_id: str) -> OperatorProject:
         if self.authorized() is not True:
@@ -356,8 +367,6 @@ class GenericProjectMcpService:
         )
         if details["requestId"] != frame["requestId"] or details["toolName"] != frame["toolName"]:
             raise GenericMcpTransportError(_DENIED)
-        if frame["toolName"].startswith("pcb_"):
-            _require_owner_live_pcb(project)
         deadline = details["deadlineUnixMs"]
         if type(deadline) is not int:
             raise GenericMcpTransportError(_DENIED)
@@ -402,21 +411,60 @@ class GenericProjectMcpService:
         ):
             raise GenericMcpTransportError("mcp_owner_project_activation_failed")
 
+    @staticmethod
+    async def _verify_owner_worker(
+        worker: ClientSession, project: OperatorProject, selection: dict[str, str]
+    ) -> None:
+        """Attest the fresh native worker's exact startup configuration without resetting IPC."""
+        result = await worker.call_tool("kicad_get_project_info", arguments={})
+        if result.is_error:
+            raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+        root = Path(selection["project_dir"])
+        expected = {
+            "Project directory": str(root),
+            "Project file": str(root / (project.filename_stem + _PROJECT_SUFFIX)),
+            "PCB file": str(root / selection["pcb_file"]),
+            "Schematic file": str(root / selection["sch_file"])
+            if "sch_file" in selection
+            else "(not set)",
+            "Output directory": str(root / "output"),
+        }
+        lines = [
+            line
+            for item in result.content
+            if item.type == "text"
+            for line in item.text.splitlines()
+        ]
+        for label, value in expected.items():
+            prefix = f"- {label}: "
+            if [line[len(prefix) :] for line in lines if line.startswith(prefix)] != [value]:
+                raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+        if _owner_project_files(project) != selection:
+            raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+
     async def _worker_result(
         self,
         frame: dict[str, Any],
         project: OperatorProject,
         bridge: GenericProjectMcpBridge,
         call: _ApprovedCall | None,
+        native_instance: NativePcbInstance | None = None,
     ) -> dict[str, object]:
         selection = _owner_project_files(project)
         mode = "write" if self.allow_write else "readonly"
-        async with project_stdio_worker(
-            project.directory, profile="expert", operating_mode=mode
-        ) as worker:
+        options: dict[str, Any] = {"profile": "expert", "operating_mode": mode}
+        if native_instance is not None:
+            options["native_instance"] = native_instance
+            options["owner_project_file"] = Path(selection["project_dir"]) / (
+                project.filename_stem + _PROJECT_SUFFIX
+            )
+        async with project_stdio_worker(project.directory, **options) as worker:
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
-            await self._activate_owner_worker(worker, selection)
+            if native_instance is None:
+                await self._activate_owner_worker(worker, selection)
+            else:
+                await self._verify_owner_worker(worker, project, selection)
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
             if frame["method"] == "catalog":
@@ -466,9 +514,10 @@ class GenericProjectMcpService:
         project: OperatorProject,
         bridge: GenericProjectMcpBridge,
         call: _ApprovedCall | None,
+        native_instance: NativePcbInstance | None = None,
     ) -> dict[str, object]:
         if call is None or call.write_approved or call.name not in _BUDGETED_READ_TOOLS:
-            return await self._worker_result(frame, project, bridge, call)
+            return await self._worker_result(frame, project, bridge, call, native_instance)
         budget = (
             _IPC_READINESS_BUDGET_SECONDS
             if call.name == "kicad_get_server_info"
@@ -476,9 +525,64 @@ class GenericProjectMcpService:
         )
         try:
             async with asyncio.timeout(budget):
-                return await self._worker_result(frame, project, bridge, call)
+                return await self._worker_result(frame, project, bridge, call, native_instance)
         except TimeoutError:
             return _read_timeout_reply(frame, project)
+
+    def _checked_native_fingerprint(self, project: OperatorProject) -> tuple[str, str]:
+        if not self._same_project(project):
+            raise GenericMcpTransportError(_DENIED)
+        instance = probe_native_pcb_instance(project)
+        if not self._same_project(project):
+            raise GenericMcpTransportError(_DENIED)
+        return instance.fingerprint
+
+    def _recovery_reply(
+        self, frame: dict[str, Any], project: OperatorProject, call: _ApprovedCall | None
+    ) -> dict[str, object] | None:
+        fence = self.recovery_fence
+        if call is None or fence is None:
+            return None
+        if call.name != "pcb_get_live_edit_state" and not call.write_approved:
+            return None
+        try:
+            pending = fence.pending(project)
+        except PcbGroupRecoveryError:
+            pending = True
+        if not pending:
+            return None
+        reconciled = False
+        if call.name == "pcb_get_live_edit_state" and call.arguments == {}:
+            reconciled = fence.reconcile_restarted_editor(
+                project, lambda: self._checked_native_fingerprint(project)
+            )
+        if not self._same_project(project):
+            raise GenericMcpTransportError(_DENIED)
+        return {
+            "kind": _MCP_RESULT_KIND,
+            "version": 1,
+            "requestId": frame["requestId"],
+            "projectId": project.project_id,
+            "method": "call",
+            "ok": True,
+            "result": (
+                native_group_reconciled_result()
+                if reconciled
+                else native_group_recovery_result(pending=True)
+            ),
+        }
+
+    def _native_instance_for_call(
+        self, project: OperatorProject, call: _ApprovedCall | None
+    ) -> NativePcbInstance | None:
+        if call is None or not call.write_approved or not call.name.startswith("pcb_"):
+            return None
+        if call.name == "pcb_apply_edit_group":
+            if self.recovery_fence is None:
+                raise GenericMcpTransportError(_DENIED)
+            return probe_native_pcb_instance(project)
+        _require_owner_live_pcb(project)
+        return None
 
     async def dispatch(self, frame: dict[str, Any]) -> dict[str, object]:
         _validate_mcp_frame(frame)
@@ -492,17 +596,25 @@ class GenericProjectMcpService:
                 operations=frozenset({"mcp_bridge"}),
                 session_expires_unix_ms=now + 300_000,
             )
+            call = (
+                self._prepare_call(frame, project, binding) if frame["method"] == "call" else None
+            )
+            recovery = self._recovery_reply(frame, project, call)
+            if recovery is not None:
+                return recovery
+            native_instance = self._native_instance_for_call(project, call)
             bridge = GenericProjectMcpBridge(
                 verified=binding,
                 operator_project=project,
                 current_authorization=lambda: self._same_project(project),
                 allow_native_write=self.allow_write,
                 profile="expert",
+                recovery_fence=self.recovery_fence,
+                native_instance=native_instance,
             )
-            call = (
-                self._prepare_call(frame, project, binding) if frame["method"] == "call" else None
+            response = await self._bounded_worker_result(
+                frame, project, bridge, call, native_instance
             )
-            response = await self._bounded_worker_result(frame, project, bridge, call)
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
             response = _fit_cloud_mcp_response(

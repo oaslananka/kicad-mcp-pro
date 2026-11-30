@@ -83,7 +83,10 @@ in number of traces or airwires is never a substitute for valid layout.
 
 Use the existing native `pcb_begin_commit` → reviewed mutations →
 `pcb_push_commit` (or `pcb_drop_commit` on failure), with the documented native
-IPC semantics and original file hash. When using an isolated source-backed
+IPC semantics and original file hash in a persistent local session. For Cloud
+Tunnel use the single-call `pcb_apply_edit_group` contract described in
+[PCB transaction scoping](../tools-agent-workflow.md#pcb-transaction-scoping).
+When using an isolated source-backed
 preview instead, compare pre/post ERC/DRC and only apply an independently
 accepted plan. Always refill copper zones and independently re-read the *saved*
 board after edits. Use `pcb_revert` **only when safe to discard all unrelated

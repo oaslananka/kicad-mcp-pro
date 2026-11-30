@@ -18,6 +18,8 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.types import CallToolResult
 
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance
+
 # Never inherit a dashboard/Cloud remote transport into a local worker.
 _WORKER_SETTINGS = {
     "KICAD_MCP_TRANSPORT": "stdio",
@@ -27,8 +29,34 @@ _WORKER_SETTINGS = {
 }
 
 
+def _bind_owner_files(env: dict[str, str], resolved: Path, owner_project_file: Path) -> None:
+    """Bind only the exact locally selected project and its matching siblings."""
+    project_file = owner_project_file.resolve(strict=True)
+    if (
+        owner_project_file.is_symlink()
+        or not project_file.is_file()
+        or project_file.parent != resolved
+        or project_file.suffix != ".kicad_pro"
+    ):
+        raise ValueError("Pinned owner project must be inside the selected folder.")
+    env["KICAD_MCP_PROJECT_FILE"] = str(project_file)
+    for suffix, field in ((".kicad_pcb", "PCB_FILE"), (".kicad_sch", "SCH_FILE")):
+        candidate = project_file.with_suffix(suffix)
+        env.pop("KICAD_MCP_" + field, None)
+        if candidate.is_file():
+            if candidate.is_symlink() or candidate.resolve().parent != resolved:
+                raise ValueError("Pinned owner file escapes selected folder.")
+            env["KICAD_MCP_" + field] = str(candidate)
+    env["KICAD_MCP_OUTPUT_DIR"] = str(resolved / "output")
+
+
 def project_worker_parameters(
-    project_directory: Path, *, profile: str = "review", operating_mode: str = "readonly"
+    project_directory: Path,
+    *,
+    profile: str = "review",
+    operating_mode: str = "readonly",
+    native_instance: NativePcbInstance | None = None,
+    owner_project_file: Path | None = None,
 ) -> StdioServerParameters:
     """Construct argv-based stdio for an owner-selected project and MCP profile.
 
@@ -54,6 +82,17 @@ def project_worker_parameters(
     # never create a repo-wide file watcher just to disable project switching.
     env.pop("KICAD_MCP_STUDIO_WATCH_DIR", None)
     env["KICAD_MCP_PROJECT_DIR"] = str(resolved)
+    if owner_project_file is not None:
+        if native_instance is None or operating_mode != "write":
+            raise ValueError("Pinned owner files require a native write worker.")
+        _bind_owner_files(env, resolved, owner_project_file)
+    if native_instance is not None:
+        if operating_mode != "write":
+            raise ValueError("Native instance binding requires a write worker.")
+        # Both SDK and MCP aliases must agree. No raw identity is returned to
+        # Cloud or placed in argv. A restarted editor refuses the old token.
+        env["KICAD_MCP_KICAD_TOKEN"] = env["KICAD_API_TOKEN"] = native_instance.token
+        env["KICAD_MCP_KICAD_SOCKET_PATH"] = env["KICAD_API_SOCKET"] = native_instance.endpoint
     return StdioServerParameters(
         command=sys.executable,
         args=["-m", "kicad_mcp.server", "--transport", "stdio"],
@@ -68,10 +107,16 @@ async def project_stdio_worker(
     timeout_seconds: float = 40,
     profile: str = "review",
     operating_mode: str = "readonly",
+    native_instance: NativePcbInstance | None = None,
+    owner_project_file: Path | None = None,
 ) -> AsyncIterator[ClientSession]:
     """Launch and close a project-specific MCP process without global switching."""
     params = project_worker_parameters(
-        project_directory, profile=profile, operating_mode=operating_mode
+        project_directory,
+        profile=profile,
+        operating_mode=operating_mode,
+        native_instance=native_instance,
+        owner_project_file=owner_project_file,
     )
     async with (
         stdio_client(params) as streams,

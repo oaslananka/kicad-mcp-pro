@@ -863,3 +863,262 @@ def test_hierarchical_net_names_allowed_only_for_reviewed_net_arguments() -> Non
         "/Power/\x00VCC",
     ]:
         assert not _safe_arguments({"filter_net": value}, tool_name="pcb_get_tracks")
+
+
+@pytest.mark.asyncio
+async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The old multi-call control loses state. The signed replacement is one call."""
+    from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryFence
+    from kicad_mcp.cloud_pcb_instance import NativePcbInstance
+
+    project = project_fixture(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    fence = PcbGroupRecoveryFence(state)
+    key = Ed25519PrivateKey.generate()
+    seen: set[tuple[str, str]] = set()
+    opened: list[str] = []
+    outcome_unknown = False
+    wrong_worker_project = False
+    instance = NativePcbInstance("ipc://fixture", "old-test-instance")
+    invoked: list[tuple[str, object]] = []
+
+    def consume(session: str, request: str) -> bool:
+        pair = (session, request)
+        if pair in seen:
+            return False
+        seen.add(pair)
+        return True
+
+    class Worker:
+        async def list_tools(self):
+            return SimpleNamespace(
+                tools=[
+                    Tool(name=name, description=name, inputSchema={"type": "object"})
+                    for name in (
+                        "pcb_begin_commit",
+                        "pcb_push_commit",
+                        "pcb_drop_commit",
+                        "pcb_get_live_edit_state",
+                        "pcb_apply_edit_group",
+                    )
+                ]
+            )
+
+        async def call_tool(self, name, arguments):
+            invoked.append((name, arguments))
+            if name == "kicad_get_project_info":
+                root = tmp_path.resolve()
+                pcb = root / ("wrong.kicad_pcb" if wrong_worker_project else "board.kicad_pcb")
+                info = "\n".join(
+                    [
+                        f"- Project directory: {root}",
+                        f"- Project file: {root / 'board.kicad_pro'}",
+                        f"- PCB file: {pcb}",
+                        "- Schematic file: (not set)",
+                        f"- Output directory: {root / 'output'}",
+                    ]
+                )
+                return SimpleNamespace(
+                    is_error=False, content=[SimpleNamespace(type="text", text=info)]
+                )
+            if name == "pcb_apply_edit_group":
+                if outcome_unknown:
+                    raise RuntimeError("native response lost")
+                payload = {
+                    "success": True,
+                    "outcome": "committed",
+                    "mutation_count": 1,
+                    "reason": "verified",
+                    "saved_to_disk": False,
+                    "recovery_required": False,
+                }
+            else:
+                assert name == "kicad_set_project"
+                payload = {"result": "Project activated."}
+            return SimpleNamespace(
+                isError=False,
+                content=[SimpleNamespace(type="text", text=json.dumps(payload))],
+                model_dump=lambda **_: {
+                    "content": [{"type": "text", "text": json.dumps(payload)}],
+                    "structuredContent": payload,
+                    "isError": False,
+                },
+            )
+
+    @asynccontextmanager
+    async def managed(
+        folder, *, profile, operating_mode, native_instance=None, owner_project_file=None
+    ):
+        if native_instance is not None:
+            assert native_instance == instance
+            assert owner_project_file == tmp_path.resolve() / "board.kicad_pro"
+        assert folder == tmp_path
+        assert profile == "expert"
+        assert operating_mode == "write"
+        opened.append("worker")
+        yield Worker()
+
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", managed)
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb", lambda _: None
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport.probe_native_pcb_instance", lambda _: instance
+    )
+    service = GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+        local_project=lambda project_id: project if project_id == PROJECT else None,
+        current_authorization=lambda: True,
+        allow_native_write=True,
+        trusted_issuer_key=key.public_key(),
+        consume_once=consume,
+        recovery_fence=fence,
+    )
+    for name in ("pcb_begin_commit", "pcb_push_commit", "pcb_drop_commit"):
+        assert not is_generic_cloud_tool_safe(name)
+        with pytest.raises(GenericMcpTransportError):
+            await service.dispatch(
+                frame("call", name=name, args="{}", proof=signed_proof(key, "{}", name=name))
+            )
+    assert opened == []
+    catalog = await service.dispatch(frame("catalog"))
+    assert {item["name"] for item in catalog["tools"]} == {
+        "pcb_get_live_edit_state",
+        "pcb_apply_edit_group",
+    }
+    plan = {
+        "operations": [
+            {"tool_name": "pcb_move_footprint", "reference": "R1", "x_mm": 10.2, "y_mm": 10}
+        ],
+        "disposition": "commit",
+    }
+    args = json.dumps(plan)
+    proof = signed_proof(key, args, name="pcb_apply_edit_group", request_id=OTHER_REQ)
+    bad = json.dumps({**plan, "disposition": "drop"})
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(
+            frame("call", name="pcb_apply_edit_group", args=bad, request_id=OTHER_REQ, proof=proof)
+        )
+    wrong_worker_project = True
+    wrong_id = "99999999-9999-4999-8999-999999999999"
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(
+            frame(
+                "call",
+                name="pcb_apply_edit_group",
+                args=args,
+                request_id=wrong_id,
+                proof=signed_proof(key, args, name="pcb_apply_edit_group", request_id=wrong_id),
+            )
+        )
+    assert invoked[-1][0] == "kicad_get_project_info"
+    assert not fence.pending(project)
+    wrong_worker_project = False
+    before = len(opened)
+    request = frame(
+        "call", name="pcb_apply_edit_group", args=args, request_id=OTHER_REQ, proof=proof
+    )
+    result = await service.dispatch(request)
+    assert result["result"]["structuredContent"]["outcome"] == "committed"
+    assert len(opened) == before + 1
+    assert invoked[-2:] == [("kicad_get_project_info", {}), ("pcb_apply_edit_group", plan)]
+    assert not fence.pending(project)
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(request)
+    assert len(opened) == before + 1
+
+    # Simulate the next group's worker dying after the durable admission
+    # marker but before returning a result. A new signed socket must not
+    # dispatch any further writes, even if the worker would report idle.
+    outcome_unknown = True
+    failed_id = "66666666-6666-4666-8666-666666666666"
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(
+            frame(
+                "call",
+                name="pcb_apply_edit_group",
+                args=args,
+                request_id=failed_id,
+                proof=signed_proof(key, args, name="pcb_apply_edit_group", request_id=failed_id),
+            )
+        )
+    assert fence.pending(project)
+    reopened = GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=OTHER_REQ),
+        local_project=lambda project_id: project if project_id == PROJECT else None,
+        current_authorization=lambda: True,
+        allow_native_write=True,
+        trusted_issuer_key=key.public_key(),
+        consume_once=consume,
+        recovery_fence=PcbGroupRecoveryFence(state),
+    )
+    before = len(opened)
+    status_id = "77777777-7777-4777-8777-777777777777"
+    status = await reopened.dispatch(
+        frame("call", name="pcb_get_live_edit_state", args="{}", request_id=status_id)
+    )
+    assert status["result"]["isError"] is True
+    assert status["result"]["structuredContent"]["state"] == "recovery_required"
+    next_id = "88888888-8888-4888-8888-888888888888"
+    next_args = '{"reference":"R1","x_mm":10.3,"y_mm":10}'
+    blocked = await reopened.dispatch(
+        frame(
+            "call",
+            name="pcb_move_footprint",
+            args=next_args,
+            request_id=next_id,
+            proof=signed_proof(
+                key,
+                next_args,
+                name="pcb_move_footprint",
+                request_id=next_id,
+                changes={"sessionId": OTHER_REQ},
+            ),
+        )
+    )
+    assert blocked["result"]["structuredContent"]["reason"] == "native_edit_group_recovery_required"
+    assert len(opened) == before
+    assert fence.pending(project)
+    instance = NativePcbInstance("ipc://different", "new-test-instance")
+    status = await reopened.dispatch(frame("call", name="pcb_get_live_edit_state", args="{}"))
+    assert status["result"]["structuredContent"]["state"] == "recovery_required"
+    instance = NativePcbInstance("ipc://fixture", "new-test-instance")
+    status = await reopened.dispatch(frame("call", name="pcb_get_live_edit_state", args="{}"))
+    assert status["result"]["structuredContent"]["reason"] == "native_editor_reopened"
+    assert status["result"]["structuredContent"]["previous_outcome"] == "unknown"
+    assert status["result"]["structuredContent"]["retrySafe"] is False
+    assert not fence.pending(project)
+    assert len(opened) == before
+
+
+def test_atomic_group_cloud_arguments_allow_only_reviewed_nested_operations() -> None:
+    valid = {
+        "operations": [
+            {
+                "tool_name": "pcb_add_track",
+                "x1_mm": 1,
+                "y1_mm": 2,
+                "x2_mm": 3,
+                "y2_mm": 4,
+                "net_name": "/Sheet/Net",
+            }
+        ],
+        "disposition": "drop",
+    }
+    assert _safe_arguments(valid, tool_name="pcb_apply_edit_group")
+    for bad in (
+        {"operations": [{"tool_name": "pcb_save"}]},
+        {
+            "operations": [
+                {"tool_name": "pcb_set_footprint_layer", "reference": "R1", "layer": "B.Cu"}
+            ]
+        },
+        {"operations": [{"tool_name": "pcb_move_footprint", "reference": "/etc/passwd"}]},
+        {"operations": [{"tool_name": "pcb_add_track", "net_name": "/../private"}]},
+        {"operations": []},
+        {**valid, "project_dir": "/private"},
+    ):
+        assert not _safe_arguments(bad, tool_name="pcb_apply_edit_group")

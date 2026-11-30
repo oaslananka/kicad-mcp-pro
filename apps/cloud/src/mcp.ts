@@ -19,6 +19,12 @@ const text = (value: object) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
   structuredContent: value
 });
+// The signed Connector starts a separate local process for every call.
+// Never advertise a transaction control that cannot survive that boundary.
+const PROCESS_AFFINITY_TOOLS=new Set(["pcb_begin_commit","pcb_push_commit","pcb_drop_commit"]);
+function cloudCatalogTool(tool:GenericMcpTool,mayWrite:boolean):boolean{
+  return !PROCESS_AFFINITY_TOOLS.has(tool.name)&&(tool.accessMode==="readonly"||mayWrite);
+}
 const readonly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Order-independent comparison of signed local versus reviewed Cloud input schemas.
 function stableJson(value:unknown):string{
@@ -449,7 +455,7 @@ export function createCloudMcpHandler(
               return text({available:false,reason:"project_not_granted"});
             const mayWrite=actor.scopes.has("projects:write")&&currentGrant.maxMode==="write";
             return text({available:true,project_id:project.id,
-              tools:catalog.tools.filter(t=>t.accessMode==="readonly"||mayWrite),
+              tools:catalog.tools.filter(t=>cloudCatalogTool(t,mayWrite)),
               next_offset:catalog.nextOffset});
           }catch{return text({available:false,reason:"owner_connector_mcp_unavailable"});}
         },()=>text({available:false,reason:"owner_connector_mcp_busy",retrySafe:true,
@@ -476,6 +482,10 @@ export function createCloudMcpHandler(
           };
           return {...denied,isError:true};
         }
+        if(PROCESS_AFFINITY_TOOLS.has(request.tool_name))
+          return {...text({success:false,reason:"local_tool_requires_process_affinity",
+            guidance:"Use pcb_apply_edit_group for one verified native edit group. If it is absent, update the Connector. Separate begin, push and drop calls require a persistent local MCP session."
+          }),isError:true};
         const execute=async()=>{
           let catalog:Awaited<ReturnType<GenericMcpCatalogReader>>=null;
           try{

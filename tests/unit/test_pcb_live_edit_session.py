@@ -688,3 +688,208 @@ def test_mutation_response_never_claims_success_when_recovery_is_required(monkey
     with pytest.raises(RuntimeError, match="recovery is required"):
         pcb._native_live_transaction_active()
     assert board.calls == [("begin",)]
+
+
+@pytest.mark.parametrize("disposition", ["commit", "drop"])
+def test_atomic_edit_group_uses_one_native_handle_and_verifies_terminal_state(disposition) -> None:
+    board = FakeBoard()
+    service = _service([board])
+    original = board.contents
+
+    def stage() -> None:
+        service.execute_board_mutation(
+            "pcb_move_footprint",
+            lambda current: setattr(current, "contents", "updated"),
+            verifier=lambda current, _: current.contents == "updated",
+            participates_in_live_session=True,
+        )
+
+    result = service.apply_group([("pcb_move_footprint", stage)], disposition=disposition)
+    assert result["success"] is True
+    assert result["outcome"] == ("committed" if disposition == "commit" else "dropped")
+    assert result["mutation_count"] == 1
+    assert service.status_payload()["state"] == "idle"
+    assert [entry[0] for entry in board.calls] == [
+        "begin",
+        "push" if disposition == "commit" else "drop",
+    ]
+    assert board.contents == ("updated" if disposition == "commit" else original)
+
+
+def test_atomic_edit_group_refusal_drops_prior_staged_work() -> None:
+    board = FakeBoard()
+    service = _service([board])
+    original = board.contents
+
+    def stage() -> None:
+        service.execute_board_mutation(
+            "pcb_move_footprint",
+            lambda current: setattr(current, "contents", "updated"),
+            verifier=lambda current, _: current.contents == "updated",
+            participates_in_live_session=True,
+        )
+
+    result = service.apply_group(
+        [("pcb_move_footprint", stage), ("pcb_move_footprint", lambda: "Footprint not found")],
+        disposition="commit",
+    )
+    assert result["success"] is False
+    assert result["outcome"] == "dropped"
+    assert board.contents == original
+    assert [entry[0] for entry in board.calls] == ["begin", "drop"]
+
+
+def test_atomic_edit_group_never_takes_over_existing_transaction() -> None:
+    board = FakeBoard()
+    service = _service([board])
+    service.begin()
+    result = service.apply_group(
+        [("pcb_move_footprint", lambda: pytest.fail("foreign group ran"))],
+        disposition="commit",
+    )
+    assert result["success"] is False
+    assert result["outcome"] == "not_started"
+    assert service.status_payload()["state"] == "active"
+    assert [entry[0] for entry in board.calls] == ["begin"]
+
+
+def test_atomic_group_wrong_configured_board_does_not_begin(tmp_path) -> None:
+    expected = tmp_path / "selected.kicad_pcb"
+    expected.write_text("(kicad_pcb)")
+    board = FakeBoard(project_path=str(tmp_path), name="other.kicad_pcb")
+    service = _service([board])
+    result = service.apply_group(
+        [("pcb_move_footprint", lambda: pytest.fail("wrong-board mutation ran"))],
+        disposition="commit",
+        expected_board=expected,
+    )
+    assert result["outcome"] == "not_started"
+    assert result["success"] is False
+    assert board.calls == []
+
+
+@pytest.mark.asyncio
+async def test_registered_atomic_group_uses_validated_callbacks_and_one_undo_step(tmp_path) -> None:
+    from mcp.server.mcpserver import MCPServer
+
+    from kicad_mcp.tools.pcb_edit_group import register
+
+    selected = tmp_path / "selected.kicad_pcb"
+    selected.write_text("(kicad_pcb)")
+    board = FakeBoard(project_path=str(tmp_path), name=selected.name)
+    service = _service([board])
+    calls = []
+
+    def move(**args: object) -> str:
+        calls.append(args)
+        service.execute_board_mutation(
+            "pcb_move_footprint",
+            lambda current: setattr(current, "contents", "updated"),
+            verifier=lambda current, _: current.contents == "updated",
+            participates_in_live_session=True,
+        )
+        return "staged"
+
+    def other(**_args: object) -> str:
+        pytest.fail("unexpected callback")
+
+    mcp = MCPServer("edit-group-test")
+    register(
+        mcp,
+        get_service=lambda: service,
+        get_expected_board=lambda: selected,
+        mutations={
+            "pcb_move_footprint": move,
+            "pcb_add_track": other,
+            "pcb_add_via": other,
+            "pcb_delete_items": other,
+        },
+    )
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="union_tag_invalid"):
+        await mcp.call_tool(
+            "pcb_apply_edit_group",
+            {
+                "operations": [
+                    {"tool_name": "pcb_set_footprint_layer", "reference": "R1", "layer": "B.Cu"}
+                ]
+            },
+        )
+    assert calls == []
+    assert board.calls == []
+    result = await mcp.call_tool(
+        "pcb_apply_edit_group",
+        {
+            "operations": [
+                {"tool_name": "pcb_move_footprint", "reference": "R1", "x_mm": 10.2, "y_mm": 10}
+            ],
+            "disposition": "commit",
+        },
+    )
+    assert result.is_error is not True
+    assert result.structured_content["success"] is True
+    assert result.structured_content["outcome"] == "committed"
+    assert calls == [{"reference": "R1", "x_mm": 10.2, "y_mm": 10.0, "rotation_deg": None}]
+    assert [entry[0] for entry in board.calls] == ["begin", "push"]
+
+
+@pytest.mark.parametrize("control", ["pcb_begin_commit", "pcb_push_commit", "pcb_drop_commit"])
+def test_atomic_group_control_loss_is_not_success_or_retried(control: str) -> None:
+    board = FakeBoard()
+    attempted: list[str] = []
+
+    def runner(operation: str, command: Callable[[], object]) -> object:
+        attempted.append(operation)
+        if operation == control:
+            command()
+            raise AmbiguousMutationError("control response lost")
+        return command()
+
+    service = _service([board], runner=runner)
+
+    def stage() -> None:
+        service.execute_board_mutation(
+            "pcb_move_footprint",
+            lambda current: setattr(current, "contents", "staged"),
+            verifier=lambda current, _: current.contents == "staged",
+            participates_in_live_session=True,
+        )
+
+    result = service.apply_group(
+        [("pcb_move_footprint", stage)],
+        disposition="drop" if control == "pcb_drop_commit" else "commit",
+    )
+    assert result["success"] is False
+    assert result["outcome"] == "recovery_required"
+    assert result["recovery_required"] is True
+    assert attempted.count(control) == 1
+    if control != "pcb_drop_commit":
+        assert "pcb_drop_commit" not in attempted
+    repeated = service.apply_group(
+        [("pcb_move_footprint", lambda: pytest.fail("unsafe second operation"))],
+        disposition="commit",
+    )
+    assert repeated["outcome"] == "not_started"
+    assert repeated["recovery_required"] is True
+
+
+def test_atomic_group_epoch_loss_between_operations_refuses_publication() -> None:
+    board = FakeBoard()
+    epoch = [0]
+    service = _service([board], epoch_ref=epoch)
+
+    def stage() -> None:
+        service.execute_board_mutation(
+            "pcb_move_footprint",
+            lambda current: setattr(current, "contents", "staged"),
+            verifier=lambda current, _: current.contents == "staged",
+            participates_in_live_session=True,
+        )
+        epoch[0] += 1
+
+    result = service.apply_group([("pcb_move_footprint", stage)], disposition="commit")
+    assert result["success"] is False
+    assert result["outcome"] == "recovery_required"
+    assert result["recovery_required"] is True
+    assert [call[0] for call in board.calls] == ["begin"]

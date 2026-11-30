@@ -3010,6 +3010,27 @@
     "requires_kicad_running": false
   },
   {
+    "destructive": false,
+    "experimental": false,
+    "headless": false,
+    "idempotent": false,
+    "name": "pcb_apply_edit_group",
+    "open_world": false,
+    "profiles": [
+      "agent_full",
+      "builder",
+      "expert",
+      "full",
+      "high_speed",
+      "pcb",
+      "pcb_layout",
+      "pcb_only",
+      "power"
+    ],
+    "read_only": false,
+    "requires_kicad_running": true
+  },
+  {
     "destructive": true,
     "experimental": false,
     "headless": true,

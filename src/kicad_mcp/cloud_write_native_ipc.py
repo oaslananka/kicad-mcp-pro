@@ -66,6 +66,11 @@ def _require_approved_live_board(board: object, policy: OperatorProject) -> tupl
     return str(approved), actual_name
 
 
+def require_approved_live_board(board: object, policy: OperatorProject) -> tuple[str, str]:
+    """Validate the exact operator-selected live board for trusted local callers."""
+    return _require_approved_live_board(board, policy)
+
+
 def _require_expected_live_snapshot(board: object, expected: str) -> None:
     """Require the exact, separately pinned live revision (v2), or v1 disk SHA."""
     if not isinstance(expected, str) or len(expected) != 64:

@@ -43,6 +43,7 @@ from kicad_mcp.cloud_pair_keys import (
     _read_private_json,
     _write_private_json,
 )
+from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryFence
 from kicad_mcp.cloud_read_dispatch import LocalReadDispatch
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.cloud_reconnect_policy import reconnect_delay_seconds
@@ -552,6 +553,7 @@ def _posix_native_mcp_settings(
     record: dict[str, str],
     issuer: Ed25519PublicKey,
     replay: LocalWriteMarker,
+    recovery_fence: PcbGroupRecoveryFence,
     factory: Callable[[HandshakeReceipt], GenericProjectMcpService],
     resolve: Callable[[str], OperatorProject | None],
     authorized: Callable[[], bool],
@@ -594,22 +596,23 @@ def _posix_native_mcp_settings(
         def current() -> bool:
             return authorized() and resolve(project_id) == selected
 
-        return execute_verified_signed_pcb_move(
-            proof,
-            issuer_key=issuer,
-            verified=VerifiedLocalBinding(
-                device_id=record["deviceId"],
-                project_id=project_id,
-                operations=frozenset({"pcb_move_footprint"}),
-                session_id=receipts[0].session_id,
-                session_expires_unix_ms=time.time_ns() // 1_000_000 + _SESSION_LIFETIME_MS,
-            ),
-            operator_project=selected,
-            consume_once=replay.consume_once,
-            authorized=current,
-            cancelled=lambda: not current(),
-            persist_to_disk=persist,
-        )
+        with recovery_fence.hold(selected):
+            return execute_verified_signed_pcb_move(
+                proof,
+                issuer_key=issuer,
+                verified=VerifiedLocalBinding(
+                    device_id=record["deviceId"],
+                    project_id=project_id,
+                    operations=frozenset({"pcb_move_footprint"}),
+                    session_id=receipts[0].session_id,
+                    session_expires_unix_ms=time.time_ns() // 1_000_000 + _SESSION_LIFETIME_MS,
+                ),
+                operator_project=selected,
+                consume_once=replay.consume_once,
+                authorized=current,
+                cancelled=lambda: not current(),
+                persist_to_disk=persist,
+            )
 
     return {
         "mcp_bridge_factory": with_receipt,
@@ -642,8 +645,10 @@ def _posix_mcp_settings(
     official = record["cloudOrigin"] == _KICAD_CLOUD_ORIGIN
     issuer = load_bundled_cloud_issuer(record["cloudOrigin"]) if official else None
     replay = None
+    recovery_fence = None
     if issuer is not None:
         replay = _private_write_replay(root)
+        recovery_fence = PcbGroupRecoveryFence(root / "write-markers")
 
     def resolve(project_id: str) -> OperatorProject | None:
         if not authorized():
@@ -666,14 +671,17 @@ def _posix_mcp_settings(
             allow_native_write=issuer is not None,
             trusted_issuer_key=issuer,
             consume_once=replay.consume_once if replay is not None else None,
+            recovery_fence=recovery_fence,
         )
 
     # The legacy native offer and generic write worker share the same pin,
     # project, replay fence and live local authorization.
     options: dict[str, Any] = {"mcp_bridge_factory": factory}
-    if issuer is not None and replay is not None:
+    if issuer is not None and replay is not None and recovery_fence is not None:
         options.update(
-            _posix_native_mcp_settings(record, issuer, replay, factory, resolve, authorized)
+            _posix_native_mcp_settings(
+                record, issuer, replay, recovery_fence, factory, resolve, authorized
+            )
         )
     return options
 

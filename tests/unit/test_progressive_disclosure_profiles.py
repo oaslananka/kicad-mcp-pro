@@ -40,6 +40,8 @@ def test_workflow_profiles_are_public_and_bounded() -> None:
     assert len(tools_for_profile("build")) == 24
     assert len(tools_for_profile("release")) == 24
     assert tools_for_profile("expert") == tools_for_profile("full")
+    assert "pcb_apply_edit_group" in tools_for_profile("expert")
+    assert "pcb_apply_edit_group" in tools_for_profile("pcb")
 
 
 def test_review_profile_is_read_only() -> None:
@@ -71,7 +73,9 @@ def test_build_profile_enforces_transactional_workflows() -> None:
         "run_drc",
     }.issubset(surfaced)
     assert {"vcs_commit_checkpoint", "vcs_diff_with_checkpoint"}.issubset(surfaced)
+    # A composed edit must not expose otherwise excluded Build mutations.
     assert {
+        "pcb_apply_edit_group",
         "pcb_add_track",
         "pcb_add_via",
         "pcb_add_zone",

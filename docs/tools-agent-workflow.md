@@ -63,7 +63,7 @@ For new functional schematics, follow the [wired-subcircuit-design skill](https:
 
 ### PCB transaction scoping
 
-`pcb_begin_commit`, `pcb_push_commit`, and `pcb_drop_commit` group live-board mutations into one native-live transaction. Only reviewed operations participate in an active transaction; the router keeps a fixed allowlist and each participating operation must supply a postcondition verifier.
+`pcb_begin_commit`, `pcb_push_commit`, and `pcb_drop_commit` group live-board mutations into one native-live transaction in a persistent local MCP session. Only reviewed operations participate in an active transaction; the router keeps a fixed allowlist and each participating operation must supply a postcondition verifier.
 
 Use `pcb_get_live_edit_state` to inspect the transaction state without opening
 a transaction. Its `transaction_support_status` is `unknown` until a native
@@ -75,6 +75,30 @@ the observed IPC connection epoch changes. The existing
 unsupported. Neither field authorizes mutation or overrides recovery guards.
 
 `pcb_add_tracks_bulk` is **not** in that allowlist. While a transaction is open, calling it is refused with: *"pcb_add_tracks_bulk does not participate in the active native-live transaction. Commit or discard the transaction before using this operation."* Bulk track additions therefore cannot be staged inside a commit group. Either add tracks one at a time with `pcb_add_track` (which does participate), or commit or drop the current transaction before running the bulk call. On an IPC failure the session state becomes ambiguous and further transactions are blocked until the active board is reconciled, so treat a transaction as a single long-running unit rather than interleaving unrelated tool calls.
+
+**Cloud Tunnel:** a Connector worker is scoped to one request. Do not split a
+transaction into separate begin, move and push calls. Discover
+`pcb_apply_edit_group` through `local_mcp_catalog`, then send one
+`local_mcp_write` with the complete group of 1–16 reviewed moves, tracks, vias,
+item deletions. Footprint layer changes are excluded: KiCad 10.0.8 can regenerate
+footprint property UUIDs during native rollback, so exact restoration cannot
+be promised (see [#1954](https://github.com/oaslananka/kicad-mcp-pro/issues/1954)).
+The separate footprint-side tool is unchanged. Use `disposition: "commit"` to
+publish the verified group as one undo step, or `"drop"` to verify rollback.
+The response distinguishes a verified commit, verified rollback, no start and
+an unknown outcome. A committed group is not a disk save; verify the live PCB
+and save separately when appropriate. If the group is not advertised, the
+Connector does not support this workflow yet.
+
+Normal edits use the existing project/app Edit grant. No extra approval is
+needed for a group. If an outcome cannot be verified, stop issuing writes.
+Inspect the PCB in KiCad and use its normal save/discard workflow before
+closing and reopening that editor. Read `pcb_get_live_edit_state` through
+the Connector again; recovery is only cleared when the same selected PCB is
+verified in a new native editor instance on the same IPC endpoint. The
+previous outcome remains unknown. Inspect the current board and plan a fresh
+edit instead of replaying the lost request. Never automate discarding
+unrelated unsaved work.
 
 ## Reviewed rail-width constraints
 
