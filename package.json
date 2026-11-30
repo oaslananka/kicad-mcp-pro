@@ -104,7 +104,7 @@
     "@commitlint/config-conventional": "21.2.4",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-tasks": "0.2.3",
-    "lefthook": "2.2.2"
+    "lefthook": "2.2.3"
   },
   "engines": {
     "node": ">=24.22.3 <25 || >=26.13.1 <27",
