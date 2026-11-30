@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.0](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.1.0...protocol-schemas-v2.2.0) (2026-11-29)
+
+
+### Features
+
+* **analysis:** run bounded offline reference physics with native solver evidence ([#2007](https://github.com/oaslananka/kicad-mcp-pro/issues/2007)) ([b6468aa](https://github.com/oaslananka/kicad-mcp-pro/commit/b6468aa472821274d7df029e51e6f3e92c922d60))
+
+### Compatibility and licensing
+
+* **license:** Current package metadata declares AGPL-3.0-only for new project-authored distributions; historical MIT releases and MIT-origin grants and notices remain applicable. See [Licensing](https://github.com/oaslananka/kicad-mcp-pro/blob/88db70d27eebe9f6e32e0aeb90efd52e146cb81c/LICENSING.md) ([d6179e5](https://github.com/oaslananka/kicad-mcp-pro/commit/d6179e55510c8cc8758b862905fd00ebaafbd2c6)).
+* **runtime:** Supported Node.js versions are `>=24.22.3 <25` or `>=26.13.1 <27` ([9ebfd33](https://github.com/oaslananka/kicad-mcp-pro/commit/9ebfd338ab5d775140ebeb6a0f9f8eb69513bef1)).
+
 ## [2.1.0](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.0.1...protocol-schemas-v2.1.0) (2026-11-05)
 
 
