@@ -22,11 +22,12 @@ installer SHA-256**. An independent physical Windows 11 Chocolatey metadata
 query returned version 10.0.7. These claims do not certify electrical designs.
 
 **Explicitly unqualified optional upstream additions:**
-- `kicad-python 0.9.0`-only IPC tables, reference points and embedded-file
-  wrappers: **blocked**, because the latest published stable binding is 0.8.0
-  and this repo locks tested 0.7.1. The existing IPC support is *not* a claim
-  to implement the new KiCad 10.0.7 wrapper contracts; see
-  `scripts/kicad_107_ipc_binding_gate.py` (fail closed).
+- Expanded IPC tables, reference points and embedded-file wrappers: **blocked**.
+  As of 2026-11-30, stable `kicad-python 0.9.0` is locked and the binding
+  gate passes. A real Windows KiCad 10.0.8 probe found that table and reference
+  point updates return items but silently retain their original values, even
+  after save/reopen. This is neither exact 10.0.7 qualification nor MCP product
+  support. See the [native probe evidence](../evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md).
 - KiCad PCB Editor's new Allegro 24.x/25.x graphical importer does **not** imply
   `kicad-cli pcb import --format allegro`; actual 10.0.7 CLI help does not
   expose that format. The product CLI importer remains **blocked**.
@@ -94,7 +95,7 @@ Status vocabulary:
 | Feature id                      | State       | Product boundary                                                                       | Evidence or issue                                                 |
 | -------------------------------- | ----------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | `kicad_python_ipc`              | `supported` | KiCad IPC is the supported live-editor direction for current and future KiCad lines.   | `tests/gui/test_kicad_gui_live_context.py`                        |
-| `ipc_107_expanded_objects`       | `blocked`   | New 10.0.7 tables, reference points and embedded-file wrappers need the unpublished stable `kicad-python >=0.9.0` and real GUI tests. | `scripts/kicad_107_ipc_binding_gate.py` |
+| `ipc_107_expanded_objects`       | `blocked`   | Stable bindings available; native 10.0.8 update semantics fail, and expanded MCP support remains blocked. | `scripts/kicad_107_ipc_binding_gate.py` |
 | `swig_pcbnew_direct_dependency` | `blocked`   | Production direct `pcbnew` imports are forbidden because SWIG bindings are deprecated. | [#192](https://github.com/oaslananka/kicad-mcp-pro/issues/192)        |
 
 ## Product Surfaces
