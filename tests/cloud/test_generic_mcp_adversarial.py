@@ -881,6 +881,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
     seen: set[tuple[str, str]] = set()
     opened: list[str] = []
     outcome_unknown = False
+    wrong_worker_project = False
     instance = NativePcbInstance("ipc://fixture", "old-test-instance")
     invoked: list[tuple[str, object]] = []
 
@@ -908,6 +909,21 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
 
         async def call_tool(self, name, arguments):
             invoked.append((name, arguments))
+            if name == "kicad_get_project_info":
+                root = tmp_path.resolve()
+                pcb = root / ("wrong.kicad_pcb" if wrong_worker_project else "board.kicad_pcb")
+                info = "\n".join(
+                    [
+                        f"- Project directory: {root}",
+                        f"- Project file: {root / 'board.kicad_pro'}",
+                        f"- PCB file: {pcb}",
+                        "- Schematic file: (not set)",
+                        f"- Output directory: {root / 'output'}",
+                    ]
+                )
+                return SimpleNamespace(
+                    is_error=False, content=[SimpleNamespace(type="text", text=info)]
+                )
             if name == "pcb_apply_edit_group":
                 if outcome_unknown:
                     raise RuntimeError("native response lost")
@@ -933,9 +949,12 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
             )
 
     @asynccontextmanager
-    async def managed(folder, *, profile, operating_mode, native_instance=None):
+    async def managed(
+        folder, *, profile, operating_mode, native_instance=None, owner_project_file=None
+    ):
         if native_instance is not None:
             assert native_instance == instance
+            assert owner_project_file == tmp_path.resolve() / "board.kicad_pro"
         assert folder == tmp_path
         assert profile == "expert"
         assert operating_mode == "write"
@@ -983,6 +1002,21 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         await service.dispatch(
             frame("call", name="pcb_apply_edit_group", args=bad, request_id=OTHER_REQ, proof=proof)
         )
+    wrong_worker_project = True
+    wrong_id = "99999999-9999-4999-8999-999999999999"
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(
+            frame(
+                "call",
+                name="pcb_apply_edit_group",
+                args=args,
+                request_id=wrong_id,
+                proof=signed_proof(key, args, name="pcb_apply_edit_group", request_id=wrong_id),
+            )
+        )
+    assert invoked[-1][0] == "kicad_get_project_info"
+    assert not fence.pending(project)
+    wrong_worker_project = False
     before = len(opened)
     request = frame(
         "call", name="pcb_apply_edit_group", args=args, request_id=OTHER_REQ, proof=proof
@@ -990,7 +1024,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
     result = await service.dispatch(request)
     assert result["result"]["structuredContent"]["outcome"] == "committed"
     assert len(opened) == before + 1
-    assert invoked[-1] == ("pcb_apply_edit_group", plan)
+    assert invoked[-2:] == [("kicad_get_project_info", {}), ("pcb_apply_edit_group", plan)]
     assert not fence.pending(project)
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(request)

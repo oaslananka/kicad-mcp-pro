@@ -408,6 +408,37 @@ class GenericProjectMcpService:
         ):
             raise GenericMcpTransportError("mcp_owner_project_activation_failed")
 
+    @staticmethod
+    async def _verify_owner_worker(
+        worker: ClientSession, project: OperatorProject, selection: dict[str, str]
+    ) -> None:
+        """Attest the fresh native worker's exact startup configuration without resetting IPC."""
+        result = await worker.call_tool("kicad_get_project_info", arguments={})
+        if result.is_error:
+            raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+        root = Path(selection["project_dir"])
+        expected = {
+            "Project directory": str(root),
+            "Project file": str(root / (project.filename_stem + ".kicad_pro")),
+            "PCB file": str(root / selection["pcb_file"]),
+            "Schematic file": str(root / selection["sch_file"])
+            if "sch_file" in selection
+            else "(not set)",
+            "Output directory": str(root / "output"),
+        }
+        lines = [
+            line
+            for item in result.content
+            if item.type == "text"
+            for line in item.text.splitlines()
+        ]
+        for label, value in expected.items():
+            prefix = f"- {label}: "
+            if [line[len(prefix) :] for line in lines if line.startswith(prefix)] != [value]:
+                raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+        if _owner_project_files(project) != selection:
+            raise GenericMcpTransportError("mcp_owner_project_activation_failed")
+
     async def _worker_result(
         self,
         frame: dict[str, Any],
@@ -421,10 +452,16 @@ class GenericProjectMcpService:
         options: dict[str, Any] = {"profile": "expert", "operating_mode": mode}
         if native_instance is not None:
             options["native_instance"] = native_instance
+            options["owner_project_file"] = Path(selection["project_dir"]) / (
+                project.filename_stem + ".kicad_pro"
+            )
         async with project_stdio_worker(project.directory, **options) as worker:
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
-            await self._activate_owner_worker(worker, selection)
+            if native_instance is None:
+                await self._activate_owner_worker(worker, selection)
+            else:
+                await self._verify_owner_worker(worker, project, selection)
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
             if frame["method"] == "catalog":

@@ -35,6 +35,7 @@ def project_worker_parameters(
     profile: str = "review",
     operating_mode: str = "readonly",
     native_instance: NativePcbInstance | None = None,
+    owner_project_file: Path | None = None,
 ) -> StdioServerParameters:
     """Construct argv-based stdio for an owner-selected project and MCP profile.
 
@@ -60,6 +61,26 @@ def project_worker_parameters(
     # never create a repo-wide file watcher just to disable project switching.
     env.pop("KICAD_MCP_STUDIO_WATCH_DIR", None)
     env["KICAD_MCP_PROJECT_DIR"] = str(resolved)
+    if owner_project_file is not None:
+        if native_instance is None or operating_mode != "write":
+            raise ValueError("Pinned owner files require a native write worker.")
+        project_file = owner_project_file.resolve(strict=True)
+        if (
+            owner_project_file.is_symlink()
+            or not project_file.is_file()
+            or project_file.parent != resolved
+            or project_file.suffix != ".kicad_pro"
+        ):
+            raise ValueError("Pinned owner project must be inside the selected folder.")
+        env["KICAD_MCP_PROJECT_FILE"] = str(project_file)
+        for suffix, field in ((".kicad_pcb", "PCB_FILE"), (".kicad_sch", "SCH_FILE")):
+            candidate = project_file.with_suffix(suffix)
+            env.pop("KICAD_MCP_" + field, None)
+            if candidate.is_file():
+                if candidate.is_symlink() or candidate.resolve().parent != resolved:
+                    raise ValueError("Pinned owner file escapes selected folder.")
+                env["KICAD_MCP_" + field] = str(candidate)
+        env["KICAD_MCP_OUTPUT_DIR"] = str(resolved / "output")
     if native_instance is not None:
         if operating_mode != "write":
             raise ValueError("Native instance binding requires a write worker.")
@@ -82,6 +103,7 @@ async def project_stdio_worker(
     profile: str = "review",
     operating_mode: str = "readonly",
     native_instance: NativePcbInstance | None = None,
+    owner_project_file: Path | None = None,
 ) -> AsyncIterator[ClientSession]:
     """Launch and close a project-specific MCP process without global switching."""
     params = project_worker_parameters(
@@ -89,6 +111,7 @@ async def project_stdio_worker(
         profile=profile,
         operating_mode=operating_mode,
         native_instance=native_instance,
+        owner_project_file=owner_project_file,
     )
     async with (
         stdio_client(params) as streams,

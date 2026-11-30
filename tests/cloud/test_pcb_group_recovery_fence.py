@@ -124,3 +124,39 @@ def test_legacy_or_corrupt_marker_cannot_be_reconciled(tmp_path: Path) -> None:
         held.start_group()
     assert not fence.reconcile_restarted_editor(project, lambda: ("a" * 64, "b" * 64))
     assert fence.pending(project)
+
+
+def test_marker_is_not_cleared_by_invalid_or_expired_holder(tmp_path) -> None:
+    root, project = fixture(tmp_path)
+    fence = PcbGroupRecoveryFence(root)
+    with fence.hold(project) as held:
+        with pytest.raises(PcbGroupRecoveryError):
+            held.finish_verified_group()
+        with pytest.raises(PcbGroupRecoveryError):
+            held.start_group(("bad", "identity"))
+        held.start_group(("a" * 64, "b" * 64))
+        with pytest.raises(PcbGroupRecoveryError):
+            held.start_group()
+    with pytest.raises(PcbGroupRecoveryError):
+        held.finish_verified_group()
+    assert fence.pending(project)
+    assert not fence.reconcile_restarted_editor(project, lambda: ("a" * 64, "b" * 64))
+
+
+def test_fence_rejects_nonproject_paths_and_malformed_records(tmp_path) -> None:
+    root, project = fixture(tmp_path)
+    fence = PcbGroupRecoveryFence(root)
+    for wrong in (
+        replace(project, filename_stem="../escape"),
+        replace(project, directory=root / "missing"),
+    ):
+        with pytest.raises(PcbGroupRecoveryError):
+            fence.pending(wrong)
+    with fence.hold(project) as held:
+        held.start_group(("a" * 64, "b" * 64))
+        marker = next(root.glob("*.pending"))
+        marker.write_bytes(b"x" * 162)
+        with pytest.raises(PcbGroupRecoveryError):
+            held.finish_verified_group()
+    assert not fence.reconcile_restarted_editor(project, lambda: ("a" * 64, "c" * 64))
+    assert fence.pending(project)

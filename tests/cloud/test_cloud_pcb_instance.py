@@ -58,3 +58,34 @@ def test_exact_native_board_probe_and_child_pinning(tmp_path: Path, monkeypatch)
     transport._kicad_token = ""
     with pytest.raises(ValueError):
         subject.probe_native_pcb_instance(project)
+
+
+def test_native_worker_binds_owner_files_over_inherited_paths(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "selected"
+    root.mkdir()
+    project = root / "demo.kicad_pro"
+    pcb = root / "demo.kicad_pcb"
+    for path in (project, pcb):
+        path.write_text("fixture")
+    identity = subject.NativePcbInstance("ipc://fixture", uuid4().hex)
+    for key in ("PROJECT_FILE", "PCB_FILE", "SCH_FILE", "OUTPUT_DIR"):
+        monkeypatch.setenv("KICAD_MCP_" + key, str(tmp_path / "other"))
+    params = project_worker_parameters(
+        root,
+        profile="expert",
+        operating_mode="write",
+        native_instance=identity,
+        owner_project_file=project,
+    )
+    assert params.env["KICAD_MCP_PROJECT_FILE"] == str(project.resolve())
+    assert params.env["KICAD_MCP_PCB_FILE"] == str(pcb.resolve())
+    assert "KICAD_MCP_SCH_FILE" not in params.env
+    assert params.env["KICAD_MCP_OUTPUT_DIR"] == str(root.resolve() / "output")
+    with pytest.raises(ValueError):
+        project_worker_parameters(root, owner_project_file=project)
+    other = tmp_path / "outside.kicad_pro"
+    other.write_text("fixture")
+    with pytest.raises(ValueError):
+        project_worker_parameters(
+            root, operating_mode="write", native_instance=identity, owner_project_file=other
+        )
