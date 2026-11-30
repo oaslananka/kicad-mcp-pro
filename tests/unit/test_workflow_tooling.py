@@ -194,11 +194,25 @@ def test_direct_javascript_actions_use_node24_releases() -> None:
 def test_sonar_source_and_test_scopes_are_disjoint() -> None:
     properties = _sonar_properties()
 
-    exclusions = properties["sonar.exclusions"]
-    assert "packages/protocol-schemas/test/**" in exclusions
-    assert "packages/kicad-fixtures/test/**" in exclusions
-    assert "**/*.png" in exclusions
+    test_roots = {
+        "tests",
+        "apps/cloud/test",
+        "integrations/chatgpt-app/apps-sdk/test",
+        "packages/protocol-schemas/test",
+        "packages/kicad-fixtures/test",
+    }
+    assert properties["sonar.sources"] == ["."]
+    assert set(properties["sonar.tests"]) == test_roots
+    assert all((ROOT / root).is_dir() for root in test_roots)
+    patterns = {f"{root}/**" for root in test_roots}
+    assert set(properties["sonar.test.inclusions"]) == patterns
+    assert patterns <= set(properties["sonar.exclusions"])
+    assert "**/*.png" in properties["sonar.exclusions"]
     assert "sonar.test.exclusions" not in properties
+    assert not any(
+        item.startswith(("apps/", "integrations/"))
+        for item in properties["sonar.coverage.exclusions"]
+    )
 
 
 def test_sonar_excludes_package_test_runners_from_coverage() -> None:
