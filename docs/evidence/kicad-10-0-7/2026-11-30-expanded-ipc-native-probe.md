@@ -12,12 +12,12 @@ On Windows, close other KiCad editors before running the opt-in probe using the
 locked Python environment. Select the absolute installed local KiCad bin directory.
 
 ```powershell
-uv run --locked --all-extras python scripts/kicad_expanded_ipc_native_probe.py --bin-dir 'C:\Program Files\KiCad\10.0\bin'
+uv run --locked --all-extras python -m scripts.kicad_expanded_ipc_native_probe --bin-dir 'C:\Program Files\KiCad\10.0\bin'
 ```
 
 The probe verifies the versioned repository fixture's SHA-256, creates a fresh
 private project/configuration/socket, validates the live board identity before
-mutations, and stops only the editor it owns. It emits JSON and returns 2 on
+mutations, and reuses the existing GUI smoke launcher to stop only the editor it owns. The caller IPC token is isolated for the private connection. It emits JSON and returns 2 on
 semantic mismatch; exit 0 requires all thirteen mandatory checks to be present and boolean true. It is not a new
 required PR gate, and never promotes product compatibility automatically.
 
@@ -27,7 +27,7 @@ required PR gate, and never promotes product compatibility automatically.
 - Native editor: KiCad 10.0.8; SDK: 0.9.0, exact locked wheel hashes verified.
 - Fixture: `tests/fixtures/kicad-10-0-7-drill-marks/npth-stored-full-drill.kicad_pcb`;
   SHA-256 `efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c`.
-- Exact probe SHA-256: `121fc1c9fe65948ed8bceaddd8160e109dd178071c13a95efe0d6159605922e8`.
+- Exact probe SHA-256: `79f2ad2afb93997dd81922216dd0abb622dc1ec593f53a4715980793f6be7875`.
 
 | Check | Result |
 | --- | --- |

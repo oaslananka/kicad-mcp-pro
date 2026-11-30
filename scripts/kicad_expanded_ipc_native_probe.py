@@ -14,7 +14,6 @@ import importlib.metadata
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import time
@@ -117,21 +116,21 @@ def _editor(
     executable: Path, board: Path, env: dict[str, str], endpoint: str
 ) -> Iterator[tuple[str, Board]]:
     from kipy import KiCad
+    from pytest import MonkeyPatch
 
-    # Output is not piped: an editor cannot block on a filled pipe.
-    with subprocess.Popen(
-        [str(executable), str(board)],
-        cwd=board.parent,
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as proc:
+    from tests.gui.test_kicad_gui_live_context import _launch_process, _stop_process
+
+    # Reuse the owned editor lifecycle used by the native GUI recovery tests.
+    # The caller's token cannot identify this newly created private instance.
+    with MonkeyPatch.context() as isolated:
+        isolated.delenv("KICAD_API_TOKEN", raising=False)
+        managed = _launch_process("expanded-ipc", executable, board, board.parent / "logs", env=env)
         try:
             for _ in range(20):
-                if proc.poll() is not None:
+                if managed.process.poll() is not None:
                     raise RuntimeError("Owned PCB Editor exited")
                 try:
-                    client = KiCad(socket_path=endpoint, kicad_token="", timeout_ms=1000)
+                    client = KiCad(socket_path=endpoint, timeout_ms=1000)
                     version = str(client.get_version())
                     live = client.get_board()
                 except Exception:
@@ -148,13 +147,7 @@ def _editor(
                 return
             raise RuntimeError("Private PCB Editor IPC not ready")
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=5)
+            _stop_process(managed)
 
 
 def _items() -> tuple[ReferencePoint, Table]:
