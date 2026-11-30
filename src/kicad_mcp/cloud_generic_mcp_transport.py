@@ -19,9 +19,15 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mcp.client.session import ClientSession
 
-from kicad_mcp.cloud_generic_mcp_bridge import GenericProjectMcpBridge
+from kicad_mcp.cloud_generic_mcp_bridge import (
+    GenericProjectMcpBridge,
+    native_group_reconciled_result,
+    native_group_recovery_result,
+)
 from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_proof
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
+from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance, probe_native_pcb_instance
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
 from kicad_mcp.project.stdio_worker import project_stdio_worker
@@ -299,6 +305,7 @@ class GenericProjectMcpService:
         allow_native_write: bool = False,
         trusted_issuer_key: Ed25519PublicKey | None = None,
         consume_once: Callable[[str, str], bool] | None = None,
+        recovery_fence: PcbGroupRecoveryFence | None = None,
     ) -> None:
         if (
             not isinstance(receipt, HandshakeReceipt)
@@ -320,6 +327,7 @@ class GenericProjectMcpService:
         self.allow_write = allow_native_write
         self.issuer = trusted_issuer_key
         self.consume_once = consume_once
+        self.recovery_fence = recovery_fence
 
     def _current_project(self, project_id: str) -> OperatorProject:
         if self.authorized() is not True:
@@ -356,8 +364,6 @@ class GenericProjectMcpService:
         )
         if details["requestId"] != frame["requestId"] or details["toolName"] != frame["toolName"]:
             raise GenericMcpTransportError(_DENIED)
-        if frame["toolName"].startswith("pcb_"):
-            _require_owner_live_pcb(project)
         deadline = details["deadlineUnixMs"]
         if type(deadline) is not int:
             raise GenericMcpTransportError(_DENIED)
@@ -408,12 +414,14 @@ class GenericProjectMcpService:
         project: OperatorProject,
         bridge: GenericProjectMcpBridge,
         call: _ApprovedCall | None,
+        native_instance: NativePcbInstance | None = None,
     ) -> dict[str, object]:
         selection = _owner_project_files(project)
         mode = "write" if self.allow_write else "readonly"
-        async with project_stdio_worker(
-            project.directory, profile="expert", operating_mode=mode
-        ) as worker:
+        options: dict[str, Any] = {"profile": "expert", "operating_mode": mode}
+        if native_instance is not None:
+            options["native_instance"] = native_instance
+        async with project_stdio_worker(project.directory, **options) as worker:
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
             await self._activate_owner_worker(worker, selection)
@@ -466,9 +474,10 @@ class GenericProjectMcpService:
         project: OperatorProject,
         bridge: GenericProjectMcpBridge,
         call: _ApprovedCall | None,
+        native_instance: NativePcbInstance | None = None,
     ) -> dict[str, object]:
         if call is None or call.write_approved or call.name not in _BUDGETED_READ_TOOLS:
-            return await self._worker_result(frame, project, bridge, call)
+            return await self._worker_result(frame, project, bridge, call, native_instance)
         budget = (
             _IPC_READINESS_BUDGET_SECONDS
             if call.name == "kicad_get_server_info"
@@ -476,7 +485,7 @@ class GenericProjectMcpService:
         )
         try:
             async with asyncio.timeout(budget):
-                return await self._worker_result(frame, project, bridge, call)
+                return await self._worker_result(frame, project, bridge, call, native_instance)
         except TimeoutError:
             return _read_timeout_reply(frame, project)
 
@@ -492,17 +501,68 @@ class GenericProjectMcpService:
                 operations=frozenset({"mcp_bridge"}),
                 session_expires_unix_ms=now + 300_000,
             )
+            call = (
+                self._prepare_call(frame, project, binding) if frame["method"] == "call" else None
+            )
+            if (
+                call is not None
+                and self.recovery_fence is not None
+                and (call.name == "pcb_get_live_edit_state" or call.write_approved)
+            ):
+                try:
+                    pending = self.recovery_fence.pending(project)
+                except PcbGroupRecoveryError:
+                    pending = True
+                if pending:
+                    reconciled = False
+                    if call.name == "pcb_get_live_edit_state" and call.arguments == {}:
+
+                        def checked_instance() -> tuple[str, str]:
+                            if not self._same_project(project):
+                                raise GenericMcpTransportError(_DENIED)
+                            instance = probe_native_pcb_instance(project)
+                            if not self._same_project(project):
+                                raise GenericMcpTransportError(_DENIED)
+                            return instance.fingerprint
+
+                        reconciled = self.recovery_fence.reconcile_restarted_editor(
+                            project, checked_instance
+                        )
+                    if not self._same_project(project):
+                        raise GenericMcpTransportError(_DENIED)
+                    return {
+                        "kind": _MCP_RESULT_KIND,
+                        "version": 1,
+                        "requestId": frame["requestId"],
+                        "projectId": project.project_id,
+                        "method": "call",
+                        "ok": True,
+                        "result": (
+                            native_group_reconciled_result()
+                            if reconciled
+                            else native_group_recovery_result(pending=True)
+                        ),
+                    }
+            native_instance = None
+            if call is not None and call.write_approved and call.name.startswith("pcb_"):
+                if call.name == "pcb_apply_edit_group":
+                    if self.recovery_fence is None:
+                        raise GenericMcpTransportError(_DENIED)
+                    native_instance = probe_native_pcb_instance(project)
+                else:
+                    _require_owner_live_pcb(project)
             bridge = GenericProjectMcpBridge(
                 verified=binding,
                 operator_project=project,
                 current_authorization=lambda: self._same_project(project),
                 allow_native_write=self.allow_write,
                 profile="expert",
+                recovery_fence=self.recovery_fence,
+                native_instance=native_instance,
             )
-            call = (
-                self._prepare_call(frame, project, binding) if frame["method"] == "call" else None
+            response = await self._bounded_worker_result(
+                frame, project, bridge, call, native_instance
             )
-            response = await self._bounded_worker_result(frame, project, bridge, call)
             if not self._same_project(project):
                 raise GenericMcpTransportError(_DENIED)
             response = _fit_cloud_mcp_response(

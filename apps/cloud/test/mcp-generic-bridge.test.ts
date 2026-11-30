@@ -39,6 +39,7 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
   let mismatchedCatalogReply:"request"|"project"|null=null;
   let deviceOnline=true;
   let catalogResponds=true;
+  let legacyTransactions=false;
   let catalogAttempts=0;
   let transientCatalogFailures=0;
   let onTransientCatalogFailure:(()=>void)|null=null;
@@ -90,6 +91,10 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
           .map(tool=>({name:tool.name,description:tool.description,
             inputSchema:tool.inputSchema as unknown as Record<string,unknown>,
             accessMode:tool.accessMode as "readonly"|"write"}));
+        if(legacyTransactions){
+          for(const name of ["pcb_begin_commit","pcb_push_commit","pcb_drop_commit","pcb_apply_edit_group"])
+            tools.push({name,description:name,inputSchema:{type:"object"},accessMode:"write"});
+        }
         if(request.toolName==="kicad_get_server_info")
           tools.push({name:"kicad_get_server_info",
             description:"Read bounded KiCad editor status",
@@ -400,6 +405,26 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
     assert.equal(localWrites,0);
 
     clientMode="write";
+    // An older Connector may still advertise the broken process-affine controls.
+    // Filter them on the server as well as the new local Connector.
+    legacyTransactions=true;
+    const compatible=await invoke(enabled,"token-edit","tools/call",{
+      name:"local_mcp_catalog",arguments:{project_id:projectId}
+    },101,"local_mcp_catalog");
+    const advertised=compatible.data.result?.structuredContent?.tools.map((t:{name:string})=>t.name);
+    assert.ok(advertised.includes("pcb_apply_edit_group"));
+    for(const tool of ["pcb_begin_commit","pcb_push_commit","pcb_drop_commit"]){
+      assert.ok(!advertised.includes(tool));
+      const before=catalogAttempts;
+      const refused=await invoke(enabled,"token-edit","tools/call",{
+        name:"local_mcp_write",arguments:{project_id:projectId,tool_name:tool,arguments:{}}
+      },102,"local_mcp_write");
+      assert.equal(refused.data.result?.isError,true);
+      assert.equal(refused.data.result?.structuredContent?.reason,"local_tool_requires_process_affinity");
+      assert.match(refused.data.result?.structuredContent?.guidance??"",/pcb_apply_edit_group/);
+      assert.equal(catalogAttempts,before,"Refuse legacy transaction controls before relay");
+    }
+    legacyTransactions=false;
     const directGood=await invoke(direct,"token-edit","tools/call",{
       name:"sch_move_symbol",arguments:{project_id:projectId,
         reference:"R1",x_mm:10,y_mm:20}

@@ -37,6 +37,7 @@ from kicad_mcp.cloud_outbound_handshake import (
     execute_owner_managed_read_session,
 )
 from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError
+from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryFence
 from kicad_mcp.cloud_read_dispatch import LocalReadDispatch
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.cloud_reconnect_policy import reconnect_delay_seconds
@@ -570,18 +571,21 @@ def _execute_owner_native_write(
         session_id=sid,
         session_expires_unix_ms=time.time_ns() // 1_000_000 + _SESSION_LIFETIME_MS,
     )
-    return execute_verified_signed_pcb_move(
-        proof_bytes,
-        issuer_key=issuer_key,
-        verified=verified,
-        operator_project=target,
-        consume_once=lambda sid, req_id: (
-            marker_dir is not None and consume_windows_write_marker(marker_dir, sid, req_id)
-        ),
-        authorized=lambda: _approved_write_target(project, selected, project_id, target),
-        cancelled=lambda: not _approved_write_target(project, selected, project_id, target),
-        persist_to_disk=persist,
-    )
+    if marker_dir is None:
+        raise LocalWriteDeniedError(_DENIED)
+    with PcbGroupRecoveryFence(marker_dir).hold(target):
+        return execute_verified_signed_pcb_move(
+            proof_bytes,
+            issuer_key=issuer_key,
+            verified=verified,
+            operator_project=target,
+            consume_once=lambda sid, req_id: (
+                marker_dir is not None and consume_windows_write_marker(marker_dir, sid, req_id)
+            ),
+            authorized=lambda: _approved_write_target(project, selected, project_id, target),
+            cancelled=lambda: not _approved_write_target(project, selected, project_id, target),
+            persist_to_disk=persist,
+        )
 
 
 def _owner_generic_mcp_factory(
@@ -618,6 +622,11 @@ def _owner_generic_mcp_factory(
             allow_native_write=allow_native_write and issuer_key is not None,
             trusted_issuer_key=issuer_key if allow_native_write else None,
             consume_once=consume_once if allow_native_write and marker_dir is not None else None,
+            recovery_fence=(
+                PcbGroupRecoveryFence(marker_dir)
+                if allow_native_write and marker_dir is not None
+                else None
+            ),
         )
 
     return factory

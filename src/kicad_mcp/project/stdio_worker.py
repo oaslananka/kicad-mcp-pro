@@ -18,6 +18,8 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.types import CallToolResult
 
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance
+
 # Never inherit a dashboard/Cloud remote transport into a local worker.
 _WORKER_SETTINGS = {
     "KICAD_MCP_TRANSPORT": "stdio",
@@ -28,7 +30,11 @@ _WORKER_SETTINGS = {
 
 
 def project_worker_parameters(
-    project_directory: Path, *, profile: str = "review", operating_mode: str = "readonly"
+    project_directory: Path,
+    *,
+    profile: str = "review",
+    operating_mode: str = "readonly",
+    native_instance: NativePcbInstance | None = None,
 ) -> StdioServerParameters:
     """Construct argv-based stdio for an owner-selected project and MCP profile.
 
@@ -54,6 +60,13 @@ def project_worker_parameters(
     # never create a repo-wide file watcher just to disable project switching.
     env.pop("KICAD_MCP_STUDIO_WATCH_DIR", None)
     env["KICAD_MCP_PROJECT_DIR"] = str(resolved)
+    if native_instance is not None:
+        if operating_mode != "write":
+            raise ValueError("Native instance binding requires a write worker.")
+        # Both SDK and MCP aliases must agree. No raw identity is returned to
+        # Cloud or placed in argv. A restarted editor refuses the old token.
+        env["KICAD_MCP_KICAD_TOKEN"] = env["KICAD_API_TOKEN"] = native_instance.token
+        env["KICAD_MCP_KICAD_SOCKET_PATH"] = env["KICAD_API_SOCKET"] = native_instance.endpoint
     return StdioServerParameters(
         command=sys.executable,
         args=["-m", "kicad_mcp.server", "--transport", "stdio"],
@@ -68,10 +81,14 @@ async def project_stdio_worker(
     timeout_seconds: float = 40,
     profile: str = "review",
     operating_mode: str = "readonly",
+    native_instance: NativePcbInstance | None = None,
 ) -> AsyncIterator[ClientSession]:
     """Launch and close a project-specific MCP process without global switching."""
     params = project_worker_parameters(
-        project_directory, profile=profile, operating_mode=operating_mode
+        project_directory,
+        profile=profile,
+        operating_mode=operating_mode,
+        native_instance=native_instance,
     )
     async with (
         stdio_client(params) as streams,

@@ -11,9 +11,13 @@ import re
 import time
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import cast
 
 from mcp.client.session import ClientSession
+from pydantic import TypeAdapter, ValidationError
 
+from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
 from kicad_mcp.tools.router import tools_for_profile
@@ -35,6 +39,10 @@ _PROJECT_SWITCH_NAMES = frozenset(
         "project_open",
     }
 )
+# These tools need process affinity which the signed generic worker does not
+# provide across frames. The canonical one-call edit group preserves native
+# begin/stage/push/drop within one worker and one signed invocation.
+_PROCESS_AFFINITY_TOOLS = frozenset({"pcb_begin_commit", "pcb_push_commit", "pcb_drop_commit"})
 _UNSAFE_NAME_PARTS = ("manufactur", "mfg_", "jobset_", "signoff", "release_gate")
 
 
@@ -43,6 +51,7 @@ def is_generic_cloud_tool_safe(name: str) -> bool:
     return (
         isinstance(name, str)
         and name not in _PROJECT_SWITCH_NAMES
+        and name not in _PROCESS_AFFINITY_TOOLS
         and not any(part in name for part in _UNSAFE_NAME_PARTS)
         and not name.startswith(("vcs_restore_", "project_import_", "pcb_import_"))
     )
@@ -84,10 +93,40 @@ def _safe_hierarchical_net(value: object) -> bool:
     )
 
 
+def _safe_edit_group_arguments(value: dict[object, object]) -> bool:
+    """Allow only the canonical typed group envelope and its reviewed net lookups."""
+    if not set(value).issubset({"operations", "disposition"}):
+        return False
+    operations = value.get("operations")
+    if not isinstance(operations, list) or not 1 <= len(cast(list[object], operations)) <= 16:
+        return False
+    if value.get("disposition", "commit") not in ("commit", "drop"):
+        return False
+    for operation in cast(list[object], operations):
+        if not isinstance(operation, dict):
+            return False
+        name = cast(dict[object, object], operation).get("tool_name")
+        if not isinstance(name, str) or name not in {
+            "pcb_move_footprint",
+            "pcb_add_track",
+            "pcb_add_via",
+            "pcb_delete_items",
+            "pcb_set_footprint_layer",
+        }:
+            return False
+        if not _safe_arguments(cast(dict[object, object], operation), tool_name=name):
+            return False
+    return True
+
+
 def _safe_arguments(value: object, *, depth: int = 0, tool_name: str = "") -> bool:
     """Fail closed on remote paths and unbounded recursion."""
     if depth > 12:
         return False
+    if depth == 0 and tool_name == "pcb_apply_edit_group":
+        return isinstance(value, dict) and _safe_edit_group_arguments(
+            cast(dict[object, object], value)
+        )
     if isinstance(value, dict):
         return all(
             isinstance(key, str)
@@ -162,6 +201,98 @@ def _compact_redundant_json_before_redaction(data: dict[str, object]) -> dict[st
     return {**data, "content": [{"type": "text", "text": human}]}
 
 
+def native_group_recovery_result(*, pending: bool) -> dict[str, object]:
+    """Report durable recovery, not a new worker's misleading idle state."""
+    reason = (
+        "native_edit_group_recovery_required" if pending else "project_write_busy_or_unavailable"
+    )
+    guidance = (
+        "A previous native edit group's outcome was not verified. Review your PCB in KiCad; "
+        "save or discard your changes using KiCad, then close and reopen this PCB Editor. "
+        "Check live edit state before planning a new write."
+        if pending
+        else (
+            "A local write is busy or its safety state cannot be checked. "
+            "No new edit was dispatched."
+        )
+    )
+    return {
+        "isError": True,
+        "content": [{"type": "text", "text": guidance}],
+        "structuredContent": {
+            "success": False,
+            "reason": reason,
+            "recovery_required": pending,
+            "retrySafe": False,
+            "state": "recovery_required" if pending else "unknown",
+        },
+    }
+
+
+def native_group_reconciled_result() -> dict[str, object]:
+    """New editor proved; previous edit outcome is still unknown."""
+    return {
+        "isError": False,
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "The selected PCB is open in a new KiCad instance. "
+                    "Editing is available again. The earlier outcome remains unknown; "
+                    "inspect the current board and plan a fresh edit instead of retrying."
+                ),
+            }
+        ],
+        "structuredContent": {
+            "success": True,
+            "state": "idle",
+            "recovery_required": False,
+            "reason": "native_editor_reopened",
+            "previous_outcome": "unknown",
+            "retrySafe": False,
+        },
+    }
+
+
+def _validated_group_count(arguments: dict[str, object]) -> int:
+    # Validate the same typed operation union that the worker uses before
+    # recording an in-flight mutation. Ordinary input mistakes must not
+    # leave a recovery marker.
+    from kicad_mcp.tools.pcb_edit_group import EditOperations
+
+    try:
+        return len(TypeAdapter(EditOperations).validate_python(arguments["operations"]))
+    except (KeyError, ValidationError) as exc:
+        raise GenericMcpDeniedError("invalid_native_edit_group") from exc
+
+
+def _verified_group_terminal(result: dict[str, object], *, count: int, disposition: object) -> bool:
+    data = result.get("structuredContent")
+    if result.get("isError") is True or not isinstance(data, dict):
+        return False
+    value = cast(dict[str, object], data)
+    if value.get("recovery_required") is not False or value.get("saved_to_disk") is not False:
+        return False
+    outcome, reason, mutations = (
+        value.get("outcome"),
+        value.get("reason"),
+        value.get("mutation_count"),
+    )
+    if type(mutations) is not int or not 0 <= mutations <= count:
+        return False
+    if value.get("success") is True:
+        expected = "committed" if disposition == "commit" else "dropped"
+        return outcome == expected and reason == "verified" and mutations == count
+    if value.get("success") is not False:
+        return False
+    if outcome == "not_started":
+        return mutations == 0 and reason in (
+            "native_transaction_unavailable",
+            "selected_board_required",
+        )
+    return outcome in ("dropped", "aborted") and reason == "edit_group_rolled_back"
+
+
 class GenericMcpDeniedError(ValueError):
     """An operation is not in the owner-approved, project-scoped MCP surface."""
 
@@ -184,6 +315,8 @@ class GenericProjectMcpBridge:
         allow_native_write: bool = False,
         now_ms: Callable[[], int] | None = None,
         profile: str = "expert",
+        recovery_fence: PcbGroupRecoveryFence | None = None,
+        native_instance: NativePcbInstance | None = None,
     ) -> None:
         if (
             verified.device_id != operator_project.device_id
@@ -199,6 +332,8 @@ class GenericProjectMcpBridge:
         self._authorized = current_authorization
         self._now = now_ms if now_ms is not None else lambda: time.time_ns() // 1_000_000
         self._write = allow_native_write
+        self._recovery_fence = recovery_fence
+        self._native_instance = native_instance
         self.profile = profile
         self._registered = frozenset(tools_for_profile(profile))
 
@@ -219,6 +354,7 @@ class GenericProjectMcpBridge:
         if (
             not isinstance(name, str)
             or len(name) > _MAX_TOOL_NAME
+            or (name == "pcb_apply_edit_group" and self._recovery_fence is None)
             or name not in self._registered
             or not is_generic_cloud_tool_safe(name)
         ):
@@ -263,6 +399,54 @@ class GenericProjectMcpBridge:
         ):
             raise GenericMcpDeniedError("signed_mcp_write_deadline_expired")
 
+    async def _invoke_write(
+        self,
+        session: ClientSession,
+        *,
+        name: str,
+        arguments: dict[str, object],
+        project_id: str,
+        session_id: str,
+        deadline: int | None,
+    ) -> dict[str, object]:
+        fence = self._recovery_fence
+        if fence is None:
+            result = await session.call_tool(name, arguments=arguments)
+            return result.model_dump(mode="json", by_alias=True, exclude_none=True)
+        group = name == "pcb_apply_edit_group"
+        count = _validated_group_count(arguments) if group else 0
+        try:
+            with fence.hold(self._project) as held:
+                self.assert_current(project_id, session_id)
+                self._assert_write_deadline("write", deadline)
+                if group:
+                    if self._native_instance is None:
+                        raise GenericMcpDeniedError("native_instance_binding_required")
+                    held.start_group(self._native_instance.fingerprint)
+                    # A marker is committed before native dispatch; a late
+                    # proof may not be revived by recording that marker.
+                    try:
+                        self.assert_current(project_id, session_id)
+                        self._assert_write_deadline("write", deadline)
+                    except GenericMcpDeniedError:
+                        held.finish_verified_group()  # no native call dispatched
+                        raise
+                result = await session.call_tool(name, arguments=arguments)
+                data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+                if group:
+                    if _verified_group_terminal(
+                        data, count=count, disposition=arguments.get("disposition", "commit")
+                    ):
+                        held.finish_verified_group()
+                    else:
+                        return native_group_recovery_result(pending=True)
+                return data
+        except PcbGroupRecoveryError:
+            try:
+                return native_group_recovery_result(pending=fence.pending(self._project))
+            except PcbGroupRecoveryError:
+                return native_group_recovery_result(pending=True)
+
     async def call_tool(
         self,
         session: ClientSession,
@@ -293,15 +477,24 @@ class GenericProjectMcpBridge:
             raise GenericMcpDeniedError(_DENIED)
         self.assert_current(project_id, session_id)
         self._assert_write_deadline(mode, not_after_unix_ms)
-        if mode == "readonly" and name in _LONG_READ_MCP_TOOLS:
-            result = await session.call_tool(
-                name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
+        if mode == "write":
+            raw_data = await self._invoke_write(
+                session,
+                name=name,
+                arguments=arguments,
+                project_id=project_id,
+                session_id=session_id,
+                deadline=not_after_unix_ms,
             )
         else:
-            # Normal reads and signed writes retain their existing SDK deadline.
-            result = await session.call_tool(name, arguments=arguments)
+            if name in _LONG_READ_MCP_TOOLS:
+                result = await session.call_tool(
+                    name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
+                )
+            else:
+                result = await session.call_tool(name, arguments=arguments)
+            raw_data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
         self.assert_current(project_id, session_id)
-        raw_data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
         raw_data = _compact_redundant_json_before_redaction(raw_data)
         data = _redact_private_paths(raw_data, str(self._project.directory), str(Path.home()))
         if not isinstance(data, dict):

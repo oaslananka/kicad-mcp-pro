@@ -46,6 +46,11 @@ test("generic MCP discovery tolerates cold local startup without extending signe
   }),{
     timeoutMs:11_000,minSessionRemainingMs:12_000
   });
+  assert.deepEqual(mcpRequestBudget({
+    method:"call",toolName:"pcb_apply_edit_group",proof:{kind:"signed"}
+  }),{
+    timeoutMs:30_000,minSessionRemainingMs:31_000
+  });
 });
 
 test("only already-authorized read-only MCP timeouts may reconnect",()=>{

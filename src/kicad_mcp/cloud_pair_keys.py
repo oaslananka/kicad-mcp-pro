@@ -97,6 +97,11 @@ def _open_owner_private_dir(filename: Path) -> int:
         raise LocalApprovalDeniedError(_LOCAL_APPROVAL_DENIED) from exc
 
 
+def open_owner_private_dir(filename: Path) -> int:
+    """Open a pinned owner-private parent for a trusted local state record."""
+    return _open_owner_private_dir(filename)
+
+
 def _load_owner_key(filename: Path) -> Ed25519PrivateKey:
     """Read owner-only PEM by a pinned private directory FD and no-follow basename."""
     if os.name == "nt":

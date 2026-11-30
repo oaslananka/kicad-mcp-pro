@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from ..ipc.command_queue import AmbiguousMutationError
 from .live_edit_evidence import (
@@ -265,7 +265,25 @@ class PcbTransactionLifecycleService:
                 "last_outcome": last.outcome if last is not None else None,
             }
 
-    def begin(self) -> str:
+    @staticmethod
+    def _matches_expected_board(board: Board, expected: Path) -> bool:
+        """Check local configured board identity immediately before native begin."""
+        try:
+            project_path = Path(str(board.get_project().path))
+            return (
+                expected.is_absolute()
+                and expected.is_file()
+                and not expected.is_symlink()
+                and project_path.is_absolute()
+                and ".." not in project_path.parts
+                and board.name == expected.name
+                and project_path == expected.parent
+                and project_path.samefile(expected.parent)
+            )
+        except (OSError, TypeError, ValueError, AttributeError):
+            return False
+
+    def begin(self, *, expected_board: Path | None = None) -> str:
         """Begin one atomic transaction group when supported by KiCad."""
         with self._lock:
             if self._recovery_required:
@@ -288,6 +306,10 @@ class PcbTransactionLifecycleService:
                         "Transaction grouping is not supported by the current KiCad IPC version. "
                         "Mutations will be applied individually without atomic grouping."
                     )
+                if expected_board is not None and not self._matches_expected_board(
+                    board, expected_board
+                ):
+                    return "Active PCB does not match the selected project; no transaction started."
                 identity = self._identity_for(board)
                 pre_state_digest = self._state_digest(board)
                 try:
@@ -320,6 +342,115 @@ class PcbTransactionLifecycleService:
                 )
             except self.connection_errors as exc:
                 return f"Failed to begin transaction: {exc}"
+
+    def _group_result(
+        self, *, success: bool, outcome: str, count: int, reason: str
+    ) -> dict[str, object]:
+        return {
+            "success": success,
+            "outcome": outcome,
+            "mutation_count": count,
+            "reason": reason,
+            "saved_to_disk": False,
+            "recovery_required": self._recovery_required,
+        }
+
+    def _recover_group_failure(self, count: int) -> dict[str, object]:
+        """Never publish a partly staged group or claim unverified rollback."""
+        if self._commit_handle is not None and not self._recovery_required:
+            try:
+                self.drop()
+            except Exception:
+                self._mark_control_ambiguity()
+            if self._commit_handle is not None:
+                self._mark_control_ambiguity()
+        outcome = self._last_evidence.outcome if self._last_evidence else None
+        restored = (
+            not self._recovery_required
+            and self._commit_handle is None
+            and outcome in ("dropped", "aborted")
+        )
+        if not restored:
+            self._mark_control_ambiguity()
+        return self._group_result(
+            success=False,
+            outcome=str(outcome) if restored else "recovery_required",
+            count=count,
+            reason="edit_group_rolled_back" if restored else "edit_group_recovery_required",
+        )
+
+    def apply_group(
+        self,
+        operations: Sequence[tuple[str, Callable[[], object]]],
+        *,
+        disposition: Literal["commit", "drop"],
+        expected_board: Path | None = None,
+    ) -> dict[str, object]:
+        """Execute a bounded edit group synchronously in one board/worker epoch.
+
+        Each callback must be a reviewed native mutation. Verify its receipt,
+        not a textual success message. No unrelated transaction is taken over.
+        """
+        if not 1 <= len(operations) <= 16 or disposition not in ("commit", "drop"):
+            raise ValueError("Invalid edit group.")
+        with self._lock:
+            if self._recovery_required or self._commit_handle is not None:
+                return self._group_result(
+                    success=False,
+                    outcome="not_started",
+                    count=0,
+                    reason="existing_transaction_or_recovery_required",
+                )
+            # Retain no earlier terminal evidence that could be mistaken for
+            # rollback of this new group.
+            self._last_evidence = None
+            count = 0
+            try:
+                self.begin(expected_board=expected_board)
+                if self._recovery_required:
+                    return self._recover_group_failure(count)
+                if self._commit_handle is None:
+                    return self._group_result(
+                        success=False,
+                        outcome="not_started",
+                        count=0,
+                        reason="native_transaction_unavailable",
+                    )
+                for name, invoke in operations:
+                    before = len(self._receipts)
+                    invoke()
+                    if (
+                        self._commit_handle is None
+                        or self._recovery_required
+                        or len(self._receipts) != before + 1
+                        or self._receipts[-1].operation != name
+                        or self._receipts[-1].execution_state != "completed"
+                    ):
+                        return self._recover_group_failure(count)
+                    count += 1
+                expected = "committed" if disposition == "commit" else "dropped"
+                if disposition == "commit":
+                    self.push()
+                else:
+                    self.drop()
+                evidence = self.last_evidence
+                if (
+                    self._recovery_required
+                    or self._commit_handle is not None
+                    or evidence is None
+                    or evidence.outcome != expected
+                    or len(evidence.mutations) != count
+                    or not all(receipt.final_state_verified for receipt in evidence.mutations)
+                ):
+                    return self._recover_group_failure(count)
+                return self._group_result(
+                    success=True,
+                    outcome=expected,
+                    count=count,
+                    reason="verified",
+                )
+            except Exception:
+                return self._recover_group_failure(count)
 
     def _mark_published_verification_failure(
         self,
