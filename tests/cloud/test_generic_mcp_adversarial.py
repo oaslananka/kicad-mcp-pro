@@ -1111,6 +1111,11 @@ def test_atomic_group_cloud_arguments_allow_only_reviewed_nested_operations() ->
     assert _safe_arguments(valid, tool_name="pcb_apply_edit_group")
     for bad in (
         {"operations": [{"tool_name": "pcb_save"}]},
+        {
+            "operations": [
+                {"tool_name": "pcb_set_footprint_layer", "reference": "R1", "layer": "B.Cu"}
+            ]
+        },
         {"operations": [{"tool_name": "pcb_move_footprint", "reference": "/etc/passwd"}]},
         {"operations": [{"tool_name": "pcb_add_track", "net_name": "/../private"}]},
         {"operations": []},

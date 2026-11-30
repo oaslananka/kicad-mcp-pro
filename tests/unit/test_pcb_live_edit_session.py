@@ -803,9 +803,21 @@ async def test_registered_atomic_group_uses_validated_callbacks_and_one_undo_ste
             "pcb_add_track": other,
             "pcb_add_via": other,
             "pcb_delete_items": other,
-            "pcb_set_footprint_layer": other,
         },
     )
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="union_tag_invalid"):
+        await mcp.call_tool(
+            "pcb_apply_edit_group",
+            {
+                "operations": [
+                    {"tool_name": "pcb_set_footprint_layer", "reference": "R1", "layer": "B.Cu"}
+                ]
+            },
+        )
+    assert calls == []
+    assert board.calls == []
     result = await mcp.call_tool(
         "pcb_apply_edit_group",
         {

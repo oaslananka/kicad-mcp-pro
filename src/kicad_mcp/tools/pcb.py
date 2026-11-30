@@ -5262,9 +5262,9 @@ def _register_board_mutation_tools(
     delete = _register_board_deletion_tools(mcp)
     _register_board_state_tools(mcp, saved_state)
     move = _register_footprint_placement_tools(mcp)
-    flip = _register_footprint_layer_tools(mcp)
+    _register_footprint_layer_tools(mcp)
     _register_inner_layer_graphic_tools(mcp)
-    return {"pcb_delete_items": delete, "pcb_move_footprint": move, "pcb_set_footprint_layer": flip}
+    return {"pcb_delete_items": delete, "pcb_move_footprint": move}
 
 
 def _validate_pcb_sync_preconditions(

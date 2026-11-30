@@ -44,15 +44,8 @@ class DeleteEdit(BaseModel):
     item_ids: list[str] = Field(min_length=1, max_length=100)
 
 
-class FlipEdit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    tool_name: Literal["pcb_set_footprint_layer"]
-    reference: str = Field(min_length=1, max_length=128)
-    layer: Literal["F.Cu", "B.Cu", "F_Cu", "B_Cu"]
-
-
 type EditOperation = Annotated[
-    MoveEdit | TrackEdit | ViaEdit | DeleteEdit | FlipEdit,
+    MoveEdit | TrackEdit | ViaEdit | DeleteEdit,
     Field(discriminator="tool_name"),
 ]
 type EditOperations = Annotated[list[EditOperation], Field(min_length=1, max_length=16)]
@@ -72,7 +65,6 @@ def register(
         "pcb_add_track",
         "pcb_add_via",
         "pcb_delete_items",
-        "pcb_set_footprint_layer",
     }
     if set(mutations) != expected or not all(
         REVIEWED_LIVE_MUTATIONS.get(name) for name in expected
@@ -86,6 +78,8 @@ def register(
     ) -> dict[str, object]:
         """Apply up to 16 reviewed native PCB edits as one verified undo step.
 
+        Supports footprint moves, tracks, vias and item deletion. Footprint side
+        changes are excluded because native rollback can change property UUIDs.
         All operations and their arguments are submitted together. Use commit
         to publish or drop to stage and verify restoration without publishing.
         A failed/refused mutation rolls back the group when that can be proved;

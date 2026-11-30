@@ -80,7 +80,10 @@ unsupported. Neither field authorizes mutation or overrides recovery guards.
 transaction into separate begin, move and push calls. Discover
 `pcb_apply_edit_group` through `local_mcp_catalog`, then send one
 `local_mcp_write` with the complete group of 1–16 reviewed moves, tracks, vias,
-item deletions or footprint layer changes. Use `disposition: "commit"` to
+item deletions. Footprint layer changes are excluded: KiCad 10.0.8 can regenerate
+footprint property UUIDs during native rollback, so exact restoration cannot
+be promised (see [#1954](https://github.com/oaslananka/kicad-mcp-pro/issues/1954)).
+The separate footprint-side tool is unchanged. Use `disposition: "commit"` to
 publish the verified group as one undo step, or `"drop"` to verify rollback.
 The response distinguishes a verified commit, verified rollback, no start and
 an unknown outcome. A committed group is not a disk save; verify the live PCB

@@ -111,7 +111,6 @@ def _safe_edit_group_arguments(value: dict[object, object]) -> bool:
             "pcb_add_track",
             "pcb_add_via",
             "pcb_delete_items",
-            "pcb_set_footprint_layer",
         }:
             return False
         if not _safe_arguments(cast(dict[object, object], operation), tool_name=name):
