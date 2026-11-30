@@ -88,3 +88,46 @@ def test_manual_non_main_dispatch_does_not_run_branch_quality_gate() -> None:
     assert "manual non-main branch has no SonarCloud branch-analysis entitlement" in mode["run"]
     assert any(step.get("name") == "Record intentional Sonar no-op" for step in steps)
     assert any(step.get("name") == "Require successful upstream coverage gate" for step in steps)
+
+
+def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
+    manual = yaml.safe_load((ROOT / ".github/workflows/sonarcloud.yml").read_text("utf8"))
+    changes = ci["jobs"]["changes"]
+    assert changes["outputs"]["cloud"] == "$" + "{{ steps.filter.outputs.cloud }}"
+    filters = next(step for step in changes["steps"] if step.get("id") == "filter")["with"]
+    assert "apps/cloud/**" in yaml.safe_load(filters["filters"])["cloud"]
+    for workflow in (ci, manual):
+        steps = workflow["jobs"]["sonarcloud"]["steps"]
+        names = [step.get("name") for step in steps]
+        index = names.index("Generate same-checkout Cloud coverage")
+        assert names.index("Checkout code") < index < names.index("SonarCloud Scan")
+        coverage = steps[index]
+        assert coverage["uses"] == "./.github/actions/cloud-coverage"
+        assert "run_analysis == 'true'" in coverage["if"]
+        assert "continue-on-error" not in coverage
+    action = yaml.safe_load((ROOT / ".github/actions/cloud-coverage/action.yml").read_text("utf8"))
+    assert action["runs"]["using"] == "composite"
+    assert any(
+        step.get("run") == "npm ci --ignore-scripts --no-audit --no-fund"
+        for step in action["runs"]["steps"]
+    )
+    assert any(
+        step.get("run") == "bash scripts/ci-sonar-coverage.sh" for step in action["runs"]["steps"]
+    )
+    script = (ROOT / "apps/cloud/scripts/ci-sonar-coverage.sh").read_text("utf8")
+    assert "node --import tsx --test" in script
+    assert "--experimental-test-coverage" in script
+    assert "--test-reporter=lcov" in script
+    assert "test/*.test.ts" in script
+    assert "127.0.0.1::5432" in script
+    assert "read -r POSTGRES_PASSWORD < <(openssl rand -hex 16)" in script
+    assert "-e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD " in script
+    assert "unset POSTGRES_PASSWORD" in script
+    assert 'export TEST_DATABASE_URL="postgresql://kicad_test:' in script
+    assert "sed 's|^SF:src/|SF:apps/cloud/src/|'" in script
+    assert "[[ -s coverage/lcov-sonar.info ]]" in script
+    assert '[[ -n "$sources" ]]' in script
+    assert "\ntest -" not in script
+    config = (ROOT / "sonar-project.properties").read_text("utf8")
+    assert "sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info" in config

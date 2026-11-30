@@ -46,15 +46,28 @@ or remove the wrong installation. Package removal is separate from revoking
 Cloud devices or removing KiCad MCP entries from independently owned AI-client
 configuration files; it does not delete `.kicad_pro`/`.kicad_pcb` projects.
 
-### One-command Windows Cloud setup, update and repair
+### One-command Cloud setup, update and repair
 
-For Windows Cloud users, copy the command displayed on the
-[Cloud Devices page](https://kicad-mcp-pro.oaslananka.dev/devices) into
-PowerShell:
+Choose the setup command for your computer on the
+[Cloud Devices page](https://kicad-mcp-pro.oaslananka.dev/devices). On Windows, use PowerShell:
 
 ~~~powershell
 irm https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.ps1 | iex
 ~~~
+
+On macOS and Linux, use the local terminal:
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.sh | bash
+~~~
+
+Pair once, add the project from Devices, connect the AI app, then select
+**Off**, **Read** or **Edit** for that project and app. Reuse the same setup
+command to reconnect; existing valid pairing and access are preserved.
+The current supported official foreground Connector prepares signed editing
+automatically. If an AI app has not authorized writing in its OAuth connection,
+it must authorize that scope before Edit is available. The AI app controls
+its own tool confirmation prompts.
 
 It checks or installs the `uv` package manager using a verified
 release archive, then installs or upgrades the `kicad-mcp-pro` CLI inside a
@@ -124,9 +137,10 @@ choosing a folder does not grant AI-client access. Keep the terminal open;
 `kicad-mcp-pro cloud status`. Stopping the session does not delete a project or
 revoke its server-side grants.
 
-The foreground path grants local read-only access for the current process,
-subject to existing Cloud project permissions; it does not enable a persistent
-background service or native board writes. Linux's explicit background service
+The current official foreground path supports signed editing when the Cloud
+project has an Edit grant, the AI app has the required OAuth scope and local
+KiCad supports the operation. It does not enable a persistent background
+writer. Linux's explicit read-only background service
 is a separate lifecycle: disable it before starting foreground. macOS requires
 an interactive terminal and does not use systemd. If pairing keys remain but
 there is no valid project registration, the CLI refuses implicit new pairing;

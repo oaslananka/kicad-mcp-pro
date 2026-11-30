@@ -379,6 +379,12 @@ async function activate(req:Request,identity:BrowserIdentity,origin:string,
 }
 
 function validGrantFields(fields:URLSearchParams):boolean{
+  if(fields.has("access")){
+    const expected=["project_id","client_id","csrf","access"];
+    return [...fields.keys()].length===expected.length&&
+      expected.every(name=>fields.getAll(name).length===1)&&
+      ["off","readonly","write"].includes(fields.get("access")??"");
+  }
   const required=["project_id","client_id","enabled","csrf"];
   const names=[...fields.keys()];
   const hasMode=fields.has("mode");
@@ -387,6 +393,23 @@ function validGrantFields(fields:URLSearchParams):boolean{
     (!hasMode||fields.getAll("mode").length===1)&&
     names.every(name=>[...required,"mode"].includes(name));
 }
+type BrowserGrantChoice=Readonly<{
+  project:string;client:string;enabled:boolean;mode:"readonly"|"write";proof:string;
+}>;
+
+function parseGrantChoice(fields:URLSearchParams):BrowserGrantChoice|null{
+  if(!validGrantFields(fields))return null;
+  const project=fields.get("project_id")??"",client=fields.get("client_id")??"";
+  if(!DEVICE_ID.test(project)||!client||client.length>1024)return null;
+  const proof=fields.get("csrf")??"";
+  const access=fields.get("access");
+  if(access!==null)return {project,client,proof,enabled:access!=="off",
+    mode:access==="write"?"write":"readonly"};
+  const enabled=fields.get("enabled"),mode=fields.get("mode")??"readonly";
+  if((enabled!=="true"&&enabled!=="false")||(mode!=="readonly"&&mode!=="write"))return null;
+  return {project,client,proof,enabled:enabled==="true",mode};
+}
+
 async function ownerGrant(req:Request,identity:BrowserIdentity,origin:string,
   grants:Pick<GrantManagement,"setBrowserGrant">):Promise<Response>{
   if(!identity.api||!identity.$context||!grants.setBrowserGrant)return error(503);
@@ -395,27 +418,22 @@ async function ownerGrant(req:Request,identity:BrowserIdentity,origin:string,
     return error(415);
   const raw=await req.text();
   if(raw.length>2048)return error(413);
-  const fields=new URLSearchParams(raw);
-  if(!validGrantFields(fields))return error(400);
-  const project=fields.get("project_id")??"",client=fields.get("client_id")??"";
-  const enabled=fields.get("enabled"),proof=fields.get("csrf")??"";
-  const mode=fields.get("mode")??"readonly";
-  if(!DEVICE_ID.test(project)||!client||client.length>1024||
-    (enabled!=="true"&&enabled!=="false")||
-    (mode!=="readonly"&&mode!=="write"))return error(400);
+  const choice=parseGrantChoice(new URLSearchParams(raw));
+  if(!choice)return error(400);
+  const {project,client,enabled,mode,proof}=choice;
   const who=userOf(await identity.api.getSession({headers:req.headers}));
   if(!who)return error(401);
   const {secret}=await identity.$context;
   const csrfIssue=await checkCsrf(req,origin,secret,who,project,proof,"project-browser-grant-v1");
   if(csrfIssue)return csrfIssue;
   let updated=false;
-  try{updated=await grants.setBrowserGrant(who.user,project,client,enabled==="true",mode);}
+  try{updated=await grants.setBrowserGrant(who.user,project,client,enabled,mode);}
   catch{return error(503);}
   if(!updated)return error(404);
-  let access="removed";
-  if(enabled==="true")access=mode==="write"?"write-configured":"granted";
+  let notice="removed";
+  if(enabled)notice=mode==="write"?"write-configured":"granted";
   return new Response(null,{status:303,headers:{
-    Location:"/devices?access="+access,
+    Location:"/devices?access="+notice,
     "Cache-Control":"no-store","Set-Cookie":cookie("",origin,0)}});
 }
 

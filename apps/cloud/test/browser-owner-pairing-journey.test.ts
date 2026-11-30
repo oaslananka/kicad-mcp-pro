@@ -30,7 +30,7 @@ const config:Config={
   allowedOrigins:[],managementClientId:"manager"
 };
 const htmlCsrf=(html:string,action:string):string=>{
-  const start=html.indexOf('<form action="'+action+'"');
+  const start=[...html.matchAll(/<form\b[^>]*>/g)].find(match=>match[0].includes('action="'+action+'"'))?.index??-1;
   assert.ok(start>=0,"expected form "+action);
   const stop=html.indexOf("</form>",start);
   assert.ok(stop>start,"expected form close "+action);
@@ -78,7 +78,7 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
         'INSERT INTO "oauthClient"("id","clientId","redirectUris","tokenEndpointAuthMethod",'+
         '"grantTypes","scopes") VALUES($1,$1,$2,$3,$4,$5)',
         [client,JSON.stringify(["https://client.invalid/callback"]),"none",
-          JSON.stringify(["authorization_code"]),JSON.stringify(["projects:read"])]);
+          JSON.stringify(["authorization_code"]),JSON.stringify(["projects:read","projects:write"])]);
       const devices=new PgDeviceManagement(db);
       server=createHttpServer(config,grants,async()=>{throw Error("not used");},{
         grants,identity:await seededIdentity(db),devices,
@@ -167,14 +167,14 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
       const withoutConsent=await (await fetch(base+"/devices",{
         headers:{Cookie:ownerCookie}
       })).text();
-      assert.doesNotMatch(withoutConsent,/Save access/);
+      assert.doesNotMatch(withoutConsent,/value="readonly"[^>]*name="access"/);
       await db.query(
         'INSERT INTO "oauthConsent"("id","clientId","userId","scopes","createdAt","updatedAt") '+
         'VALUES($1,$2,$3,$4,clock_timestamp(),clock_timestamp())',
         [randomUUID(),client,owner,JSON.stringify(["openid","projects:read"])]);
       const grantPage=await fetch(base+"/devices",{headers:{Cookie:ownerCookie}});
       const grantHtml=await grantPage.text();
-      assert.match(grantHtml,/Save access/);
+      assert.match(grantHtml,/value="readonly"[^>]*name="access"/);
       assert.match(grantHtml,/journey-oauth-client/);
       assert.match(grantHtml,/Your projects/);
       assert.match(grantHtml,/Test PCB/);
@@ -185,23 +185,35 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
       const grantCsrf=htmlCsrf(grantHtml,"/devices/projects/grant");
       const grantCookie=pageCookie(grantPage)+"; "+ownerCookie;
       assert.equal((await postForm("grant",{
-        project_id:projectId,client_id:"unconsented-client",enabled:"true",csrf:grantCsrf
+        project_id:projectId,client_id:"unconsented-client",access:"readonly",csrf:grantCsrf
       },grantCookie)).status,404);
       assert.equal((await postForm("grant",{
-        project_id:projectId,client_id:client,enabled:"true",csrf:grantCsrf
+        project_id:projectId,client_id:client,access:"readonly",csrf:grantCsrf
       },grantCookie)).status,303);
+      // A forged Edit selection must still fail with Read-only OAuth consent.
+      assert.equal((await postForm("grant",{
+        project_id:projectId,client_id:client,access:"write",csrf:grantCsrf
+      },grantCookie)).status,404);
       const stored=await db.query<{enabled:boolean;max_mode:string}>(
         "SELECT enabled,max_mode FROM project_client_grants WHERE project_id=$1 AND client_id=$2",
         [projectId,client]);
       assert.deepEqual(stored.rows,[{enabled:true,max_mode:"readonly"}]);
+      await db.query('UPDATE "oauthConsent" SET "scopes"=$1 WHERE "clientId"=$2 AND "userId"=$3',
+        [JSON.stringify(["openid","projects:read","projects:write"]),client,owner]);
       assert.equal((await postForm("grant",{
-        project_id:projectId,client_id:client,enabled:"false",csrf:grantCsrf
+        project_id:projectId,client_id:client,access:"write",csrf:grantCsrf
+      },grantCookie)).status,303);
+      assert.deepEqual((await db.query<{enabled:boolean;max_mode:string}>(
+        "SELECT enabled,max_mode FROM project_client_grants WHERE project_id=$1 AND client_id=$2",
+        [projectId,client])).rows,[{enabled:true,max_mode:"write"}]);
+      assert.equal((await postForm("grant",{
+        project_id:projectId,client_id:client,access:"off",csrf:grantCsrf
       },grantCookie)).status,303);
       assert.equal((await db.query<{enabled:boolean}>(
         "SELECT enabled FROM project_client_grants WHERE project_id=$1",
         [projectId])).rows[0].enabled,false);
       assert.equal((await postForm("grant",{
-        project_id:projectId,client_id:client,enabled:"true",csrf:grantCsrf
+        project_id:projectId,client_id:client,access:"readonly",csrf:grantCsrf
       },grantCookie)).status,303);
       const revokePage=await fetch(base+"/devices",{headers:{Cookie:ownerCookie}});
       const revokeToken=htmlCsrf(await revokePage.text(),"/devices/revoke");
