@@ -58,6 +58,20 @@ def test_107_promoted_scope_keeps_unpublished_features_blocked() -> None:
     )
 
 
+def test_expanded_ipc_binding_ready_does_not_promote_failed_native_updates() -> None:
+    parity = _matrix()["kicad10FeatureParity"]
+    expanded = parity["surfaces"]["ipc"]["ipc_107_expanded_objects"]
+    assert expanded["status"] == "blocked"
+    assert "0.9.0" in expanded["notes"]
+    assert "10.0.8" in expanded["notes"]
+    assert "silently" in expanded["notes"]
+    assert "path:scripts/kicad_expanded_ipc_native_probe.py" in expanded["evidence"]
+    assert parity["candidatePatchReview"]["qualificationEvidence"]["expandedIpcWrappers"] == (
+        "blocked-native-update-semantics"
+    )
+    assert (ROOT / "scripts/kicad_expanded_ipc_native_probe.py").is_file()
+
+
 def test_audit_accounts_for_every_targeted_upstream_gap_without_claiming_pass() -> None:
     review = _matrix()["kicad10FeatureParity"]["candidatePatchReview"]
     audit = AUDIT.read_text(encoding="utf-8")

@@ -128,7 +128,7 @@ kicad10FeatureParity:
       chocolateyPackage: https://community.chocolatey.org/packages/kicad/10.0.7
       chocolateyApprovedDate: '2026-10-16'
       officialWindowsInstallerSha256: ce3881b6a9188eb34ac1ebaaec7651149e8a025206410addfb11a1a9656ecf95
-      expandedIpcWrappers: blocked-pending-stable-kicad-python-0.9.0
+      expandedIpcWrappers: blocked-native-update-semantics
       allegroCliImporter: blocked-unsupported-format
     targetedRegressionGaps:
       - erc-json-unit-scale
@@ -389,20 +389,24 @@ kicad10FeatureParity:
           readiness.
       ipc_107_expanded_objects:
         status: blocked
-        issue: https://github.com/oaslananka/kicad-mcp-pro/issues/1181
+        issue: https://github.com/oaslananka/kicad-mcp-pro/issues/2013
         nativeSurface: KiCad 10.0.7 IPC tables, reference points and embedded files
         productSurface: >-
-          Not exposed through MCP until stable official Python wrappers are
-          available and live roundtrip tests pass
+          Not exposed through MCP until native update semantics and persisted
+          roundtrips are qualified for these expanded objects
         evidence:
           - path:scripts/kicad_107_ipc_binding_gate.py
           - path:tests/unit/test_kicad_107_ipc_binding_gate.py
+          - path:scripts/kicad_expanded_ipc_native_probe.py
+          - path:docs/evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md
           - source:https://pypi.org/project/kicad-python/
         notes: >-
-          The official stable kicad-python package is 0.8.0, while newly
-          documented wrappers need 0.9.0 or later; this repo pins 0.7.1.
-          Existing tested live IPC remains supported, but these new objects fail
-          closed and have not passed real GUI roundtrips.
+          Stable kicad-python 0.9.0 is locked and the binding gate passes.
+          On Windows KiCad 10.0.8, table and reference-point updates silently
+          retain the original fields despite returning items. Native creation,
+          rollback and bounded embedded-file roundtrips passed; requested update
+          persistence failed. This is not exact 10.0.7 qualification or MCP
+          product support; expanded objects remain blocked.
       swig_pcbnew_direct_dependency:
         status: blocked
         nativeSurface: Deprecated SWIG pcbnew Python bindings
