@@ -437,9 +437,14 @@ input:not([type=hidden]):focus,select:focus,textarea:focus{border-color:var(--ac
 .project-grants{margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:9px;background:var(--surface-soft)}
 .project-grants>strong{font-size:13px}.project-grants>p{font-size:12px}
 .project-grants ul{list-style:none;padding:0;margin:12px 0 0}
-.project-grants li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.project-grants li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
 .project-grants li>form{margin:0}
-.project-grants li .button{min-height:40px;font-size:12px}
+.project-grants li .button{min-height:44px;font-size:12px}
+.project-grant-label{min-width:0;display:grid;gap:4px}
+.project-access-choice{display:flex;gap:4px;flex-wrap:wrap}
+.project-access-choice .button{min-width:52px}
+.project-access-choice .button[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--text);opacity:1}
+.project-access-choice .button:disabled:not([aria-pressed="true"]){opacity:.55;cursor:not-allowed}
 .grant-client{min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--text)}
 
 /* ── Devices Page & Progress ── */
@@ -621,7 +626,7 @@ summary{cursor:pointer;min-height:36px;font-size:13px;color:var(--muted);font-we
   .setup-help{grid-template-columns:1fr;gap:12px}
   .page-sign-in .content-wrap,.page-consent .content-wrap,.page-notice .content-wrap{padding-top:30px}
   .snapshot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .project-grants li{grid-template-columns:minmax(0,1fr) auto}
+  .project-grants li{grid-template-columns:minmax(0,1fr)}
   .project-grants li>form{grid-column:1/-1;justify-self:start}
 }
 @media(max-width:560px){

@@ -217,11 +217,11 @@ test("device and project controls show aliases while keeping opaque IDs in forms
   assert.match(html,/name="csrf"/);
   const withGrants=renderDevicesPage([{id:deviceId,alias:deviceName,enabled:true,revoked:false,
       fingerprint:"unused",createdAt:new Date(),csrf:"device-csrf"}],undefined,true,{projects:[{id:projectId,deviceId,alias:"Controller PCB",enabled:true,grantCsrf:"grant-csrf"}],clients:[],savedGrants:[{projectId,clientId:"client<svg onload=bad>",maxMode:"readonly"}]});
-  assert.match(withGrants,/Applications with access/);
+  assert.match(withGrants,/AI app access/);
   assert.match(uiCss,/\.project-grants li/);
   assert.match(withGrants,/Read only/);
-  assert.match(withGrants,/Remove this app access/);
-  assert.match(withGrants,/value="false"/);
+  assert.match(withGrants,/value="off"[^>]*name="access"/);
+  assert.match(withGrants,/value="off"/);
   assert.match(withGrants,/client&lt;svg onload=bad&gt;/);
   assert.equal(withGrants.includes("<svg onload=bad>"),false);
   const escaped=renderDevicesPage([{id:deviceId,alias:"<script>device</script>",enabled:true,revoked:false,
@@ -283,10 +283,10 @@ test("project permission UI names ChatGPT clearly and never offers a duplicate g
   const client="https://chatgpt.com/oauth/client.json";
   const ungranted=renderDevicesPage([device],undefined,true,{projects:[project],clients:[client]});
   assert.match(ungranted,/class="grant-client">ChatGPT<\/span>/);
-  assert.match(ungranted,/Save access/);
+  assert.match(ungranted,/value="readonly"[^>]*name="access"/);
   const granted=renderDevicesPage([device],undefined,true,{projects:[project],clients:[client],savedGrants:[{projectId:project.id,clientId:client,maxMode:"readonly"}]});
   assert.match(granted,/class="grant-client">ChatGPT<\/span>/);
-  assert.match(granted,/Remove this app access/);
+  assert.match(granted,/value="off"[^>]*name="access"/);
   assert.doesNotMatch(granted,/Choose access for an AI app/);
   assert.doesNotMatch(granted,/>Pair a device</);
 });
@@ -302,23 +302,23 @@ test("explicit write OAuth consent enables a per-app edit policy toggle, never a
   const reader="https://claude.ai/oauth/client.json";
   const base=(grants:ReadonlyArray<{projectId:string;clientId:string;
     maxMode:"readonly"|"write"}>,writers:string[])=>
-    renderDevicesPage([device],undefined,true,{projects:[project],clients:[writer,reader],savedGrants:grants,sandboxMode:false,browseEnabled:false,writeClients:writers});
+    renderDevicesPage([device],undefined,true,{projects:[project],clients:[writer,reader],savedGrants:grants,sandboxMode:false,browseEnabled:false,writeClients:writers,nativeWriteAvailable:true});
   const readonly=base([],[]);
-  assert.match(readonly,/Save access/);
-  assert.doesNotMatch(readonly,/<option value="write">Edit<\/option>/);
+  assert.match(readonly,/value="readonly"[^>]*name="access"/);
+  assert.match(readonly,/value="write"[^>]*disabled=""[^>]*name="access"/);
   const authorized=base([], [writer]);
-  assert.match(authorized,/<option value="write">Edit<\/option>/);
+  assert.match(authorized,/value="write"[^>]*aria-pressed="false" name="access"/);
   const savedRead=base([{projectId:project.id,clientId:writer,maxMode:"readonly"}],[writer]);
-  assert.match(savedRead,/Save access/);
-  assert.match(savedRead,/<option value="write">Edit<\/option>/);
+  assert.match(savedRead,/value="readonly"[^>]*name="access"/);
+  assert.match(savedRead,/value="write"[^>]*aria-pressed="false" name="access"/);
   const savedWrite=base([{projectId:project.id,clientId:writer,maxMode:"write"}],[writer]);
   assert.match(savedWrite,/Edit permission saved/);
-  assert.match(savedWrite,/<option value="readonly">Read<\/option>/);
-  assert.match(savedWrite,/Remove this app access/);
-  assert.match(savedWrite,/Cloud editing is not enabled on this server yet/i);
+  assert.match(savedWrite,/value="readonly"[^>]*name="access"/);
+  assert.match(savedWrite,/value="off"[^>]*name="access"/);
+  assert.match(savedWrite,/value="write"[^>]*aria-pressed="true"[^>]*disabled/);
   // A saved Read grant for Claude never gains an Edit option from ChatGPT's consent.
   const other=base([{projectId:project.id,clientId:reader,maxMode:"readonly"}],[writer]);
-  const claudeCard=other.match(/<li[^>]*>[^<]*<span class="grant-client">Claude[\s\S]*?<\/li>/)?.[0]??"";
-  assert.match(claudeCard,/<option value="readonly"(?: selected="")?>Read<\/option>/);
-  assert.doesNotMatch(claudeCard,/<option value="write">Edit<\/option>/);
+  const claudeCard=other.match(/<li[^>]*><div class="project-grant-label"><span class="grant-client">Claude[\s\S]*?<\/li>/)?.[0]??"";
+  assert.match(claudeCard,/value="readonly"[^>]*name="access"/);
+  assert.match(claudeCard,/value="write"[^>]*disabled=""[^>]*name="access"/);
 });

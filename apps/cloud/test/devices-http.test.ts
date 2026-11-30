@@ -268,8 +268,8 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
     // The already-granted client is listed but not offered for a redundant grant.
     assert.doesNotMatch(html,/AI application/);
     assert.match(html,/ai-fixture/);
-    assert.match(html,/Applications with access/);
-    assert.match(html,/Remove this app access/);
+    assert.match(html,/AI app access/);
+    assert.match(html,/value="off"[^>]*name="access"/);
     assert.doesNotMatch(html,/other-owner|not-allowed/);
     const token=/action="\/devices\/projects\/grant"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
     assert.ok(token);
@@ -322,16 +322,30 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
     const renewed=await fetch(web.origin+"/devices?csrf=expired");
     assert.equal(renewed.status,200);
     assert.match(await renewed.text(),/The form expired.*No permissions were changed/);
+    const choice=new URLSearchParams(data);
+    choice.delete("enabled");
+    choice.set("access","readonly");
+    const mixed=new URLSearchParams(choice);
+    mixed.set("enabled","false");
+    assert.equal((await fetch(web.origin+"/devices/projects/grant",{
+      method:"POST",headers,body:mixed,redirect:"manual"
+    })).status,400);
+    const invalid=new URLSearchParams(choice);
+    invalid.set("access","manufacturing");
+    assert.equal((await fetch(web.origin+"/devices/projects/grant",{
+      method:"POST",headers,body:invalid,redirect:"manual"
+    })).status,400);
+    assert.equal(requests.length,0);
     const approved=await fetch(web.origin+"/devices/projects/grant",{
-      method:"POST",headers,body:data,redirect:"manual"
+      method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(approved.status,303);
     assert.equal(approved.headers.get("location"),"/devices?access=granted");
     assert.deepEqual(requests,[{owner:"owner-1",project:registeredProjects[0].id,
       client:"ai-fixture",enabled:true}]);
-    data.set("enabled","false");
+    choice.set("access","off");
     const removed=await fetch(web.origin+"/devices/projects/grant",{
-      method:"POST",headers,body:data,redirect:"manual"
+      method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(removed.status,303);
     assert.equal(removed.headers.get("location"),"/devices?access=removed");

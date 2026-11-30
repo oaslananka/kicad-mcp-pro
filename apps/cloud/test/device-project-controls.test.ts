@@ -5,7 +5,7 @@ import {renderDevicesPage} from "../src/devices-ui.js";
 import {deviceProjectsClient} from "../src/device-projects-client.js";
 import {uiCss} from "../src/ui-styles.js";
 
-test("project permissions use one app choice and one read/edit selection",()=>{
+test("each app has one immediate access control, including existing grants",()=>{
   const deviceId=randomUUID(),projectId=randomUUID();
   const writer="https://write-app.example/client.json";
   const reader="https://read-app.example/client.json";
@@ -13,18 +13,22 @@ test("project permissions use one app choice and one read/edit selection",()=>{
     id:deviceId,alias:"Owner computer",enabled:true,revoked:false,
     fingerprint:"a".repeat(64),createdAt:new Date(),csrf:"revoke",connectionState:"connected"
   }],undefined,true,{projects:[{id:projectId,deviceId,alias:"PCB",enabled:true,grantCsrf:"grant"}],
-    ownerSub:"owner",clients:[reader,writer],writeClients:[writer],savedGrants:[],
+    ownerSub:"owner",clients:[reader,writer],writeClients:[writer],
+    savedGrants:[{projectId,clientId:writer,maxMode:"readonly"}],
     nativeWriteAvailable:true});
-  const appForms=html.match(/<form\b[^>]*action="\/devices\/projects\/grant"[\s\S]*?<\/form>/g)||[];
-  assert.equal(appForms.length,2,"One access choice per app, not duplicate Read/Edit forms");
-  const readForm=appForms.find(form=>form.includes('value="'+reader+'"'));
-  const editForm=appForms.find(form=>form.includes('value="'+writer+'"'));
+  const forms=html.match(/<form\b[^>]*action="\/devices\/projects\/grant"[\s\S]*?<\/form>/g)||[];
+  assert.equal(forms.length,2);
+  const readForm=forms.find(form=>form.includes('value="'+reader+'"'));
+  const editForm=forms.find(form=>form.includes('value="'+writer+'"'));
   assert.ok(readForm&&editForm);
-  assert.match(readForm,/<option value="readonly"/);
-  assert.doesNotMatch(readForm,/<option value="write"/);
-  assert.match(editForm,/<option value="write"/);
+  assert.match(readForm,/value="off"[^>]*name="access"/);
+  assert.match(readForm,/value="readonly"/);
+  assert.match(readForm,/value="write"[^>]*disabled/);
+  assert.match(editForm,/value="readonly"[^>]*aria-pressed="true"/);
+  assert.match(editForm,/value="write"[^>]*aria-pressed="false"/);
+  assert.doesNotMatch(editForm,/value="write"[^>]*disabled/);
+  assert.doesNotMatch(html,/Save access|Remove this app access/);
   assert.match(html,/Reconnect.*write.*permission|write.*consent/i);
-  assert.doesNotMatch(html,/Allow reading and editing/);
 });
 
 test("diagnostic and managed-read switches stay under advanced controls",()=>{

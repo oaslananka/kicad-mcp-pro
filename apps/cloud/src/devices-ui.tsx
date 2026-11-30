@@ -44,39 +44,43 @@ function grantModeLabel(mode:BrowserGrantSummary["maxMode"],writeAvailable:boole
     : "Edit permission saved (Cloud editing is not enabled)";
   return "Other permission (not remote editing)";
 }
-function SavedProjectGrants({project,grants,writeClients,writeAvailable}:Readonly<{
-  project:Project;grants:ReadonlyArray<BrowserGrantSummary>;writeClients:ReadonlyArray<string>;
-  writeAvailable:boolean;
-}>){
-  if(!project.grantCsrf||grants.length===0)return null;
-  return (                  <div className="project-grants">
-                    <strong>Applications with access</strong>
-                    <ul>{grants.map(g=><li key={g.clientId}>
-                      <span className="grant-client">{clientDisplayName(g.clientId)}</span>{" "}
-                      <span className="permission-tag">{grantModeLabel(g.maxMode,writeAvailable,
-                        writeClients.includes(g.clientId))}</span>
-                      <form method="post" action="/devices/projects/grant">
-                        <input type="hidden" name="project_id" value={project.id}/>
-                        <input type="hidden" name="client_id" value={g.clientId}/>
-                        <input type="hidden" name="csrf" value={project.grantCsrf}/>
-                        <label>Access level{" "}
-                          <select name="mode" defaultValue={g.maxMode==="write"&&writeClients.includes(g.clientId)?"write":"readonly"}>
-                            <option value="readonly">Read</option>
-                            {writeClients.includes(g.clientId)?<option value="write">Edit</option>:null}
-                          </select>
-                        </label>
-                        <button className="button secondary" type="submit" name="enabled" value="true">Save access</button>
-                      </form>
-                      <form method="post" action="/devices/projects/grant">
-                        <input type="hidden" name="project_id" value={project.id}/>
-                        <input type="hidden" name="client_id" value={g.clientId}/>
-                        <input type="hidden" name="csrf" value={project.grantCsrf}/>
-                        <button className="button danger" type="submit" name="enabled" value="false">
-                          Remove this app access
-                        </button>
-                      </form>
-                    </li>)}</ul>
-                  </div>);
+function ProjectAppAccess({project,context}:Readonly<{project:Project;context:ViewContext}>){
+  const grants=context.savedGrants.filter(grant=>grant.projectId===project.id);
+  const apps=[...new Set([...context.clients,...grants.map(grant=>grant.clientId)])];
+  if(!project.grantCsrf)return null;
+  if(!apps.length)return <p className="field-help">Connect an AI app to choose its project access. <a href="/connections">AI connections</a></p>;
+  return <div className="project-grants">
+    <strong>AI app access</strong>
+    <ul>{apps.map(client=>{
+      const grant=grants.find(item=>item.clientId===client);
+      const connected=context.clients.includes(client);
+      const writeConsent=context.writeClients.includes(client);
+      const canRead=project.enabled&&connected;
+      const canEdit=canRead&&writeConsent&&context.nativeWriteAvailable;
+      const current=grant?.maxMode??"off";
+      const status=grant?grantModeLabel(grant.maxMode,context.nativeWriteAvailable,writeConsent):"No access";
+      return <li key={client}>
+        <div className="project-grant-label">
+          <span className="grant-client">{clientDisplayName(client)}</span>
+          <small className="field-help">{status}</small>
+          {connected&&context.nativeWriteAvailable&&!writeConsent?
+            <small className="field-help">Reconnect this app to approve write permission before choosing Edit.</small>:null}
+        </div>
+        <form method="post" action="/devices/projects/grant" className="project-access-choice"
+          aria-label={clientDisplayName(client)+" project access"}>
+          <input type="hidden" name="project_id" value={project.id}/>
+          <input type="hidden" name="client_id" value={client}/>
+          <input type="hidden" name="csrf" value={project.grantCsrf}/>
+          <button className="button secondary" type="submit" name="access" value="off"
+            aria-pressed={current==="off"} disabled={!grant}>Off</button>
+          <button className="button secondary" type="submit" name="access" value="readonly"
+            aria-pressed={current==="readonly"} disabled={!canRead||current==="readonly"}>Read</button>
+          <button className="button secondary" type="submit" name="access" value="write"
+            aria-pressed={current==="write"} disabled={!canEdit||current==="write"}>Edit</button>
+        </form>
+      </li>;
+    })}</ul>
+  </div>;
 }
 function ProjectDiagnostics({project}:Readonly<{project:Project}>){
   if(!project.enabled||!project.managedEnabled||!project.nativeCsrf)return null;
@@ -109,23 +113,13 @@ function ProjectDiagnostics({project}:Readonly<{project:Project}>){
 }
 
 function ProjectAccess({project,context}:Readonly<{project:Project;context:ViewContext}>){
-  const {clients,writeClients,savedGrants}=context;
-  const projectGrants=savedGrants.filter(grant=>grant.projectId===project.id);
-  const grantedClients=new Set(projectGrants.map(grant=>grant.clientId));
-  const availableClients=clients.filter(client=>!grantedClients.has(client));
-   return (                <details className="project-access-details">
+   return (                <details className="project-access-details" open={context.clients.length>0||context.savedGrants.some(grant=>grant.projectId===project.id)}>
                   <summary>Manage access</summary>
-                  <p className="field-help">Choose each AI app's Read or Edit access here.
-                    Read is the default.{" "}
-                    {context.nativeWriteAvailable
-                      ? "Edit access requires the app's OAuth write consent and a compatible connected device. Run the current setup command to prepare supported editing sessions."
+                  <p className="field-help">Choose Off, Read or Edit for each AI app. Changes apply when you select a mode.
+                    {" "}{context.nativeWriteAvailable
+                      ? "Editing uses a compatible connected device. Your AI app controls its own action confirmations."
                       : "Cloud editing is not enabled on this server yet."}</p>
-                  {context.nativeWriteAvailable?
-                    <p className="field-help">If Edit is unavailable, reconnect your AI app and
-                      approve its projects:write permission when prompted. Then return here to
-                      select Edit. No additional Cloud approval is needed per command.</p>:null}
-                <SavedProjectGrants project={project} grants={projectGrants}
-                  writeClients={writeClients} writeAvailable={context.nativeWriteAvailable}/>
+                  <ProjectAppAccess project={project} context={context}/>
 
                 {project.enabled&&(project.managedCsrf||(project.managedEnabled&&project.nativeCsrf))?
                   <details className="project-advanced-controls">
@@ -145,29 +139,6 @@ function ProjectAccess({project,context}:Readonly<{project:Project;context:ViewC
                     <ProjectDiagnostics project={project}/>
                   </details>:null}
 
-                {project.enabled&&project.grantCsrf&&availableClients.length>0?
-                  <div className="project-grants" aria-label="New application access">
-                    <strong>Choose access for an AI app</strong>
-                    {availableClients.map(client=>
-                      <form method="post" action="/devices/projects/grant" key={client}>
-                        <input type="hidden" name="project_id" value={project.id}/>
-                        <input type="hidden" name="client_id" value={client}/>
-                        <input type="hidden" name="csrf" value={project.grantCsrf}/>
-                        <span className="grant-client">{clientDisplayName(client)}</span>
-                        <label>Access level{" "}
-                          <select name="mode" defaultValue="readonly">
-                            <option value="readonly">Read</option>
-                            {writeClients.includes(client)?
-                              <option value="write">Edit</option>:null}
-                          </select>
-                        </label>
-                        {!writeClients.includes(client)?
-                          <small className="field-help">Reconnect this app to approve its
-                            projects:write OAuth permission before selecting Edit.</small>:null}
-                        <button className="button primary" name="enabled" value="true"
-                          type="submit">Save access</button>
-                      </form>)}
-                  </div>:null}
                 </details>);
 }
 
@@ -550,7 +521,8 @@ export function renderDevicesPage(devices:ReadonlyArray<Device>,notice?:string,e
       <DeviceContents context={context}/>
       {context.clients.length===0?<ClientShortcuts/>:null}
       <AdvancedIdentity context={context}/>
-      {sandboxMode||browseEnabled?<script src="/assets/device-projects.js" defer={true}/>:null}
+      {sandboxMode||browseEnabled||projects.some(project=>project.grantCsrf&&
+        (clients.length>0||savedGrants.some(grant=>grant.projectId===project.id)))?<script src="/assets/device-projects.js" defer={true}/>:null}
       {enrollmentAvailable&&!sandboxMode?<script src="/assets/copy-value.js" defer={true}/>:null}
     </div>});
 }

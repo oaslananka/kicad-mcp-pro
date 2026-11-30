@@ -49,7 +49,7 @@ export const deviceProjectsClient=`"use strict";
   // screen open for five minutes must not strand the next Browse in a
   // misleading "Device management not enabled" error page.
   const managedForms=document.querySelectorAll(
-    '.device-native-browse-form, .project-action-dialog form'
+    '.device-native-browse-form, .project-action-dialog form, .project-access-choice'
   );
   for(const form of managedForms){
     form.addEventListener("submit",async event=>{
@@ -61,8 +61,15 @@ export const deviceProjectsClient=`"use strict";
       if(form.dataset.refreshing==="yes")return;
       form.dataset.refreshing="yes";
       const submitter=event.submitter;
-      if(submitter instanceof HTMLButtonElement)submitter.disabled=true;
+      const accessForm=form.classList.contains("project-access-choice");
+      const buttons=Array.from(form.querySelectorAll('button[type="submit"]'));
+      const buttonStates=buttons.map(button=>button.disabled);
+      for(const button of buttons)button.disabled=true;
       try{
+        const access=accessForm&&submitter instanceof HTMLButtonElement&&submitter.name==="access"
+          ?submitter.value:null;
+        if(accessForm&&!["off","readonly","write"].includes(access))
+          throw new Error("Missing access choice");
         // GET is read-only and refreshes the session-bound nonce + CSRF
         // cookie; never reuse another project's token or submit on failure.
         const response=await fetch("/devices?csrf-refresh=1",{
@@ -76,17 +83,29 @@ export const deviceProjectsClient=`"use strict";
           "project_id":"device_id";
         const id=form.querySelector('input[name="'+idField+'"]')?.value;
         if(!id||!action)throw new Error("Missing form identity");
+        const client=form.querySelector('input[name="client_id"]')?.value;
         const current=Array.from(updated.querySelectorAll('form[action="'+action+'"]'))
-          .find(item=>item.querySelector('input[name="'+idField+'"]')?.value===id);
+          .find(item=>item.querySelector('input[name="'+idField+'"]')?.value===id&&
+            (!accessForm||item.querySelector('input[name="client_id"]')?.value===client));
         const fresh=current?.querySelector('input[name="csrf"]')?.value;
         if(!fresh||fresh.split(".")[0].length!==13)throw new Error("Fresh owner form unavailable");
+        if(accessForm){
+          // Revalidate the exact app and requested mode after refreshing.
+          // A revoked or changed policy must not replay an old Edit choice.
+          const choice=Array.from(current.querySelectorAll('button[name="access"]'))
+            .find(button=>button.value===access&&!button.disabled);
+          if(!client||!choice)throw new Error("Access choice changed");
+          const selected=document.createElement("input");
+          selected.type="hidden";selected.name="access";selected.value=access;
+          form.appendChild(selected);
+        }
         token.value=fresh;
         // The user already clicked the original, validated submit button;
         // submit once without invoking the refresh handler again.
         HTMLFormElement.prototype.submit.call(form);
       }catch{
         form.dataset.refreshing="no";
-        if(submitter instanceof HTMLButtonElement)submitter.disabled=false;
+        for(const [index,button] of buttons.entries())button.disabled=buttonStates[index];
         let status=form.querySelector(".project-form-refresh-error");
         if(!status){
           status=document.createElement("p");

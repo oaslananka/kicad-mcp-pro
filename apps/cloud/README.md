@@ -59,7 +59,7 @@ content may still be returned to the authorized AI client. The full project
 files and installed tool engines stay on the owner's computer.
 
 Every mutation requires the live OAuth `projects:write` scope, a current
-per-project **Edit** grant, a foreground local native-write opt-in, a current
+per-project **Edit** grant, an owner-started compatible foreground Connector, a current
 signed Connector session, and an issuer-signed one-use write authorization.
 Read-only project grants never allow a mutation merely because a client has
 cached older tool metadata. Old Connectors safely retain their existing
@@ -72,38 +72,35 @@ closed rather than switching to another project. Native `pcb_*` writes also
 require the active KiCad PCB Editor to display that exact owner-approved
 board; a different open board is never an authorized target.
 
-### One Read/Edit choice per AI app and project
+### One access choice per AI app and project
 
-1. Connect ChatGPT, Claude, or another OAuth-capable MCP client to the
-   Cloud `/mcp` endpoint. The initial OAuth connection may grant only
-   `projects:read`; this is deliberately not full edit access.
-2. Under **Devices → Project → Manage access**, select **Read** or
-   **Edit** for that connected AI app and save once. **Edit** only
-   appears for apps that have already approved the `projects:write`
-   OAuth scope. If it is missing, reconnect that app to grant writing.
-   A write request with insufficient scope provides the standard
-   MCP `mcp/www_authenticate` challenge and per-tool OAuth scopes,
-   allowing capable hosts to offer a native reconnect/consent flow.
-   A host may still require a manual reconnection; do not claim that
-   all hosts automatically support step-up.
-3. On the local Windows computer, connect the already paired device
-   with `kicad-mcp-pro cloud remote --enable-native-write`. For a trusted
-   personal computer, explicitly opt into remembering this project's
-   local choice with
-   `kicad-mcp-pro cloud remote --enable-native-write --remember-native-write`.
-   Future **interactive foreground** `cloud remote` sessions for that
-   exact paired project use the remembered choice. Remove it with
-   `kicad-mcp-pro cloud forget-native-write`, then stop any currently
-   running editing Connector to end its current session. This setting
-   never starts a background writer or applies to other projects.
+1. On your computer, run the current setup command from
+   [Devices](https://kicad-mcp-pro.oaslananka.dev/devices). It installs or updates
+   the Connector and starts the supported foreground session. Pair the device
+   once in your browser, then use **Add project** to choose the local project.
+2. Connect ChatGPT, Claude, or another OAuth-capable MCP client to the Cloud
+   /mcp endpoint and authorize the account.
+3. Under **Devices → Project → Manage access**, choose **Off**, **Read** or
+   **Edit** for that app. The choice applies immediately. If Edit is disabled
+   because the app has not approved projects:write, reconnect the app and
+   authorize writing before selecting Edit. A write request with insufficient
+   scope provides the standard MCP mcp/www_authenticate challenge; some hosts
+   require a manual reconnection.
 
-The Cloud still validates each client's actual OAuth scopes and current
-per-project grant. The local Connector independently validates the
-owner-approved Ed25519 issuer, signed one-use command, project binding,
-revision and save result. Host confirmation dialogs remain the host's
-responsibility; there is no additional Cloud confirmation per edit.
-A remembered local preference does **not** permit a headless writer,
-auto-grant another project, or override a revoked Cloud grant.
+For the official Cloud, supported foreground Connectors prepare signed editing
+as part of normal setup. Windows setup selects managed editing when the installed
+release supports it; Linux and macOS use the official foreground connection.
+Older or incompatible Connectors may need an update. No separate native-write
+command is needed in that normal supported path. Saved grants do not prove
+that a local board is open or ready to edit.
+
+The Cloud validates actual OAuth scopes and current project access for every
+operation. The local Connector independently validates the trusted Ed25519
+issuer, signed one-use command, project binding, revision and save result.
+The AI host controls its own action confirmations; Cloud does not ask for an
+additional approval per edit. Off revokes that app's project grant. Stopping
+the Connector disconnects the computer without removing its pairing or grants.
+The managed background read-only path does not provide unattended editing.
 
 ## Cloud MCP capability discovery (bounded pilot)
 

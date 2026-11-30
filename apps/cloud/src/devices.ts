@@ -379,6 +379,12 @@ async function activate(req:Request,identity:BrowserIdentity,origin:string,
 }
 
 function validGrantFields(fields:URLSearchParams):boolean{
+  if(fields.has("access")){
+    const expected=["project_id","client_id","csrf","access"];
+    return [...fields.keys()].length===expected.length&&
+      expected.every(name=>fields.getAll(name).length===1)&&
+      ["off","readonly","write"].includes(fields.get("access")??"");
+  }
   const required=["project_id","client_id","enabled","csrf"];
   const names=[...fields.keys()];
   const hasMode=fields.has("mode");
@@ -398,8 +404,10 @@ async function ownerGrant(req:Request,identity:BrowserIdentity,origin:string,
   const fields=new URLSearchParams(raw);
   if(!validGrantFields(fields))return error(400);
   const project=fields.get("project_id")??"",client=fields.get("client_id")??"";
-  const enabled=fields.get("enabled"),proof=fields.get("csrf")??"";
-  const mode=fields.get("mode")??"readonly";
+  const access=fields.get("access");
+  const enabled=access===null?fields.get("enabled"):String(access!=="off");
+  const proof=fields.get("csrf")??"";
+  const mode=access===null?(fields.get("mode")??"readonly"):access==="write"?"write":"readonly";
   if(!DEVICE_ID.test(project)||!client||client.length>1024||
     (enabled!=="true"&&enabled!=="false")||
     (mode!=="readonly"&&mode!=="write"))return error(400);
@@ -412,10 +420,10 @@ async function ownerGrant(req:Request,identity:BrowserIdentity,origin:string,
   try{updated=await grants.setBrowserGrant(who.user,project,client,enabled==="true",mode);}
   catch{return error(503);}
   if(!updated)return error(404);
-  let access="removed";
-  if(enabled==="true")access=mode==="write"?"write-configured":"granted";
+  let notice="removed";
+  if(enabled==="true")notice=mode==="write"?"write-configured":"granted";
   return new Response(null,{status:303,headers:{
-    Location:"/devices?access="+access,
+    Location:"/devices?access="+notice,
     "Cache-Control":"no-store","Set-Cookie":cookie("",origin,0)}});
 }
 
