@@ -312,19 +312,18 @@ required contexts, requires resolved review threads, and has no automatic trigge
 
 ### SonarQube Cloud scope
 
-This project runs **CI-based analysis** via
-`.github/workflows/sonarcloud.yml`, which triggers on every push to `main`
-and on pull requests. The workflow installs dependencies, runs the full test
-suite with coverage, and invokes `SonarSource/sonarqube-scan-action` (pinned
-to v8.2.2). The scanner reads `sonar-project.properties` from the repository
-root — this is the CI-based configuration file (distinct from
-`.sonarcloud.properties`, which is used only by SonarCloud's Automatic
-Analysis mode and must not coexist with a CI workflow).
-`sonar-project.properties` sets `sonar.tests` to classify `tests/`,
-`packages/protocol-schemas/test/`, and `packages/kicad-fixtures/test/` as
-test code. This only affects path classification — it does not exclude any
-file from analysis, and it does not change rule severities or Quality
-Profiles (those require SonarQube Cloud UI/admin access, not a repo file).
+This project runs **CI-based analysis** through `.github/workflows/ci.yml`.
+`.github/workflows/sonarcloud.yml` is a manual diagnostic fallback. CI uses
+same-run, exact-SHA Python coverage (or the full-suite fallback) and the
+SHA-pinned `SonarSource/sonarqube-scan-action`. Both read the repository-root
+`sonar-project.properties`, not the automatic-analysis configuration.
+The initial source scope covers the repository; test roots are `tests/`,
+`apps/cloud/test/`, `integrations/chatgpt-app/apps-sdk/test/`,
+`packages/protocol-schemas/test/`, and `packages/kicad-fixtures/test/`.
+Matching test inclusions and source exclusions classify these files as tests
+without dropping them from analysis. The production coverage exclusions and
+quality gate thresholds remain unchanged. Coverage measures executed source
+code, not whether assertions in test files are themselves covered.
 SonarCloud Scan is a required status check. Trusted same-repository PRs run the real analysis; Dependabot, fork, and release-metadata-only PRs take an explicit successful no-op path that does not expose `SONAR_TOKEN`. Mergify requires literal `check-success` for this context rather than accepting skipped/neutral conclusions.
 
 ## Publish Workflows
