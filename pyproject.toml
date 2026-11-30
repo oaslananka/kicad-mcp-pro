@@ -43,7 +43,7 @@ dependencies = [
   "websockets>=16.0,<18.0",
   "idna>=3.15",
   "kicad-sch-api>=0.5.0,<0.6",
-  "kicad-python>=0.6,<0.9",
+  "kicad-python>=0.6,<0.10",
   "mcp[cli]>=2.2.0,<3.0.0",
   "opentelemetry-exporter-otlp>=1.45.2,<2.0.0",
   "opentelemetry-sdk>=1.45.2,<2.0.0",
@@ -79,7 +79,7 @@ dev = [
   "mkdocstrings[python]>=0.25.0",
   "mutmut>=3.0.0",
   "mypy>=1.10.0",
-  "pypdf==7.1.0",
+  "pypdf==7.1.1",
   "properdocs>=1.6.7",
   "pytest>=8.2.0",
   "pytest-asyncio>=0.25.0",
@@ -185,7 +185,7 @@ fail_under = 83
 
 [dependency-groups]
 release = [
-    "pypi-attestations==0.0.31",
+    "pypi-attestations==0.0.32",
 ]
 dev = [
     # httpx2 keeps starlette.testclient from emitting its httpx deprecation
