@@ -4,10 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 container="kicad-cloud-coverage-$(openssl rand -hex 8)"
-password="$(openssl rand -hex 16)"
+# Generate a fresh fixture credential; keep its value out of Docker argv.
+IFS= read -r POSTGRES_PASSWORD < <(openssl rand -hex 16)
+[[ "$POSTGRES_PASSWORD" =~ ^[a-f0-9]{32}$ ]]
+export POSTGRES_PASSWORD
 trap 'docker rm -f -v "$container" >/dev/null 2>&1 || true' EXIT
 docker run --rm -d --name "$container" --memory=384m --cpus=1 \
-  -e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD="$password" \
+  -e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD \
   -e POSTGRES_DB=kicad_test -p 127.0.0.1::5432 postgres:17-alpine >/dev/null
 for _ in $(seq 1 30); do
   if docker exec "$container" pg_isready -U kicad_test -d kicad_test >/dev/null 2>&1; then
@@ -18,7 +21,8 @@ done
 docker exec "$container" pg_isready -U kicad_test -d kicad_test
 port="$(docker port "$container" 5432/tcp | sed 's/.*://')"
 [[ "$port" =~ ^[0-9]+$ ]]
-export TEST_DATABASE_URL="postgresql://kicad_test:$password@127.0.0.1:$port/kicad_test"
+export TEST_DATABASE_URL="postgresql://kicad_test:$POSTGRES_PASSWORD@127.0.0.1:$port/kicad_test"
+unset POSTGRES_PASSWORD
 
 mkdir -p coverage
 rm -f coverage/lcov.info coverage/lcov-sonar.info

@@ -121,6 +121,9 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "--test-reporter=lcov" in script
     assert "test/*.test.ts" in script
     assert "127.0.0.1::5432" in script
+    assert "read -r POSTGRES_PASSWORD < <(openssl rand -hex 16)" in script
+    assert "-e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD " in script
+    assert "unset POSTGRES_PASSWORD" in script
     assert 'export TEST_DATABASE_URL="postgresql://kicad_test:' in script
     assert "sed 's|^SF:src/|SF:apps/cloud/src/|'" in script
     assert "test -s coverage/lcov-sonar.info" in script
