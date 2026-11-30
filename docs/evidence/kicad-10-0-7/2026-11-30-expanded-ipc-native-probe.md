@@ -27,7 +27,15 @@ required PR gate, and never promotes product compatibility automatically.
 - Native editor: KiCad 10.0.8; SDK: 0.9.0, exact locked wheel hashes verified.
 - Fixture: `tests/fixtures/kicad-10-0-7-drill-marks/npth-stored-full-drill.kicad_pcb`;
   SHA-256 `efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c`.
-- Exact probe SHA-256: `79f2ad2afb93997dd81922216dd0abb622dc1ec593f53a4715980793f6be7875`.
+- Exact executed probe: [revision a73e3120](https://github.com/oaslananka/kicad-mcp-pro/blob/a73e3120f533ee94942cc49db19a85a8c8843627/scripts/kicad_expanded_ipc_native_probe.py),
+  SHA-256 `79f2ad2afb93997dd81922216dd0abb622dc1ec593f53a4715980793f6be7875`.
+- Subsequent comparison refactor (SHA-256
+  `09f39429d626ee554dcb5a19302a2ba99e7eb9b6016defcdfa2ed3ae251f0f9b`):
+  the shared predicate requires the requested state to equal both independent
+  snapshots, and the replacement filename is a constant. Positive and negative
+  unit cases cover this predicate, including changed UUIDs. The revised bytes
+  have not been rerun on the Windows editor; the native results below refer to
+  the executed revision above.
 
 | Check | Result |
 | --- | --- |

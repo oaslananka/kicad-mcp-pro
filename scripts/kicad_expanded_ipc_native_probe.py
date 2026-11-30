@@ -31,6 +31,7 @@ FIXTURE = (
     / "tests/fixtures/kicad-10-0-7-drill-marks/npth-stored-full-drill.kicad_pcb"
 )
 FIXTURE_SHA256 = "efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c"
+REPLACEMENT_FILE_NAME = "probe-b.txt"
 
 REQUIRED_CHECKS = frozenset(
     {
@@ -256,6 +257,13 @@ def _create_pair(
     return point, table
 
 
+def _update_matches(
+    requested: dict[str, Any], returned: dict[str, Any], observed: dict[str, Any]
+) -> bool:
+    """Require independent returned and live snapshots to match the requested state."""
+    return requested == returned and requested == observed
+
+
 def _update_pair(live: Board, point: ReferencePoint, table: Table, report: dict[str, Any]) -> None:
     from kipy.geometry import Vector2
 
@@ -268,10 +276,8 @@ def _update_pair(live: Board, point: ReferencePoint, table: Table, report: dict[
         raise RuntimeError("Reference point update did not return one item")
     report["reference_returned"] = _point_state(returned[0])
     report["reference_observed"] = _point_state(_read_pair(live)[0])
-    checks["reference_update"] = (
-        report["reference_requested"]
-        == report["reference_returned"]
-        == report["reference_observed"]
+    checks["reference_update"] = _update_matches(
+        report["reference_requested"], report["reference_returned"], report["reference_observed"]
     )
     report["table_before"] = _table_state(table)
     table.cells[0].text.value = "SDK090 updated"
@@ -281,8 +287,8 @@ def _update_pair(live: Board, point: ReferencePoint, table: Table, report: dict[
         raise RuntimeError("Table update did not return one item")
     report["table_returned"] = _table_state(returned[0])
     report["table_observed"] = _table_state(_read_pair(live)[1])
-    checks["table_update"] = (
-        report["table_requested"] == report["table_returned"] == report["table_observed"]
+    checks["table_update"] = _update_matches(
+        report["table_requested"], report["table_returned"], report["table_observed"]
     )
 
 
@@ -295,8 +301,8 @@ def _embed_and_save(
     first = b"synthetic embedded file A"
     live.add_embedded_files(EmbeddedFile.from_bytes(first, "probe-a.txt"))
     checks["embedded_add"] = _file_matches(live, "probe-a.txt", first)
-    live.set_embedded_files(EmbeddedFile.from_bytes(payload, "probe-b.txt"))
-    checks["embedded_replace"] = _file_matches(live, "probe-b.txt", payload)
+    live.set_embedded_files(EmbeddedFile.from_bytes(payload, REPLACEMENT_FILE_NAME))
+    checks["embedded_replace"] = _file_matches(live, REPLACEMENT_FILE_NAME, payload)
     live.save()
     saved = _sha(board)
     checks["save"] = saved is not None and saved != initial
@@ -322,7 +328,7 @@ def _verify_reopen(
         checks["observed_roundtrip"] = (
             report["reference_reopened"] == report["reference_observed"]
             and report["table_reopened"] == report["table_observed"]
-            and _file_matches(live, "probe-b.txt", payload)
+            and _file_matches(live, REPLACEMENT_FILE_NAME, payload)
             and _sha(board) == saved
         )
         checks["requested_roundtrip"] = (
