@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
+import multiprocessing
 import os
-import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -54,26 +53,26 @@ def test_verified_group_releases_marker_and_serializes_writers(tmp_path: Path) -
         pass
 
 
-@pytest.mark.skipif(os.name != "posix", reason="POSIX crash test; Win32 requires native acceptance")
+def _exit_with_pending_group(root: Path, project: OperatorProject) -> None:
+    with PcbGroupRecoveryFence(root).hold(project) as held:
+        held.start_group()
+        os._exit(23)
+
+
 def test_process_exit_after_begin_preserves_pending_marker(tmp_path: Path) -> None:
     root, project = fixture(tmp_path)
-    source = """
-import os, sys
-from pathlib import Path
-from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryFence
-from kicad_mcp.cloud_readonly_boundary import OperatorProject
-root, board = map(Path, sys.argv[1:])
-project = OperatorProject('device', 'project', board, 'demo')
-with PcbGroupRecoveryFence(root).hold(project) as held:
-    held.start_group()
-    os._exit(23)
-"""
-    result = subprocess.run(
-        [sys.executable, "-c", source, str(root), str(project.directory)],
-        check=False,
-        timeout=15,
+    child = multiprocessing.get_context("spawn").Process(
+        target=_exit_with_pending_group, args=(root, project)
     )
-    assert result.returncode == 23
+    child.start()
+    try:
+        child.join(timeout=15)
+        assert child.exitcode == 23
+    finally:
+        if child.is_alive():
+            child.terminate()
+            child.join(timeout=5)
+        child.close()
     assert PcbGroupRecoveryFence(root).pending(project)
     with pytest.raises(PcbGroupRecoveryError), PcbGroupRecoveryFence(root).hold(project):
         pytest.fail("crash state forgotten")

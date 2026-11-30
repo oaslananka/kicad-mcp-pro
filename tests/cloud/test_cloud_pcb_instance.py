@@ -55,7 +55,11 @@ def test_exact_native_board_probe_and_child_pinning(tmp_path: Path, monkeypatch)
     with pytest.raises(ValueError):
         subject.probe_native_pcb_instance(project)
     board.name = "demo.kicad_pcb"
-    transport._kicad_token = ""
+    for invalid_identity in (None, "", 123, "x" * 1025):
+        transport._kicad_token = invalid_identity
+        with pytest.raises(ValueError):
+            subject.probe_native_pcb_instance(project)
+    del transport._kicad_token
     with pytest.raises(ValueError):
         subject.probe_native_pcb_instance(project)
 
