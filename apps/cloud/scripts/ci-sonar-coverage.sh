@@ -41,7 +41,7 @@ if ! grep -qE '^DA:[0-9]+,[1-9][0-9]*' coverage/lcov.info; then
   exit 1
 fi
 sources="$(grep '^SF:' coverage/lcov.info)"
-test -n "$sources"
+[[ -n "$sources" ]]
 while IFS= read -r record; do
   source_file="${record#SF:}"
   case "$source_file" in
@@ -53,6 +53,6 @@ while IFS= read -r record; do
     exit 1
   fi
 done <<< "$sources"
-test -z "$(printf '%s\n' "$sources" | sort | uniq -d)"
+[[ -z "$(printf '%s\n' "$sources" | sort | uniq -d)" ]]
 sed 's|^SF:src/|SF:apps/cloud/src/|' coverage/lcov.info > coverage/lcov-sonar.info
-test -s coverage/lcov-sonar.info
+[[ -s coverage/lcov-sonar.info ]]

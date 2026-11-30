@@ -126,6 +126,8 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "unset POSTGRES_PASSWORD" in script
     assert 'export TEST_DATABASE_URL="postgresql://kicad_test:' in script
     assert "sed 's|^SF:src/|SF:apps/cloud/src/|'" in script
-    assert "test -s coverage/lcov-sonar.info" in script
+    assert "[[ -s coverage/lcov-sonar.info ]]" in script
+    assert '[[ -n "$sources" ]]' in script
+    assert "\ntest -" not in script
     config = (ROOT / "sonar-project.properties").read_text("utf8")
     assert "sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info" in config
