@@ -21,6 +21,9 @@ from uuid import uuid4
 from kicad_mcp.cloud_pair_keys import open_owner_private_dir
 from kicad_mcp.cloud_readonly_boundary import OperatorProject
 
+_RECOVERY_REQUIRED = "native edit group recovery required"
+_FINGERPRINT_PATTERN = r"[a-f0-9]{64}"
+
 
 class PcbGroupRecoveryError(RuntimeError):
     """A write is busy or recovery cannot be established safely."""
@@ -38,10 +41,10 @@ def _valid_stem(stem: object) -> bool:
 
 def _board_key(project: OperatorProject) -> str:
     if not project.directory.is_absolute() or not _valid_stem(project.filename_stem):
-        raise PcbGroupRecoveryError("native edit group recovery required")
+        raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
     directory = project.directory.resolve(strict=True)
     if not directory.is_dir():
-        raise PcbGroupRecoveryError("native edit group recovery required")
+        raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
     identity = os.path.normcase(str(directory / (project.filename_stem + ".kicad_pcb")))
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
@@ -84,10 +87,10 @@ class _BoardFiles:
             or info.st_size != size
             or getattr(info, "st_file_attributes", 0) & 0x400
         ):
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
 
         if sys.platform != "win32" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
 
     @contextmanager
     def lock(self) -> Generator[None]:
@@ -127,22 +130,24 @@ class _HeldBoard:
 
     def start_group(self, instance: tuple[str, str] | None = None) -> None:
         if not self._active or self._token is not None:
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
         token = uuid4().hex.encode("ascii")
         if instance is not None:
-            if len(instance) != 2 or not all(re.fullmatch(r"[a-f0-9]{64}", x) for x in instance):
-                raise PcbGroupRecoveryError("native edit group recovery required")
+            if len(instance) != 2 or not all(
+                re.fullmatch(_FINGERPRINT_PATTERN, x) for x in instance
+            ):
+                raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
             token += ("\n" + "\n".join(instance)).encode("ascii")
         files = self._files
         try:
             fd = files.open(files.pending_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
         except OSError as exc:
-            raise PcbGroupRecoveryError("native edit group recovery required") from exc
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED) from exc
         try:
             info = os.fstat(fd)
             files.check_record(info, 0)
             if os.write(fd, token) != len(token):
-                raise PcbGroupRecoveryError("native edit group recovery required")
+                raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
             os.fsync(fd)
             files.sync()
             self._identity = (info.st_dev, info.st_ino)
@@ -153,12 +158,12 @@ class _HeldBoard:
     def finish_verified_group(self) -> None:
         token = self._token
         if not self._active or token is None:
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
         files = self._files
         info = files.stat(files.pending_name)
         files.check_record(info, len(token))
         if (info.st_dev, info.st_ino) != self._identity:
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
         fd = files.open(files.pending_name, os.O_RDONLY)
         try:
             current = os.fstat(fd)
@@ -166,7 +171,7 @@ class _HeldBoard:
             if (current.st_dev, current.st_ino) != self._identity or os.read(
                 fd, len(token) + 1
             ) != token:
-                raise PcbGroupRecoveryError("native edit group recovery required")
+                raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
         finally:
             os.close(fd)
         os.unlink(files.path(files.pending_name), dir_fd=files.fd)
@@ -198,14 +203,14 @@ class PcbGroupRecoveryFence:
             finally:
                 os.close(fd)
         else:
-            raise PcbGroupRecoveryError("native edit group recovery required")
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
 
     def pending(self, project: OperatorProject) -> bool:
         try:
             with self._files(project) as files:
                 return files.pending()
         except Exception as exc:
-            raise PcbGroupRecoveryError("native edit group recovery required") from exc
+            raise PcbGroupRecoveryError(_RECOVERY_REQUIRED) from exc
 
     def reconcile_restarted_editor(
         self, project: OperatorProject, probe: Callable[[], tuple[str, str]]
@@ -233,11 +238,11 @@ class PcbGroupRecoveryFence:
                     os.close(fd)
                 if len(data) != 3 or not re.fullmatch(r"[a-f0-9]{32}", data[0]):
                     return False
-                if not all(re.fullmatch(r"[a-f0-9]{64}", value) for value in data[1:]):
+                if not all(re.fullmatch(_FINGERPRINT_PATTERN, value) for value in data[1:]):
                     return False
                 instance = probe()
                 if len(instance) != 2 or not all(
-                    re.fullmatch(r"[a-f0-9]{64}", value) for value in instance
+                    re.fullmatch(_FINGERPRINT_PATTERN, value) for value in instance
                 ):
                     return False
                 if data[1] != instance[0] or data[2] == instance[1]:
@@ -255,9 +260,9 @@ class PcbGroupRecoveryFence:
                 files = stack.enter_context(self._files(project))
                 stack.enter_context(files.lock())
                 if files.pending():
-                    raise PcbGroupRecoveryError("native edit group recovery required")
+                    raise PcbGroupRecoveryError(_RECOVERY_REQUIRED)
             except Exception as exc:
-                raise PcbGroupRecoveryError("native edit group recovery required") from exc
+                raise PcbGroupRecoveryError(_RECOVERY_REQUIRED) from exc
             held = _HeldBoard(files)
             try:
                 yield held

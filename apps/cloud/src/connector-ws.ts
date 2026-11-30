@@ -184,7 +184,9 @@ export function mcpRequestBudget(
   // admission deadline. Extend only its response budget, never proof expiry.
   const atomicGroup=request.method==="call"&&request.proof!==undefined&&
     request.toolName==="pcb_apply_edit_group";
-  const timeoutMs=validationRead?75_000:readCall||discovery||atomicGroup?30_000:11_000;
+  let timeoutMs=11_000;
+  if(validationRead)timeoutMs=75_000;
+  else if(readCall||discovery||atomicGroup)timeoutMs=30_000;
   return {timeoutMs,minSessionRemainingMs:timeoutMs+1_000};
 }
 

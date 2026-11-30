@@ -379,6 +379,26 @@ class PcbTransactionLifecycleService:
             reason="edit_group_rolled_back" if restored else "edit_group_recovery_required",
         )
 
+    def _group_receipt_verified(self, name: str, before: int) -> bool:
+        return (
+            self._commit_handle is not None
+            and not self._recovery_required
+            and len(self._receipts) == before + 1
+            and self._receipts[-1].operation == name
+            and self._receipts[-1].execution_state == "completed"
+        )
+
+    def _group_terminal_verified(self, expected: str, count: int) -> bool:
+        evidence = self.last_evidence
+        return (
+            not self._recovery_required
+            and self._commit_handle is None
+            and evidence is not None
+            and evidence.outcome == expected
+            and len(evidence.mutations) == count
+            and all(receipt.final_state_verified for receipt in evidence.mutations)
+        )
+
     def apply_group(
         self,
         operations: Sequence[tuple[str, Callable[[], object]]],
@@ -419,13 +439,7 @@ class PcbTransactionLifecycleService:
                 for name, invoke in operations:
                     before = len(self._receipts)
                     invoke()
-                    if (
-                        self._commit_handle is None
-                        or self._recovery_required
-                        or len(self._receipts) != before + 1
-                        or self._receipts[-1].operation != name
-                        or self._receipts[-1].execution_state != "completed"
-                    ):
+                    if not self._group_receipt_verified(name, before):
                         return self._recover_group_failure(count)
                     count += 1
                 expected = "committed" if disposition == "commit" else "dropped"
@@ -433,15 +447,7 @@ class PcbTransactionLifecycleService:
                     self.push()
                 else:
                     self.drop()
-                evidence = self.last_evidence
-                if (
-                    self._recovery_required
-                    or self._commit_handle is not None
-                    or evidence is None
-                    or evidence.outcome != expected
-                    or len(evidence.mutations) != count
-                    or not all(receipt.final_state_verified for receipt in evidence.mutations)
-                ):
+                if not self._group_terminal_verified(expected, count):
                     return self._recover_group_failure(count)
                 return self._group_result(
                     success=True,

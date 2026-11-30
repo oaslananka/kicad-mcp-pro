@@ -29,6 +29,27 @@ _WORKER_SETTINGS = {
 }
 
 
+def _bind_owner_files(env: dict[str, str], resolved: Path, owner_project_file: Path) -> None:
+    """Bind only the exact locally selected project and its matching siblings."""
+    project_file = owner_project_file.resolve(strict=True)
+    if (
+        owner_project_file.is_symlink()
+        or not project_file.is_file()
+        or project_file.parent != resolved
+        or project_file.suffix != ".kicad_pro"
+    ):
+        raise ValueError("Pinned owner project must be inside the selected folder.")
+    env["KICAD_MCP_PROJECT_FILE"] = str(project_file)
+    for suffix, field in ((".kicad_pcb", "PCB_FILE"), (".kicad_sch", "SCH_FILE")):
+        candidate = project_file.with_suffix(suffix)
+        env.pop("KICAD_MCP_" + field, None)
+        if candidate.is_file():
+            if candidate.is_symlink() or candidate.resolve().parent != resolved:
+                raise ValueError("Pinned owner file escapes selected folder.")
+            env["KICAD_MCP_" + field] = str(candidate)
+    env["KICAD_MCP_OUTPUT_DIR"] = str(resolved / "output")
+
+
 def project_worker_parameters(
     project_directory: Path,
     *,
@@ -64,23 +85,7 @@ def project_worker_parameters(
     if owner_project_file is not None:
         if native_instance is None or operating_mode != "write":
             raise ValueError("Pinned owner files require a native write worker.")
-        project_file = owner_project_file.resolve(strict=True)
-        if (
-            owner_project_file.is_symlink()
-            or not project_file.is_file()
-            or project_file.parent != resolved
-            or project_file.suffix != ".kicad_pro"
-        ):
-            raise ValueError("Pinned owner project must be inside the selected folder.")
-        env["KICAD_MCP_PROJECT_FILE"] = str(project_file)
-        for suffix, field in ((".kicad_pcb", "PCB_FILE"), (".kicad_sch", "SCH_FILE")):
-            candidate = project_file.with_suffix(suffix)
-            env.pop("KICAD_MCP_" + field, None)
-            if candidate.is_file():
-                if candidate.is_symlink() or candidate.resolve().parent != resolved:
-                    raise ValueError("Pinned owner file escapes selected folder.")
-                env["KICAD_MCP_" + field] = str(candidate)
-        env["KICAD_MCP_OUTPUT_DIR"] = str(resolved / "output")
+        _bind_owner_files(env, resolved, owner_project_file)
     if native_instance is not None:
         if operating_mode != "write":
             raise ValueError("Native instance binding requires a write worker.")
