@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import stat
+import sys
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -57,7 +58,7 @@ class _BoardFiles:
 
     def open(self, name: str, flags: int) -> int:
         flags |= getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
-        if self.fd is not None:
+        if sys.platform != "win32" and self.fd is not None:
             flags |= os.O_NOFOLLOW | os.O_NONBLOCK
         return os.open(self.path(name), flags, 0o600, dir_fd=self.fd)
 
@@ -82,13 +83,15 @@ class _BoardFiles:
             or info.st_nlink != 1
             or info.st_size != size
             or getattr(info, "st_file_attributes", 0) & 0x400
-            or (os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077))
         ):
+            raise PcbGroupRecoveryError("native edit group recovery required")
+
+        if sys.platform != "win32" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
             raise PcbGroupRecoveryError("native edit group recovery required")
 
     @contextmanager
     def lock(self) -> Generator[None]:
-        if os.name == "nt":
+        if sys.platform == "win32":
             from kicad_mcp.cloud_windows_write_lock import (
                 _open_checked_exclusive_lock,
                 _validated_api,
