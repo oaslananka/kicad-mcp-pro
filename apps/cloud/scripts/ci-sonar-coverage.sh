@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Same-checkout coverage, with a disposable local database; never connect to
+# production or import an earlier workflow's LCOV report.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+container="kicad-cloud-coverage-$(openssl rand -hex 8)"
+password="$(openssl rand -hex 16)"
+trap 'docker rm -f -v "$container" >/dev/null 2>&1 || true' EXIT
+docker run --rm -d --name "$container" --memory=384m --cpus=1 \
+  -e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD="$password" \
+  -e POSTGRES_DB=kicad_test -p 127.0.0.1::5432 postgres:17-alpine >/dev/null
+for _ in $(seq 1 30); do
+  if docker exec "$container" pg_isready -U kicad_test -d kicad_test >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+docker exec "$container" pg_isready -U kicad_test -d kicad_test
+port="$(docker port "$container" 5432/tcp | sed 's/.*://')"
+[[ "$port" =~ ^[0-9]+$ ]]
+export TEST_DATABASE_URL="postgresql://kicad_test:$password@127.0.0.1:$port/kicad_test"
+
+mkdir -p coverage
+rm -f coverage/lcov.info coverage/lcov-sonar.info
+npm run typecheck
+npm run build
+# The Node runner remaps the tsx source maps to the original TypeScript lines.
+# The separate Cloud CI also exercises the supported Node 24 lane.
+node --import tsx --test --test-concurrency=1 --experimental-test-coverage \
+  --test-coverage-include='src/**' \
+  --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
+  test/*.test.ts test/public-health-revision.test.mjs
+# Prefix only real source paths; never alter recorded line/branch counts.
+if ! grep -qE '^DA:[0-9]+,[1-9][0-9]*' coverage/lcov.info; then
+  echo "Missing executed Cloud source coverage" >&2
+  exit 1
+fi
+sources="$(grep '^SF:' coverage/lcov.info)"
+test -n "$sources"
+while IFS= read -r record; do
+  source_file="${record#SF:}"
+  case "$source_file" in
+    src/*) ;;
+    *) echo "Unexpected Cloud coverage source path" >&2; exit 1 ;;
+  esac
+  if [[ "$source_file" == *"/../"* || "$source_file" == *"/./"* || ! -f "$source_file" ]]; then
+    echo "Invalid Cloud coverage source path" >&2
+    exit 1
+  fi
+done <<< "$sources"
+test -z "$(printf '%s\n' "$sources" | sort | uniq -d)"
+sed 's|^SF:src/|SF:apps/cloud/src/|' coverage/lcov.info > coverage/lcov-sonar.info
+test -s coverage/lcov-sonar.info

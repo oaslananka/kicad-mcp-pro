@@ -125,6 +125,10 @@ jobs:
         if: needs.classify.outputs.run_analysis == 'true'
         uses: ./.github/actions/python-full-suite
 
+      - name: Generate same-checkout Cloud coverage
+        if: needs.classify.outputs.run_analysis == 'true'
+        uses: ./.github/actions/cloud-coverage
+
       - name: SonarCloud Scan
         if: needs.classify.outputs.run_analysis == 'true'
         uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0

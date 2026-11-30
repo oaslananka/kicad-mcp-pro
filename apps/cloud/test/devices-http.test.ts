@@ -336,6 +336,21 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
       method:"POST",headers,body:invalid,redirect:"manual"
     })).status,400);
     assert.equal(requests.length,0);
+    // Legacy forms remain supported, but malformed combinations and values
+    // are rejected before dispatch just like the new access-choice form.
+    for(const [name,value] of [["enabled","maybe"],["mode","manufacturing"],
+      ["project_id","not-a-uuid"],["client_id",""]]){
+      const badLegacy=new URLSearchParams(data);
+      badLegacy.set(name,value);
+      assert.equal((await fetch(web.origin+"/devices/projects/grant",{
+        method:"POST",headers,body:badLegacy,redirect:"manual"
+      })).status,400);
+    }
+    const duplicate=new URLSearchParams(choice);
+    duplicate.append("access","write");
+    assert.equal((await fetch(web.origin+"/devices/projects/grant",{
+      method:"POST",headers,body:duplicate,redirect:"manual"
+    })).status,400);
     const approved=await fetch(web.origin+"/devices/projects/grant",{
       method:"POST",headers,body:choice,redirect:"manual"
     });
@@ -343,12 +358,24 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
     assert.equal(approved.headers.get("location"),"/devices?access=granted");
     assert.deepEqual(requests,[{owner:"owner-1",project:registeredProjects[0].id,
       client:"ai-fixture",enabled:true}]);
+    choice.set("access","write");
+    const edited=await fetch(web.origin+"/devices/projects/grant",{
+      method:"POST",headers,body:choice,redirect:"manual"
+    });
+    assert.equal(edited.status,303);
+    assert.equal(edited.headers.get("location"),"/devices?access=write-configured");
     choice.set("access","off");
     const removed=await fetch(web.origin+"/devices/projects/grant",{
       method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(removed.status,303);
     assert.equal(removed.headers.get("location"),"/devices?access=removed");
-    assert.equal(requests[1].enabled,false);
+    assert.equal(requests[2].enabled,false);
+    const legacy=await fetch(web.origin+"/devices/projects/grant",{
+      method:"POST",headers,body:data,redirect:"manual"
+    });
+    assert.equal(legacy.status,303);
+    assert.equal(legacy.headers.get("location"),"/devices?access=granted");
+    assert.equal(requests[3].enabled,true);
   }finally{await web.close();}
 });

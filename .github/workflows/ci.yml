@@ -29,6 +29,7 @@ jobs:
       python: ${{ steps.filter.outputs.python }}
       repo_tooling: ${{ steps.filter.outputs.repo_tooling }}
       npm: ${{ steps.filter.outputs.npm }}
+      cloud: ${{ steps.filter.outputs.cloud }}
       chatgpt_app: ${{ steps.filter.outputs.chatgpt_app }}
       schemas: ${{ steps.filter.outputs.schemas }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -81,6 +82,12 @@ jobs:
               - '.npmrc'
               - 'commitlint.config.cjs'
               - '.commitlintrc.json'
+            cloud:
+              - 'apps/cloud/**'
+              - '.github/actions/cloud-coverage/**'
+              - '.github/workflows/ci.yml'
+              - 'sonar-project.properties'
+              - '.node-version'
             chatgpt_app:
               - 'integrations/chatgpt-app/apps-sdk/**'
               - 'tests/unit/test_chatgpt_app_contract.py'
@@ -776,6 +783,11 @@ jobs:
           # the scanner reads only a repo-relative, line-identical copy.
           uv --no-config run --no-project --with 'defusedxml==0.7.1' \
             python3 scripts/normalize_sonar_coverage.py
+      - name: Generate same-checkout Cloud coverage
+        if: >-
+          steps.sonar-mode.outputs.run_analysis == 'true' &&
+          (needs.changes.outputs.cloud == 'true' || github.event_name == 'workflow_dispatch')
+        uses: ./.github/actions/cloud-coverage
       - name: SonarCloud Scan
         if: steps.sonar-mode.outputs.run_analysis == 'true'
         # YAML joins the following escaped newline into the original 40-hex

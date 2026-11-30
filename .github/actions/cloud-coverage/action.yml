@@ -1,0 +1,19 @@
+name: Cloud source coverage
+description: Run the locked Cloud tests and generate LCOV from this exact checkout.
+runs:
+  using: composite
+  steps:
+    - name: Set up pinned Cloud Node
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      with:
+        node-version-file: .node-version
+        cache: npm
+        cache-dependency-path: apps/cloud/package-lock.json
+    - name: Install locked Cloud dependencies
+      shell: bash
+      working-directory: apps/cloud
+      run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Generate real Cloud source coverage
+      shell: bash
+      working-directory: apps/cloud
+      run: bash scripts/ci-sonar-coverage.sh
