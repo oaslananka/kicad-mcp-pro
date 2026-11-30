@@ -25,11 +25,16 @@ test("owner device card differentiates saved edit permission from active server 
   });
   assert.match(unavailable,/Cloud editing is not enabled/);
   assert.doesNotMatch(unavailable,/Cloud write service is ready/);
+  assert.match(unavailable,/Edit permission saved \(Cloud editing is not enabled\)/);
+  assert.match(unavailable,/value="write"[^>]*aria-pressed="true"[^>]*disabled/);
   const available=renderDevicesPage([device],undefined,true,{
     ...options,nativeWriteAvailable:true
   });
-  assert.match(available,/Edit permission saved<\/span>/);
-  assert.match(available,/Edit access requires the app/);
+  assert.match(available,/Edit permission saved<\/small>/);
+  assert.match(available,/Editing uses a compatible connected device/);
+  assert.match(available,/Your AI app controls its own action confirmations/);
+  assert.match(available,/value="write"[^>]*aria-pressed="true"[^>]*disabled/);
+  assert.match(available,/value="readonly"[^>]*aria-pressed="false" name="access"/);
   assert.doesNotMatch(available,/connect your editing device/i);
   assert.doesNotMatch(available,/Cloud editing is not enabled/);
 });
@@ -46,6 +51,7 @@ test("write-ready server without OAuth write clients shows actionable consent gu
     savedGrants:[],
     nativeWriteAvailable:true
   });
-  assert.match(html,/reconnect your AI app/i);
-  assert.match(html,/projects:write/);
+  assert.match(html,/Reconnect this app to approve write permission before choosing Edit/);
+  assert.match(html,/value="write"[^>]*aria-pressed="false"[^>]*disabled/);
+  assert.match(html,/value="readonly"[^>]*aria-pressed="false" name="access"/);
 });
