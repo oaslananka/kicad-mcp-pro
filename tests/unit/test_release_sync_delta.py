@@ -188,3 +188,17 @@ def test_cli_rejects_oversized_input_blob(
     _stdin(monkeypatch, _record(b"uv.lock"))
     assert delta.main(["--before", str(tmp_path), "--after", str(tmp_path)]) == 1
     assert "exceeds size limit" in capsys.readouterr().err
+
+
+def test_refresh_lock_version_does_not_resolve_dependencies() -> None:
+    project = b'[project]\nname = "kicad-mcp-pro"\nversion = "4.26.1"\n'
+    refreshed = delta.refresh_lock_version(_LOCK, project)
+    assert refreshed == _LOCK.replace(b'version = "4.26.0"', b'version = "4.26.1"')
+    delta.validate_lock_update(_LOCK, refreshed, project)
+    assert delta.refresh_lock_version(refreshed, project) == refreshed
+
+
+def test_refresh_lock_version_rejects_ambiguous_editable_package() -> None:
+    project = b'[project]\nname = "kicad-mcp-pro"\nversion = "4.26.1"\n'
+    with pytest.raises(ValueError, match="exact"):
+        delta.refresh_lock_version(_LOCK + _LOCK, project)

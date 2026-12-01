@@ -2,6 +2,52 @@ name: Publish Python
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed owner worker selector (tag); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      source_commit:
+        description: Signed owner worker selector (source_commit); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      release_id:
+        description: Signed owner worker selector (release_id); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      owner_run_id:
+        description: Signed owner worker selector (owner_run_id); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      owner_attempt:
+        description: Signed owner worker selector (owner_attempt); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      producer_run_id:
+        description: Signed owner worker selector (producer_run_id); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      producer_attempt:
+        description: Signed owner worker selector (producer_attempt); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      producer_artifact_id:
+        description: Signed owner worker selector (producer_artifact_id); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
+      manifest_sha256:
+        description: Signed owner worker selector (manifest_sha256); blank for legacy TestPyPI.
+        required: false
+        type: string
+        default: ''
   release:
     types: [published]
 
@@ -16,7 +62,16 @@ jobs:
   build:
     if: >-
       (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        inputs.tag == '' &&
+        inputs.source_commit == '' &&
+        inputs.release_id == '' &&
+        inputs.owner_run_id == '' &&
+        inputs.owner_attempt == '' &&
+        inputs.producer_run_id == '' &&
+        inputs.producer_attempt == '' &&
+        inputs.producer_artifact_id == '' &&
+        inputs.manifest_sha256 == '') ||
        (github.event_name == 'release' && github.event.release.draft == false &&
         startsWith(github.event.release.tag_name, 'mcp-server-v')))
     runs-on: ubuntu-24.04
@@ -135,7 +190,17 @@ jobs:
             --execute "$upload_dir"/*
 
   publish-testpypi:
-    if: (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.tag == '' &&
+        inputs.source_commit == '' &&
+        inputs.release_id == '' &&
+        inputs.owner_run_id == '' &&
+        inputs.owner_attempt == '' &&
+        inputs.producer_run_id == '' &&
+        inputs.producer_attempt == '' &&
+        inputs.producer_artifact_id == '' &&
+        inputs.manifest_sha256 == ''
     needs: build
     runs-on: ubuntu-24.04
     environment:
@@ -265,3 +330,104 @@ jobs:
             --publisher-workflow publish-python.yml \
             --publisher-environment pypi \
             --artifacts dist
+
+  verify-tagged-request:
+    if: >-
+      github.repository == 'oaslananka/kicad-mcp-pro' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor_id == '41898282' &&
+      github.run_attempt == '1' &&
+      startsWith(inputs.tag, 'mcp-server-v') &&
+      github.ref == format('refs/tags/{0}', inputs.tag) &&
+      github.sha == inputs.source_commit &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    outputs:
+      approved: ${{ steps.request.outputs.approved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Verify signed owner request before registry environment
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          uv run --frozen --all-extras --group release python -m scripts.prepare_python_tagged_worker \
+            verify --directory worker-private > worker-request-report.json
+          jq -e '.approved == true and .publicationAuthorized == false' worker-request-report.json >/dev/null
+          echo 'approved=true' >> "$GITHUB_OUTPUT"
+
+  publish-tagged-pypi:
+    if: needs.verify-tagged-request.outputs.approved == 'true'
+    needs: verify-tagged-request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment:
+      name: pypi
+      url: https://pypi.org/p/kicad-mcp-pro
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Verify exact owner and producer packages and stage missing registry files
+        id: prepare-worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          uv run --frozen --all-extras --group release python -m scripts.prepare_python_tagged_worker \
+            prepare --directory worker-private > worker-prepare-report.json
+          count="$(jq -er '.count | select(. == 0 or . == 1 or . == 2)' worker-prepare-report.json)"
+          artifact="$(jq -er '.requestArtifactId | tostring | select(test("^[1-9][0-9]{0,14}$"))' worker-prepare-report.json)"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "request-artifact-id=$artifact" >> "$GITHUB_OUTPUT"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        if: steps.prepare-worker.outputs.count == '1' || steps.prepare-worker.outputs.count == '2'
+        with:
+          packages-dir: worker-private/pending
+          attestations: true
+      - name: Verify PyPI inventory and provenance and generate terminal receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUEST_ARTIFACT_ID: ${{ steps.prepare-worker.outputs.request-artifact-id }}
+        run: |
+          set -euo pipefail
+          uv run --frozen --all-extras --group release python -m scripts.check_python_registry_receipt \
+            --from-event --artifact-id "$REQUEST_ARTIFACT_ID" --archive worker-private/request.zip \
+            --directory worker-private/dist > worker-private/python-worker-registry-receipt.json
+      - name: Attest exact registry receipt
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: worker-private/python-worker-registry-receipt.json
+      - name: Store signed registry receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ format('python-worker-receipt-{0}-{1}', github.run_attempt, inputs.owner_run_id) }}
+          path: worker-private/python-worker-registry-receipt.json
+          if-no-files-found: error
+          retention-days: 3

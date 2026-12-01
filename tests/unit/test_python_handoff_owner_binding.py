@@ -1794,3 +1794,106 @@ def test_fetch_rejects_same_digest_replacement(fetch_case, monkeypatch) -> None:
         worker.fetch_producer_delivery(client, verifier, downloader=download, **options)
     assert not args["output"].exists()
     assert not list(args["output"].parent.glob(".kicad-worker-fetch-*"))
+
+
+@pytest.mark.parametrize(
+    "mode", ["verify", "prepare", "zero-missing", "two-missing", "changed-pending", "owner-stopped"]
+)
+def test_tagged_worker_composes_request_producer_and_registry_staging(
+    worker_producer, tmp_path, monkeypatch, mode
+) -> None:
+    """Use the real signature/delivery checks and missing-only staging with fake I/O."""
+    import json
+
+    from scripts import generate_release_evidence as evidence
+    from scripts import prepare_python_tagged_worker as tagged
+    from scripts.python_worker_dispatch_inputs import dispatch_payload
+
+    client, verifier, args, source, _, item = worker_producer
+    identity = args["identity"]
+    event = tmp_path / "worker-event.json"
+    event.write_text(json.dumps(dispatch_payload(identity.handoff, identity.manifest_sha256)))
+    for key, value in {
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REF": args["runtime_ref"],
+        "GITHUB_SHA": args["runtime_sha"],
+        "GITHUB_RUN_ID": str(args["runtime_run_id"]),
+        "GITHUB_RUN_ATTEMPT": str(args["runtime_attempt"]),
+        "GITHUB_EVENT_PATH": str(event),
+        "RUNNER_TEMP": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    # Simulate a future accepted static cutover only. Current real policy
+    # denial is independently tested below. No live API or registry write.
+    monkeypatch.setattr(tagged, "require_draft_first", lambda _: None)
+    monkeypatch.setattr(tagged, "DeliveryGitHubCLI", lambda: client)
+    monkeypatch.setattr(tagged, "GitHubAttestationCLI", lambda: verifier)
+    downloads = []
+
+    def download(repo, artifact_id, output, *, max_bytes):
+        assert repo == REPO
+        data = (
+            args["archive"].read_bytes()
+            if artifact_id == item["id"]
+            else args["downloaded_zip"].read_bytes()
+        )
+        assert len(data) == max_bytes
+        output.write_bytes(data)
+        downloads.append(artifact_id)
+
+    monkeypatch.setattr(tagged, "download_producer_archive", download)
+
+    def existing(registry, version, expected, directory):
+        assert registry == "pypi"
+        assert version == TAG.removeprefix("mcp-server-v")
+        assert len(expected) == 2
+        if mode == "zero-missing":
+            return expected
+        if mode == "two-missing":
+            return {}
+        name = sorted(expected)[0]
+        return {name: expected[name]}
+
+    monkeypatch.setattr(evidence, "_verified_existing_pypi_distributions", existing)
+    root = tmp_path / "worker-private"
+    if mode in ("changed-pending", "owner-stopped"):
+        original = tagged.stage_pypi_upload
+
+        def stage_then_change(registry, version, checksum_file, artifact_dir, output_dir):
+            count = original(registry, version, checksum_file, artifact_dir, output_dir)
+            if mode == "changed-pending":
+                next(output_dir.iterdir()).write_bytes(b"changed")
+            else:
+                source.run_data["status"] = "completed"
+            return count
+
+        monkeypatch.setattr(tagged, "stage_pypi_upload", stage_then_change)
+        with pytest.raises(ValueError):
+            tagged.prepare("prepare", root)
+        return
+    result = tagged.prepare("verify" if mode == "verify" else "prepare", root)
+    assert result["publicationAuthorized"] is False
+    if mode == "verify":
+        assert result["approved"] is True
+        assert downloads == [item["id"]]
+        assert not (root / "pending").exists()
+    else:
+        assert downloads == [item["id"], ARTIFACT_ID]
+        assert result["requestArtifactId"] == item["id"]
+        count = {"zero-missing": 0, "two-missing": 2}.get(mode, 1)
+        assert result["count"] == count
+        pending = list((root / "pending").iterdir())
+        assert len(pending) == count
+        assert all(
+            path.read_bytes() == (root / "dist" / path.name).read_bytes() for path in pending
+        )
+
+
+def test_tagged_worker_current_policy_denies_before_runtime_or_io(tmp_path) -> None:
+    from scripts import prepare_python_tagged_worker as tagged
+
+    root = tmp_path / "worker-private"
+    with pytest.raises(ValueError, match="draft-first"):
+        tagged.prepare("prepare", root)
+    assert not root.exists()

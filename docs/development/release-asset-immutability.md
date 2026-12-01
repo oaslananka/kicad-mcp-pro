@@ -1215,7 +1215,46 @@ artifact provenance, a signed registry receipt or proof of the publishing
 identity. The result always reports `publicationAuthorized: false`. It does
 not publish or activate a production workflow.
 
-### Python registry receipt preparation (read-only, not wired)
+### Tagged Python registry worker (wired candidate, not activated)
+
+The existing trusted publisher file, publish-python.yml, now includes a
+separate tagged worker route. Nine optional string selectors carry the
+existing signed dispatch contract. All selectors must remain empty for
+the legacy manual main/TestPyPI route. The legacy published-release
+route is otherwise unchanged.
+
+The tagged route is restricted to the canonical repository, exact
+server tag and workflow/source SHA, first attempt and the GitHub
+Actions bot. Its read-only verification job first checks the positive
+draft-first cutover prerequisite, then validates the signed owner
+manifest and exact child binding before the pypi environment is entered.
+The separate publishing job independently repeats the checks, verifies
+the producer archive and signed wheel/sdist, checks the existing PyPI
+digests and publisher provenance, and stages only missing exact bytes.
+It rechecks the owner request and staged bytes before the pinned PyPI
+action, which runs only if one or two distributions are missing.
+The existing workflow filename, environment and trusted publishing
+identity are preserved. The live pypi environment is tag-restricted
+to mcp-server-v*. This worker has no Contents write scope.
+
+After either a successful upload or a verified zero-missing result,
+the existing registry receipt helper reads the complete PyPI inventory
+and verifies both distributions' publisher provenance. The worker
+attests the resulting receipt and stores it under the exact
+attempt/owner-scoped artifact name. The owner-side terminal receipt
+delivery checks remain required. This does not prove which invocation
+published an already-existing file.
+
+The current positive cutover check denies this worker before API I/O.
+The owner still needs its production dispatch/signing jobs and exact
+receipt consumption, and the final static cutover policy must distinguish
+the reviewed tagged worker from autonomous publishers. Legacy published
+release attachment and registry jobs have not been retired. The new
+route cannot be used until that complete migration and live acceptance
+are finished; do not relax the cutover check or dispatch a production
+tag to test it.
+
+### Python registry receipt preparation (read-only receipt helper)
 
 After the worker has independently verified the signed request and producer
 packages, the future registry-only worker can prepare a canonical unsigned
@@ -1244,8 +1283,8 @@ which worker run published the files, or that this invocation performed a
 publication. Producer verification, draft/tag policy, exclusive writer
 ownership and publication authorization are not established by this command.
 The future owner must independently verify the worker's signed receipt and
-registry evidence before final Release publication. The current workflow
-does not call this command or grant new permissions. Use runner-private
+registry evidence before final Release publication. The tagged worker candidate calls this command after the registry stage;
+production activation remains blocked. Use runner-private
 staging; repeated reads do not prevent races after the final check.
 
 ### Owner acceptance of a signed Python registry receipt (read-only, not wired)

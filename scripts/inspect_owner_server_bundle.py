@@ -40,6 +40,7 @@ from scripts.stage_draft_release_assets import DraftClient, GitHubCLI, stage
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _SHA = re.compile(r"[0-9a-f]{40}")
 _ROLE = "owner-server-preparation"
+_MANIFEST_NAME = "manifest.json"
 
 
 def _bundle_members(tag: str) -> set[str]:
@@ -57,7 +58,7 @@ def _bundle_members(tag: str) -> set[str]:
             "kicad-mcp-pro-python-release-evidence.json",
         }
     )
-    return {"manifest.json", "preparation-report.json", *(f"assets/{name}" for name in assets)}
+    return {_MANIFEST_NAME, "preparation-report.json", *(f"assets/{name}" for name in assets)}
 
 
 def _extract_bundle(source: Path, root: Path, *, tag: str, archive_sha256: str) -> None:
@@ -90,7 +91,7 @@ def _check_signatures(
     run_attempt: int,
     manifest_sha256: str,
 ) -> list[dict[str, object]]:
-    manifest = root / "manifest.json"
+    manifest = root / _MANIFEST_NAME
     family = verify_family(manifest, manifest_sha256, tag, source_sha)
     if family["family"] != "mcp-server":
         raise ValueError("unapproved server inventory family")
@@ -200,7 +201,7 @@ def _consume_bundle(
             tag=tag,
             source_commit=source_sha,
             approved_dir=root / "assets",
-            manifest_path=root / "manifest.json",
+            manifest_path=root / _MANIFEST_NAME,
             manifest_sha256=manifest_sha256,
             execute_uploads=recheck_owner is not None,
             recheck_owner=recheck_owner,

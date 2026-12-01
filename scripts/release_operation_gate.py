@@ -63,9 +63,10 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _https_opener() -> OpenerDirector:
     # No ambient proxy or redirect can forward the App credential elsewhere.
-    return build_opener(
-        ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), _NoRedirect()
-    )
+    context = ssl.create_default_context()
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return build_opener(ProxyHandler({}), HTTPSHandler(context=context), _NoRedirect())
 
 
 class GitHubAPI:
@@ -246,7 +247,11 @@ def submit_dependencies(
     api: DependencyAPI, *, repo: str, sha: str, run_id: str, snapshot: bytes
 ) -> int:
     """One exact current-main submission; no blind retry after an unknown outcome."""
-    if repo != _REPO or not _SHA.fullmatch(sha) or not re.fullmatch(r"[1-9][0-9]*", run_id):
+    if (
+        repo != _REPO
+        or not _SHA.fullmatch(sha)
+        or not re.fullmatch(r"[1-9]\d*", run_id, flags=re.ASCII)
+    ):
         raise GateDeniedError("unapproved dependency submission context")
     _validate_snapshot(snapshot, sha, run_id)
     if _current_main(api, repo) != sha:

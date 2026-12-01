@@ -312,42 +312,46 @@ def _exclusive_writer_errors(root: Path) -> list[str]:
     and live owner serialization remains mandatory. Never infer publication
     authorization from this static inventory.
     """
-    errors: list[str] = []
-    for path in sorted((root / _GITHUB_DIR / "workflows").glob("*.y*ml")):
+    return [
+        error
+        for path in sorted((root / _GITHUB_DIR / "workflows").glob("*.y*ml"))
+        for error in _workflow_writer_errors(path)
+    ]
+
+
+def _workflow_writer_errors(path: Path) -> list[str]:
+    try:
+        loader = _UniqueMappingLoader(path.read_text(encoding="utf-8"))
         try:
-            loader = _UniqueMappingLoader(path.read_text(encoding="utf-8"))
-            try:
-                workflow = loader.get_single_data()
-            finally:
-                loader.dispose()
-        except (OSError, ValueError, yaml.YAMLError):
-            errors.append(f"{path.name}: exclusive writer: invalid workflow")
-            continue
-        if not isinstance(workflow, dict):
-            errors.append(f"{path.name}: exclusive writer: invalid workflow mapping")
-            continue
-        if _contents_write_possible(workflow.get("permissions")):
-            errors.append(f"{path.name}: exclusive writer: workflow-wide contents write")
-        jobs = workflow.get("jobs", {})
-        if not isinstance(jobs, dict):
-            errors.append(f"{path.name}: exclusive writer: invalid jobs")
-            continue
-        owner = path.name == "publish-release.yml"
-        if owner and not isinstance(jobs.get("authorize"), dict):
-            errors.append(f"{path.name}: exclusive writer: missing authorize job")
-        prepare_gate = owner and _maintenance_gate_valid(jobs, "prepare")
-        dependency_gate = owner and _maintenance_gate_valid(jobs, "dependencies")
-        for name, job in jobs.items():
-            errors.extend(
-                _writer_job_errors(
-                    path,
-                    name,
-                    job,
-                    owner=owner,
-                    prepare_gate=prepare_gate,
-                    dependency_gate=dependency_gate,
-                )
+            workflow = loader.get_single_data()
+        finally:
+            loader.dispose()
+    except (OSError, ValueError, yaml.YAMLError):
+        return [f"{path.name}: exclusive writer: invalid workflow"]
+    if not isinstance(workflow, dict):
+        return [f"{path.name}: exclusive writer: invalid workflow mapping"]
+    errors: list[str] = []
+    if _contents_write_possible(workflow.get("permissions")):
+        errors.append(f"{path.name}: exclusive writer: workflow-wide contents write")
+    jobs = workflow.get("jobs", {})
+    if not isinstance(jobs, dict):
+        return errors + [f"{path.name}: exclusive writer: invalid jobs"]
+    owner = path.name == "publish-release.yml"
+    if owner and not isinstance(jobs.get("authorize"), dict):
+        errors.append(f"{path.name}: exclusive writer: missing authorize job")
+    prepare_gate = owner and _maintenance_gate_valid(jobs, "prepare")
+    dependency_gate = owner and _maintenance_gate_valid(jobs, "dependencies")
+    for name, job in jobs.items():
+        errors.extend(
+            _writer_job_errors(
+                path,
+                name,
+                job,
+                owner=owner,
+                prepare_gate=prepare_gate,
+                dependency_gate=dependency_gate,
             )
+        )
     return errors
 
 

@@ -238,7 +238,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$RELEASE_HEAD"
-          uv run --all-extras python scripts/sync_release_artifacts.py --write
+          python3 -c 'from pathlib import Path; from scripts.check_release_sync_delta import refresh_lock_version; lock = Path("uv.lock"); lock.write_bytes(refresh_lock_version(lock.read_bytes(), Path("pyproject.toml").read_bytes()))'
+          uv run --locked --all-extras python scripts/sync_release_artifacts.py --write
           git diff --binary --full-index --no-ext-diff --no-renames "$RELEASE_HEAD" -- > "$RUNNER_TEMP/release-sync.patch"
           if [[ -s "$RUNNER_TEMP/release-sync.patch" ]]; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
@@ -476,7 +477,7 @@ jobs:
           done
           [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$SOURCE_SHA" ]]
           [[ "$GH_TOKEN" =~ ^[A-Za-z0-9_]+$ ]]
-          work="$(mktemp -d "$RUNNER_TEMP/owner-server-inspection.XXXXXXXX")"
+          work="$(mktemp -d)"
           trap 'rm -rf -- "$work"' EXIT
           printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
             curl --disable --config - --noproxy '*' --fail --silent --show-error --location --max-redirs 3 \

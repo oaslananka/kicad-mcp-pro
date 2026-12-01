@@ -216,6 +216,11 @@
       "publish-pypi": [
         "id-token"
       ],
+      "publish-tagged-pypi": [
+        "artifact-metadata",
+        "attestations",
+        "id-token"
+      ],
       "publish-testpypi": [
         "id-token"
       ]

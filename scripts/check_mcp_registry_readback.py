@@ -29,7 +29,7 @@ _IMAGE = "ghcr.io/oaslananka/kicad-mcp-pro"
 _REPOSITORY = "https://github.com/oaslananka/kicad-mcp-pro"
 _OFFICIAL_META = "io.modelcontextprotocol.registry/official"
 _REGISTRY = "https://registry.modelcontextprotocol.io/v0.1/servers"
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_VERSION = re.compile(r"\d+\.\d+\.\d+", re.ASCII)
 _MAX_BYTES = 1024 * 1024
 _ARGUMENT_FIELDS = ("packageArguments", "runtimeArguments", "environmentVariables")
 
@@ -78,6 +78,28 @@ def _verify_release_packages(packages: object, version: str) -> None:
         raise ValueError("missing release package identities")
 
 
+def _normalize_oci(package: dict[str, Any]) -> None:
+    if package.get("registryType") != "oci":
+        return
+    for field, value in (("image", _IMAGE), ("registry", "container")):
+        if field in package:
+            if package[field] != value:
+                raise ValueError("unexpected legacy OCI field")
+            del package[field]
+
+
+def _normalize_arguments(package: dict[str, Any]) -> None:
+    for field in _ARGUMENT_FIELDS:
+        entries = package.get(field, [])
+        if not isinstance(entries, list):
+            raise ValueError("invalid registry argument list")
+        for item in entries:
+            if not isinstance(item, dict):
+                raise ValueError("invalid registry argument")
+            if item.get("isRequired") is False:
+                del item["isRequired"]
+
+
 def _package_projection(packages: object) -> list[dict[str, Any]]:
     """Normalize only the observed v0.1 optional and legacy field omissions."""
     if not isinstance(packages, list) or len(packages) != 3:
@@ -86,21 +108,8 @@ def _package_projection(packages: object) -> list[dict[str, Any]]:
     for package in result:
         if not isinstance(package, dict):
             raise ValueError("invalid registry package")
-        if package.get("registryType") == "oci":
-            for field, value in (("image", _IMAGE), ("registry", "container")):
-                if field in package:
-                    if package[field] != value:
-                        raise ValueError("unexpected legacy OCI field")
-                    del package[field]
-        for field in _ARGUMENT_FIELDS:
-            entries = package.get(field, [])
-            if not isinstance(entries, list):
-                raise ValueError("invalid registry argument list")
-            for item in entries:
-                if not isinstance(item, dict):
-                    raise ValueError("invalid registry argument")
-                if item.get("isRequired") is False:
-                    del item["isRequired"]
+        _normalize_oci(package)
+        _normalize_arguments(package)
     return result
 
 

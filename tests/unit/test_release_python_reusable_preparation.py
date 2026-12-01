@@ -33,7 +33,7 @@ def test_exact_reusable_inputs_and_published_legacy_events() -> None:
         assert config["required"] is True
     assert set(on) == {"workflow_call"}
     previous = yaml.safe_load(LEGACY.read_text(encoding="utf-8"))[True]
-    assert previous["workflow_dispatch"] is None
+    assert previous["workflow_dispatch"]["inputs"]["tag"]["default"] == ""
     assert previous["release"]["types"] == ["published"]
     assert "push" not in previous
     assert "workflow_call" not in previous

@@ -38,9 +38,39 @@ _MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 
 
 def _positive_id(value: object) -> int:
-    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", value):
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9]\d{0,19}", value, flags=re.ASCII):
         raise ValueError("invalid positive artifact or run identifier")
     return int(value)
+
+
+def _job_pins(
+    result: object, roles: tuple[str, ...], *, selected: bool
+) -> list[tuple[str, int, str]]:
+    if not isinstance(result, dict):
+        raise ValueError("invalid producer job result")
+    outputs = result.get("outputs")
+    if not selected:
+        empty = outputs in ({}, None) or (
+            isinstance(outputs, dict) and all(value == "" for value in outputs.values())
+        )
+        if result.get("result") != "skipped" or not empty:
+            raise ValueError("unselected producer returned unexpected outputs")
+        return []
+    expected = {f"{role}-{field}" for role in roles for field in ("id", "digest")}
+    if (
+        result.get("result") != "success"
+        or not isinstance(outputs, dict)
+        or set(outputs) != expected
+    ):
+        raise ValueError("selected producer did not return complete successful outputs")
+    pins = []
+    for role in roles:
+        identifier = _positive_id(outputs[f"{role}-id"])
+        digest = outputs[f"{role}-digest"]
+        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+            raise ValueError("duplicate artifact ID or malformed output digest")
+        pins.append((role, identifier, digest))
+    return pins
 
 
 def _output_pins(needs: dict[str, Any], selected: set[str]) -> list[tuple[str, int, str]]:
@@ -56,37 +86,13 @@ def _output_pins(needs: dict[str, Any], selected: set[str]) -> list[tuple[str, i
         or needs["source"].get("result") != "success"
     ):
         raise ValueError("invalid producer selection or source gate")
-    pins: list[tuple[str, int, str]] = []
-    ids: set[int] = set()
-    for job, roles in _ROLES.items():
-        result = needs[job]
-        if not isinstance(result, dict):
-            raise ValueError("invalid producer job result")
-        outputs = result.get("outputs")
-        if job not in selected:
-            if result.get("result") != "skipped" or outputs not in ({}, None):
-                # GitHub can represent skipped declared outputs as empty strings.
-                if (
-                    result.get("result") != "skipped"
-                    or not isinstance(outputs, dict)
-                    or any(value != "" for value in outputs.values())
-                ):
-                    raise ValueError("unselected producer returned unexpected outputs")
-            continue
-        expected = {f"{role}-{field}" for role in roles for field in ("id", "digest")}
-        if (
-            result.get("result") != "success"
-            or not isinstance(outputs, dict)
-            or set(outputs) != expected
-        ):
-            raise ValueError("selected producer did not return complete successful outputs")
-        for role in roles:
-            identifier = _positive_id(outputs[f"{role}-id"])
-            digest = outputs[f"{role}-digest"]
-            if identifier in ids or not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
-                raise ValueError("duplicate artifact ID or malformed output digest")
-            ids.add(identifier)
-            pins.append((role, identifier, digest))
+    pins = [
+        pin
+        for job, roles in _ROLES.items()
+        for pin in _job_pins(needs[job], roles, selected=job in selected)
+    ]
+    if len({identifier for _, identifier, _ in pins}) != len(pins):
+        raise ValueError("duplicate artifact ID or malformed output digest")
     return pins
 
 

@@ -39,6 +39,16 @@ _GROUPS = {
 _SERVER = {"python", "mcpb", "pcm"}
 
 
+def _package_kind(path: Path) -> str | None:
+    if path.name.endswith((".whl", ".tar.gz")):
+        return "python"
+    if path.name.endswith(".mcpb"):
+        return "mcpb"
+    if path.name.endswith(".zip"):
+        return "pcm"
+    return None
+
+
 def _sign_staged(
     verifier: AttestationVerifier,
     *,
@@ -50,15 +60,7 @@ def _sign_staged(
 ) -> list[dict[str, object]]:
     signatures: list[dict[str, object]] = []
     for path in sorted((staged / "assets").iterdir()):
-        kind = (
-            "python"
-            if path.name.endswith((".whl", ".tar.gz"))
-            else "mcpb"
-            if path.name.endswith(".mcpb")
-            else "pcm"
-            if path.name.endswith(".zip")
-            else None
-        )
+        kind = _package_kind(path)
         if kind is None:
             continue
         signed = verify_signed_asset(
@@ -101,7 +103,9 @@ def prepare_server_assets(
         raise ValueError("complete server family and positive run attempt required")
     if output.is_symlink() or output.exists():
         raise ValueError("owner bundle output must not exist")
-    parent = approved_runtime_path(output.parent)
+    output = approved_runtime_path(output)
+    archive_dir = approved_runtime_path(archive_dir)
+    parent = output.parent
     parent.mkdir(parents=True, exist_ok=True)
     report = verify_receipts(
         client,

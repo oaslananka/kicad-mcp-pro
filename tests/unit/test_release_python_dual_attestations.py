@@ -14,7 +14,7 @@ PIN = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
 def _job() -> dict:
     data = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     assert isinstance(data, dict)
-    assert data[True]["workflow_dispatch"] is None
+    assert data[True]["workflow_dispatch"]["inputs"]["tag"]["default"] == ""
     assert data[True]["release"]["types"] == ["published"]
     assert "push" not in data[True]
     return data["jobs"]["build"]

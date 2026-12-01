@@ -32,11 +32,11 @@ _RAW_MODIFICATION = re.compile(rb":100644 100644 [0-9a-f]{40} [0-9a-f]{40} M")
 _MAX_DELTA_BYTES = 16_384
 _MAX_FILE_BYTES = 4 * 1024 * 1024
 _LOCK_VERSION = re.compile(
-    rb'(\[\[package\]\]\nname = "kicad-mcp-pro"\nversion = ")[0-9]+\.[0-9]+\.[0-9]+'
+    rb'(\[\[package\]\]\nname = "kicad-mcp-pro"\nversion = ")\d+\.\d+\.\d+'
     rb'("\nsource = \{ editable = "\." \}\n)'
 )
 _INIT_VERSION = re.compile(
-    rb'(?m)^(__version__ = ")[0-9]+\.[0-9]+\.[0-9]+("  # x-release-please-version)$'
+    rb'(?m)^(__version__ = ")\d+\.\d+\.\d+(" {2}# x-release-please-version)$'
 )
 
 
@@ -64,7 +64,7 @@ def _project_version(project: bytes) -> bytes:
     if not isinstance(data, dict) or data.get("name") != "kicad-mcp-pro":
         raise ValueError("expected canonical project metadata")
     version = data.get("version")
-    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version, flags=re.ASCII):
         raise ValueError("expected stable project version")
     return version.encode("ascii")
 
@@ -74,6 +74,15 @@ def _version_only(before: bytes, after: bytes, project: bytes, pattern: re.Patte
     expected, count = pattern.subn(lambda match: match[1] + version + match[2], before)
     if count != 1 or after != expected:
         raise ValueError("release sync permits only the exact project version refresh")
+
+
+def refresh_lock_version(before: bytes, project: bytes) -> bytes:
+    """Refresh the one editable root version without a dependency resolver."""
+    version = _project_version(project)
+    expected, count = _LOCK_VERSION.subn(lambda match: match[1] + version + match[2], before)
+    if count != 1:
+        raise ValueError("release sync requires exactly one editable root version")
+    return expected
 
 
 def validate_lock_update(before: bytes, after: bytes, project: bytes) -> None:
