@@ -515,6 +515,57 @@ class TestDashboardSPA:
         assert "Pair only if needed" in page.locator("#gpCloudState").inner_text()
         assert actions == []
 
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_remembered_project_requires_explicit_selection(
+        self, page: Page, dashboard_url: str, width: int
+    ) -> None:
+        page.set_viewport_size({"width": width, "height": 900})
+        previous = "/home/user/previous board"
+        project = None
+        actions: list[str] = []
+
+        def experience(route: Route) -> None:
+            route.fulfill(json={"project": project, "recent_project": previous})
+
+        def select(route: Route) -> None:
+            nonlocal project
+            actions.append("select")
+            assert route.request.post_data_json == {"project_dir": previous}
+            project = {"path": previous, "valid": True}
+            route.fulfill(json={"applied": ["project_dir"], "recent_project_saved": True})
+
+        def cloud(route: Route) -> None:
+            if route.request.method == "GET":
+                route.fulfill(
+                    json={
+                        "registration": "not_registered",
+                        "state": "off",
+                        "can_start": False,
+                        "can_stop": False,
+                    }
+                )
+            else:
+                actions.append("cloud mutation")
+                route.fulfill(status=409, json={"error": "Unexpected mutation"})
+
+        page.route("**/api/experience", experience)
+        page.route("**/api/owner/project/select", select)
+        page.route("**/api/cloud/**", cloud)
+        page.goto(dashboard_url)
+        page.get_by_text("Previous project remembered.", exact=False).wait_for()
+        assert page.locator("#gpProjectPath").input_value() == previous
+        assert "gp-ok" not in (page.locator("#gpProjectState").get_attribute("class") or "")
+        assert actions == []
+        page.locator("#gpCloudPair").click()
+        page.get_by_text(
+            "Choose a valid local KiCad project before pairing", exact=False
+        ).wait_for()
+        assert actions == []
+        page.locator("#gpSaveProject").click()
+        page.get_by_text(f"Selected locally: {previous}", exact=False).wait_for()
+        assert actions == ["select"]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
     def test_golden_path_project_ai_cloud_never_claims_unverified_access(
         self, page: Page, dashboard_url: str
     ) -> None:

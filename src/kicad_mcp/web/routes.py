@@ -794,7 +794,11 @@ def api_experience(request: Request) -> JSONResponse:
         cli_available=cli_available,
         ipc_available=ipc_available,
     )
-    return JSONResponse(snapshot.to_dict(), headers={"Cache-Control": "no-store"})
+    from kicad_mcp.services.local_project_preference import recent_project
+
+    payload = snapshot.to_dict()
+    payload["recent_project"] = recent_project() if project_dir is None else None
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------

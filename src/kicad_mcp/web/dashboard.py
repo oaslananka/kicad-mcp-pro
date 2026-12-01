@@ -1822,11 +1822,20 @@ async function gpPostOwner(url, body = {}) {
     body: JSON.stringify(body)
   });
 }
+function gpOfferRecentProject(path) {
+  const input = byId('gpProjectPath');
+  if (document.activeElement !== input && !input.value.trim()) {
+    input.value = path;
+    input.title = path;
+  }
+  gpSay('gpProjectState', 'Previous project remembered. Choose Use project to open it, or Browse for another.');
+}
 async function gpLoadProject() {
   gpProject = '';
   try {
     await gpFetch('/api/owner/session');
-    const project = (await gpFetch('/api/experience')).project;
+    const experience = await gpFetch('/api/experience');
+    const project = experience.project;
     const path = typeof project?.path === 'string' ? project.path : '';
     if (path && document.activeElement !== byId('gpProjectPath')) {
       byId('gpProjectPath').value = path;
@@ -1841,6 +1850,8 @@ async function gpLoadProject() {
       gpSay('gpProjectState', 'Selected locally: ' + gpProject + '. Your files stay here.', 'ok');
     } else if (path) {
       gpSay('gpProjectState', 'No KiCad project (.kicad_pro) found in this folder. Choose an existing project.');
+    } else if (typeof experience.recent_project === 'string' && experience.recent_project) {
+      gpOfferRecentProject(experience.recent_project);
     } else {
       gpSay('gpProjectState', 'Choose a project folder. Cloud is optional.');
     }
@@ -1877,6 +1888,9 @@ async function gpSaveProject() {
       throw new Error(result.error || 'The project selection could not be applied.');
     }
     await gpLoadProject();
+    if (gpProject && result.recent_project_saved === false) {
+      gpSay('gpProjectState', 'Selected locally, but this folder could not be remembered for next time.');
+    }
   } catch (error) {
     gpSay('gpProjectState', error.message + ' Your previous project is unchanged.', 'error');
   } finally { button.disabled = false; }
