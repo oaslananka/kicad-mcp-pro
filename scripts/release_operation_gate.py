@@ -11,13 +11,23 @@ import argparse
 import json
 import os
 import re
+import ssl
 import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPException
 from pathlib import Path
 from typing import Protocol
+from urllib.error import HTTPError, URLError
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    OpenerDirector,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 
 _REPO = "oaslananka/kicad-mcp-pro"
 _REPOS = {_REPO, "oaslananka-ops/kicad-mcp-pro"}
@@ -44,6 +54,20 @@ class DependencyAPI(ReadAPI, Protocol):
     def submit_snapshot(self, snapshot: bytes) -> object: ...
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(
+        self, req: object, fp: object, code: int, msg: str, headers: object, newurl: str
+    ) -> None:
+        return None
+
+
+def _https_opener() -> OpenerDirector:
+    # No ambient proxy or redirect can forward the App credential elsewhere.
+    return build_opener(
+        ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context()), _NoRedirect()
+    )
+
+
 class GitHubAPI:
     """Fixed-host HTTPS, no shell, no redirect and no implicit write retry."""
 
@@ -61,17 +85,19 @@ class GitHubAPI:
         }
         if body is not None:
             headers["Content-Type"] = "application/json"
-        connection = HTTPSConnection("api.github.com", timeout=15)
+        request = Request(
+            "https://api.github.com" + path, data=body, headers=headers, method=method
+        )
         try:
-            connection.request(method, path, body=body, headers=headers)
-            response = connection.getresponse()
-            if not 200 <= response.status < 300:
-                raise GateDeniedError(f"GitHub operation returned HTTP {response.status}")
-            raw = response.read(_MAX_RESPONSE + 1)
-        except HTTPException as exc:
+            with _https_opener().open(request, timeout=15) as response:
+                if not 200 <= response.status < 300:
+                    raise GateDeniedError(f"GitHub operation returned HTTP {response.status}")
+                raw = response.read(_MAX_RESPONSE + 1)
+        except HTTPError as exc:
+            exc.close()
+            raise GateDeniedError(f"GitHub operation returned HTTP {exc.code}") from exc
+        except (HTTPException, URLError) as exc:
             raise GateDeniedError("GitHub API transport failed") from exc
-        finally:
-            connection.close()
         if len(raw) > _MAX_RESPONSE:
             raise GateDeniedError("GitHub API response exceeds size limit")
         return json.loads(raw)

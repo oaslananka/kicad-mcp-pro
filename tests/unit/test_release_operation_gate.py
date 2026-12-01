@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from dataclasses import replace
 
 import pytest
@@ -187,11 +188,22 @@ class FakeHTTP:
         self.closed = False
         self.calls: list[tuple] = []
 
-    def request(self, method: str, path: str, **kwargs: object) -> None:
-        self.calls.append((method, path, kwargs))
-
-    def getresponse(self) -> FakeHTTP:
+    def open(self, request, *, timeout: int) -> FakeHTTP:
+        assert timeout == 15
+        self.calls.append(
+            (
+                request.get_method(),
+                request.full_url,
+                {"headers": dict(request.header_items()), "body": request.data},
+            )
+        )
         return self
+
+    def __enter__(self) -> FakeHTTP:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
     def read(self, limit: int) -> bytes:
         assert limit == gate._MAX_RESPONSE + 1
@@ -202,12 +214,7 @@ class FakeHTTP:
 
 
 def fake_connection(monkeypatch: pytest.MonkeyPatch, response: FakeHTTP) -> None:
-    def connect(host: str, *, timeout: int) -> FakeHTTP:
-        assert host == "api.github.com"
-        assert timeout == 15
-        return response
-
-    monkeypatch.setattr(gate, "HTTPSConnection", connect)
+    monkeypatch.setattr(gate, "_https_opener", lambda: response)
 
 
 @pytest.mark.parametrize(
@@ -226,9 +233,12 @@ def test_exact_https_get_and_post(monkeypatch: pytest.MonkeyPatch) -> None:
     path = f"/repos/{REPO}/git/ref/heads/main"
     assert client.get(path)["id"] == 123
     assert client.submit_snapshot(b"{}")["result"] == "SUCCESS"
-    assert response.calls[0][:2] == ("GET", path)
+    assert response.calls[0][:2] == ("GET", "https://api.github.com" + path)
     assert response.calls[0][2]["headers"]["Authorization"] == "Bearer fixture"
-    assert response.calls[1][:2] == ("POST", f"/repos/{REPO}/dependency-graph/snapshots")
+    assert response.calls[1][:2] == (
+        "POST",
+        f"https://api.github.com/repos/{REPO}/dependency-graph/snapshots",
+    )
     assert response.calls[1][2]["body"] == b"{}"
     assert response.closed
 
@@ -282,7 +292,7 @@ def test_cli_binds_operation_and_writes_verified_outputs(
         "WORKFLOW_REF": ctx.workflow_ref,
         "ACTOR": ctx.actor,
         "TRIGGERING_ACTOR": ctx.triggering_actor,
-        "GH_TOKEN": "fixture",
+        "GH_TOKEN": secrets.token_hex(16),
     }.items():
         monkeypatch.setenv(key, value)
     api = API({"object": {"sha": SHA}})
@@ -316,7 +326,7 @@ def test_transport_exception_closes_connection_without_retry(monkeypatch) -> Non
     from http.client import HTTPException
 
     class Broken(FakeHTTP):
-        def getresponse(self) -> FakeHTTP:
+        def read(self, limit: int) -> bytes:
             raise HTTPException("fixture")
 
     response = Broken(200, b"")
@@ -358,7 +368,7 @@ def test_submit_cli_uses_real_generator_snapshot(tmp_path, monkeypatch, capsys) 
         "REPOSITORY_NAME": REPO,
         "SNAPSHOT_SHA": SHA,
         "GITHUB_RUN_ID": "123",
-        "GH_TOKEN": "fixture",
+        "GH_TOKEN": secrets.token_hex(16),
     }.items():
         monkeypatch.setenv(key, value)
     api = API({"object": {"sha": SHA}}, {"id": 42, "result": "SUCCESS"})
@@ -369,3 +379,34 @@ def test_submit_cli_uses_real_generator_snapshot(tmp_path, monkeypatch, capsys) 
     path.write_text("not JSON", encoding="utf-8")
     assert gate.main(["submit-dependencies"]) == 1
     assert len(api.calls) == 2
+
+
+def test_real_opener_rejects_redirect_and_ambient_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    from urllib.request import HTTPSHandler, Request
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://unapproved.invalid:8080")
+    opener = gate._https_opener()
+    tls = next(handler for handler in opener.handlers if isinstance(handler, HTTPSHandler))
+    assert tls._context.check_hostname
+    assert tls._context.verify_mode == gate.ssl.CERT_REQUIRED
+    assert not any(getattr(handler, "proxies", {}) for handler in opener.handlers)
+    redirect = next(handler for handler in opener.handlers if isinstance(handler, gate._NoRedirect))
+    request = Request("https://api.github.com", headers={"Authorization": "Bearer fixture"})
+    assert (
+        redirect.redirect_request(request, None, 302, "Found", {}, "https://other.invalid") is None
+    )
+
+
+def test_http_error_response_is_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    from urllib.error import HTTPError
+
+    class Rejected(FakeHTTP):
+        def open(self, request, *, timeout: int) -> FakeHTTP:
+            raise HTTPError(request.full_url, 403, "fixture", {}, body)
+
+    body = io.BytesIO(b"response must not be logged")
+    fake_connection(monkeypatch, Rejected(403, b""))
+    with pytest.raises(ValueError, match="HTTP 403"):
+        gate.GitHubAPI("fixture").submit_snapshot(b"{}")
+    assert body.closed

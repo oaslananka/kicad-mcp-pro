@@ -151,7 +151,7 @@ def test_unselected_outputs_and_wrong_source_gate_fail_closed() -> None:
 
 def test_cli_requires_valid_context(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setenv("SERVER_SELECTED", "invalid")
-    assert receipts.main() == 1
+    assert receipts.main([]) == 1
     assert "denied" in capsys.readouterr().err
 
 
@@ -173,7 +173,7 @@ def test_cli_accepts_complete_selected_metadata(monkeypatch: pytest.MonkeyPatch,
         "SOURCE_SHA": SHA,
     }.items():
         monkeypatch.setenv(key, value)
-    assert receipts.main() == 0
+    assert receipts.main([]) == 0
     assert len(json.loads(capsys.readouterr().out)["artifacts"]) == 8
 
 
@@ -183,3 +183,118 @@ def test_inconsistent_family_selection_rejected_before_api(selected: set[str]) -
     with pytest.raises(ValueError, match="selection"):
         client.verify(selected)
     assert client.calls == []
+
+
+def test_raw_archive_binding_checks_every_selected_artifact(tmp_path) -> None:
+    import hashlib
+
+    client = Artifacts(SERVER)
+    for identifier, artifact in client.artifacts.items():
+        data = f"fixture archive {identifier}".encode()
+        (tmp_path / f"{identifier}.zip").write_bytes(data)
+        artifact["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+        for job in client.needs.values():
+            outputs = job["outputs"]
+            for key, value in list(outputs.items()):
+                if key.endswith("-id") and value == str(identifier):
+                    outputs[key[:-3] + "-digest"] = artifact["digest"][7:]
+    result = receipts.verify_receipts(
+        client,
+        needs=client.needs,
+        selected=SERVER,
+        repo=REPO,
+        repo_id=REPO_ID,
+        run_id=RUN,
+        source_sha=SHA,
+        archive_dir=tmp_path,
+    )
+    assert result["artifactArchiveDigestVerified"] is True
+    assert result["publicationAuthorized"] is False
+    assert result["signedAttestationVerified"] is False
+    assert len(client.calls) == 8
+    (tmp_path / "1000.zip").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="archive SHA256"):
+        receipts.verify_receipts(
+            client,
+            needs=client.needs,
+            selected=SERVER,
+            repo=REPO,
+            repo_id=REPO_ID,
+            run_id=RUN,
+            source_sha=SHA,
+            archive_dir=tmp_path,
+        )
+
+
+def test_missing_raw_archive_rejected(tmp_path) -> None:
+    client = Artifacts({"schemas"})
+    with pytest.raises(ValueError, match="archive"):
+        receipts.verify_receipts(
+            client,
+            needs=client.needs,
+            selected={"schemas"},
+            repo=REPO,
+            repo_id=REPO_ID,
+            run_id=RUN,
+            source_sha=SHA,
+            archive_dir=tmp_path,
+        )
+
+
+def test_raw_archive_rejects_symlink_and_size_overflow(tmp_path, monkeypatch) -> None:
+    import hashlib
+
+    data = b"fixture"
+    digest = hashlib.sha256(data).hexdigest()
+    path = tmp_path / "1000.zip"
+    target = tmp_path / "target"
+    target.write_bytes(data)
+    try:
+        path.symlink_to(target)
+    except OSError:
+        pytest.skip("symlink unavailable")
+    with pytest.raises(ValueError, match="unsafe raw archive"):
+        receipts._verify_raw_archive(tmp_path, 1000, digest)
+    path.unlink()
+    path.write_bytes(data)
+    monkeypatch.setattr(receipts, "_MAX_ARCHIVE_BYTES", 3)
+    with pytest.raises(ValueError, match="size limit"):
+        receipts._verify_raw_archive(tmp_path, 1000, digest)
+
+
+def test_archive_metadata_change_after_hash_denied(tmp_path) -> None:
+    import hashlib
+
+    client = Artifacts({"schemas"})
+    data = b"fixture"
+    (tmp_path / "1000.zip").write_bytes(data)
+    record = client.artifacts[1000]
+    record["digest"] = "sha256:" + hashlib.sha256(data).hexdigest()
+    client.needs["schemas"]["outputs"]["protocol-schemas-release-evidence-digest"] = record[
+        "digest"
+    ][7:]
+
+    class Drift:
+        def artifact(self, repo: str, artifact_id: int) -> dict[str, Any]:
+            value = client.artifact(repo, artifact_id)
+            return {**value, "expired": True} if len(client.calls) > 1 else value
+
+    with pytest.raises(ValueError, match="metadata changed"):
+        receipts.verify_receipts(
+            Drift(),
+            needs=client.needs,
+            selected={"schemas"},
+            repo=REPO,
+            repo_id=REPO_ID,
+            run_id=RUN,
+            source_sha=SHA,
+            archive_dir=tmp_path,
+        )
+
+
+def test_metadata_size_limit_denies_download_before_archive_read(monkeypatch) -> None:
+    client = Artifacts({"schemas"})
+    monkeypatch.setattr(receipts, "_MAX_ARCHIVE_BYTES", 1)
+    client.artifacts[1000]["size_in_bytes"] = 2
+    with pytest.raises(ValueError, match="metadata exceeds"):
+        client.verify({"schemas"})

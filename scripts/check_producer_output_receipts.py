@@ -1,15 +1,19 @@
 """Match same-run reusable producer upload pins to read-only API metadata.
 
-This does not verify ZIP bytes, producing job identity, run attempt, signed
-provenance, registry receipts or any publication authorization.
+Optional raw archive binding verifies bytes without extraction. This does not
+verify producing job identity, run attempt, signed provenance, registry
+receipts or publication authorization.
 """
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import json
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 from scripts.check_draft_producer_archive import (
@@ -30,6 +34,7 @@ _ROLES = {
 }
 _SHA = re.compile(r"[0-9a-f]{40}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+_MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 
 
 def _positive_id(value: object) -> int:
@@ -85,6 +90,22 @@ def _output_pins(needs: dict[str, Any], selected: set[str]) -> list[tuple[str, i
     return pins
 
 
+def _verify_raw_archive(directory: Path, identifier: int, digest: str) -> None:
+    path = directory / f"{identifier}.zip"
+    if directory.is_symlink() or path.is_symlink() or not path.is_file():
+        raise ValueError("missing or unsafe raw archive")
+    hasher = hashlib.sha256()
+    size = 0
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            size += len(block)
+            if size > _MAX_ARCHIVE_BYTES:
+                raise ValueError("raw archive exceeds size limit")
+            hasher.update(block)
+    if not size or hasher.hexdigest() != digest:
+        raise ValueError("raw archive SHA256 differs from the upload output")
+
+
 def verify_receipts(
     client: ReadOnlyArtifactClient,
     *,
@@ -94,6 +115,7 @@ def verify_receipts(
     repo_id: int,
     run_id: int,
     source_sha: str,
+    archive_dir: Path | None = None,
 ) -> dict[str, Any]:
     if (
         repo != REPOSITORY
@@ -107,8 +129,9 @@ def verify_receipts(
     pins = _output_pins(needs, selected)
     receipts = []
     for role, identifier, digest in pins:
+        artifact = client.artifact(repo, identifier)
         actual = _verify_artifact(
-            client.artifact(repo, identifier),
+            artifact,
             repo=repo,
             repo_id=repo_id,
             run_id=run_id,
@@ -118,13 +141,19 @@ def verify_receipts(
         )
         if actual != digest:
             raise ValueError("artifact API digest differs from the upload output")
+        if artifact["size_in_bytes"] > _MAX_ARCHIVE_BYTES:
+            raise ValueError("artifact metadata exceeds archive size limit")
+        if archive_dir is not None:
+            _verify_raw_archive(archive_dir, identifier, digest)
+            if client.artifact(repo, identifier) != artifact:
+                raise ValueError("artifact metadata changed during archive verification")
         receipts.append({"role": role, "artifactId": identifier, "archiveSha256": digest})
     return {
         "runId": run_id,
         "sourceSha": source_sha,
         "artifacts": receipts,
         "artifactOutputMetadataVerified": True,
-        "artifactArchiveDigestVerified": False,
+        "artifactArchiveDigestVerified": archive_dir is not None,
         "producerJobIdentityVerified": False,
         "runAttemptVerified": False,
         "signedAttestationVerified": False,
@@ -139,7 +168,10 @@ def _flag(name: str) -> bool:
     return value == "true"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive-dir", type=Path)
+    args = parser.parse_args(argv)
     try:
         selected = {"python", "mcpb", "pcm"} if _flag("SERVER_SELECTED") else set()
         for job in ("schemas", "npm", "container", "registry"):
@@ -156,6 +188,7 @@ def main() -> int:
             repo_id=_positive_id(os.environ["REPOSITORY_ID"]),
             run_id=_positive_id(os.environ["RUN_ID"]),
             source_sha=os.environ["SOURCE_SHA"],
+            archive_dir=args.archive_dir,
         )
     except (KeyError, ValueError, OSError) as exc:
         print(f"Producer output receipt denied: {exc}", file=sys.stderr)

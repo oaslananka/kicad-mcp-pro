@@ -368,7 +368,8 @@ Dependency submission loads the same reviewed gate from a separate exact
 owner-source checkout before minting the App token. It checks the snapshot
 identity again, reads current main, sends at most one POST, and requires
 a positive successful receipt. The transport is fixed to api.github.com,
-with TLS, reviewed endpoint shapes, bounded response and snapshot sizes,
+with certificate and hostname verification, no ambient proxy, reviewed
+endpoint shapes, bounded response and snapshot sizes,
 no redirects or automatic POST retry. Failure diagnostics never include
 credentials or response bodies. The unit tests inject API responses directly
 into the actual decision functions instead of evaluating shell scripts.
@@ -658,8 +659,17 @@ repository, source, role, expired artifact or mismatched digest. Unselected
 producers must remain skipped; optional families require the server family.
 The check needs only Actions and Contents read permissions.
 
-This is a same-run output-to-metadata binding, not a completed-run or
-run-attempt proof. It does not download or verify archive bytes, verify
+The preflight also downloads raw ZIPs by the exact validated numeric IDs,
+using HTTPS-only bounded transfers (512 MiB and 90 seconds per archive),
+then checks every SHA-256 against the original upload outputs and repeats
+the artifact metadata read after hashing. Temporary raw files are removed.
+The download follows the GitHub artifact redirect without sending its
+GitHub authorization header to a different host. A historical schema
+artifact was downloaded and hash-verified with this transport; the
+new full preflight still needs live acceptance.
+
+This is same-run output-to-metadata and raw-byte binding, not a
+completed-run or run-attempt proof. It does not extract archives, verify
 producer job signatures, authorize a registry upload, or grant publication
 authority. The existing exact completed-run, archive, extraction and signed
 package gates remain required. A later owner job can consume the same

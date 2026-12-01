@@ -211,7 +211,7 @@ jobs:
     needs: [source, python, mcpb, pcm, schemas, npm, container, registry]
     if: always() && needs.source.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -235,4 +235,22 @@ jobs:
           REGISTRY_SELECTED: ${{ inputs.include_registry }}
         run: |
           set -euo pipefail
-          python3 -m scripts.check_producer_output_receipts
+          receipts="$(mktemp -d "$RUNNER_TEMP/producer-receipts.XXXXXXXX")"
+          trap 'rm -rf -- "$receipts"' EXIT
+          python3 -m scripts.check_producer_output_receipts > "$receipts/metadata.json"
+          # Download raw ZIPs by validated numeric ID, never by name. The
+          # GitHub API redirect is followed by curl without forwarding auth
+          # across hosts (no --location-trusted). Bound each file and time.
+          jq -r '.artifacts[].artifactId | tostring' "$receipts/metadata.json" > "$receipts/ids"
+          while IFS= read -r artifact_id; do
+            [[ "$artifact_id" =~ ^[1-9][0-9]{0,19}$ ]]
+            [[ "$GH_TOKEN" =~ ^[A-Za-z0-9_]+$ ]]
+            printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+              curl --disable --config - --noproxy '*' --fail --silent --show-error --location --max-redirs 3 \
+              --proto '=https' --proto-redir '=https' --max-time 90 \
+              --max-filesize 536870912 \
+              --header "Accept: application/vnd.github+json" \
+              --output "$receipts/$artifact_id.zip" \
+              "https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/artifacts/$artifact_id/zip"
+          done < "$receipts/ids"
+          python3 -m scripts.check_producer_output_receipts --archive-dir "$receipts"
