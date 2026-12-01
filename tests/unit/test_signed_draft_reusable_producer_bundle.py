@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from scripts.check_draft_producer_job import _REUSABLE_JOB_NAMES
-from scripts.check_signed_draft_producer_bundle import SchemaStageRequest, verify_producer_bundle
+from scripts.check_signed_draft_producer_bundle import TarballStageRequest, verify_producer_bundle
 from tests.unit.test_extract_draft_producer_zip import _zip
 from tests.unit.test_signed_draft_producer_bundle import CompleteClient, _case
 
@@ -207,7 +207,7 @@ def _schema_stage_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
         return signed
 
     verifier.verify_sbom = verify_sbom
-    args["schema_stage"] = SchemaStageRequest(
+    args["tarball_stage"] = TarballStageRequest(
         tmp_path / "bundle", hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest()
     )
     return client, verifier, args
@@ -218,7 +218,7 @@ def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path:
 
     client, verifier, args = _schema_stage_case(tmp_path)
     result = verify_producer_bundle(client, verifier, **args)
-    output = args["schema_stage"].output
+    output = args["tarball_stage"].output
     manifest = output / "manifest.json"
     pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
     assert result["manifestSha256"] == pin
@@ -253,11 +253,11 @@ def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path:
 )
 def test_schema_stage_refuses_unreviewed_or_changed_evidence(tmp_path: Path, fault: str) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    output = args["schema_stage"].output
+    output = args["tarball_stage"].output
     if fault == "wrong_pin":
-        args["schema_stage"] = replace(args["schema_stage"], archive_sha256="0" * 64)
+        args["tarball_stage"] = replace(args["tarball_stage"], archive_sha256="0" * 64)
     elif fault == "missing_pin":
-        args["schema_stage"] = replace(args["schema_stage"], archive_sha256=None)
+        args["tarball_stage"] = replace(args["tarball_stage"], archive_sha256=None)
     elif fault == "wrong_signature":
         verifier.tamper = "wrong_run"
     elif fault == "existing_output":
@@ -287,7 +287,7 @@ def test_schema_stage_refuses_unreviewed_or_changed_evidence(tmp_path: Path, fau
 
 def test_schema_stage_refuses_missing_destination_parent(tmp_path: Path) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    args["schema_stage"] = replace(args["schema_stage"], output=tmp_path / "missing" / "bundle")
+    args["tarball_stage"] = replace(args["tarball_stage"], output=tmp_path / "missing" / "bundle")
     with pytest.raises(ValueError, match="parent must exist"):
         verify_producer_bundle(client, verifier, **args)
     assert not (tmp_path / "missing").exists()
@@ -316,15 +316,15 @@ def test_schema_stage_rejects_archive_replaced_after_independent_pin_check(tmp_p
         return original(repo, run_id, attempt)
 
     client.workflow_jobs = substitute
-    with pytest.raises(ValueError, match="verified schema archive differs from independent pin"):
+    with pytest.raises(ValueError, match="verified tarball archive differs from independent pin"):
         verify_producer_bundle(client, verifier, **args)
-    assert not args["schema_stage"].output.exists()
+    assert not args["tarball_stage"].output.exists()
     assert verifier.calls == []
 
 
 def test_schema_stage_preserves_destination_created_during_verification(tmp_path: Path) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    output = args["schema_stage"].output
+    output = args["tarball_stage"].output
     original = verifier.verify
 
     def create_destination(
@@ -355,10 +355,10 @@ def test_schema_stage_cli(
 
     client, verifier, args = _schema_stage_case(tmp_path)
     if invalid_pin:
-        args["schema_stage"] = replace(args["schema_stage"], archive_sha256="0" * 64)
+        args["tarball_stage"] = replace(args["tarball_stage"], archive_sha256="0" * 64)
     command = ["check_signed_draft_producer_bundle"]
     for name, value in args.items():
-        if name == "schema_stage":
+        if name == "tarball_stage":
             command.extend(
                 (
                     "--schema-output",
@@ -376,7 +376,7 @@ def test_schema_stage_cli(
         with pytest.raises(SystemExit) as error:
             module.main()
         assert error.value.code == 2
-        assert not args["schema_stage"].output.exists()
+        assert not args["tarball_stage"].output.exists()
     else:
         assert module.main() == 0
         report = json.loads(capsys.readouterr().out)
@@ -415,7 +415,7 @@ def test_schema_stage_requires_matching_signed_sbom(tmp_path: Path, fault: str) 
         verifier.verify_sbom = tamper
     with pytest.raises(ValueError, match="SBOM|sbom"):
         verify_producer_bundle(client, verifier, **args)
-    assert not args["schema_stage"].output.exists()
+    assert not args["tarball_stage"].output.exists()
 
 
 @pytest.mark.parametrize(
@@ -451,8 +451,8 @@ def test_schema_sbom_rejects_ambiguous_json(tmp_path: Path, raw: bytes) -> None:
 @pytest.mark.parametrize("pin", [None, "0" * 64])
 def test_explicit_schema_stage_without_output_is_rejected(tmp_path: Path, pin: str | None) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    args["schema_stage"] = SchemaStageRequest(None, pin)
-    with pytest.raises(ValueError, match="schema staging requires"):
+    args["tarball_stage"] = TarballStageRequest(None, pin)
+    with pytest.raises(ValueError, match="tarball staging requires"):
         verify_producer_bundle(client, verifier, **args)
     assert verifier.calls == []
     assert not (tmp_path / "bundle").exists()
@@ -464,7 +464,7 @@ NPM_PACKAGE = "kicad-mcp-pro-4.5.0.tgz"
 
 def _npm_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
     client, verifier, args = _schema_stage_case(tmp_path)
-    args.pop("schema_stage")
+    args.pop("tarball_stage")
     args.update(role=NPM_ROLE, tag="mcp-npm-v4.5.0")
     client.art["name"] = NPM_ROLE
     display, name, attest, upload = _REUSABLE_JOB_NAMES[NPM_ROLE]
@@ -551,3 +551,97 @@ def test_npm_preparation_rejects_untrusted_evidence(tmp_path: Path, fault: str) 
     if fault in {"legacy", "tag", "checksum", "extra_receipt"}:
         assert verifier.calls == []
     assert list(tmp_path.iterdir()) == [args["downloaded_zip"]]
+
+
+@pytest.mark.parametrize(
+    "fault", [None, "wrong_digest", "wrong_version", "wrong_bytes", "missing", "changed_sidecar"]
+)
+def test_npm_stage_requires_independent_registry_readback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fault: str | None,
+) -> None:
+    import subprocess
+    import sys
+
+    from scripts import check_signed_draft_producer_bundle as module
+    from scripts.check_release_family_inventory import verify_family
+
+    client, verifier, args = _npm_case(tmp_path)
+    output = tmp_path / "bundle"
+    args["tarball_stage"] = TarballStageRequest(
+        output, hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest(), kind="npm"
+    )
+    calls = []
+
+    def registry(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        assert command[1].endswith("/scripts/verify-npm-release.mjs")
+        assert command[command.index("--package") + 1] == "kicad-mcp-pro"
+        assert command[command.index("--version") + 1] == "4.5.0"
+        checksums = Path(command[command.index("--checksums") + 1])
+        readback = Path(command[command.index("--output-dir") + 1])
+        assert not readback.exists()
+        if fault == "missing":
+            raise subprocess.CalledProcessError(1, command)
+        package = (checksums.parent / NPM_PACKAGE).read_bytes()
+        readback.mkdir()
+        (readback / NPM_PACKAGE).write_bytes(b"wrong" if fault == "wrong_bytes" else package)
+        receipt = {
+            "package": "kicad-mcp-pro",
+            "version": "4.5.0",
+            "tarball": "https://registry.npmjs.org/kicad-mcp-pro/-/kicad-mcp-pro-4.5.0.tgz",
+            "sha256": hashlib.sha256(package).hexdigest(),
+        }
+        if fault == "wrong_digest":
+            receipt["sha256"] = "0" * 64
+        elif fault == "wrong_version":
+            receipt["version"] = "9.9.9"
+        elif fault == "changed_sidecar":
+            (checksums.parent / "mcp-npm-sbom.cdx.json").write_text("changed")
+        (readback / "npm-published-digest.json").write_text(json.dumps(receipt, indent=2) + "\n")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(module.subprocess, "run", registry)
+    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/node")
+    if fault is not None:
+        with pytest.raises(ValueError):
+            verify_producer_bundle(client, verifier, **args)
+        assert not output.exists()
+    else:
+        command = ["check_signed_draft_producer_bundle"]
+        for name, value in args.items():
+            if name == "tarball_stage":
+                command.extend(
+                    (
+                        "--npm-output",
+                        str(value.output),
+                        "--archive-sha256",
+                        str(value.archive_sha256),
+                    )
+                )
+            else:
+                command.extend(("--" + name.replace("_", "-"), str(value)))
+        monkeypatch.setattr(sys, "argv", command)
+        monkeypatch.setattr(module, "JobGitHubCLI", lambda: client)
+        monkeypatch.setattr(module, "GitHubAttestationCLI", lambda: verifier)
+        assert module.main() == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["registryReceiptVerified"] is True
+        assert report["publicationAuthorized"] is False
+        assert report["assetCount"] == 4
+        family = verify_family(
+            output / "manifest.json",
+            str(report["manifestSha256"]),
+            args["tag"],
+            args["source_commit"],
+        )
+        assert set(family["assetNames"]) == {
+            NPM_PACKAGE,
+            "mcp-npm-SHA256SUMS.txt",
+            "mcp-npm-sbom.cdx.json",
+            "npm-published-digest.json",
+        }
+        assert (output / "assets" / NPM_PACKAGE).read_bytes() == b"verified npm tarball"
+    assert len(calls) == 1

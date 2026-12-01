@@ -1300,10 +1300,20 @@ exactly the versioned launcher tarball, `mcp-npm-SHA256SUMS.txt`, and
 both SLSA provenance and CycloneDX SBOM must be cryptographically verified
 for the exact source and producer invocation, with the signed SBOM matching
 the retained JSON. An extra publication receipt in a preparation ZIP is
-rejected. This verifies preparation only: a trusted registry receipt and
-complete four-asset release inventory still require separate acceptance.
-No registry or release mutation is performed, and publication remains
-unauthorized. The historical signer profile is not extended.
+rejected. With paired `--npm-output` and `--archive-sha256` options, the
+same verified extraction can be assembled into a local four-asset family.
+The reviewed Node verifier independently reads the official registry in
+one bounded attempt, verifies package identity and SHA-256/SHA-512, and
+returns a canonical receipt. Its downloaded tarball and receipt must
+match the signed package identity and digest; the original three assets
+must still match the retained producer inventory. A missing registry
+version, readback failure, changed sidecar or existing output fails closed.
+The output directory contains the four assets and a SHA-pinned manifest.
+The output options for npm and schemas are mutually exclusive.
+This is local acceptance only, under an existing private trusted parent;
+no registry or release mutation is performed, and publication remains
+unauthorized. Live reusable npm qualification and owner wiring remain
+open. The historical signer profile is not extended.
 
 ### Protocol Schemas owner-side local preparation
 

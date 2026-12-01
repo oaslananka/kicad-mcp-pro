@@ -8,9 +8,11 @@ publisher, the exact artifact-producing job, or authorize any Release writes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -91,36 +93,117 @@ def _signable_packages(*, role: str, tag: str, profile: str) -> tuple[str, list[
 
 
 @dataclass(frozen=True, slots=True)
-class SchemaStageRequest:
+class TarballStageRequest:
     """Paired local destination and independent archive pin."""
 
     output: Path | None
     archive_sha256: str | None
+    kind: str = "schemas"
 
 
-def _schema_stage_destination(
-    *, role: str, profile: str, output: Path | None, pin: str | None, archive: Path
+def _tarball_stage_destination(
+    *, role: str, profile: str, request: TarballStageRequest, archive: Path
 ) -> Path:
+    output, pin = request.output, request.archive_sha256
     if (
-        role != "protocol-schemas-release-evidence"
+        {"schemas": "protocol-schemas-release-evidence", "npm": "npm-draft-release-evidence"}.get(
+            request.kind
+        )
+        != role
         or profile != "reusable"
         or output is None
         or not isinstance(pin, str)
         or re.fullmatch(r"[0-9a-f]{64}", pin) is None
     ):
-        raise ValueError("schema staging requires reusable schemas and independent archive pin")
+        raise ValueError(
+            "tarball staging requires matching reusable family and independent archive pin"
+        )
     output = output.expanduser()
     if output.exists() or output.is_symlink():
-        raise ValueError("schema bundle output must not exist")
+        raise ValueError("tarball bundle output must not exist")
     parent = approved_runtime_path(output.parent)
     if not parent.is_dir():
-        raise ValueError("schema bundle output parent must exist")
+        raise ValueError("tarball bundle output parent must exist")
     if archive.is_symlink() or _archive_digest(approved_runtime_path(archive)) != pin:
-        raise ValueError("schema archive differs from independent pin")
+        raise ValueError("tarball archive differs from independent pin")
     return parent / output.name
 
 
-def _stage_schema_bundle(
+def _read_npm_receipt(extracted: Path, *, tag: str, signature: dict[str, object]) -> bytes:
+    """Re-read the official registry using the reviewed bounded Node verifier."""
+    match = _NPM_VERSION.fullmatch(tag)
+    node = shutil.which("node")
+    if match is None or node is None:
+        raise ValueError("npm registry verifier requires exact launcher tag and Node")
+    version = match.group(1)
+    package = f"kicad-mcp-pro-{version}.tgz"
+    expected = signature["sha256"]
+    if signature["package"] != package or digest(extracted / package) != expected:
+        raise ValueError("npm registry input differs from signed tarball")
+    readback = extracted.parent / "registry-readback"
+    if readback.exists() or readback.is_symlink():
+        raise ValueError("npm registry readback output must not exist")
+    try:
+        subprocess.run(
+            [
+                node,
+                str(Path(__file__).resolve().with_name("verify-npm-release.mjs")),
+                "--package",
+                "kicad-mcp-pro",
+                "--version",
+                version,
+                "--checksums",
+                str(extracted / "mcp-npm-SHA256SUMS.txt"),
+                "--output-dir",
+                str(readback),
+                "--retries",
+                "1",
+                "--retry-delay-ms",
+                "0",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except subprocess.SubprocessError as exc:
+        raise ValueError("independent npm registry readback failed") from exc
+    return _validated_npm_receipt(readback, package=package, version=version, expected=expected)
+
+
+def _validated_npm_receipt(
+    readback: Path, *, package: str, version: str, expected: object
+) -> bytes:
+    receipt = readback / "npm-published-digest.json"
+    tarball = readback / package
+    if (
+        readback.is_symlink()
+        or not readback.is_dir()
+        or {p.name for p in readback.iterdir()} != {package, receipt.name}
+    ):
+        raise ValueError("unexpected npm registry readback inventory")
+    if any(p.is_symlink() or not p.is_file() for p in (tarball, receipt)):
+        raise ValueError("invalid npm registry readback files")
+    if (
+        tarball.stat().st_size > 32 * 1024 * 1024
+        or receipt.stat().st_size > 1024
+        or digest(tarball) != expected
+    ):
+        raise ValueError("npm registry readback digest or size mismatch")
+    raw = receipt.read_bytes()
+    expected_receipt = {
+        "package": "kicad-mcp-pro",
+        "version": version,
+        "tarball": f"https://registry.npmjs.org/kicad-mcp-pro/-/{package}",
+        "sha256": expected,
+    }
+    # Require the exact canonical bytes emitted by the reviewed Node verifier.
+    if raw != (json.dumps(expected_receipt, indent=2) + "\n").encode():
+        raise ValueError("npm registry receipt differs from exact signed release identity")
+    return raw
+
+
+def _stage_tarball_bundle(
     *,
     extracted: Path,
     destination: Path,
@@ -128,13 +211,19 @@ def _stage_schema_bundle(
     signature: dict[str, object],
     tag: str,
     source_commit: str,
+    kind: str,
 ) -> dict[str, object]:
+    receipt = _read_npm_receipt(extracted, tag=tag, signature=signature) if kind == "npm" else None
     if manifest_for(extracted, tag, source_commit) != initial:
-        raise ValueError("schema producer inventory changed during verification")
-    rename = {
-        "SHA256SUMS.txt": "protocol-schemas-SHA256SUMS.txt",
-        "sbom.cdx.json": "protocol-schemas-sbom.cdx.json",
-    }
+        raise ValueError("tarball producer inventory changed during verification")
+    rename = (
+        {
+            "SHA256SUMS.txt": "protocol-schemas-SHA256SUMS.txt",
+            "sbom.cdx.json": "protocol-schemas-sbom.cdx.json",
+        }
+        if kind == "schemas"
+        else {}
+    )
     bundle = extracted.parent / "bundle"
     bundle.mkdir()
     assets = bundle / "assets"
@@ -146,24 +235,36 @@ def _stage_schema_bundle(
         rename.get(name, name): {**item, "name": rename.get(name, name)}
         for name, item in expected.items()
     }
-    inventory = manifest_for(assets, tag, source_commit)
-    if {item["name"]: item for item in inventory["assets"]} != expected:
-        raise ValueError("schema bundle bytes differ from verified producer inventory")
     package = signature["package"]
     if not isinstance(package, str) or expected[package]["sha256"] != signature["sha256"]:
-        raise ValueError("schema package differs from verified signature")
+        raise ValueError("tarball package differs from verified signature")
+    if receipt is not None:
+        name = "npm-published-digest.json"
+        (assets / name).write_bytes(receipt)
+        expected[name] = {
+            "name": name,
+            "size": len(receipt),
+            "sha256": hashlib.sha256(receipt).hexdigest(),
+        }
+    inventory = manifest_for(assets, tag, source_commit)
+    if {item["name"]: item for item in inventory["assets"]} != expected:
+        raise ValueError("tarball bundle bytes differ from verified producer inventory")
     manifest = bundle / "manifest.json"
     manifest.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     pin = digest(manifest)
     family = verify_family(manifest, pin, tag, source_commit)
     if destination.exists() or destination.is_symlink():
-        raise ValueError("schema bundle output must not exist")
+        raise ValueError("tarball bundle output must not exist")
     os.rename(bundle, destination)
     return {
         "manifestSha256": pin,
         "assetCount": len(family["assetNames"]),
         "familyAssetNamesVerified": True,
-        "schemaSbomAttestationVerified": True,
+        **(
+            {"schemaSbomAttestationVerified": True}
+            if kind == "schemas"
+            else {"registryReceiptVerified": True}
+        ),
         "draftAssetsVerified": False,
     }
 
@@ -227,6 +328,30 @@ def _verify_package_signatures(
     return signatures
 
 
+def _verify_staged_schema_sbom(
+    verifier: AttestationVerifier,
+    *,
+    extracted: Path,
+    signature: dict[str, object],
+    tag: str,
+    source_commit: str,
+    run_id: int,
+    run_attempt: int,
+) -> None:
+    if not isinstance(verifier, SbomAttestationVerifier):
+        raise ValueError("schema SBOM attestation verifier required")
+    verify_reusable_tarball_sbom(
+        verifier,
+        package=extracted / str(signature["package"]),
+        sbom=extracted / "sbom.cdx.json",
+        tag=tag,
+        source_commit=source_commit,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        package_sha256=str(signature["sha256"]),
+    )
+
+
 def verify_producer_bundle(
     client: ProducerClient,
     verifier: AttestationVerifier,
@@ -241,20 +366,19 @@ def verify_producer_bundle(
     artifact_id: int,
     downloaded_zip: Path,
     producer_profile: str = "legacy",
-    schema_stage: SchemaStageRequest | None = None,
+    tarball_stage: TarballStageRequest | None = None,
 ) -> dict[str, object]:
     """Verify every signed package against one immutable caller-run identity."""
     if repo != REPOSITORY:
         raise ValueError("unapproved repository or signed-package role")
     kind, expected_packages = _signable_packages(role=role, tag=tag, profile=producer_profile)
-    archive_sha256 = schema_stage.archive_sha256 if schema_stage is not None else None
+    archive_sha256 = tarball_stage.archive_sha256 if tarball_stage is not None else None
     destination = None
-    if schema_stage is not None:
-        destination = _schema_stage_destination(
+    if tarball_stage is not None:
+        destination = _tarball_stage_destination(
             role=role,
             profile=producer_profile,
-            output=schema_stage.output,
-            pin=archive_sha256,
+            request=tarball_stage,
             archive=downloaded_zip,
         )
     staged: dict[str, object] = {}
@@ -294,7 +418,7 @@ def verify_producer_bundle(
         initial = None
         if destination is not None:
             if archive["archiveSha256"] != archive_sha256:
-                raise ValueError("verified schema archive differs from independent pin")
+                raise ValueError("verified tarball archive differs from independent pin")
             initial = manifest_for(extracted, tag, source_commit)
         signatures = _verify_package_signatures(
             verifier,
@@ -308,28 +432,26 @@ def verify_producer_bundle(
             producer_profile=producer_profile,
         )
         if destination is not None and initial is not None:
-            if not isinstance(verifier, SbomAttestationVerifier):
-                raise ValueError("schema SBOM attestation verifier required")
-            verify_reusable_tarball_sbom(
-                verifier,
-                package=extracted / expected_packages[0],
-                sbom=extracted / "sbom.cdx.json",
-                tag=tag,
-                source_commit=source_commit,
-                run_id=run_id,
-                run_attempt=run_attempt,
-                package_sha256=str(signatures[0]["sha256"]),
-            )
-            staged = _stage_schema_bundle(
+            if kind == "schemas":
+                _verify_staged_schema_sbom(
+                    verifier,
+                    extracted=extracted,
+                    signature=signatures[0],
+                    tag=tag,
+                    source_commit=source_commit,
+                    run_id=run_id,
+                    run_attempt=run_attempt,
+                )
+            staged = _stage_tarball_bundle(
                 extracted=extracted,
                 destination=destination,
                 initial=initial,
                 signature=signatures[0],
                 tag=tag,
                 source_commit=source_commit,
+                kind=kind,
             )
     return {
-        **staged,
         "repository": repo,
         "role": role,
         "producerProfile": producer_profile,
@@ -347,6 +469,7 @@ def verify_producer_bundle(
         "signedRunInvocationVerified": True,
         "artifactProducedByThisJobVerified": False,
         "registryReceiptVerified": False,
+        **staged,
         "exclusiveWriterVerified": False,
         "publicationAuthorized": False,
     }
@@ -368,9 +491,16 @@ def main() -> int:
     parser.add_argument("--job-id", type=int, required=True)
     parser.add_argument("--artifact-id", type=int, required=True)
     parser.add_argument("--downloaded-zip", type=Path, required=True)
-    parser.add_argument("--schema-output", type=Path)
+    outputs = parser.add_mutually_exclusive_group()
+    outputs.add_argument("--schema-output", type=Path)
+    outputs.add_argument("--npm-output", type=Path)
     parser.add_argument("--archive-sha256")
     args = parser.parse_args()
+    output = args.npm_output or args.schema_output
+    kind = "npm" if args.npm_output is not None else "schemas"
+    stage = None
+    if output is not None or args.archive_sha256 is not None:
+        stage = TarballStageRequest(output, args.archive_sha256, kind=kind)
     try:
         report = verify_producer_bundle(
             JobGitHubCLI(),
@@ -385,9 +515,7 @@ def main() -> int:
             artifact_id=args.artifact_id,
             downloaded_zip=args.downloaded_zip,
             producer_profile=args.producer_profile,
-            schema_stage=SchemaStageRequest(args.schema_output, args.archive_sha256)
-            if args.schema_output is not None or args.archive_sha256 is not None
-            else None,
+            tarball_stage=stage,
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(2, f"signed producer bundle: FAIL: {exc}\n")
