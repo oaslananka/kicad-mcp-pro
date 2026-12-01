@@ -6,6 +6,7 @@ private credentials. Real-host smoke evidence must be reviewed separately.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tomllib
@@ -200,15 +201,46 @@ _CODEX_OBSERVATION = {
 }
 
 
+# Installed-runtime observations retain their original sanitized bytes, rather
+# than claiming that the module was loaded directly from the source checkout.
+_INSTALLED_CODEX_OBSERVATIONS = [
+    {
+        "host": "codex",
+        "hostVersion": "0.172.0",
+        "os": "linux",
+        "transport": "stdio",
+        "sourceRevision": "a5c72e2368080aad1905d01d0917eb407823995d",
+        "serverVersion": "4.26.0",
+        "report": "2026-12-01-linux-codex-installed-readonly.json",
+        "verification": "installed-readonly-not-independently-attested",
+        "sha256": "b2cb604e43342198f9dd8f3baa6ae853c52322118dc7a7c2dbfb87afae5dfb3a",
+    },
+    {
+        "host": "codex",
+        "hostVersion": "0.169.0",
+        "os": "windows",
+        "transport": "stdio",
+        "sourceRevision": "a5c72e2368080aad1905d01d0917eb407823995d",
+        "serverVersion": "4.26.0",
+        "report": "2026-12-01-windows-codex-installed-readonly.json",
+        "verification": "installed-readonly-not-independently-attested",
+        "sha256": "874c02472a114583069f627f6403f3b1ab1694b33c741f2251675357c990b037",
+    },
+]
+
+
 def _check_reviewed_native_observation(
     root: Path, catalog: dict[str, Any], problems: list[str]
 ) -> None:
-    """Bind one reviewed native Codex observation to its immutable log bytes.
+    """Bind reviewed native Codex observations to their exact archived bytes.
 
     Never promote a structural observation into a compatibility claim.
     Missing, modified, symlinked, or unreviewed evidence fails closed in CI.
     """
-    if catalog.get("reviewedNativeObservations") != [_CODEX_OBSERVATION]:
+    if catalog.get("reviewedNativeObservations") != [
+        _CODEX_OBSERVATION,
+        *_INSTALLED_CODEX_OBSERVATIONS,
+    ]:
         problems.append("Invalid or unreviewed native observation catalog")
         return
 
@@ -220,6 +252,13 @@ def _check_reviewed_native_observation(
     )
 
     folder = root / "docs/evidence/agent-host"
+    for observation in _INSTALLED_CODEX_OBSERVATIONS:
+        try:
+            raw = _read_bounded_regular_file(folder / observation["report"], 32_768)
+            if hashlib.sha256(raw).hexdigest() != observation["sha256"]:
+                problems.append("Changed reviewed native observation bytes")
+        except (OSError, ValueError):
+            problems.append("Missing or invalid reviewed native observation bytes")
     try:
         report_bytes = _read_bounded_regular_file(folder / _CODEX_OBSERVATION["report"], 16_384)
         log_bytes = _read_bounded_regular_file(

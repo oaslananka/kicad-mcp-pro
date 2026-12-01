@@ -57,6 +57,28 @@
       "serverVersion": "4.5.0",
       "report": "2026-10-31-linux-codex-native-smoke.json",
       "verification": "structurally-complete-not-independently-attested"
+    },
+    {
+      "host": "codex",
+      "hostVersion": "0.172.0",
+      "os": "linux",
+      "transport": "stdio",
+      "sourceRevision": "a5c72e2368080aad1905d01d0917eb407823995d",
+      "serverVersion": "4.26.0",
+      "report": "2026-12-01-linux-codex-installed-readonly.json",
+      "verification": "installed-readonly-not-independently-attested",
+      "sha256": "b2cb604e43342198f9dd8f3baa6ae853c52322118dc7a7c2dbfb87afae5dfb3a"
+    },
+    {
+      "host": "codex",
+      "hostVersion": "0.169.0",
+      "os": "windows",
+      "transport": "stdio",
+      "sourceRevision": "a5c72e2368080aad1905d01d0917eb407823995d",
+      "serverVersion": "4.26.0",
+      "report": "2026-12-01-windows-codex-installed-readonly.json",
+      "verification": "installed-readonly-not-independently-attested",
+      "sha256": "874c02472a114583069f627f6403f3b1ab1694b33c741f2251675357c990b037"
     }
   ]
 }

@@ -1,0 +1,52 @@
+{
+  "all_readonly": true,
+  "host": "codex-cli 0.169.0",
+  "independent_attestation": false,
+  "model_turn": false,
+  "native_cli": "10.0.8",
+  "os": "windows",
+  "os_sandbox": false,
+  "safe_calls": [
+    "kicad_get_server_info",
+    "kicad_get_version"
+  ],
+  "server": "4.26.0",
+  "skills": [
+    "drc-check",
+    "fabrication-output",
+    "kicad-design-review",
+    "pcb-design",
+    "schematic-review",
+    "visual-excellence",
+    "wired-subcircuit-design"
+  ],
+  "source": "a5c72e2368080aad1905d01d0917eb407823995d",
+  "tools": [
+    "dfm_run_manufacturer_check",
+    "kicad_get_project_info",
+    "kicad_get_server_info",
+    "kicad_get_tools_in_category",
+    "kicad_get_version",
+    "kicad_list_tool_categories",
+    "kicad_set_project",
+    "lib_get_bom_with_pricing",
+    "lib_verify_component_contract",
+    "pcb_get_board_summary",
+    "pcb_get_design_rules",
+    "pcb_get_stackup",
+    "pcb_visual_qa",
+    "project_design_workflow",
+    "project_get_next_action",
+    "project_quality_gate",
+    "run_drc",
+    "run_erc",
+    "sch_get_bounding_boxes",
+    "sch_get_connectivity_graph",
+    "sch_get_symbols",
+    "sch_list_sheets",
+    "sch_visual_qa",
+    "validate_design",
+    "validate_footprints_vs_schematic"
+  ],
+  "unchanged_cad": 4
+}
