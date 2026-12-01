@@ -1290,6 +1290,24 @@ rather than retry a registry write. Timing fixtures are not live acceptance. Do 
 reviewed and the full migration is ready. No existing production
 writer has been retired by this change.
 
+### Protocol Schemas owner-side local preparation
+
+The existing signed reusable-producer verifier can now stage the exact
+Protocol Schemas family from a reviewed producer archive. Supply the exact
+reusable run, attempt, job, artifact, tag, source commit and downloaded ZIP,
+plus an independently retained `--archive-sha256` and a new
+`--schema-output` directory under an existing approved local parent.
+The same verified extraction is retained, not re-extracted from a mutable
+path after signature verification. It contains the versioned tarball,
+`protocol-schemas-SHA256SUMS.txt`, `protocol-schemas-sbom.cdx.json`, and a
+separate `manifest.json` with its SHA-256 returned in the result. A changed
+sidecar, mismatched archive pin, signature, family, or existing destination
+fails closed. This is local preparation only: the SBOM bytes are bound by
+the reviewed archive pin, not a newly verified SBOM attestation. The
+registry receipt, exact producing-job attribution, exclusive writer,
+GitHub draft upload and publication remain unverified. The existing
+verification-only command is unchanged when the two new options are absent.
+
 ### Read-only ruleset visibility qualification
 
 GitHub's repository ruleset GET endpoint returns bypass_actors only to

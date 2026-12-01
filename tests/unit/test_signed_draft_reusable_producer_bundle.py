@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -186,3 +187,170 @@ def test_wrong_schema_role_on_mcp_package_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="invalid protocol-schemas release tag"):
         verify_producer_bundle(client, verifier, **args)
     assert verifier.calls == []
+
+
+def _schema_stage_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
+    client, verifier, args = _fixture(tmp_path, SCHEMAS_ROLE)
+    args["schema_output"] = tmp_path / "bundle"
+    args["archive_sha256"] = hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest()
+    return client, verifier, args
+
+
+def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path: Path) -> None:
+    from scripts.check_release_family_inventory import verify_family
+
+    client, verifier, args = _schema_stage_case(tmp_path)
+    result = verify_producer_bundle(client, verifier, **args)
+    output = args["schema_output"]
+    manifest = output / "manifest.json"
+    pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    assert result["manifestSha256"] == pin
+    assert result["familyAssetNamesVerified"] is True
+    assert result["publicationAuthorized"] is False
+    assert result["registryReceiptVerified"] is False
+    assert result["exclusiveWriterVerified"] is False
+    family = verify_family(manifest, pin, args["tag"], args["source_commit"])
+    names = {SCHEMAS_PACKAGE, "protocol-schemas-SHA256SUMS.txt", "protocol-schemas-sbom.cdx.json"}
+    assert set(family["assetNames"]) == names
+    assert {p.name for p in (output / "assets").iterdir()} == names
+    assets = {item["name"]: item for item in json.loads(manifest.read_bytes())["assets"]}
+    for name in names:
+        assert (
+            assets[name]["sha256"]
+            == hashlib.sha256((output / "assets" / name).read_bytes()).hexdigest()
+        )
+    assert assets[SCHEMAS_PACKAGE]["sha256"] == result["signedPackages"][0]["sha256"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "wrong_pin",
+        "missing_pin",
+        "wrong_signature",
+        "existing_output",
+        "wrong_role",
+        "sidecar_change",
+    ],
+)
+def test_schema_stage_refuses_unreviewed_or_changed_evidence(tmp_path: Path, fault: str) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    output = args["schema_output"]
+    if fault == "wrong_pin":
+        args["archive_sha256"] = "0" * 64
+    elif fault == "missing_pin":
+        del args["archive_sha256"]
+    elif fault == "wrong_signature":
+        verifier.tamper = "wrong_run"
+    elif fault == "existing_output":
+        output.mkdir()
+        (output / "sentinel").write_text("keep")
+    elif fault == "wrong_role":
+        args["role"] = "mcpb-release-evidence"
+    elif fault == "sidecar_change":
+        original = verifier.verify
+
+        def mutate(
+            *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+        ) -> list[dict[str, Any]]:
+            signed = original(path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref)
+            (path.parent / "sbom.cdx.json").write_text("changed")
+            return signed
+
+        verifier.verify = mutate
+    with pytest.raises(ValueError):
+        verify_producer_bundle(client, verifier, **args)
+    if fault == "existing_output":
+        assert list(output.iterdir()) == [output / "sentinel"]
+        assert (output / "sentinel").read_text() == "keep"
+    else:
+        assert not output.exists()
+
+
+def test_schema_stage_refuses_missing_destination_parent(tmp_path: Path) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    args["schema_output"] = tmp_path / "missing" / "bundle"
+    with pytest.raises(ValueError, match="parent must exist"):
+        verify_producer_bundle(client, verifier, **args)
+    assert not (tmp_path / "missing").exists()
+    assert verifier.calls == []
+
+
+def test_schema_stage_rejects_archive_replaced_after_independent_pin_check(tmp_path: Path) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    original = client.workflow_jobs
+
+    def substitute(repo: str, run_id: int, attempt: int) -> dict[str, Any]:
+        package = b"substituted package"
+        changed = _zip(
+            [
+                (SCHEMAS_PACKAGE, package),
+                (
+                    "SHA256SUMS.txt",
+                    f"{hashlib.sha256(package).hexdigest()}  {SCHEMAS_PACKAGE}\n".encode(),
+                ),
+                ("sbom.cdx.json", b'{"bomFormat":"CycloneDX"}'),
+            ]
+        )
+        args["downloaded_zip"].write_bytes(changed)
+        client.art["digest"] = "sha256:" + hashlib.sha256(changed).hexdigest()
+        client.art["size_in_bytes"] = len(changed)
+        return original(repo, run_id, attempt)
+
+    client.workflow_jobs = substitute
+    with pytest.raises(ValueError, match="verified schema archive differs from independent pin"):
+        verify_producer_bundle(client, verifier, **args)
+    assert not args["schema_output"].exists()
+    assert verifier.calls == []
+
+
+def test_schema_stage_preserves_destination_created_during_verification(tmp_path: Path) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    output = args["schema_output"]
+    original = verifier.verify
+
+    def create_destination(
+        *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+    ) -> list[dict[str, Any]]:
+        result = original(path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref)
+        output.mkdir()
+        (output / "sentinel").write_text("keep")
+        return result
+
+    verifier.verify = create_destination
+    with pytest.raises(ValueError, match="output must not exist"):
+        verify_producer_bundle(client, verifier, **args)
+    assert list(output.iterdir()) == [output / "sentinel"]
+    assert (output / "sentinel").read_text() == "keep"
+
+
+@pytest.mark.parametrize("invalid_pin", [False, True])
+def test_schema_stage_cli(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    invalid_pin: bool,
+) -> None:
+    import sys
+
+    from scripts import check_signed_draft_producer_bundle as module
+
+    client, verifier, args = _schema_stage_case(tmp_path)
+    if invalid_pin:
+        args["archive_sha256"] = "0" * 64
+    command = ["check_signed_draft_producer_bundle"]
+    for name, value in args.items():
+        command.extend(("--" + name.replace("_", "-"), str(value)))
+    monkeypatch.setattr(sys, "argv", command)
+    monkeypatch.setattr(module, "JobGitHubCLI", lambda: client)
+    monkeypatch.setattr(module, "GitHubAttestationCLI", lambda: verifier)
+    if invalid_pin:
+        with pytest.raises(SystemExit) as error:
+            module.main()
+        assert error.value.code == 2
+        assert not args["schema_output"].exists()
+    else:
+        assert module.main() == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["assetCount"] == 3
+        assert report["publicationAuthorized"] is False

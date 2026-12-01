@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -17,13 +19,16 @@ from typing import Any, Protocol
 from scripts.assemble_mcp_server_draft_assets import _VERSION, _expected
 from scripts.check_draft_producer_archive import REPOSITORY
 from scripts.check_draft_producer_job import JobGitHubCLI, verify_producer_job
+from scripts.check_draft_release_inventory import digest, manifest_for
+from scripts.check_release_family_inventory import verify_family
 from scripts.check_signed_draft_asset import (
     _SCHEMA_VERSION,
     AttestationVerifier,
     GitHubAttestationCLI,
     verify_signed_asset,
 )
-from scripts.extract_draft_producer_zip import verify_and_extract
+from scripts.extract_draft_producer_zip import _archive_digest, verify_and_extract
+from scripts.runtime_path_safety import approved_runtime_path
 
 
 class ProducerClient(Protocol):
@@ -75,6 +80,77 @@ def _signable_packages(*, role: str, tag: str, profile: str) -> tuple[str, list[
     return kind, packages
 
 
+def _schema_stage_destination(
+    *, role: str, profile: str, output: Path | None, pin: str | None, archive: Path
+) -> Path | None:
+    if output is None and pin is None:
+        return None
+    if (
+        role != "protocol-schemas-release-evidence"
+        or profile != "reusable"
+        or output is None
+        or not isinstance(pin, str)
+        or re.fullmatch(r"[0-9a-f]{64}", pin) is None
+    ):
+        raise ValueError("schema staging requires reusable schemas and independent archive pin")
+    output = output.expanduser()
+    if output.exists() or output.is_symlink():
+        raise ValueError("schema bundle output must not exist")
+    parent = approved_runtime_path(output.parent)
+    if not parent.is_dir():
+        raise ValueError("schema bundle output parent must exist")
+    if archive.is_symlink() or _archive_digest(approved_runtime_path(archive)) != pin:
+        raise ValueError("schema archive differs from independent pin")
+    return parent / output.name
+
+
+def _stage_schema_bundle(
+    *,
+    extracted: Path,
+    destination: Path,
+    initial: dict[str, Any],
+    signature: dict[str, object],
+    tag: str,
+    source_commit: str,
+) -> dict[str, object]:
+    if manifest_for(extracted, tag, source_commit) != initial:
+        raise ValueError("schema producer inventory changed during verification")
+    rename = {
+        "SHA256SUMS.txt": "protocol-schemas-SHA256SUMS.txt",
+        "sbom.cdx.json": "protocol-schemas-sbom.cdx.json",
+    }
+    bundle = extracted.parent / "bundle"
+    bundle.mkdir()
+    assets = bundle / "assets"
+    os.rename(extracted, assets)
+    for source, target in rename.items():
+        (assets / source).rename(assets / target)
+    expected = {item["name"]: item for item in initial["assets"]}
+    expected = {
+        rename.get(name, name): {**item, "name": rename.get(name, name)}
+        for name, item in expected.items()
+    }
+    inventory = manifest_for(assets, tag, source_commit)
+    if {item["name"]: item for item in inventory["assets"]} != expected:
+        raise ValueError("schema bundle bytes differ from verified producer inventory")
+    package = signature["package"]
+    if not isinstance(package, str) or expected[package]["sha256"] != signature["sha256"]:
+        raise ValueError("schema package differs from verified signature")
+    manifest = bundle / "manifest.json"
+    manifest.write_text(json.dumps(inventory, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    pin = digest(manifest)
+    family = verify_family(manifest, pin, tag, source_commit)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("schema bundle output must not exist")
+    os.rename(bundle, destination)
+    return {
+        "manifestSha256": pin,
+        "assetCount": len(family["assetNames"]),
+        "familyAssetNamesVerified": True,
+        "draftAssetsVerified": False,
+    }
+
+
 def verify_producer_bundle(
     client: ProducerClient,
     verifier: AttestationVerifier,
@@ -89,11 +165,21 @@ def verify_producer_bundle(
     artifact_id: int,
     downloaded_zip: Path,
     producer_profile: str = "legacy",
+    schema_output: Path | None = None,
+    archive_sha256: str | None = None,
 ) -> dict[str, object]:
     """Verify every signed package against one immutable caller-run identity."""
     if repo != REPOSITORY:
         raise ValueError("unapproved repository or signed-package role")
     kind, expected_packages = _signable_packages(role=role, tag=tag, profile=producer_profile)
+    destination = _schema_stage_destination(
+        role=role,
+        profile=producer_profile,
+        output=schema_output,
+        pin=archive_sha256,
+        archive=downloaded_zip,
+    )
+    staged: dict[str, object] = {}
 
     # The same caller-owned run identity is passed unchanged to each gate.
     job = verify_producer_job(
@@ -108,7 +194,9 @@ def verify_producer_bundle(
     )
     if job.get("producerProfile") != producer_profile:
         raise ValueError("inconsistent producer job trust profile")
-    with tempfile.TemporaryDirectory(prefix="kicad-producer-bundle-1179-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="kicad-producer-bundle-1179-", dir=destination.parent if destination else None
+    ) as temporary:
         extracted = Path(temporary) / "verified"
         archive = verify_and_extract(
             client,
@@ -125,6 +213,11 @@ def verify_producer_bundle(
         )
         if archive.get("producerProfile") != producer_profile:
             raise ValueError("inconsistent producer archive trust profile")
+        initial = None
+        if destination is not None:
+            if archive["archiveSha256"] != archive_sha256:
+                raise ValueError("verified schema archive differs from independent pin")
+            initial = manifest_for(extracted, tag, source_commit)
         signatures: list[dict[str, object]] = []
         for package in expected_packages:
             signed = verify_signed_asset(
@@ -153,7 +246,17 @@ def verify_producer_bundle(
                     "signedRunInvocationVerified": True,
                 }
             )
+        if destination is not None and initial is not None:
+            staged = _stage_schema_bundle(
+                extracted=extracted,
+                destination=destination,
+                initial=initial,
+                signature=signatures[0],
+                tag=tag,
+                source_commit=source_commit,
+            )
     return {
+        **staged,
         "repository": repo,
         "role": role,
         "producerProfile": producer_profile,
@@ -192,6 +295,8 @@ def main() -> int:
     parser.add_argument("--job-id", type=int, required=True)
     parser.add_argument("--artifact-id", type=int, required=True)
     parser.add_argument("--downloaded-zip", type=Path, required=True)
+    parser.add_argument("--schema-output", type=Path)
+    parser.add_argument("--archive-sha256")
     args = parser.parse_args()
     try:
         report = verify_producer_bundle(
@@ -207,6 +312,8 @@ def main() -> int:
             artifact_id=args.artifact_id,
             downloaded_zip=args.downloaded_zip,
             producer_profile=args.producer_profile,
+            schema_output=args.schema_output,
+            archive_sha256=args.archive_sha256,
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(2, f"signed producer bundle: FAIL: {exc}\n")
