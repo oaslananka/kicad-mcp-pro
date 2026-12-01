@@ -9,9 +9,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
+
+if TYPE_CHECKING or __package__:
+    from scripts.check_tagged_python_cutover import (
+        OWNER,
+        WORKER,
+        WORKER_JOBS,
+        validate_tagged_python,
+    )
+else:  # Direct script invocation.
+    from check_tagged_python_cutover import OWNER, WORKER, WORKER_JOBS, validate_tagged_python
 
 _GITHUB_DIR = ".github"
 
@@ -42,7 +52,7 @@ class _UniqueMappingLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
-def _events(workflow: Path) -> dict[str, Any]:
+def _load_workflow(workflow: Path) -> dict[Any, Any]:
     # PyYAML's YAML 1.1 resolver parses GitHub's 'on' key as boolean True.
     loader = _UniqueMappingLoader(workflow.read_text(encoding="utf-8"))
     try:
@@ -51,13 +61,20 @@ def _events(workflow: Path) -> dict[str, Any]:
         loader.dispose()
     if isinstance(document, dict) and True in document and "on" in document:
         raise ValueError("duplicate GitHub workflow on event mapping")
-    events = document.get(True, document.get("on")) if isinstance(document, dict) else None
+    if not isinstance(document, dict):
+        raise ValueError(f"{workflow.name}: missing workflow mapping")
+    return document
+
+
+def _events(workflow: Path) -> dict[str, Any]:
+    document = _load_workflow(workflow)
+    events = document.get(True, document.get("on"))
     if not isinstance(events, dict):
         raise ValueError(f"{workflow.name}: missing workflow event mapping")
     return events
 
 
-def _owner_concurrency_errors(root: Path) -> list[str]:
+def _owner_concurrency_errors(root: Path, *, tagged_python: bool = False) -> list[str]:
     """Require one non-cancelling owner queue across release attempts.
 
     This validates configuration, not ownership of a live Actions lock.
@@ -87,7 +104,9 @@ def _owner_concurrency_errors(root: Path) -> list[str]:
             "stable publish-release group, cancel-in-progress=false and queue=max"
         ]
     jobs = document.get("jobs")
-    return _owner_release_please_errors(jobs) + _owner_callee_errors(jobs)
+    return _owner_release_please_errors(jobs) + _owner_callee_errors(
+        jobs, tagged_python=tagged_python
+    )
 
 
 def _requires_owner_approval(job: dict[str, Any]) -> bool:
@@ -108,7 +127,7 @@ def _requires_owner_approval(job: dict[str, Any]) -> bool:
     )
 
 
-def _owner_callee_errors(jobs: object) -> list[str]:
+def _owner_callee_errors(jobs: object, *, tagged_python: bool = False) -> list[str]:
     """Require each reviewed family call to depend on owner approval.
 
     This is a necessary offline cutover gate, not a runtime lock or proof
@@ -124,6 +143,12 @@ def _owner_callee_errors(jobs: object) -> list[str]:
     for publisher in _PUBLISHERS:
         ref = f"./.github/workflows/{publisher}"
         matches = calls.get(ref, [])
+        if tagged_python and publisher == WORKER:
+            if matches:
+                errors.append(
+                    "publish-release.yml: tagged Python must not also be a reusable callee"
+                )
+            continue
         if len(matches) != 1:
             errors.append(
                 f"publish-release.yml: owner must call {ref} exactly once during draft cutover"
@@ -169,13 +194,15 @@ def _owner_release_please_errors(jobs: object) -> list[str]:
     return errors
 
 
-def _publisher_trigger_errors(root: Path) -> list[str]:
+def _publisher_trigger_errors(root: Path, *, tagged_python: bool = False) -> list[str]:
     """Require one explicit draft owner instead of automatic publisher events."""
     errors: list[str] = []
     # In draft-first mode a callee must not have its own manual publish entry
     # point. The trusted owner workflow owns manual recovery and serialization.
     allowed_events = {"workflow_call", "pull_request"}
     for filename in _PUBLISHERS:
+        if tagged_python and filename == WORKER:
+            continue  # The exact tagged route is checked separately.
         path = root / _GITHUB_DIR / "workflows" / filename
         try:
             events = _events(path)
@@ -374,6 +401,29 @@ def _legacy_mutation_errors(root: Path, policy: dict[str, Any] | None) -> list[s
     return []
 
 
+def _tagged_python_boundary(root: Path, *, draft: bool) -> tuple[bool, list[str]]:
+    workflows = root / _GITHUB_DIR / "workflows"
+    owner_path = workflows / OWNER
+    worker_path = workflows / WORKER
+    # Absence of both routes is the historical reusable-only model. A partial
+    # deletion of the new route must not silently fall back to that model.
+    try:
+        worker = _load_workflow(worker_path) if worker_path.exists() else {}
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        if owner_path.exists():
+            return True, [f"{WORKER}: tagged Python: {exc}"]
+        return False, []
+    jobs = worker.get("jobs")
+    present = owner_path.exists() or (isinstance(jobs, dict) and bool(WORKER_JOBS & jobs.keys()))
+    if not present:
+        return False, []
+    try:
+        owner = _load_workflow(owner_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        return True, [f"{OWNER}: tagged Python: {exc}"]
+    return True, validate_tagged_python(owner, worker, draft=draft)
+
+
 def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[str]:
     """Reject a partial draft-first switch without changing release state."""
     try:
@@ -399,18 +449,19 @@ def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[s
         for _, settings in packages
     ]
     # No change in behavior for the current published-first, tagged Release path.
-    if all(draft is not True for draft, _ in modes):
-        return []
+    draft_enabled = any(draft is True for draft, _ in modes)
+    tagged_python, errors = _tagged_python_boundary(root, draft=draft_enabled)
+    if not draft_enabled:
+        return errors
 
-    errors: list[str] = []
     if any(draft is not True or force is not True for draft, force in modes):
         errors.append(
             "draft cutover requires draft=true and force-tag-creation=true "
             "for every release-producing package, with no mixed-mode releases"
         )
 
-    errors.extend(_owner_concurrency_errors(root))
-    errors.extend(_publisher_trigger_errors(root))
+    errors.extend(_owner_concurrency_errors(root, tagged_python=tagged_python))
+    errors.extend(_publisher_trigger_errors(root, tagged_python=tagged_python))
     errors.extend(_legacy_mutation_errors(root, policy))
     errors.extend(_exclusive_writer_errors(root))
 

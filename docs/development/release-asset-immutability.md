@@ -1259,6 +1259,37 @@ closed. Do not dispatch a production tag until those boundaries are
 reviewed and the full migration is ready. No existing production
 writer has been retired by this change.
 
+### Static cutover boundary for the tagged Python route
+
+The Python tagged worker and separate manual draft owner are now checked
+by the existing Actions policy even while published-first mode is active.
+The reviewed queue, exact owner and bot/tag/source gates, input schemas,
+job dependencies, scopes, checkout, environment, outputs, and action
+order/options are mandatory. The seven reviewed shell entrypoints must
+match exactly; a commented-out verification, ignored failure, changed
+dispatch target, extra dispatch, or altered receipt acceptance is rejected.
+Action repositories are fixed and revisions must be immutable full SHAs;
+the checker does not duplicate the workflow's revision pins, so reviewed
+dependency updates remain possible.
+
+The future draft-only Python profile requires both legacy publication
+and TestPyPI jobs to be removed, the release event to be absent, and all
+nine signed dispatch selectors to be required with no defaults. It must
+not also appear as a reusable call from the older owner. A partially
+removed tagged route is rejected. Other publishers still require the
+existing approved reusable gates and retirement of the mutation allowlist.
+Both workflow owners must preserve the same non-cancelling repository
+queue. Offline fixtures exercise this necessary shape, including rejection
+of a second Python route; they do not constitute a complete migration.
+
+These are static configuration requirements only. Current real repository
+configuration remains published-first, so the positive runtime cutover
+gate still denies both new routes. Complete ruleset visibility, owner
+authorization, other family orchestration, live immutable-release
+acceptance, and retirement of the old writers remain required. Changes to
+the reviewed shell entrypoints must deliberately update the policy and
+adversarial tests in the same protected review.
+
 ### Tagged Python registry worker (wired candidate, not activated)
 
 The existing trusted publisher file, publish-python.yml, now includes a

@@ -25,6 +25,12 @@ def _fixture(tmp_path: Path) -> Path:
             ROOT / ".github" / "workflows" / filename,
             tmp_path / ".github" / "workflows" / filename,
         )
+    worker = tmp_path / ".github/workflows/publish-python.yml"
+    doc = yaml.safe_load(worker.read_text())
+    doc["jobs"].pop("verify-tagged-request", None)
+    doc["jobs"].pop("publish-tagged-pypi", None)
+    doc["on"] = doc.pop(True)
+    worker.write_text(yaml.safe_dump(doc, sort_keys=False))
     return tmp_path
 
 
