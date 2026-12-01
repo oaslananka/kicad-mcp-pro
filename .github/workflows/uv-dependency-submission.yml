@@ -7,6 +7,7 @@ on:
       - uv.lock
       - pyproject.toml
       - scripts/submit_uv_dependency_snapshot.py
+      - scripts/release_operation_gate.py
       - .github/workflows/uv-dependency-submission.yml
       - .github/workflows/publish-release.yml
   workflow_dispatch:

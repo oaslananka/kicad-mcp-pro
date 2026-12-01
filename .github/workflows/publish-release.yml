@@ -46,6 +46,10 @@ jobs:
     outputs:
       approved: ${{ steps.gate.outputs.approved }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Authorize reviewed release merge after required main CI
         id: gate
         shell: bash
@@ -53,67 +57,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_NAME: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          CI_HEAD_SHA: ${{ github.sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          OPERATION: ${{ inputs.operation }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-        run: |
-          set -euo pipefail
-          echo 'approved=false' >> "$GITHUB_OUTPUT"
-          if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
-            # A GitHub Actions re-run retains the original actor's privileges;
-            # both the original initiator and the re-run initiator must be the
-            # explicitly trusted personal release owner before minting a token.
-            if [[ "$ACTOR" != 'oaslananka' || "$TRIGGERING_ACTOR" != 'oaslananka' ]]; then
-              echo '::error::manual release recovery requires the repository owner for original and re-run actors.'
-              exit 1
-            fi
-            echo 'Explicit owner dispatch on main; allow recovery publish.'
-            echo 'approved=true' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          [[ "$EVENT_NAME" == 'push' ]]
-          [[ "$CI_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' || "$REPOSITORY_NAME" == 'oaslananka-ops/kicad-mcp-pro' ]]
-          # Trusted caller CI has already passed Required PR Gate and SonarCloud;
-          # never poll, download PR artifacts, or evaluate an untrusted checkout.
-
-          # This exact SHA must be the merge commit of a reviewed Release
-          # Please PR. Merely changing a version file in a normal PR is NOT
-          # authority to publish. No untrusted PR files or artifacts are read.
-          # A transient empty/truncated GitHub API response must not turn a
-          # successful ordinary-main merge into red CI. Retry metadata reads,
-          # but *never* authorize a publish from an unverified API response.
-          # Exhausted retries fail closed, before minting any release token.
-          merged_pr_json=""
-          for attempt in 1 2 3; do
-            if candidate="$(gh api "repos/${REPOSITORY_NAME}/commits/${CI_HEAD_SHA}/pulls?per_page=100")" &&
-               jq -e 'type == "array"' <<< "$candidate" > /dev/null; then
-              merged_pr_json="$candidate"
-              break
-            fi
-            if [[ "$attempt" -lt 3 ]]; then
-              sleep 2
-            fi
-          done
-          if [[ -z "$merged_pr_json" ]]; then
-            echo '::error::Cannot verify reviewed release provenance; publication denied.'
-            exit 1
-          fi
-          if ! jq -e --arg sha "$CI_HEAD_SHA" --arg repo "$REPOSITORY_NAME" '
-                [.[] | select(
-                  .state == "closed" and .merged_at != null and
-                  .merge_commit_sha == $sha and
-                  .head.ref == "release-please--branches--main" and
-                  .head.repo.full_name == $repo and
-                  .base.ref == "main" and .base.repo.full_name == $repo
-                )] | length == 1
-              ' <<< "$merged_pr_json" > /dev/null; then
-            echo 'Ordinary main merge: not a Release Please merge, no publication.'
-            exit 0
-          fi
-          echo 'Verified CI-gated Release Please merge; authorize publication.'
-          echo 'approved=true' >> "$GITHUB_OUTPUT"
+        run: python3 -I scripts/release_operation_gate.py publish
 
   publish:
     needs: authorize
@@ -153,6 +104,10 @@ jobs:
     outputs:
       approved: ${{ steps.gate.outputs.approved }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Authorize current release preparation
         id: gate
         env:
@@ -164,21 +119,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_REF: ${{ github.ref }}
           OPERATION: ${{ inputs.operation }}
-        run: |
-          set -euo pipefail
-          echo 'approved=false' >> "$GITHUB_OUTPUT"
-          [[ "$OPERATION" == 'prepare' ]]
-          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' || "$REPOSITORY_NAME" == 'oaslananka-ops/kicad-mcp-pro' ]]
-          [[ "$EVENT_NAME" == 'schedule' || "$EVENT_NAME" == 'workflow_dispatch' ]]
-          [[ "$SOURCE_REF" == 'refs/heads/main' && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$WORKFLOW_SHA" == "$SOURCE_SHA" ]]
-          [[ "$WORKFLOW_REF" == "$REPOSITORY_NAME/.github/workflows/release-please.yml@refs/heads/main" ]]
-          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
-          if [[ "$current" != "$SOURCE_SHA" ]]; then
-            echo '::error::Release preparation source is stale; run again from current main.'
-            exit 1
-          fi
-          echo 'approved=true' >> "$GITHUB_OUTPUT"
+        run: python3 -I scripts/release_operation_gate.py prepare
 
   release:
     needs: authorize-prepare
@@ -378,6 +319,10 @@ jobs:
       approved: ${{ steps.gate.outputs.approved }}
       source: ${{ steps.gate.outputs.source }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Select trusted current dependency snapshot source
         id: gate
         env:
@@ -389,23 +334,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_REF: ${{ github.ref }}
           OPERATION: ${{ inputs.operation }}
-        run: |
-          set -euo pipefail
-          echo 'approved=false' >> "$GITHUB_OUTPUT"
-          [[ "$OPERATION" == 'dependencies' ]]
-          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' ]]
-          [[ "$EVENT_NAME" == 'push' || "$EVENT_NAME" == 'workflow_dispatch' ]]
-          [[ "$SOURCE_REF" == 'refs/heads/main' && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$WORKFLOW_SHA" == "$SOURCE_SHA" ]]
-          [[ "$WORKFLOW_REF" == "$REPOSITORY_NAME/.github/workflows/uv-dependency-submission.yml@refs/heads/main" ]]
-          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
-          [[ "$current" =~ ^[0-9a-f]{40}$ ]]
-          if [[ "$current" != "$SOURCE_SHA" ]]; then
-            relation="$(gh api "repos/$REPOSITORY_NAME/compare/$SOURCE_SHA...$current" --jq .status)"
-            [[ "$relation" == 'ahead' ]]
-          fi
-          echo "source=$current" >> "$GITHUB_OUTPUT"
-          echo 'approved=true' >> "$GITHUB_OUTPUT"
+        run: python3 -I scripts/release_operation_gate.py dependencies
 
   submit-dependencies:
     needs: authorize-dependencies
@@ -439,6 +368,13 @@ jobs:
             ' "$snapshot" >/dev/null
           current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
           test "$current" = "$SNAPSHOT_SHA"
+      - name: Load reviewed dependency submission gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: scripts
+          persist-credentials: false
       - name: Mint dependency submission token after source verification
         id: dependency-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
@@ -451,17 +387,4 @@ jobs:
           GH_TOKEN: ${{ steps.dependency-app-token.outputs.token }}
           REPOSITORY_NAME: ${{ github.repository }}
           SNAPSHOT_SHA: ${{ needs.authorize-dependencies.outputs.source }}
-        run: |
-          set -euo pipefail
-          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' && "$SNAPSHOT_SHA" =~ ^[0-9a-f]{40}$ ]]
-          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
-          if [[ "$current" != "$SNAPSHOT_SHA" ]]; then
-            echo '::error::Dependency snapshot became stale; no submission. Run again from main.'
-            exit 1
-          fi
-          receipt="$(gh api --method POST \
-            -H "Accept: application/vnd.github+json" \
-            "repos/$REPOSITORY_NAME/dependency-graph/snapshots" \
-            --input "$RUNNER_TEMP/uv-dependency-snapshot.json")"
-          jq -e '.result == "SUCCESS" and (.id | type == "number" and . > 0 and floor == .)' <<< "$receipt" >/dev/null
-          echo "Dependency snapshot accepted: $(jq -r .id <<< "$receipt")"
+        run: python3 -I .release-tools/scripts/release_operation_gate.py submit-dependencies

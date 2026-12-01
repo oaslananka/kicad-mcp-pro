@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 import yaml
-
-from tests.unit.test_release_manual_publication import run_owner_shell
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 REPO = "oaslananka/kicad-mcp-pro"
@@ -47,97 +44,19 @@ def test_dependency_submission_uses_read_only_caller_and_separate_owner_gate() -
     assert "github.token" not in str(submit["steps"][-1]["env"])
 
 
-@pytest.mark.parametrize(
-    ("repo", "caller", "event", "head", "relation", "expected"),
-    [
-        (REPO, "uv-dependency-submission.yml", "push", SHA, "identical", True),
-        (REPO, "uv-dependency-submission.yml", "workflow_dispatch", SHA, "identical", True),
-        (REPO, "uv-dependency-submission.yml", "push", NEW_SHA, "ahead", True),
-        (REPO, "uv-dependency-submission.yml", "push", NEW_SHA, "diverged", False),
-        (REPO, "uv-dependency-submission.yml", "push", NEW_SHA, "behind", False),
-        (REPO, "uv-dependency-submission.yml", "push", "", "ahead", False),
-        (REPO, "release-please.yml", "workflow_dispatch", SHA, "identical", False),
-        (REPO, "uv-dependency-submission.yml", "pull_request", SHA, "identical", False),
-        (
-            "oaslananka-ops/kicad-mcp-pro",
-            "uv-dependency-submission.yml",
-            "push",
-            SHA,
-            "identical",
-            False,
-        ),
-    ],
-)
-def test_dependency_gate_selects_only_current_forward_main_source(
-    tmp_path: Path, repo: str, caller: str, event: str, head: str, relation: str, expected: bool
-) -> None:
-    gh = tmp_path / "gh"
-    gh.write_text(
-        '#!/bin/sh\ncase "$2" in\n'
-        '  */git/ref/heads/main) printf "%s\\n" "$MOCK_HEAD";;\n'
-        '  */compare/*) printf "%s\\n" "$MOCK_RELATION";;\n'
-        "  *) exit 1;;\nesac\n",
-        encoding="utf-8",
+def test_dependency_gate_and_submission_run_exact_reviewed_code() -> None:
+    jobs = _workflow("publish-release.yml")["jobs"]
+    checkout, gate = jobs["authorize-dependencies"]["steps"]
+    assert checkout["with"] == {"ref": "$" + "{{ github.sha }}", "persist-credentials": False}
+    assert gate["run"] == "python3 -I scripts/release_operation_gate.py dependencies"
+    steps = jobs["submit-dependencies"]["steps"]
+    assert steps[-3]["with"] == {
+        "ref": "$" + "{{ github.sha }}",
+        "path": ".release-tools",
+        "sparse-checkout": "scripts",
+        "persist-credentials": False,
+    }
+    assert steps[-2]["id"] == "dependency-app-token"
+    assert steps[-1]["run"] == (
+        "python3 -I .release-tools/scripts/release_operation_gate.py submit-dependencies"
     )
-    gh.chmod(0o755)
-    output = tmp_path / "output"
-    result = run_owner_shell(
-        tmp_path,
-        "authorize-dependencies",
-        0,
-        {
-            "GITHUB_OUTPUT": str(output),
-            "REPOSITORY_NAME": repo,
-            "EVENT_NAME": event,
-            "WORKFLOW_REF": f"{repo}/.github/workflows/{caller}@refs/heads/main",
-            "WORKFLOW_SHA": SHA,
-            "SOURCE_SHA": SHA,
-            "SOURCE_REF": "refs/heads/main",
-            "OPERATION": "dependencies",
-            "MOCK_HEAD": head,
-            "MOCK_RELATION": relation,
-        },
-    )
-    assert (result.returncode == 0) is expected
-    assert ("approved=true" in output.read_text()) is expected
-    if expected:
-        assert f"source={head}" in output.read_text()
-
-
-@pytest.mark.parametrize(
-    ("head", "response", "expected_posts", "success"),
-    [
-        (SHA, '{"id":123,"result":"SUCCESS"}', 1, True),
-        (SHA, '{"id":123,"result":"FAILURE"}', 1, False),
-        (SHA, '{"result":"SUCCESS"}', 1, False),
-        (NEW_SHA, '{"id":123,"result":"SUCCESS"}', 0, False),
-    ],
-)
-def test_dependency_submit_rechecks_head_and_requires_success_receipt(
-    tmp_path: Path, head: str, response: str, expected_posts: int, success: bool
-) -> None:
-    gh = tmp_path / "gh"
-    gh.write_text(
-        '#!/bin/sh\ncase "$2" in\n'
-        '  */git/ref/heads/main) printf "%s\\n" "$MOCK_HEAD";;\n'
-        '  --method) echo post >> "$MOCK_POSTS"; printf "%s\\n" "$MOCK_RESPONSE";;\n'
-        "  *) exit 1;;\nesac\n",
-        encoding="utf-8",
-    )
-    gh.chmod(0o755)
-    posts = tmp_path / "posts"
-    result = run_owner_shell(
-        tmp_path,
-        "submit-dependencies",
-        -1,
-        {
-            "REPOSITORY_NAME": REPO,
-            "SNAPSHOT_SHA": SHA,
-            "RUNNER_TEMP": str(tmp_path),
-            "MOCK_HEAD": head,
-            "MOCK_RESPONSE": response,
-            "MOCK_POSTS": str(posts),
-        },
-    )
-    assert (result.returncode == 0) is success
-    assert (len(posts.read_text().splitlines()) if posts.exists() else 0) == expected_posts

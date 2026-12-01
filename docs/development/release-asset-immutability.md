@@ -354,6 +354,27 @@ The five legacy package writers and production draft lifecycle still
 require migration and live acceptance. No publication setting changes
 are implied by this candidate.
 
+### Testable owner decisions and bounded API transport
+
+The three authorization jobs use the same standard-library Python decision
+module, loaded from the exact trusted workflow source with no persisted
+checkout credential. It validates the operation, caller, event, repository,
+main ref and source/workflow SHA. Manual publication still requires both
+owner actors; automated publication still requires exactly one reviewed
+release PR merge and the trusted CI caller. Ordinary main merges remain
+non-publishing no-ops. Metadata read retries are bounded.
+
+Dependency submission loads the same reviewed gate from a separate exact
+owner-source checkout before minting the App token. It checks the snapshot
+identity again, reads current main, sends at most one POST, and requires
+a positive successful receipt. The transport is fixed to api.github.com,
+with TLS, reviewed endpoint shapes, bounded response and snapshot sizes,
+no redirects or automatic POST retry. Failure diagnostics never include
+credentials or response bodies. The unit tests inject API responses directly
+into the actual decision functions instead of evaluating shell scripts.
+Live queue ownership, credential scopes and API execution still require
+acceptance; the refactor does not enable draft-first publication.
+
 ## Isolated release PR metadata synchronization
 
 The release preparation workflow retains its scheduled and manual
