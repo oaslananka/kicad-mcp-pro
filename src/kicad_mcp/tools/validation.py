@@ -1044,6 +1044,7 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
     return _build_pcb_transfer_outcome(total_expected_pads, matched_pads, missing_refs, mismatches)
 
 
+_SCHEMATIC_SUFFIX = ".kicad_sch"
 _MAX_ERC_SHEETS = 128
 _MAX_ERC_SHEET_BYTES = 64 * 1024 * 1024
 
@@ -1080,7 +1081,7 @@ def _erc_child_filenames(content: bytes) -> list[str]:
 def _capture_bounded_erc_revision(path: Path, remaining: int) -> SchematicFileRevision:
     from .schematic import SchematicFileRevision
 
-    if not path.is_file() or path.suffix.casefold() != ".kicad_sch":
+    if not path.is_file() or path.suffix.casefold() != _SCHEMATIC_SUFFIX:
         raise ValueError("Linked schematic sheet is missing or invalid.")
     if path.stat().st_size > remaining:
         raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
@@ -1233,7 +1234,7 @@ def _sheet_match_key(value: object) -> str:
     raw = str(value or "").strip().replace("\\", "/")
     if not raw:
         return ""
-    candidate = Path(raw).stem if raw.lower().endswith(".kicad_sch") else raw
+    candidate = Path(raw).stem if raw.lower().endswith(_SCHEMATIC_SUFFIX) else raw
     return re.sub(r"[^a-z0-9]+", "", candidate.casefold())
 
 
@@ -3043,7 +3044,9 @@ def _project_gate_inputs() -> _ProjectGateInputs:
     root = cfg.project_dir or next((path.parent for path in selection[1:] if path), None)
     if root is not None:
         files.update(
-            path for path in root.glob("*.kicad_sch") if not is_numbered_duplicate_kicad_file(path)
+            path
+            for path in root.glob(f"*{_SCHEMATIC_SUFFIX}")
+            if not is_numbered_duplicate_kicad_file(path)
         )
         files.update(root.glob("*.kicad_dru"))
         for path in files:
@@ -3078,7 +3081,7 @@ class _ProjectGateRevision:
     @classmethod
     def capture(cls) -> _ProjectGateRevision:
         inputs = _project_gate_inputs()
-        sheet_paths = [path for path in inputs.paths if path.suffix.casefold() == ".kicad_sch"]
+        sheet_paths = [path for path in inputs.paths if path.suffix.casefold() == _SCHEMATIC_SUFFIX]
         top = get_config().sch_file or next(iter(sheet_paths), None)
         sheets = (
             _capture_erc_sheet_revisions(top, sheet_paths, project_root=inputs.selection[0])
