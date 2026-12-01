@@ -1259,6 +1259,27 @@ closed. Do not dispatch a production tag until those boundaries are
 reviewed and the full migration is ready. No existing production
 writer has been retired by this change.
 
+### Read-only ruleset visibility qualification
+
+GitHub's repository ruleset GET endpoint returns bypass_actors only to
+clients with write access to the ruleset. A successful HTTP response
+with that field omitted cannot establish that the bypass list is empty.
+The production owner verifier therefore still requires an explicit
+empty list; no missing-field fallback, admin token mint, or broader
+workflow scope is permitted.
+
+The existing Release Validation workflow includes an independent,
+non-publishing observation on same-repository canonical pull requests.
+Its ordinary job token has only Contents, Actions and attestations read.
+It reads the exact release-tags ruleset and reports absent, empty,
+nonempty, invalid or unavailable visibility, plus whether the existing
+strict ruleset predicate passes. It emits no actor identifiers, raw
+response, credential, exclusive-writer claim or publication approval.
+The diagnostic may succeed while protection verification is false;
+it is an observation, not a release gate. Use the actual runner result
+to qualify the permission boundary before selecting the final owner
+architecture. Do not interpret a missing list as evidence of safety.
+
 ### Static cutover boundary for the tagged Python route
 
 The Python tagged worker and separate manual draft owner are now checked

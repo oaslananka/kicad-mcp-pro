@@ -18,6 +18,8 @@ on:
       - "docs/faq.md"
       - "scripts/sync_mcp_metadata.py"
       - "scripts/check_release_preflight.py"
+      - "scripts/check_draft_release_owner.py"
+      - "scripts/probe_release_ruleset_visibility.py"
       - "scripts/check_live_model_release_policy.py"
       - "evals/live/release-policy.yaml"
       - "evals/live/baselines.yaml"
@@ -67,3 +69,34 @@ jobs:
       - run: pnpm run metadata:check
       - run: pnpm run release:check
       - run: pnpm run package:check
+
+  ruleset-visibility:
+    # Observe the same minimal token scopes as the future owner receipt job.
+    # A missing bypass list is diagnostic evidence, never approval.
+    if: >-
+      github.repository == 'oaslananka/kicad-mcp-pro' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Observe ruleset visibility without publication authority
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.probe_release_ruleset_visibility | tee ruleset-visibility.json
+          jq -e '.publicationAuthorized == false and .exclusiveWriterVerified == false' ruleset-visibility.json >/dev/null
+          {
+            echo '## Read-only release tag ruleset observation'
+            echo 'This is diagnostic only; missing bypass visibility does not authorize publication.'
+            echo
+            jq -r '"Bypass visibility: " + .bypassVisibility, "Tag protection verified: " + (.tagProtectionVerified | tostring)' ruleset-visibility.json
+          } >> "$GITHUB_STEP_SUMMARY"

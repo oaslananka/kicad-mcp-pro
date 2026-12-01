@@ -34,12 +34,14 @@ class OwnerRunClient(Protocol):
     def workflow_run(self, repo: str, run_id: int) -> dict[str, Any]: ...
 
 
-class OwnerClient(OwnerRunClient, Protocol):
+class TagRulesetClient(Protocol):
+    def tag_ruleset(self, repo: str) -> dict[str, Any]: ...
+
+
+class OwnerClient(OwnerRunClient, TagRulesetClient, Protocol):
     def release(self, repo: str, release_id: int) -> dict[str, Any]: ...
 
     def tag_commit(self, repo: str, tag: str) -> str: ...
-
-    def tag_ruleset(self, repo: str) -> dict[str, Any]: ...
 
 
 class OwnerGitHubCLI(GitHubCLI):
@@ -54,11 +56,15 @@ def _exact_id(value: object, expected: int) -> bool:
     return type(value) is int and value == expected
 
 
-def verify_tag_protection(client: OwnerClient, repo: str, tag: str) -> None:
+def verify_tag_protection(client: TagRulesetClient, repo: str, tag: str) -> None:
     """Check the exact reviewed tag ruleset, not just a tag name or ref SHA."""
     if repo not in _TRUSTED_DISPATCH_OWNER or _TAG.fullmatch(tag) is None:
         raise ValueError("unsupported release tag or repository")
-    policy = client.tag_ruleset(repo)
+    _validate_tag_ruleset(client.tag_ruleset(repo), repo)
+
+
+def _validate_tag_ruleset(policy: object, repo: str) -> None:
+    """Validate one ruleset snapshot without assuming invisible fields are empty."""
     if (
         not isinstance(policy, dict)
         or not _exact_id(policy.get("id"), _TAG_RULESET_ID)

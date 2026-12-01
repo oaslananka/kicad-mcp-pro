@@ -272,6 +272,16 @@ def _check_intermediate_inventory(
         raise ValueError(_INTERMEDIATE_INVENTORY_CHANGED)
 
 
+def _checked_upload_path(approved_dir: Path, approved: dict[str, Any], name: str) -> Path:
+    if not isinstance(name, str) or name not in approved:
+        raise ValueError("invalid draft asset name in upload plan")
+    item = approved[name]
+    path = approved_dir / name
+    if path.is_symlink() or path.stat().st_size != item["size"] or digest(path) != item["sha256"]:
+        raise ValueError("approved asset changed before upload")
+    return path
+
+
 def stage(
     client: DraftClient,
     *,
@@ -341,16 +351,7 @@ def stage(
                 set(preserved) | set(missing[:index]),
                 approved,
             )
-        if not isinstance(name, str) or name not in approved:
-            raise ValueError("invalid draft asset name in upload plan")
-        item = approved[name]
-        path = approved_dir / name
-        if (
-            path.is_symlink()
-            or path.stat().st_size != item["size"]
-            or digest(path) != item["sha256"]
-        ):
-            raise ValueError("approved asset changed before upload")
+        path = _checked_upload_path(approved_dir, approved, name)
         if recheck_owner is not None:
             recheck_owner()
         client.upload_asset(repo, release_id, path)
