@@ -13,7 +13,7 @@ import pytest
 from scripts.check_draft_producer_job import _REUSABLE_JOB_NAMES
 from scripts.check_signed_draft_producer_bundle import SchemaStageRequest, verify_producer_bundle
 from tests.unit.test_extract_draft_producer_zip import _zip
-from tests.unit.test_signed_draft_producer_bundle import _case
+from tests.unit.test_signed_draft_producer_bundle import CompleteClient, _case
 
 SCHEMAS_ROLE = "protocol-schemas-release-evidence"
 SCHEMAS_PACKAGE = "oaslananka-kicad-protocol-schemas-2.0.0.tgz"
@@ -427,7 +427,7 @@ def test_schema_stage_requires_matching_signed_sbom(tmp_path: Path, fault: str) 
     ],
 )
 def test_schema_sbom_rejects_ambiguous_json(tmp_path: Path, raw: bytes) -> None:
-    from scripts.check_signed_draft_asset import verify_schema_sbom
+    from scripts.check_signed_draft_asset import verify_reusable_tarball_sbom
 
     _, verifier, args = _schema_stage_case(tmp_path)
     package = tmp_path / SCHEMAS_PACKAGE
@@ -435,7 +435,7 @@ def test_schema_sbom_rejects_ambiguous_json(tmp_path: Path, raw: bytes) -> None:
     sbom = tmp_path / "sbom.cdx.json"
     sbom.write_bytes(raw)
     with pytest.raises(ValueError):
-        verify_schema_sbom(
+        verify_reusable_tarball_sbom(
             verifier,
             package=package,
             sbom=sbom,
@@ -456,3 +456,98 @@ def test_explicit_schema_stage_without_output_is_rejected(tmp_path: Path, pin: s
         verify_producer_bundle(client, verifier, **args)
     assert verifier.calls == []
     assert not (tmp_path / "bundle").exists()
+
+
+NPM_ROLE = "npm-draft-release-evidence"
+NPM_PACKAGE = "kicad-mcp-pro-4.5.0.tgz"
+
+
+def _npm_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    args.pop("schema_stage")
+    args.update(role=NPM_ROLE, tag="mcp-npm-v4.5.0")
+    client.art["name"] = NPM_ROLE
+    display, name, attest, upload = _REUSABLE_JOB_NAMES[NPM_ROLE]
+    job = client.jobs["jobs"][0]
+    job.update(
+        workflow_name=display,
+        name=name,
+        steps=[
+            dict(
+                name="Attest npm SLSA build provenance",
+                status="completed",
+                conclusion="success",
+                number=6,
+            ),
+            dict(name=attest, status="completed", conclusion="success", number=7),
+            dict(name=upload, status="completed", conclusion="success", number=8),
+        ],
+    )
+    _replace_npm_archive(client, args, b"verified npm tarball")
+    return client, verifier, args
+
+
+def _replace_npm_archive(
+    client: CompleteClient,
+    args: dict[str, Any],
+    package: bytes,
+    *,
+    checksum: str | None = None,
+    extra: bool = False,
+) -> None:
+    checksum = checksum if checksum is not None else hashlib.sha256(package).hexdigest()
+    members = [
+        (NPM_PACKAGE, package),
+        ("mcp-npm-SHA256SUMS.txt", f"{checksum}  {NPM_PACKAGE}\n".encode()),
+        ("mcp-npm-sbom.cdx.json", b'{"bomFormat":"CycloneDX"}'),
+    ]
+    if extra:
+        members.append(("npm-published-digest.json", b"{}"))
+    data = _zip(members)
+    args["downloaded_zip"].write_bytes(data)
+    client.art.update(digest="sha256:" + hashlib.sha256(data).hexdigest(), size_in_bytes=len(data))
+
+
+def test_npm_prepared_bundle_requires_both_signed_predicates(tmp_path: Path) -> None:
+    client, verifier, args = _npm_case(tmp_path)
+    result = verify_producer_bundle(client, verifier, **args)
+    assert len(verifier.calls) == 2
+    assert {call["signer"] for call in verifier.calls} == {".github/workflows/prepare-npm.yml"}
+    assert result["signedPackages"][0]["sbomAttestationVerified"] is True
+    assert result["registryReceiptVerified"] is False
+    assert result["publicationAuthorized"] is False
+    assert list(tmp_path.iterdir()) == [args["downloaded_zip"]]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["legacy", "tag", "checksum", "extra_receipt", "missing_sbom_signature", "wrong_sbom_content"],
+)
+def test_npm_preparation_rejects_untrusted_evidence(tmp_path: Path, fault: str) -> None:
+    client, verifier, args = _npm_case(tmp_path)
+    if fault == "legacy":
+        args["producer_profile"] = "legacy"
+    elif fault == "tag":
+        args["tag"] = "mcp-server-v4.5.0"
+    elif fault == "checksum":
+        _replace_npm_archive(client, args, b"verified npm tarball", checksum="0" * 64)
+    elif fault == "extra_receipt":
+        _replace_npm_archive(client, args, b"verified npm tarball", extra=True)
+    elif fault == "missing_sbom_signature":
+        verifier.verify_sbom = lambda **kwargs: []
+    else:
+        original = verifier.verify_sbom
+
+        def wrong_bom(
+            *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+        ) -> list[dict[str, Any]]:
+            records = original(path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref)
+            records[0]["verificationResult"]["statement"]["predicate"]["components"] = []
+            return records
+
+        verifier.verify_sbom = wrong_bom
+    with pytest.raises(ValueError):
+        verify_producer_bundle(client, verifier, **args)
+    if fault in {"legacy", "tag", "checksum", "extra_receipt"}:
+        assert verifier.calls == []
+    assert list(tmp_path.iterdir()) == [args["downloaded_zip"]]

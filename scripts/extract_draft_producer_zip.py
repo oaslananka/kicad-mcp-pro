@@ -25,7 +25,7 @@ from scripts.check_draft_producer_archive import (
     ReadOnlyArtifactClient,
     verify_archive,
 )
-from scripts.check_signed_draft_asset import _SCHEMA_VERSION
+from scripts.check_signed_draft_asset import _NPM_VERSION, _SCHEMA_VERSION
 from scripts.runtime_path_safety import approved_runtime_path
 
 _MAX_TOTAL_BYTES = 512 * 1024 * 1024
@@ -37,6 +37,8 @@ _ROLE_GROUP = {
     "kicad-pcm-release-evidence": "pcm",
 }
 _SCHEMA_ROLE = "protocol-schemas-release-evidence"
+_NPM_ROLE = "npm-draft-release-evidence"
+_TARBALL_CHECKSUM_NAMES = {_SCHEMA_ROLE: "SHA256SUMS.txt", _NPM_ROLE: "mcp-npm-SHA256SUMS.txt"}
 
 
 def _allowed_members(tag: str, role: str, producer_profile: str) -> set[str]:
@@ -44,7 +46,7 @@ def _allowed_members(tag: str, role: str, producer_profile: str) -> set[str]:
     if producer_profile == "legacy":
         roles = _ROLE_GROUP
     elif producer_profile == "reusable":
-        roles = {**_ROLE_GROUP, _SCHEMA_ROLE: "schemas"}
+        roles = {**_ROLE_GROUP, _SCHEMA_ROLE: "schemas", _NPM_ROLE: "npm"}
     else:
         raise ValueError("unapproved producer profile")
     if role not in roles:
@@ -58,29 +60,38 @@ def _allowed_members(tag: str, role: str, producer_profile: str) -> set[str]:
             "SHA256SUMS.txt",
             "sbom.cdx.json",
         }
+    if role == _NPM_ROLE:
+        match = _NPM_VERSION.fullmatch(tag)
+        if match is None:
+            raise ValueError("unapproved mcp-npm tag")
+        return {
+            f"kicad-mcp-pro-{match.group(1)}.tgz",
+            "mcp-npm-SHA256SUMS.txt",
+            "mcp-npm-sbom.cdx.json",
+        }
     match = _VERSION.fullmatch(tag)
     if match is None:
         raise ValueError("unapproved mcp-server tag")
     return _expected(match.group(1))[_ROLE_GROUP[role]]
 
 
-def _check_schema_checksum(directory: Path, package: str) -> None:
+def _check_tarball_checksum(directory: Path, package: str, checksum_name: str) -> None:
     """One exact tarball digest, never a partial/multi-target checksum list."""
-    checksums = directory / "SHA256SUMS.txt"
+    checksums = directory / checksum_name
     if checksums.stat().st_size > 256:
-        raise ValueError("invalid Protocol Schemas checksum inventory")
+        raise ValueError("invalid npm-family checksum inventory")
     value = checksums.read_text(encoding="ascii").splitlines()
     if len(value) != 1:
-        raise ValueError("invalid Protocol Schemas checksum inventory")
+        raise ValueError("invalid npm-family checksum inventory")
     match = re.fullmatch(r"([0-9a-f]{64}) [ *]" + re.escape(package), value[0])
     if match is None:
-        raise ValueError("unapproved Protocol Schemas checksum subject")
+        raise ValueError("unapproved npm-family checksum subject")
     digest = hashlib.sha256()
     with (directory / package).open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     if digest.hexdigest() != match.group(1):
-        raise ValueError("Protocol Schemas tarball checksum differs from evidence")
+        raise ValueError("npm-family tarball checksum differs from evidence")
 
 
 def _members(
@@ -170,9 +181,9 @@ def extract_pinned_archive(
                         raise ValueError("incomplete extracted ZIP member")
         except (zipfile.BadZipFile, RuntimeError) as exc:
             raise ValueError("unreadable or corrupted producer ZIP") from exc
-        if role == _SCHEMA_ROLE:
-            schema_package = next(n for n in expected_names if n.endswith(".tgz"))
-            _check_schema_checksum(staging, schema_package)
+        if role in _TARBALL_CHECKSUM_NAMES:
+            package = next(n for n in expected_names if n.endswith(".tgz"))
+            _check_tarball_checksum(staging, package, _TARBALL_CHECKSUM_NAMES[role])
         # Rehash ZIP after member extraction to reject substitutions during extraction.
         if _archive_digest(source) != archive_sha256:
             raise ValueError("producer ZIP changed during extraction")

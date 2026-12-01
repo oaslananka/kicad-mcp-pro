@@ -22,6 +22,7 @@ from scripts.check_draft_producer_archive import REPOSITORY
 from scripts.runtime_path_safety import approved_runtime_path
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_NPM_VERSION = re.compile(r"^mcp-npm-v(\d+\.\d+\.\d+)$", re.ASCII)
 _SCHEMA_VERSION = re.compile(r"^protocol-schemas-v(\d+\.\d+\.\d+)$", re.ASCII)
 _MAIN_REF = "refs/heads/main"
 _PREDICATE = "https://slsa.dev/provenance/v1"
@@ -42,6 +43,7 @@ _REUSABLE_SIGNERS = {
     "mcpb": ".github/workflows/prepare-mcpb.yml",
     "pcm": ".github/workflows/prepare-kicad-pcm.yml",
     "schemas": ".github/workflows/prepare-protocol-schemas.yml",
+    "npm": ".github/workflows/prepare-npm.yml",
 }
 
 
@@ -207,10 +209,8 @@ def _approved_package_version(*, tag: str, source_commit: str, kind: str, source
     """Validate source and signer identity before any local package reads."""
     if _SHA.fullmatch(source_commit) is None:
         raise ValueError("unapproved signed package identity")
-    if kind == "schemas":
-        match = _SCHEMA_VERSION.fullmatch(tag)
-    else:
-        match = _VERSION.fullmatch(tag)
+    pattern = {"schemas": _SCHEMA_VERSION, "npm": _NPM_VERSION}.get(kind, _VERSION)
+    match = pattern.fullmatch(tag)
     if match is None or kind not in _REUSABLE_SIGNERS:
         raise ValueError("unapproved signed package identity")
     if source_ref not in {_MAIN_REF, f"refs/tags/{tag}"}:
@@ -256,6 +256,14 @@ def _approved_signer(
     return _REUSABLE_SIGNERS[kind]
 
 
+def _npm_tarball_name(kind: str, version: str) -> str:
+    if kind == "schemas":
+        return f"oaslananka-kicad-protocol-schemas-{version}.tgz"
+    if kind == "npm":
+        return f"kicad-mcp-pro-{version}.tgz"
+    raise ValueError("unapproved npm tarball family")
+
+
 def verify_signed_asset(
     verifier: AttestationVerifier,
     *,
@@ -273,8 +281,8 @@ def verify_signed_asset(
     )
     expected_invocation = _approved_run_invocation(producer_run_id, producer_run_attempt)
     signer = _approved_signer(kind, signer_profile, source_ref, expected_invocation)
-    if kind == "schemas":
-        allowed_packages = {f"oaslananka-kicad-protocol-schemas-{version}.tgz"}
+    if kind in {"schemas", "npm"}:
+        allowed_packages = {_npm_tarball_name(kind, version)}
     else:
         allowed = _expected(version)["python_dist" if kind == "python" else kind]
         allowed_packages = {n for n in allowed if n.endswith((".whl", ".tar.gz", ".mcpb", ".zip"))}
@@ -369,7 +377,7 @@ def _matching_sbom(
     )
 
 
-def verify_schema_sbom(
+def verify_reusable_tarball_sbom(
     verifier: SbomAttestationVerifier,
     *,
     package: Path,
@@ -379,27 +387,29 @@ def verify_schema_sbom(
     run_id: int,
     run_attempt: int,
     package_sha256: str,
+    kind: str = "schemas",
 ) -> None:
     """Require a separately signed CycloneDX predicate for the exact reusable run."""
     version = _approved_package_version(
-        tag=tag, source_commit=source_commit, kind="schemas", source_ref=_MAIN_REF
+        tag=tag, source_commit=source_commit, kind=kind, source_ref=_MAIN_REF
     )
     invocation = _approved_run_invocation(run_id, run_attempt)
-    if invocation is None or package.name != f"oaslananka-kicad-protocol-schemas-{version}.tgz":
-        raise ValueError("unapproved schema SBOM identity")
-    if package.is_symlink() or sbom.is_symlink() or sbom.name != "sbom.cdx.json":
-        raise ValueError("unapproved schema SBOM files")
+    if invocation is None or package.name != _npm_tarball_name(kind, version):
+        raise ValueError("unapproved npm-family SBOM identity")
+    expected_sbom = "sbom.cdx.json" if kind == "schemas" else "mcp-npm-sbom.cdx.json"
+    if package.is_symlink() or sbom.is_symlink() or sbom.name != expected_sbom:
+        raise ValueError("unapproved npm-family SBOM files")
     package = approved_runtime_path(package)
     sbom = approved_runtime_path(sbom)
     if _sha256(package) != package_sha256 or sbom.stat().st_size > 4 * 1024 * 1024:
-        raise ValueError("schema SBOM input exceeds bounds or package digest mismatch")
+        raise ValueError("npm-family SBOM input exceeds bounds or package digest mismatch")
     raw = sbom.read_bytes()
     canonical = _canonical_sbom(json.loads(raw, object_pairs_hook=_unique_sbom_object))
     records = verifier.verify_sbom(
         path=package,
         repo=REPOSITORY,
         sha=source_commit,
-        signer=_REUSABLE_SIGNERS["schemas"],
+        signer=_REUSABLE_SIGNERS[kind],
         source_ref=_MAIN_REF,
     )
     if not isinstance(records, list) or not any(
@@ -413,9 +423,9 @@ def verify_schema_sbom(
         )
         for entry in records
     ):
-        raise ValueError("no matching signed schema SBOM for exact producer invocation")
+        raise ValueError("no matching signed npm-family SBOM for exact producer invocation")
     if sbom.read_bytes() != raw or _sha256(package) != package_sha256:
-        raise ValueError("schema SBOM inputs changed during signature verification")
+        raise ValueError("npm-family SBOM inputs changed during signature verification")
 
 
 def main() -> int:

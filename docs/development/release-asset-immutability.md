@@ -1290,6 +1290,21 @@ rather than retry a registry write. Timing fixtures are not live acceptance. Do 
 reviewed and the full migration is ready. No existing production
 writer has been retired by this change.
 
+### npm launcher reusable preparation verification
+
+The signed producer bundle verifier accepts `npm-draft-release-evidence`
+only in the explicit reusable profile, with the exact `mcp-npm-vX.Y.Z`
+tag namespace and `prepare-npm.yml` signer. The preparation ZIP must contain
+exactly the versioned launcher tarball, `mcp-npm-SHA256SUMS.txt`, and
+`mcp-npm-sbom.cdx.json`. The single checksum entry must match the tarball;
+both SLSA provenance and CycloneDX SBOM must be cryptographically verified
+for the exact source and producer invocation, with the signed SBOM matching
+the retained JSON. An extra publication receipt in a preparation ZIP is
+rejected. This verifies preparation only: a trusted registry receipt and
+complete four-asset release inventory still require separate acceptance.
+No registry or release mutation is performed, and publication remains
+unauthorized. The historical signer profile is not extended.
+
 ### Protocol Schemas owner-side local preparation
 
 The existing signed reusable-producer verifier can now stage the exact

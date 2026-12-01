@@ -23,11 +23,12 @@ from scripts.check_draft_producer_job import JobGitHubCLI, verify_producer_job
 from scripts.check_draft_release_inventory import digest, manifest_for
 from scripts.check_release_family_inventory import verify_family
 from scripts.check_signed_draft_asset import (
+    _NPM_VERSION,
     _SCHEMA_VERSION,
     AttestationVerifier,
     GitHubAttestationCLI,
     SbomAttestationVerifier,
-    verify_schema_sbom,
+    verify_reusable_tarball_sbom,
     verify_signed_asset,
 )
 from scripts.extract_draft_producer_zip import _archive_digest, verify_and_extract
@@ -51,6 +52,7 @@ _PACKAGE_ROLES = {
 _REUSABLE_PACKAGE_ROLES = {
     **_PACKAGE_ROLES,
     "protocol-schemas-release-evidence": ("schemas", "schemas"),
+    "npm-draft-release-evidence": ("npm", "npm"),
 }
 
 
@@ -70,6 +72,11 @@ def _signable_packages(*, role: str, tag: str, profile: str) -> tuple[str, list[
         if match is None:
             raise ValueError("invalid protocol-schemas release tag")
         return kind, [f"oaslananka-kicad-protocol-schemas-{match.group(1)}.tgz"]
+    if kind == "npm":
+        match = _NPM_VERSION.fullmatch(tag)
+        if match is None:
+            raise ValueError("invalid mcp-npm release tag")
+        return kind, [f"kicad-mcp-pro-{match.group(1)}.tgz"]
     match = _VERSION.fullmatch(tag)
     if match is None:
         raise ValueError("invalid mcp-server release tag")
@@ -194,12 +201,27 @@ def _verify_package_signatures(
             or signed.get("publicationAuthorized") is not False
         ):
             raise ValueError("signed package was not bound to exact producer invocation")
+        if kind == "npm":
+            if not isinstance(verifier, SbomAttestationVerifier):
+                raise ValueError("npm SBOM attestation verifier required")
+            verify_reusable_tarball_sbom(
+                verifier,
+                package=extracted / package,
+                sbom=extracted / "mcp-npm-sbom.cdx.json",
+                tag=tag,
+                source_commit=source_commit,
+                run_id=run_id,
+                run_attempt=run_attempt,
+                package_sha256=str(signed["sha256"]),
+                kind=kind,
+            )
         signatures.append(
             {
                 "package": package,
                 "sha256": signed["sha256"],
                 "signerWorkflow": signed["signerWorkflow"],
                 "signedRunInvocationVerified": True,
+                **({"sbomAttestationVerified": True} if kind == "npm" else {}),
             }
         )
     return signatures
@@ -288,7 +310,7 @@ def verify_producer_bundle(
         if destination is not None and initial is not None:
             if not isinstance(verifier, SbomAttestationVerifier):
                 raise ValueError("schema SBOM attestation verifier required")
-            verify_schema_sbom(
+            verify_reusable_tarball_sbom(
                 verifier,
                 package=extracted / expected_packages[0],
                 sbom=extracted / "sbom.cdx.json",
