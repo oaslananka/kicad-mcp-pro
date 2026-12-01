@@ -12,7 +12,7 @@ import urllib3
 
 _PACKAGE = "kicad-mcp-pro"
 _HOST = "registry.npmjs.org"
-_VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", re.ASCII)
+_VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", re.ASCII)
 _MAX_METADATA = 4 * 1024 * 1024
 _MAX_TARBALL = 32 * 1024 * 1024
 

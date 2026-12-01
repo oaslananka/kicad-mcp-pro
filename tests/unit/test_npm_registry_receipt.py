@@ -67,7 +67,18 @@ def test_exact_registry_receipt(monkeypatch: pytest.MonkeyPatch, fault: str | No
 
 
 @pytest.mark.parametrize(
-    "version", ["latest", "../4.26.0", "04.26.0", "4.26.0?x=y", "4.26.0/extra", "9" * 33]
+    "version",
+    [
+        "latest",
+        "../4.26.0",
+        "04.26.0",
+        "4.26.0?x=y",
+        "4.26.0/extra",
+        "9" * 33,
+        "4.2\u0666.0",
+        "4.26.1\uff12",
+        "1\u0662.0.0",
+    ],
 )
 def test_bad_version_before_network(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
     monkeypatch.setattr(receipt, "_fetch", lambda *args, **kwargs: pytest.fail("network forbidden"))
