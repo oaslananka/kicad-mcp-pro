@@ -1054,10 +1054,10 @@ class TestDashboardSPA:
         page.route("**/api/owner/**", owner_api)
         page.goto(dashboard_url)
         page.evaluate('window.location.hash = "#setup-wizard"')
-        page.get_by_role("button", name="Next", exact=True).click()
+        page.get_by_role("button", name="Go to next setup step", exact=True).click()
         field = page.locator("#wizProjectDir")
         field.wait_for(state="visible")
-        page.get_by_role("button", name="Browse", exact=True).click()
+        page.get_by_role("button", name="Browse for project folder", exact=True).click()
         page.wait_for_function(
             '() => document.querySelector("#wizProjectDir").value === "C:/KiCad/Example Board"'
         )
@@ -1065,7 +1065,7 @@ class TestDashboardSPA:
         assert requests == ["browse"]
 
         # Cancelling a subsequent picker must not discard the owner's selection.
-        page.get_by_role("button", name="Browse", exact=True).click()
+        page.get_by_role("button", name="Browse for project folder", exact=True).click()
         page.wait_for_function(
             '() => document.querySelector("#wizardMsg").textContent'
             '.includes("Folder selection canceled")'
@@ -1175,32 +1175,37 @@ class TestDashboardSPA:
         assert "mcpServers" in preview_text
 
     def test_setup_wizard_finish_step(self, page: Page, dashboard_url: str) -> None:
-        """Setup wizard step 4 allows test connection and finish."""
+        """Setup wizard verifies local health without claiming an AI connection."""
+
+        def save_project(route: Route) -> None:
+            if route.request.method == "POST":
+                assert route.request.post_data_json == {"project_dir": "/home/user/project"}
+                route.fulfill(json={"applied": ["project_dir"]})
+            else:
+                route.fulfill(json=MOCK_CONFIG)
+
+        page.route("**/api/config", save_project)
         page.goto(dashboard_url)
         page.wait_for_selector("#navVersion")
         page.evaluate('window.location.hash = "#setup-wizard"')
         page.wait_for_selector("#view-setup-wizard")
-        page.wait_for_selector("#wizardBody", timeout=5000)
-
-        # Advance through steps 1-4
-        for _ in range(4):
-            page.click('button:has-text("Next")')
-            page.wait_for_timeout(500)
-
-        # Step 4: Test & Finish
-        page.wait_for_selector('button:has-text("Test Connection")', timeout=3000)
-
-        # Test connection
-        page.click('button:has-text("Test Connection")')
+        page.get_by_text("KiCad CLI found", exact=False).wait_for()
+        next_step = page.get_by_role("button", name="Go to next setup step", exact=True)
+        next_step.click()
+        page.locator("#wizProjectDir").fill("/home/user/project")
+        next_step.click()
+        page.locator("#wizTransport").wait_for(state="visible")
+        next_step.click()
+        page.locator("#wizClient").wait_for(state="visible")
+        next_step.click()
+        page.get_by_role("button", name="Check local server health only", exact=True).click()
         page.wait_for_selector("#testResult.success", timeout=5000)
         result_text = page.text_content("#testResult") or ""
-        assert "Server" in result_text
-        assert "online" in result_text
-
-        # Finish returns to dashboard
-        page.click('button:has-text("Finish")')
-        page.wait_for_timeout(500)
-        assert page.is_visible("#view-dashboard")
+        assert "Local server: online" in result_text
+        assert "This verifies the local server only" in result_text
+        assert "make a real MCP request" in result_text
+        page.get_by_role("button", name="Finish setup wizard and return to overview").click()
+        page.locator("#view-dashboard").wait_for(state="visible")
 
     def test_setup_wizard_cancel(self, page: Page, dashboard_url: str) -> None:
         """Cancel button returns to dashboard."""
