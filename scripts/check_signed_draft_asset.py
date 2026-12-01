@@ -44,6 +44,7 @@ _REUSABLE_SIGNERS = {
     "pcm": ".github/workflows/prepare-kicad-pcm.yml",
     "schemas": ".github/workflows/prepare-protocol-schemas.yml",
     "npm": ".github/workflows/prepare-npm.yml",
+    "registry": ".github/workflows/prepare-mcp-registry.yml",
 }
 
 
@@ -283,6 +284,8 @@ def verify_signed_asset(
     signer = _approved_signer(kind, signer_profile, source_ref, expected_invocation)
     if kind in {"schemas", "npm"}:
         allowed_packages = {_npm_tarball_name(kind, version)}
+    elif kind == "registry":
+        allowed_packages = {"server.json", "registry-dry-run.json"}
     else:
         allowed = _expected(version)["python_dist" if kind == "python" else kind]
         allowed_packages = {n for n in allowed if n.endswith((".whl", ".tar.gz", ".mcpb", ".zip"))}

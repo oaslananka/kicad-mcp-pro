@@ -1312,6 +1312,21 @@ write token. Neither inspection mode authorizes publication, nor establishes
 exclusive writer ownership. The existing `inspect-server` input contract
 remains available; leave `producer_job_id` empty for server inspection.
 
+### Owner inspection of MCP Registry discovery
+
+Select `inspect-registry` in the existing Publish Release workflow on
+reviewed main. Use the exact server tag, successful reusable registry
+preparation run/attempt, producer job ID, `mcp-registry-draft-evidence`
+artifact ID, independently reviewed archive SHA-256, SHA-256 of the reviewed
+`server.json` in `bundle_manifest_sha256`, and numeric draft Release ID.
+The manifest pin in this mode is the raw source manifest digest, not the
+server asset inventory digest. The inspection requires an already active
+exact-version MCP Registry record. It verifies the two signed JSON subjects
+and exact checksum list, requires the official dry-run payload to match the
+source manifest, compares the live discovery contract, and checks draft/tag
+identity. It does not prove that the three underlying package registries
+contain the signed artifact bytes, or authorize registry or Release writes.
+
 ### npm launcher reusable preparation verification
 
 The signed producer bundle verifier accepts `npm-draft-release-evidence`

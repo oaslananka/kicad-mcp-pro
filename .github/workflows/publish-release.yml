@@ -8,7 +8,7 @@ on:
       operation:
         description: Publish reviewed release, or inspect an existing draft without writes.
         type: choice
-        options: [publish, inspect-server, inspect-tarball]
+        options: [publish, inspect-server, inspect-tarball, inspect-registry]
         default: publish
       server_tag:
         description: Exact family tag on the selected main commit (server, npm or schemas).
@@ -23,7 +23,7 @@ on:
         required: false
         type: string
       bundle_artifact_id:
-        description: Owner server bundle or exact tarball producer artifact ID.
+        description: Owner server bundle or exact tarball/registry producer artifact ID.
         required: false
         type: string
       bundle_archive_sha256:
@@ -31,11 +31,11 @@ on:
         required: false
         type: string
       bundle_manifest_sha256:
-        description: Independent inventory manifest SHA-256 pin.
+        description: Independent inventory manifest SHA-256 (server.json SHA-256 for inspect-registry).
         required: false
         type: string
       producer_job_id:
-        description: Exact successful producer job ID (inspect-tarball only).
+        description: Exact successful producer job ID (inspect-tarball or inspect-registry).
         required: false
         type: string
       draft_release_id:
@@ -443,7 +443,7 @@ jobs:
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
-      (inputs.operation == 'inspect-server' || inputs.operation == 'inspect-tarball') &&
+      (inputs.operation == 'inspect-server' || inputs.operation == 'inspect-tarball' || inputs.operation == 'inspect-registry') &&
       github.workflow_sha == github.sha &&
       github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository) &&
       github.actor == 'oaslananka' &&
@@ -461,7 +461,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
-        if: inputs.operation == 'inspect-tarball'
+        if: inputs.operation == 'inspect-tarball' || inputs.operation == 'inspect-registry'
         with:
           version-file: uv.toml
           enable-cache: false
@@ -486,6 +486,9 @@ jobs:
           case "$OPERATION" in
             inspect-server)
               [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ && -z "$PRODUCER_JOB" ]]
+              ;;
+            inspect-registry)
+              [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ && "$PRODUCER_JOB" =~ ^[1-9][0-9]{0,19}$ ]]
               ;;
             inspect-tarball)
               [[ "$SERVER_TAG" =~ ^(mcp-npm|protocol-schemas)-v[0-9]+\.[0-9]+\.[0-9]+$ && "$PRODUCER_JOB" =~ ^[1-9][0-9]{0,19}$ ]]
@@ -513,6 +516,8 @@ jobs:
             --downloaded-zip "$work/bundle.zip")
           if [[ "$OPERATION" == inspect-server ]]; then
             python3 -m scripts.inspect_owner_server_bundle "${args[@]}"
+          elif [[ "$OPERATION" == inspect-registry ]]; then
+            uv run --locked --no-dev python -m scripts.inspect_owner_registry_bundle "${args[@]}" --job-id "$PRODUCER_JOB"
           else
             uv run --locked --no-dev python -m scripts.inspect_owner_tarball_bundle "${args[@]}" --job-id "$PRODUCER_JOB"
           fi

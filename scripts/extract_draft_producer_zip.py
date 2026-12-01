@@ -38,6 +38,7 @@ _ROLE_GROUP = {
 }
 _SCHEMA_ROLE = "protocol-schemas-release-evidence"
 _NPM_ROLE = "npm-draft-release-evidence"
+_REGISTRY_ROLE = "mcp-registry-draft-evidence"
 _TARBALL_CHECKSUM_NAMES = {_SCHEMA_ROLE: "SHA256SUMS.txt", _NPM_ROLE: "mcp-npm-SHA256SUMS.txt"}
 
 
@@ -46,7 +47,12 @@ def _allowed_members(tag: str, role: str, producer_profile: str) -> set[str]:
     if producer_profile == "legacy":
         roles = _ROLE_GROUP
     elif producer_profile == "reusable":
-        roles = {**_ROLE_GROUP, _SCHEMA_ROLE: "schemas", _NPM_ROLE: "npm"}
+        roles = {
+            **_ROLE_GROUP,
+            _SCHEMA_ROLE: "schemas",
+            _NPM_ROLE: "npm",
+            _REGISTRY_ROLE: "registry",
+        }
     else:
         raise ValueError("unapproved producer profile")
     if role not in roles:
@@ -72,6 +78,8 @@ def _allowed_members(tag: str, role: str, producer_profile: str) -> set[str]:
     match = _VERSION.fullmatch(tag)
     if match is None:
         raise ValueError("unapproved mcp-server tag")
+    if role == _REGISTRY_ROLE:
+        return {"server.json", "registry-dry-run.json", "SHA256SUMS.txt"}
     return _expected(match.group(1))[_ROLE_GROUP[role]]
 
 
