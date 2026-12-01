@@ -388,9 +388,16 @@ for (const [name, version] of [
   ["https://attacker.invalid", VERSION],
   ["@another/package", VERSION],
   [PACKAGE, "../private"],
+  [PACKAGE, "1.2.3\n"],
+  [PACKAGE, "1.2.3\r"],
+  [PACKAGE, "1.2.3\u2028"],
+  [PACKAGE, "1.2.03"],
+  [PACKAGE, "1..3"],
+  [PACKAGE, "1.2.３"],
+  [PACKAGE, "1".repeat(100_000) + ".2.3"],
   [PACKAGE, "1.2.3?redirect=https://attacker.invalid"],
 ]) {
-  test(`post-publish verifier rejects unreviewed identity ${name} ${version}`, async () => {
+  test(`post-publish verifier rejects unreviewed identity ${name} ${version.slice(0, 40)}`, async () => {
     const directory = temporaryDirectory();
     const checksumsPath = join(directory, "SHA256SUMS.txt");
     writeFileSync(checksumsPath, `${"0".repeat(64)}  package.tgz\n`);

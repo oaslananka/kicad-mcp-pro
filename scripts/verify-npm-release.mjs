@@ -17,13 +17,18 @@ const RELEASE_PACKAGES = new Set([
   "@oaslananka/kicad-protocol-schemas",
 ]);
 
+function isStableVersion(version) {
+  if (typeof version !== "string" || version.length > 32) return false;
+  const parts = version.split(".");
+  return parts.length === 3 && parts.every((part) =>
+    part.length > 0 &&
+    (part.length === 1 || part[0] !== "0") &&
+    [...part].every((digit) => digit >= "0" && digit <= "9")
+  );
+}
+
 function requireReleaseIdentity(packageName, version) {
-  if (
-    !RELEASE_PACKAGES.has(packageName) ||
-    typeof version !== "string" ||
-    version.length > 32 ||
-    !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)
-  ) {
+  if (!RELEASE_PACKAGES.has(packageName) || !isStableVersion(version)) {
     throw new Error("Expected a reviewed stable npm release identity");
   }
 }
@@ -58,16 +63,17 @@ function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-// The authority is fixed, not parsed from a caller-controlled URL. Only the
-// two canonical package/version paths are accepted at the transport boundary.
-const REGISTRY_PATH = /^\/(?:kicad-mcp-pro|%40oaslananka%2Fkicad-protocol-schemas)\/[0-9]+\.[0-9]+\.[0-9]+$|^\/(?:kicad-mcp-pro\/-\/kicad-mcp-pro|%40oaslananka\/kicad-protocol-schemas\/-\/kicad-protocol-schemas)-[0-9]+\.[0-9]+\.[0-9]+\.tgz$/;
+// The transport derives its path from a bounded release identity. No caller
+// can supply a URL or request path, and no regex runs over arbitrary input.
 const MAX_METADATA_BYTES = 4 * 1024 * 1024;
 const MAX_TARBALL_BYTES = 32 * 1024 * 1024;
 
-function registryGet(path, maxBytes) {
-  if (!REGISTRY_PATH.test(path) || path.length > 160) {
-    throw new Error("Unreviewed npm registry path");
-  }
+function registryGet(packageName, version, tarball) {
+  requireReleaseIdentity(packageName, version);
+  const path = tarball
+    ? new URL(packageTarballUrl(packageName, version)).pathname
+    : `/${encodeURIComponent(packageName)}/${version}`;
+  const maxBytes = tarball ? MAX_TARBALL_BYTES : MAX_METADATA_BYTES;
   return new Promise((resolve, reject) => {
     const request = https.get({
       hostname: "registry.npmjs.org",
@@ -113,9 +119,7 @@ function registryGet(path, maxBytes) {
 }
 
 async function fetchJson(packageName, version, allowMissing = false) {
-  requireReleaseIdentity(packageName, version);
-  const path = `/${encodeURIComponent(packageName)}/${version}`;
-  const { status, body } = await registryGet(path, MAX_METADATA_BYTES);
+  const { status, body } = await registryGet(packageName, version, false);
   if (allowMissing && status === 404) return MISSING_VERSION;
   if (status !== 200) {
     throw new Error(`npm registry metadata request failed: ${status}`);
@@ -124,9 +128,7 @@ async function fetchJson(packageName, version, allowMissing = false) {
 }
 
 async function fetchBytes(packageName, version) {
-  requireReleaseIdentity(packageName, version);
-  const path = new URL(packageTarballUrl(packageName, version)).pathname;
-  const { status, body } = await registryGet(path, MAX_TARBALL_BYTES);
+  const { status, body } = await registryGet(packageName, version, true);
   if (status !== 200) {
     throw new Error(`npm registry tarball request failed: ${status}`);
   }
