@@ -269,9 +269,24 @@ async def test_signed_tls_wss_two_reads_and_owner_off(
             original_run = connector._run_connector
 
             async def run_with_test_ca(**kwargs: object) -> int:
-                async def fixture_runner(**options: object) -> HandshakeReceipt:
+                async def fixture_runner(
+                    *,
+                    origin: str,
+                    trusted_origin: str,
+                    owner_sub: str,
+                    device_id: str,
+                    signing_key: Ed25519PrivateKey,
+                    dispatcher_factory: Callable[[HandshakeReceipt], LocalReadDispatch],
+                    max_reads: int,
+                ) -> HandshakeReceipt:
                     return await execute_owner_managed_read_session(
-                        **options,
+                        origin=origin,
+                        trusted_origin=trusted_origin,
+                        owner_sub=owner_sub,
+                        device_id=device_id,
+                        signing_key=signing_key,
+                        dispatcher_factory=dispatcher_factory,
+                        max_reads=max_reads,
                         tls_context=client_context,
                         on_ready=lambda receipt: ready_events.append((receipt, tuple(event_order))),
                     )
