@@ -128,6 +128,18 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
+      - name: Recheck current main before release publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          APPROVED_SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_SOURCE" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)" || exit 1
+          [[ "$current" == "$APPROVED_SOURCE" ]] || { echo "Release publication source is stale" >&2; exit 1; }
+
       # Release Please tags only previously merged/reviewed release PRs.
       # Existing release/tag-driven publishers retain their normal gates.
       - name: Publish merged Release Please versions

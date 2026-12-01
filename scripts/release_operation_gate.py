@@ -209,7 +209,10 @@ def authorize(
     """Separate publication and maintenance decisions; no write API required."""
     _validate_context(context)
     if context.operation == "publish":
-        return _publication_decision(context, api, wait)
+        decision = _publication_decision(context, api, wait)
+        if decision.approved and _current_main(api, context.repo) != context.source_sha:
+            raise GateDeniedError("release publication source is stale; run again from main")
+        return decision
     current = _current_main(api, context.repo)
     if current != context.source_sha:
         if context.operation != "dependencies":

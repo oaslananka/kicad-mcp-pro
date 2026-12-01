@@ -515,6 +515,18 @@ created or modified.
 - No claim is made that the draft-first design has been exercised. That
   requires live release evidence from a real release run.
 
+### Freshness of the existing publication owner
+
+Queued automatic release authorization must still correspond to the current
+main SHA after verifying the reviewed release merge. Manual owner recovery
+also rejects stale main. The publish job independently rechecks current main
+using its read-only job credential immediately before the Release Please
+publication action, after the authorized App token is minted. A stale or
+unavailable source stops publication instead of silently acting on a newer
+revision. Recover from reviewed current main, rather than replaying a stale
+queued run. The final read narrows a race window; it is not an atomic main
+reference lock or proof of exclusive Release ownership.
+
 ## Existing-draft asset staging (experimental; no production wiring)
 
 The new script scripts/stage_draft_release_assets.py is a narrowly scoped

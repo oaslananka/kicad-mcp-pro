@@ -66,7 +66,12 @@ def merged(branch: str = "release-please--branches--main") -> dict:
     [([merged()], True), ([], False), ([merged("feature")], False), ([merged(), merged()], False)],
 )
 def test_publish_requires_unique_reviewed_release_merge(records, expected) -> None:
-    assert gate.authorize(context(), API(records), wait=lambda _: None).approved is expected
+    assert (
+        gate.authorize(
+            context(), API(records, {"object": {"sha": SHA}}), wait=lambda _: None
+        ).approved
+        is expected
+    )
 
 
 @pytest.mark.parametrize("first", [ValueError("bad JSON"), OSError("network"), {}])
@@ -94,14 +99,25 @@ def test_exhausted_read_retries_fail_closed() -> None:
     ],
 )
 def test_manual_recovery_requires_both_owner_actors(actor, rerun, allowed) -> None:
-    api = API()
+    api = API({"object": {"sha": SHA}})
     ctx = replace(context(event="workflow_dispatch"), actor=actor, triggering_actor=rerun)
     if allowed:
         assert gate.authorize(ctx, api).approved
     else:
         with pytest.raises(ValueError):
             gate.authorize(ctx, api)
-    assert not api.calls
+    assert len(api.calls) == int(allowed)
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+@pytest.mark.parametrize(
+    "response", [{"object": {"sha": NEXT}}, {"object": {"sha": ""}}, OSError("network")]
+)
+def test_publication_rejects_stale_or_unverified_main(event, response) -> None:
+    api = API(*(([merged()], response) if event == "push" else (response,)))
+    with pytest.raises((ValueError, OSError)):
+        gate.authorize(context(event=event), api, wait=lambda _: None)
+    assert api.calls[-1] == ("GET", f"/repos/{REPO}/git/ref/heads/main")
 
 
 @pytest.mark.parametrize(

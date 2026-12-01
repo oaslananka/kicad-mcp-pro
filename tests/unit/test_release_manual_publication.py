@@ -5,8 +5,11 @@ Production publication is never exercised by this test module.
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2] / ".github" / "workflows"
@@ -284,3 +287,60 @@ def test_all_owner_callers_supply_exact_reusable_read_permissions() -> None:
         ("release-please.yml", "prepare"),
         ("uv-dependency-submission.yml", "submit-uv-lock"),
     }
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Ubuntu shell-only release freshness gate")
+@pytest.mark.parametrize("conditional", [False, True])
+@pytest.mark.parametrize(
+    ("response", "expected", "accepted"),
+    [
+        ("a" * 40, "a" * 40, True),
+        ("b" * 40, "a" * 40, False),
+        ("denied", "a" * 40, False),
+        ("", "a" * 40, False),
+        ("a" * 40, "invalid", False),
+    ],
+)
+def test_publication_rechecks_main_after_token_mint_before_release_action(
+    tmp_path: Path, response: str, expected: str, accepted: bool, conditional: bool
+) -> None:
+    steps = _workflow("publish-release.yml")["jobs"]["publish"]["steps"]
+    guard = next(
+        step
+        for step in steps
+        if step.get("name") == "Recheck current main before release publication"
+    )
+    mint = next(step for step in steps if step.get("id") == "release-app-token")
+    publish = next(
+        step for step in steps if step.get("name") == "Publish merged Release Please versions"
+    )
+    assert steps.index(mint) < steps.index(guard) < steps.index(publish)
+    authorize = _workflow("publish-release.yml")["jobs"]["authorize"]["steps"][-1]
+    assert guard["env"]["GH_TOKEN"] == authorize["env"]["GH_TOKEN"]
+    mock = tmp_path / "gh"
+    mock.write_text(
+        "#!/bin/sh\n"
+        '[ "$*" = "api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main '
+        '--jq .object.sha" ] || exit 77\n'
+        '[ "$MOCK_RESPONSE" != denied ] || exit 1\n'
+        'printf "%s\\n" "$MOCK_RESPONSE"\n',
+        encoding="utf-8",
+    )
+    mock.chmod(0o755)
+    script = guard["run"]
+    if conditional:
+        script = "verify() {\n" + script + "\n}\nif verify; then exit 0; else exit 1; fi"
+    result = subprocess.run(
+        ["/bin/bash", "-euo", "pipefail", "-c", script],
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
+            "APPROVED_SOURCE": expected,
+            "MOCK_RESPONSE": response,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is accepted, result.stderr
