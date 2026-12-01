@@ -221,49 +221,97 @@ def test_publish_promotes_only_scanned_and_signed_multiarch_digest() -> None:
 
 def test_digest_promotion_validation_has_explicit_failure_paths() -> None:
     steps = yaml.safe_load(PUBLISH.read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    loader = next(step for step in steps if step.get("name") == "Load reviewed OCI tag verifier")
     promote = next(
         step for step in steps if step.get("name") == "Promote verified digest to release tags"
     )
+    assert loader["with"]["ref"] == "${{ github.workflow_sha }}"
+    assert loader["with"]["path"] == ".release-tools"
+    assert loader["with"]["persist-credentials"] is False
+    assert steps.index(loader) < steps.index(promote)
+    assert promote["env"]["IMAGE_VERSION"] == "${{ steps.source.outputs.version }}"
     script = promote["run"]
     assert '[[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] ||' in script
-    assert '[[ "$tag" == "${GHCR_IMAGE}:"* ]] ||' in script
-    assert "(( ${#tags[@]} > 0 )) ||" in script
-    assert script.count("exit 1") == 3
+    assert '[[ "$stable_seen" == true ]] || exit 1' in script
+    assert '--phase before)" || exit 1' in script
+    assert script.count("--phase after || exit 1") == 2
+    assert '"${GHCR_IMAGE}@${IMAGE_DIGEST}" || exit 1' in script
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Bash digest-promotion test")
 @pytest.mark.parametrize("conditional", [False, True])
 @pytest.mark.parametrize(
-    ("digest", "tags", "accepted"),
+    ("digest", "tags", "before", "after", "accepted", "writes"),
     [
-        ("sha256:" + "a" * 64, "ghcr.io/oaslananka/kicad-mcp-pro:4.5.0", True),
-        (
-            "sha256:" + "a" * 64,
-            "ghcr.io/oaslananka/kicad-mcp-pro:4.5.0\nghcr.io/oaslananka/kicad-mcp-pro:latest",
-            True,
-        ),
-        ("bad", "ghcr.io/oaslananka/kicad-mcp-pro:4.5.0", False),
-        ("sha256:" + "a" * 64, "another.example/repo:latest", False),
-        ("sha256:" + "a" * 64, "", False),
-        (
-            "sha256:" + "a" * 64,
-            "ghcr.io/oaslananka/kicad-mcp-pro:4.5.0\nanother.example/repo:latest",
-            False,
-        ),
+        ("a", "version", "missing", "matched", True, ["version"]),
+        ("a", "version,latest", "missing", "matched", True, ["version", "latest"]),
+        ("a", "version", "matched", "matched", True, []),
+        ("a", "version,latest", "matched", "matched", True, ["latest"]),
+        ("a", "version", "denied", "matched", False, []),
+        ("a", "version", "unexpected", "matched", False, []),
+        ("a", "version", "missing", "denied", False, ["version"]),
+        ("a", "version,latest", "missing", "latest_denied", False, ["version", "latest"]),
+        ("a", "version", "missing", "docker_denied", False, ["version"]),
+        ("bad", "version", "missing", "matched", False, []),
+        ("a", "other", "missing", "matched", False, []),
+        ("a", "", "missing", "matched", False, []),
+        ("a", "version,other", "missing", "matched", False, []),
+        ("a", "latest", "missing", "matched", False, []),
+        ("a", "version,version", "missing", "matched", False, []),
+        ("a", "version,latest,latest", "missing", "matched", False, []),
+        ("a", "version,wrongversion", "missing", "matched", False, []),
     ],
 )
 def test_digest_promotion_passes_only_verified_source_and_release_tags(
-    tmp_path: Path, digest: str, tags: str, accepted: bool, conditional: bool
+    tmp_path: Path,
+    digest: str,
+    tags: str,
+    before: str,
+    after: str,
+    accepted: bool,
+    writes: list[str],
+    conditional: bool,
 ) -> None:
     steps = yaml.safe_load(PUBLISH.read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
     promote = next(
         step for step in steps if step.get("name") == "Promote verified digest to release tags"
     )
     log = tmp_path / "docker-args"
+    reads = tmp_path / "reads"
     docker = tmp_path / "docker"
-    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$MOCK_LOG"\n', encoding="utf-8")
+    docker.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$MOCK_LOG"\n[ "$MOCK_AFTER" != docker_denied ]\n',
+        encoding="utf-8",
+    )
     docker.chmod(0o755)
+    uv = tmp_path / "uv"
+    uv.write_text(
+        """#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "run --locked --no-sync python -I" ] || exit 77
+[ "$6" = .release-tools/scripts/check_oci_release_tag.py ] || exit 77
+[ "$7" = --tag ] && [ "$9" = --digest ] || exit 77
+[ "${10}" = "$IMAGE_DIGEST" ] && [ "${11}" = --phase ] || exit 77
+printf '%s %s\\n' "$8" "${12}" >> "$MOCK_READS"
+if [ "${12}" = before ]; then
+  [ "$MOCK_BEFORE" != denied ] || exit 1
+  echo "$MOCK_BEFORE"
+else
+  [ "$MOCK_AFTER" != denied ] || exit 1
+  [ "$MOCK_AFTER" != latest_denied ] || [ "$8" != latest ] || exit 1
+  echo matched
+fi
+""",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
     image = "ghcr.io/oaslananka/kicad-mcp-pro"
+    names = {
+        "version": f"{image}:4.5.0",
+        "latest": f"{image}:latest",
+        "other": "another.example/repo:latest",
+        "wrongversion": f"{image}:4.5.1",
+    }
+    value = "sha256:" + digest * 64 if digest == "a" else digest
     script = promote["run"]
     if conditional:
         script = "promote() {\n" + script + "\n}\nif promote; then exit 0; else exit 1; fi"
@@ -273,19 +321,28 @@ def test_digest_promotion_passes_only_verified_source_and_release_tags(
             **os.environ,
             "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
             "MOCK_LOG": str(log),
+            "MOCK_READS": str(reads),
+            "MOCK_BEFORE": before,
+            "MOCK_AFTER": after,
             "GHCR_IMAGE": image,
-            "IMAGE_DIGEST": digest,
-            "RELEASE_IMAGE_TAGS": tags,
+            "IMAGE_DIGEST": value,
+            "IMAGE_VERSION": "4.5.0",
+            "RELEASE_IMAGE_TAGS": "\n".join(names[name] for name in tags.split(",") if name),
         },
         capture_output=True,
         text=True,
         check=False,
     )
     assert (result.returncode == 0) is accepted, result.stderr
-    if not accepted:
+    if writes:
+        expected = ["buildx", "imagetools", "create"]
+        for name in writes:
+            expected.extend(["--tag", names[name]])
+        assert log.read_text(encoding="utf-8").splitlines() == [*expected, f"{image}@{value}"]
+    else:
         assert not log.exists()
-        return
-    expected = ["buildx", "imagetools", "create"]
-    for tag in tags.splitlines():
-        expected.extend(["--tag", tag])
-    assert log.read_text(encoding="utf-8").splitlines() == [*expected, f"{image}@{digest}"]
+    if accepted:
+        expected_reads = ["4.5.0 before", "4.5.0 after"]
+        if "latest" in tags:
+            expected_reads.append("latest after")
+        assert reads.read_text(encoding="utf-8").splitlines() == expected_reads

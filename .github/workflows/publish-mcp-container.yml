@@ -9,6 +9,7 @@ on:
       - uv.lock
       - src/**
       - scripts/check_docker_metadata.py
+      - scripts/check_oci_release_tag.py
       - .github/workflows/publish-mcp-container.yml
       - docs/deployment/docker.md
       - docs/install/docker.md
@@ -223,20 +224,59 @@ jobs:
           IMAGE_DIGEST: ${{ steps.build-push.outputs.digest }}
         run: cosign sign --yes "${GHCR_IMAGE}@${IMAGE_DIGEST}"
 
+      # Use the reviewed workflow revision, not a historical tag's tooling.
+      - name: Load reviewed OCI tag verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: scripts
+          persist-credentials: false
+
       # Both scans and signing must succeed before any consumer tag is moved.
       - name: Promote verified digest to release tags
         shell: bash
         env:
           IMAGE_DIGEST: ${{ steps.build-push.outputs.digest }}
+          IMAGE_VERSION: ${{ steps.source.outputs.version }}
           RELEASE_IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
+          [[ "$GHCR_IMAGE" == ghcr.io/oaslananka/kicad-mcp-pro ]] || exit 1
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid image digest" >&2; exit 1; }
-          tags=()
+          [[ "$IMAGE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && ${#IMAGE_VERSION} -le 32 ]] || exit 1
+          stable_seen=false
+          latest_seen=false
           while IFS= read -r tag; do
             [[ -n "$tag" ]] || continue
-            [[ "$tag" == "${GHCR_IMAGE}:"* ]] || { echo "Unexpected release image tag" >&2; exit 1; }
-            tags+=(--tag "$tag")
+            case "$tag" in
+              "${GHCR_IMAGE}:${IMAGE_VERSION}")
+                [[ "$stable_seen" == false ]] || exit 1
+                stable_seen=true
+                ;;
+              "${GHCR_IMAGE}:latest")
+                [[ "$latest_seen" == false ]] || exit 1
+                latest_seen=true
+                ;;
+              *) echo "Unexpected release image tag" >&2; exit 1 ;;
+            esac
           done <<< "$RELEASE_IMAGE_TAGS"
-          (( ${#tags[@]} > 0 )) || { echo "No release image tags" >&2; exit 1; }
-          docker buildx imagetools create "${tags[@]}" "${GHCR_IMAGE}@${IMAGE_DIGEST}"
+          [[ "$stable_seen" == true ]] || exit 1
+          verifier=(uv run --locked --no-sync python -I .release-tools/scripts/check_oci_release_tag.py)
+          state="$("${verifier[@]}" --tag "$IMAGE_VERSION" --digest "$IMAGE_DIGEST" --phase before)" || exit 1
+          tags=()
+          case "$state" in
+            missing) tags+=(--tag "${GHCR_IMAGE}:${IMAGE_VERSION}") ;;
+            matched) ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$latest_seen" == true ]]; then
+            tags+=(--tag "${GHCR_IMAGE}:latest")
+          fi
+          if (( ${#tags[@]} > 0 )); then
+            docker buildx imagetools create "${tags[@]}" "${GHCR_IMAGE}@${IMAGE_DIGEST}" || exit 1
+          fi
+          "${verifier[@]}" --tag "$IMAGE_VERSION" --digest "$IMAGE_DIGEST" --phase after || exit 1
+          if [[ "$latest_seen" == true ]]; then
+            "${verifier[@]}" --tag latest --digest "$IMAGE_DIGEST" --phase after || exit 1
+          fi

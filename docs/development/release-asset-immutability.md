@@ -1312,6 +1312,27 @@ write token. Neither inspection mode authorizes publication, nor establishes
 exclusive writer ownership. The existing `inspect-server` input contract
 remains available; leave `producer_job_id` empty for server inspection.
 
+### OCI consumer-tag reconciliation
+
+The existing container publisher builds and pushes by digest, scans both
+architectures, and signs that digest before moving any consumer tag. Before
+promotion, the reviewed `check_oci_release_tag.py` helper reads the canonical
+public GHCR repository with pull-only authorization. It accepts a missing
+exact version tag only on an explicit `MANIFEST_UNKNOWN` response; an already
+matching version tag is not rewritten. A different digest or inconclusive
+registry response stops promotion. After promotion, the version tag and, if
+selected by the existing stable-release policy, `latest` must independently
+resolve to the exact approved OCI index digest. The helper verifies the raw
+index bytes and digest header without following redirects or retrying writes.
+
+This is a necessary publisher postcondition, not an atomic registry
+compare-and-swap or an exclusive-writer lock. A failed attempt can leave a
+by-digest image in the registry; it does not establish publication success.
+If rebuilding produces a different digest for an existing version, stop for
+review rather than overwrite the consumer tag. The non-publishing cache-only
+preparation still does not establish an OCI image digest. Central draft-first
+publisher migration and live owner acceptance remain separate gates.
+
 ### Owner inspection of MCP Registry discovery
 
 Select `inspect-registry` in the existing Publish Release workflow on
