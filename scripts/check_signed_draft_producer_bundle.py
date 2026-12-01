@@ -161,6 +161,50 @@ def _stage_schema_bundle(
     }
 
 
+def _verify_package_signatures(
+    verifier: AttestationVerifier,
+    *,
+    extracted: Path,
+    expected_packages: list[str],
+    tag: str,
+    source_commit: str,
+    kind: str,
+    run_id: int,
+    run_attempt: int,
+    producer_profile: str,
+) -> list[dict[str, object]]:
+    """Verify each package and retain only its exact invocation-bound receipt."""
+    signatures: list[dict[str, object]] = []
+    for package in expected_packages:
+        signed = verify_signed_asset(
+            verifier,
+            package=extracted / package,
+            tag=tag,
+            source_commit=source_commit,
+            kind=kind,
+            source_ref="refs/heads/main",
+            producer_run_id=run_id,
+            producer_run_attempt=run_attempt,
+            signer_profile=producer_profile,
+        )
+        if (
+            signed.get("signerProfile") != producer_profile
+            or signed.get("signedAttestationVerified") is not True
+            or signed.get("producerRunInvocationVerified") is not True
+            or signed.get("publicationAuthorized") is not False
+        ):
+            raise ValueError("signed package was not bound to exact producer invocation")
+        signatures.append(
+            {
+                "package": package,
+                "sha256": signed["sha256"],
+                "signerWorkflow": signed["signerWorkflow"],
+                "signedRunInvocationVerified": True,
+            }
+        )
+    return signatures
+
+
 def verify_producer_bundle(
     client: ProducerClient,
     verifier: AttestationVerifier,
@@ -230,34 +274,17 @@ def verify_producer_bundle(
             if archive["archiveSha256"] != archive_sha256:
                 raise ValueError("verified schema archive differs from independent pin")
             initial = manifest_for(extracted, tag, source_commit)
-        signatures: list[dict[str, object]] = []
-        for package in expected_packages:
-            signed = verify_signed_asset(
-                verifier,
-                package=extracted / package,
-                tag=tag,
-                source_commit=source_commit,
-                kind=kind,
-                source_ref="refs/heads/main",
-                producer_run_id=run_id,
-                producer_run_attempt=run_attempt,
-                signer_profile=producer_profile,
-            )
-            if (
-                signed.get("signerProfile") != producer_profile
-                or signed.get("signedAttestationVerified") is not True
-                or signed.get("producerRunInvocationVerified") is not True
-                or signed.get("publicationAuthorized") is not False
-            ):
-                raise ValueError("signed package was not bound to exact producer invocation")
-            signatures.append(
-                {
-                    "package": package,
-                    "sha256": signed["sha256"],
-                    "signerWorkflow": signed["signerWorkflow"],
-                    "signedRunInvocationVerified": True,
-                }
-            )
+        signatures = _verify_package_signatures(
+            verifier,
+            extracted=extracted,
+            expected_packages=expected_packages,
+            tag=tag,
+            source_commit=source_commit,
+            kind=kind,
+            run_id=run_id,
+            run_attempt=run_attempt,
+            producer_profile=producer_profile,
+        )
         if destination is not None and initial is not None:
             if not isinstance(verifier, SbomAttestationVerifier):
                 raise ValueError("schema SBOM attestation verifier required")
