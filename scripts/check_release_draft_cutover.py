@@ -31,7 +31,7 @@ _PUBLISHERS = (
 class _UniqueMappingLoader(yaml.SafeLoader):
     """Preserve safe YAML construction while rejecting duplicate mappings."""
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         self.flatten_mapping(node)
         keys: set[Any] = set()
         for key_node, _ in node.value:
@@ -90,7 +90,7 @@ def _owner_concurrency_errors(root: Path) -> list[str]:
     return _owner_release_please_errors(jobs) + _owner_callee_errors(jobs)
 
 
-def _authorized_reusable_call(job: dict[str, Any]) -> bool:
+def _requires_owner_approval(job: dict[str, Any]) -> bool:
     """Require the owner's positive gate before executing a child publisher."""
     needs = job.get("needs")
     if isinstance(needs, str):
@@ -128,7 +128,7 @@ def _owner_callee_errors(jobs: object) -> list[str]:
             errors.append(
                 f"publish-release.yml: owner must call {ref} exactly once during draft cutover"
             )
-        elif not _authorized_reusable_call(matches[0]):
+        elif not _requires_owner_approval(matches[0]):
             errors.append(
                 f"publish-release.yml: owner must gate {ref} on "
                 "needs.authorize.outputs.approved == 'true'"
@@ -189,6 +189,96 @@ def _publisher_trigger_errors(root: Path) -> list[str]:
     return errors
 
 
+def _contents_write_possible(permissions: object) -> bool:
+    """Unknown permission declarations cannot establish read-only contents."""
+    if permissions is None or permissions == "read-all":
+        return False
+    if not isinstance(permissions, dict):
+        return True
+    return permissions.get("contents") not in (None, "read", "none")
+
+
+def _app_token_error(step: object, *, authorized_owner: bool) -> str | None:
+    if not isinstance(step, dict):
+        return "invalid step"
+    action = step.get("uses")
+    if (
+        not isinstance(action, str)
+        or action.split("@", 1)[0].lower() != "actions/create-github-app-token"
+    ):
+        return None
+    options = step.get("with")
+    if not isinstance(options, dict) or options.get("permission-contents") not in (
+        "read",
+        "write",
+    ):
+        return "App token must request an explicit contents scope"
+    permissions = {
+        key: access
+        for key, access in options.items()
+        if isinstance(key, str) and key.startswith("permission-")
+    }
+    if any(access not in ("read", "write") for access in permissions.values()):
+        return "App token permission must be literal read or write"
+    if not authorized_owner and any(access == "write" for access in permissions.values()):
+        return "App write token must be minted by an authorized owner job"
+    return None
+
+
+def _writer_job_errors(workflow: Path, job_name: object, job: object, *, owner: bool) -> list[str]:
+    context = f"{workflow.name}: exclusive writer: {job_name}"
+    if not isinstance(job, dict):
+        return [f"{context}: invalid job"]
+    authorized_owner = owner and "uses" not in job and _requires_owner_approval(job)
+    errors: list[str] = []
+    if _contents_write_possible(job.get("permissions")) and not authorized_owner:
+        errors.append(f"{context}: contents write requires a positively gated owner job")
+    if job.get("secrets") == "inherit":
+        errors.append(f"{context}: replace inherited secrets with explicit reviewed inputs")
+    steps = job.get("steps", [])
+    if not isinstance(steps, list):
+        return errors + [f"{context}: invalid steps"]
+    for step in steps:
+        if problem := _app_token_error(step, authorized_owner=authorized_owner):
+            errors.append(f"{context}: {problem}")
+    return errors
+
+
+def _exclusive_writer_errors(root: Path) -> list[str]:
+    """Check necessary workflow credential boundaries, not a live writer lock.
+
+    Review of arbitrary scripts, explicit secret bindings, installation scopes
+    and live owner serialization remains mandatory. Never infer publication
+    authorization from this static inventory.
+    """
+    errors: list[str] = []
+    for path in sorted((root / _GITHUB_DIR / "workflows").glob("*.y*ml")):
+        try:
+            loader = _UniqueMappingLoader(path.read_text(encoding="utf-8"))
+            try:
+                workflow = loader.get_single_data()
+            finally:
+                loader.dispose()
+        except (OSError, ValueError, yaml.YAMLError):
+            errors.append(f"{path.name}: exclusive writer: invalid workflow")
+            continue
+        if not isinstance(workflow, dict):
+            errors.append(f"{path.name}: exclusive writer: invalid workflow mapping")
+            continue
+        if _contents_write_possible(workflow.get("permissions")):
+            errors.append(f"{path.name}: exclusive writer: workflow-wide contents write")
+        jobs = workflow.get("jobs", {})
+        if not isinstance(jobs, dict):
+            errors.append(f"{path.name}: exclusive writer: invalid jobs")
+            continue
+        owner = path.name == "publish-release.yml"
+        if owner and not isinstance(jobs.get("authorize"), dict):
+            errors.append(f"{path.name}: exclusive writer: missing authorize job")
+        for name, job in jobs.items():
+            errors.extend(_writer_job_errors(path, name, job, owner=owner))
+    return errors
+
+
 def _legacy_mutation_errors(root: Path, policy: dict[str, Any] | None) -> list[str]:
     """Use the same effective release mutation allowlist as the policy validator."""
     if policy is None:
@@ -246,5 +336,6 @@ def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[s
     errors.extend(_owner_concurrency_errors(root))
     errors.extend(_publisher_trigger_errors(root))
     errors.extend(_legacy_mutation_errors(root, policy))
+    errors.extend(_exclusive_writer_errors(root))
 
     return errors

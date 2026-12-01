@@ -455,3 +455,161 @@ def test_draft_cutover_accepts_gated_owner_family_calls(
     )
     owner.write_text(source)
     assert validate_cutover(root, {"release_asset_mutations": []}) == []
+
+
+def _draft_with_reviewed_family_calls(tmp_path: Path) -> Path:
+    root = _fixture(tmp_path)
+    _draft(root)
+    _ready_owner(root)
+    _safe_release_please_owner(root)
+    for filename in _PUBLISHERS:
+        (root / ".github" / "workflows" / filename).write_text(
+            "on:\n  workflow_call:\n", encoding="utf-8"
+        )
+    _wire_owner_callees(root)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("filename", "workflow"),
+    [
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\npermissions:\n  contents: write\njobs: {}\n",
+        ),
+        (
+            "maintenance.yaml",
+            "on: workflow_dispatch\njobs:\n  write:\n    permissions:\n      contents: write\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\njobs:\n  write:\n    permissions: write-all\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\npermissions: write-all\njobs: {}\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\njobs:\n  write:\n    steps:\n"
+            "      - uses: actions/create-github-app-token@"
+            + "a" * 40
+            + "\n        with:\n          permission-contents: write\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\njobs:\n  write:\n    steps:\n"
+            "      - uses: actions/create-github-app-token@" + "a" * 40 + "\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\njobs:\n  write:\n    steps:\n"
+            "      - uses: actions/create-github-app-token@"
+            + "a" * 40
+            + "\n        with:\n          permission-contents: ${{ inputs.access }}\n",
+        ),
+        (
+            "maintenance.yml",
+            "on: workflow_dispatch\njobs:\n  call:\n"
+            "    uses: ./.github/workflows/publish-release.yml\n    secrets: inherit\n",
+        ),
+    ],
+)
+def test_draft_cutover_rejects_competing_write_credentials(
+    tmp_path: Path, filename: str, workflow: str
+) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    (root / ".github" / "workflows" / filename).write_text(workflow, encoding="utf-8")
+    errors = validate_cutover(root, {"release_asset_mutations": []})
+    assert any(error.startswith(filename + ":") and "exclusive writer" in error for error in errors)
+
+
+def test_draft_cutover_rejects_ungated_owner_app_token(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    owner.write_text(
+        owner.read_text(encoding="utf-8").replace(
+            "  publish:\n    needs: authorize\n"
+            "    if: needs.authorize.outputs.approved == 'true'\n",
+            "  publish:\n",
+        ),
+        encoding="utf-8",
+    )
+    assert any(
+        error.startswith("publish-release.yml:") and "exclusive writer" in error
+        for error in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_cutover_accepts_explicit_read_only_app_and_owner(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    (root / ".github" / "workflows" / "audit.yml").write_text(
+        "on: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  audit:\n"
+        "    permissions:\n      contents: read\n"
+        "    steps:\n      - uses: actions/create-github-app-token@"
+        + "a"
+        * 40
+        + "\n        with:\n          permission-contents: read\n"
+        "          permission-administration: read\n",
+        encoding="utf-8",
+    )
+    assert validate_cutover(root, {"release_asset_mutations": []}) == []
+
+
+def test_draft_cutover_denies_owner_callee_contents_write(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    owner.write_text(
+        owner.read_text(encoding="utf-8").replace(
+            "  draft-family-1:\n",
+            "  draft-family-1:\n    permissions:\n      contents: write\n",
+        ),
+        encoding="utf-8",
+    )
+    assert any(
+        "exclusive writer" in error and "contents write" in error
+        for error in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_cutover_rejects_missing_authorize_job(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    owner.write_text(
+        owner.read_text(encoding="utf-8").replace("  authorize:\n", "  other-gate:\n"),
+        encoding="utf-8",
+    )
+    assert any(
+        "exclusive writer" in error and "authorize job" in error
+        for error in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_cutover_rejects_ambiguous_owner_permission(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    owner.write_text(
+        owner.read_text(encoding="utf-8").replace("          permission-contents: write\n", ""),
+        encoding="utf-8",
+    )
+    assert any(
+        "exclusive writer" in error and "explicit contents scope" in error
+        for error in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_cutover_rejects_nonowner_app_admin_write(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    (root / ".github" / "workflows" / "audit.yml").write_text(
+        "on: workflow_dispatch\njobs:\n  audit:\n"
+        "    steps:\n      - uses: actions/create-github-app-token@"
+        + "a"
+        * 40
+        + "\n        with:\n          permission-contents: read\n"
+        "          permission-administration: write\n",
+        encoding="utf-8",
+    )
+    assert any(
+        "exclusive writer" in error and "App write token" in error
+        for error in validate_cutover(root, {"release_asset_mutations": []})
+    )

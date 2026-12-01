@@ -290,6 +290,23 @@ for migrated publishers; manual recovery dispatch belongs to the owner.
 The check also requires retirement
 of the existing published-release mutation allowlist, using exactly the same
 effective policy supplied to the GitHub Actions checker (including overrides).
+The draft-only credential boundary also scans all repository workflow YAML
+files (including maintenance workflows). Workflow-wide contents write,
+contents write outside a positively gated direct owner job, and contents
+write passed to a reusable workflow are rejected. GitHub App token requests
+must explicitly declare a literal contents scope; App write permissions
+are reserved for positively gated direct owner jobs. Reusable calls must
+use explicit reviewed secret inputs instead of inherited secrets. Existing
+read-only maintenance credentials remain permitted. The owner must have
+an authorize job, and the existing positive gate remains required.
+
+These checks cover declared workflow credentials only. They do not prove
+live App installation scopes, the absence of other credentials or arbitrary
+script mutations, safe execution of PR-controlled code, or exclusive
+ownership of a live concurrency lock. The maintenance writer migration and
+registry-only tagged worker design still require separate review and
+end-to-end acceptance. Published-first workflows remain unchanged.
+
 The check is enforced by the existing GitHub Actions policy
 job; it adds no new services, manual release steps, or runtime calls.
 
