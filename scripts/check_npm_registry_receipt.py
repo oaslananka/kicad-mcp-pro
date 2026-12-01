@@ -1,4 +1,4 @@
-"""Read-only launcher registry evidence bound to the signed package digest."""
+"""Read-only npm family registry evidence bound to the signed package digest."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, NoReturn
 
 import urllib3
 
-_PACKAGE = "kicad-mcp-pro"
+_PACKAGES = {"npm": "kicad-mcp-pro", "schemas": "@oaslananka/kicad-protocol-schemas"}
 _HOST = "registry.npmjs.org"
 _VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", re.ASCII)
 _MAX_METADATA = 4 * 1024 * 1024
@@ -22,9 +22,23 @@ def _require_version(version: str) -> None:
         raise ValueError("expected exact stable npm release version")
 
 
-def _fetch(version: str, *, tarball: bool) -> bytes:
+def _package(kind: str) -> str:
+    package = _PACKAGES.get(kind)
+    if package is None:
+        raise ValueError("unapproved npm registry family")
+    return package
+
+
+def _tarball_path(package: str, version: str) -> str:
+    return f"/{package}/-/{package.rsplit('/', 1)[-1]}-{version}.tgz"
+
+
+def _fetch(version: str, *, tarball: bool, kind: str = "npm") -> bytes:
     _require_version(version)
-    path = f"/{_PACKAGE}/-/{_PACKAGE}-{version}.tgz" if tarball else f"/{_PACKAGE}/{version}"
+    package = _package(kind)
+    path = (
+        _tarball_path(package, version) if tarball else f"/{package.replace('/', '%2f')}/{version}"
+    )
     limit = _MAX_TARBALL if tarball else _MAX_METADATA
     pool = urllib3.HTTPSConnectionPool(
         _HOST,
@@ -67,7 +81,7 @@ def _reject_constant(value: str) -> NoReturn:
     raise ValueError(f"invalid npm registry JSON constant: {value}")
 
 
-def _metadata_integrity(raw: bytes, *, version: str, url: str) -> str:
+def _metadata_integrity(raw: bytes, *, package: str, version: str, url: str) -> str:
     try:
         metadata = json.loads(
             raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant
@@ -76,7 +90,7 @@ def _metadata_integrity(raw: bytes, *, version: str, url: str) -> str:
         raise ValueError("invalid npm registry metadata") from exc
     if (
         not isinstance(metadata, dict)
-        or metadata.get("name") != _PACKAGE
+        or metadata.get("name") != package
         or metadata.get("version") != version
     ):
         raise ValueError("npm registry package identity mismatch")
@@ -92,14 +106,17 @@ def _metadata_integrity(raw: bytes, *, version: str, url: str) -> str:
     return integrity
 
 
-def read_npm_receipt(version: str, expected_sha256: str) -> bytes:
+def read_npm_receipt(version: str, expected_sha256: str, *, kind: str = "npm") -> bytes:
     """Verify exact official version and bytes, never follow metadata URLs."""
     _require_version(version)
     if re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None:
         raise ValueError("expected signed npm SHA-256 digest")
-    url = f"https://{_HOST}/{_PACKAGE}/-/{_PACKAGE}-{version}.tgz"
-    integrity = _metadata_integrity(_fetch(version, tarball=False), version=version, url=url)
-    raw = _fetch(version, tarball=True)
+    package = _package(kind)
+    url = f"https://{_HOST}{_tarball_path(package, version)}"
+    integrity = _metadata_integrity(
+        _fetch(version, tarball=False, kind=kind), package=package, version=version, url=url
+    )
+    raw = _fetch(version, tarball=True, kind=kind)
     if hashlib.sha256(raw).hexdigest() != expected_sha256:
         raise ValueError("published npm tarball SHA-256 mismatch")
     actual = "sha512-" + base64.b64encode(hashlib.sha512(raw).digest()).decode("ascii")
@@ -107,7 +124,7 @@ def read_npm_receipt(version: str, expected_sha256: str) -> bytes:
         raise ValueError("published npm tarball SHA-512 integrity mismatch")
     return (
         json.dumps(
-            {"package": _PACKAGE, "version": version, "tarball": url, "sha256": expected_sha256},
+            {"package": package, "version": version, "tarball": url, "sha256": expected_sha256},
             indent=2,
         )
         + "\n"

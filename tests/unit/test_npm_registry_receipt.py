@@ -45,8 +45,8 @@ def test_exact_registry_receipt(monkeypatch: pytest.MonkeyPatch, fault: str | No
         raw = b'{"name":"other",' + raw[1:]
     calls = []
 
-    def fetch(version: str, *, tarball: bool) -> bytes:
-        assert version == VERSION
+    def fetch(version: str, *, tarball: bool, kind: str) -> bytes:
+        assert version == VERSION and kind == "npm"
         calls.append(tarball)
         if fault == "missing":
             raise ValueError("npm registry HTTP 404")
@@ -104,16 +104,24 @@ class Response:
 
 
 class Pool:
-    def __init__(self, response: Response, *, tarball: bool) -> None:
+    def __init__(self, response: Response, *, tarball: bool, kind: str) -> None:
         self.response = response
+        self.kind = kind
         self.tarball = tarball
         self.closed = False
 
     def request(self, method: str, path: str, **kwargs: object) -> Response:
         assert method == "GET"
-        assert path == (
-            f"/kicad-mcp-pro/-/{PACKAGE}" if self.tarball else f"/kicad-mcp-pro/{VERSION}"
-        )
+        expected = {
+            ("npm", True): f"/kicad-mcp-pro/-/{PACKAGE}",
+            ("npm", False): f"/kicad-mcp-pro/{VERSION}",
+            (
+                "schemas",
+                True,
+            ): f"/@oaslananka/kicad-protocol-schemas/-/kicad-protocol-schemas-{VERSION}.tgz",
+            ("schemas", False): f"/@oaslananka%2fkicad-protocol-schemas/{VERSION}",
+        }
+        assert path == expected[self.kind, self.tarball]
         assert kwargs == {
             "headers": {"Accept-Encoding": "identity"},
             "preload_content": False,
@@ -127,10 +135,11 @@ class Pool:
         self.closed = True
 
 
+@pytest.mark.parametrize("kind", ["npm", "schemas"])
 @pytest.mark.parametrize("tarball", [False, True])
 @pytest.mark.parametrize("fault", [None, "redirect", "missing", "encoding", "oversize"])
 def test_fixed_https_transport(
-    monkeypatch: pytest.MonkeyPatch, tarball: bool, fault: str | None
+    monkeypatch: pytest.MonkeyPatch, tarball: bool, fault: str | None, kind: str
 ) -> None:
     limit = receipt._MAX_TARBALL if tarball else receipt._MAX_METADATA
     payload = b"x" * (limit + 1) if fault == "oversize" else PAYLOAD
@@ -141,6 +150,7 @@ def test_fixed_https_transport(
             payload,
         ),
         tarball=tarball,
+        kind=kind,
     )
 
     def connect(host: str, **kwargs: object) -> Pool:
@@ -153,7 +163,51 @@ def test_fixed_https_transport(
     monkeypatch.setattr(receipt.urllib3, "HTTPSConnectionPool", connect)
     if fault is not None:
         with pytest.raises(ValueError):
-            receipt._fetch(VERSION, tarball=tarball)
+            receipt._fetch(VERSION, tarball=tarball, kind=kind)
     else:
-        assert receipt._fetch(VERSION, tarball=tarball) == PAYLOAD
+        assert receipt._fetch(VERSION, tarball=tarball, kind=kind) == PAYLOAD
     assert pool.closed
+
+
+@pytest.mark.parametrize("fault", [None, "name", "url", "integrity", "bytes", "missing"])
+def test_scoped_schema_registry_receipt(monkeypatch: pytest.MonkeyPatch, fault: str | None) -> None:
+    package = "@oaslananka/kicad-protocol-schemas"
+    url = "https://registry.npmjs.org/@oaslananka/kicad-protocol-schemas/-/kicad-protocol-schemas-4.26.0.tgz"
+    meta = metadata()
+    meta["name"] = "kicad-mcp-pro" if fault == "name" else package
+    meta["dist"]["tarball"] = URL if fault == "url" else url
+    if fault == "integrity":
+        meta["dist"]["integrity"] = (
+            "sha512-" + base64.b64encode(hashlib.sha512(b"other").digest()).decode()
+        )
+    calls = []
+
+    def fetch(version: str, *, tarball: bool, kind: str) -> bytes:
+        assert version == VERSION and kind == "schemas"
+        calls.append(tarball)
+        if fault == "missing":
+            raise ValueError("npm registry HTTP 404")
+        return (
+            (b"different" if fault == "bytes" else PAYLOAD)
+            if tarball
+            else json.dumps(meta).encode()
+        )
+
+    monkeypatch.setattr(receipt, "_fetch", fetch)
+    if fault:
+        with pytest.raises(ValueError):
+            receipt.read_npm_receipt(VERSION, SHA, kind="schemas")
+    else:
+        assert json.loads(receipt.read_npm_receipt(VERSION, SHA, kind="schemas")) == {
+            "package": package,
+            "version": VERSION,
+            "tarball": url,
+            "sha256": SHA,
+        }
+        assert calls == [False, True]
+
+
+def test_unknown_package_family_before_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(receipt, "_fetch", lambda *args, **kwargs: pytest.fail("network forbidden"))
+    with pytest.raises(ValueError):
+        receipt.read_npm_receipt(VERSION, SHA, kind="../other")

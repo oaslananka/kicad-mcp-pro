@@ -12,6 +12,7 @@ from typing import Any
 
 from scripts.check_draft_producer_archive import REPOSITORY
 from scripts.check_draft_producer_job import JobGitHubCLI
+from scripts.check_npm_registry_receipt import read_npm_receipt
 from scripts.check_signed_draft_asset import (
     _NPM_VERSION,
     _SCHEMA_VERSION,
@@ -25,6 +26,22 @@ from scripts.check_signed_draft_producer_bundle import (
 )
 from scripts.inspect_owner_server_bundle import BundlePins
 from scripts.stage_draft_release_assets import DraftClient, GitHubCLI, stage
+
+
+def _verify_schema_registry(tag: str, report: dict[str, object]) -> None:
+    match = _SCHEMA_VERSION.fullmatch(tag)
+    packages = report.get("signedPackages")
+    if match is None or not isinstance(packages, list) or len(packages) != 1:
+        raise ValueError("missing verified schema tarball identity")
+    version = match.group(1)
+    signed = packages[0]
+    if (
+        not isinstance(signed, dict)
+        or signed.get("package") != f"oaslananka-kicad-protocol-schemas-{version}.tgz"
+        or not isinstance(signed.get("sha256"), str)
+    ):
+        raise ValueError("invalid verified schema tarball identity")
+    read_npm_receipt(version, signed["sha256"], kind="schemas")
 
 
 def inspect_tarball(
@@ -67,6 +84,9 @@ def inspect_tarball(
         )
         if report.get("manifestSha256") != pins.manifest_sha256:
             raise ValueError("regenerated inventory differs from independent manifest pin")
+        if kind == "schemas":
+            _verify_schema_registry(pins.tag, report)
+            report["registryReceiptVerified"] = True
         plan = stage(
             draft,
             repo=REPOSITORY,

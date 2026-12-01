@@ -18,23 +18,32 @@ from tests.unit.test_stage_draft_release_assets import FakeGitHub
 
 
 @pytest.mark.parametrize("kind", ["npm", "schemas"])
-@pytest.mark.parametrize("fault", [None, "manifest", "job", "corrupt", "published"])
+@pytest.mark.parametrize(
+    "fault",
+    [None, "manifest", "job", "corrupt", "published", "registry_missing", "registry_mismatch"],
+)
 def test_read_only_tarball_owner_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, fault: str | None
 ) -> None:
     client, verifier, args = (_npm_case if kind == "npm" else _schema_stage_case)(tmp_path)
-    package = b"verified npm tarball"
+    family = kind
+    package = b"verified npm tarball" if family == "npm" else b"verified sample tarball"
+    name = "kicad-mcp-pro" if family == "npm" else "@oaslananka/kicad-protocol-schemas"
+    reject_registry = False
 
-    def fetch(version: str, *, tarball: bool) -> bytes:
-        assert kind == "npm" and version == "4.5.0"
+    def fetch(version: str, *, tarball: bool, kind: str) -> bytes:
+        assert family == kind and version == ("4.5.0" if kind == "npm" else "2.0.0")
+        if reject_registry and fault == "registry_missing":
+            raise ValueError("npm registry HTTP 404")
         if tarball:
-            return package
+            return b"different" if reject_registry and fault == "registry_mismatch" else package
+        basename = name.rsplit("/", 1)[-1]
         return json.dumps(
             {
-                "name": "kicad-mcp-pro",
+                "name": name,
                 "version": version,
                 "dist": {
-                    "tarball": f"https://registry.npmjs.org/kicad-mcp-pro/-/kicad-mcp-pro-{version}.tgz",
+                    "tarball": f"https://registry.npmjs.org/{name}/-/{basename}-{version}.tgz",
                     "integrity": "sha512-"
                     + base64.b64encode(hashlib.sha512(package).digest()).decode(),
                 },
@@ -65,6 +74,7 @@ def test_read_only_tarball_owner_plan(
         remote.id,
     )
     before = remote.remote.copy()
+    reject_registry = True
     if fault:
         with pytest.raises(ValueError):
             inspect_tarball(
@@ -78,9 +88,9 @@ def test_read_only_tarball_owner_plan(
         result = inspect_tarball(client, remote, verifier, pins=pins, job_id=args["job_id"])
         assert result["uploadMissingOnly"] == sorted(set(files) - {first})
         assert result["mode"] == "read-only"
-        assert result["registryReceiptVerified"] is (kind == "npm")
+        assert result["registryReceiptVerified"] is True
         assert result["publicationAuthorized"] is False
     assert remote.remote == before
     assert not remote.upload_calls
-    if fault in {"manifest", "job"}:
+    if fault in {"manifest", "job", "registry_missing", "registry_mismatch"}:
         assert remote.release_calls == 0

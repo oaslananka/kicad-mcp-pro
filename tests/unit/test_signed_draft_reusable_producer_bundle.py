@@ -577,8 +577,8 @@ def test_npm_stage_requires_independent_registry_readback(
 
     from scripts import check_npm_registry_receipt as registry_module
 
-    def registry(version: str, *, tarball: bool) -> bytes:
-        assert version == "4.5.0"
+    def registry(version: str, *, tarball: bool, kind: str) -> bytes:
+        assert version == "4.5.0" and kind == "npm"
         calls.append(tarball)
         if fault == "missing":
             raise ValueError("npm registry HTTP 404")

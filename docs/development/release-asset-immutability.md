@@ -1298,15 +1298,15 @@ reusable preparation run ID and attempt, its producer job ID, artifact ID,
 independently reviewed archive SHA-256, local family manifest SHA-256, and
 existing numeric draft Release ID. Obtain the family manifest pin from the
 signed producer bundle verifier (`--npm-output` or `--schema-output`, with
-`--archive-sha256`); npm inspection requires the exact version to already
-exist in the official registry. This is not a registry publication route.
+`--archive-sha256`); inspection of either family requires the exact version
+to already exist in the official registry. This is not a registry publication route.
 
 The owner inspection reconstructs the family from the same pinned archive,
-rechecks signed provenance and SBOM, independently re-reads npm registry bytes
-for the launcher, and compares the regenerated manifest with the independent
-pin before reading the draft. It reports existing and missing assets without
-uploading, replacing, deleting or publishing anything. Protocol Schemas
-inspection does not establish its registry receipt. The workflow runs with
+rechecks signed provenance and SBOM, independently re-reads registry bytes
+for the exact approved npm family, and compares the regenerated manifest with
+the independent pin before reading the draft. It reports existing and missing assets without
+uploading, replacing, deleting or publishing anything. Protocol Schemas registry readback verifies the signed tarball without adding
+a fourth schema asset or changing its preparation-only manifest. The workflow runs with
 read-only contents, Actions and attestations permissions and does not mint a
 write token. Neither inspection mode authorizes publication, nor establishes
 exclusive writer ownership. The existing `inspect-server` input contract
