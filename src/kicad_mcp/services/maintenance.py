@@ -176,7 +176,12 @@ class MaintenanceService:
         targets: list[str] = []
         preserved = _preserved_kicad_paths(user_project_roots)
 
-        for name in ("connector-enabled.json", "connector-status.json", "active_project.json"):
+        for name in (
+            "connector-enabled.json",
+            "connector-application.json",
+            "connector-status.json",
+            "active_project.json",
+        ):
             item = self.registry_root / name
             if item.is_file() and not item.is_symlink():
                 targets.append(str(item))
