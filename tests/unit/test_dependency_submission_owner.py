@@ -27,7 +27,12 @@ def test_dependency_submission_uses_read_only_caller_and_separate_owner_gate() -
     job = caller["jobs"]["submit-uv-lock"]
     assert job["uses"] == "./.github/workflows/publish-release.yml"
     assert job["with"] == {"operation": "dependencies"}
-    assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert job["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "attestations": "read",
+    }
     owner = _workflow("publish-release.yml")
     gate = owner["jobs"]["authorize-dependencies"]
     submit = owner["jobs"]["submit-dependencies"]

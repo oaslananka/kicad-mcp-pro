@@ -74,7 +74,12 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     assert caller["secrets"] == {
         "OASLANANKA_OPS_APP_PRIVATE_KEY": "${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}"
     }
-    assert caller["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert caller["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "attestations": "read",
+    }
 
 
 def test_publish_requires_exact_reviewed_release_merge_before_minting_token() -> None:
@@ -167,7 +172,12 @@ def test_release_preparation_routes_through_existing_serialized_owner() -> None:
     prepare = caller["jobs"]["prepare"]
     assert prepare["uses"] == "./.github/workflows/publish-release.yml"
     assert prepare["with"] == {"operation": "prepare"}
-    assert prepare["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert prepare["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "attestations": "read",
+    }
     assert prepare["secrets"] == {
         "OASLANANKA_OPS_APP_PRIVATE_KEY": "${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}"
     }
@@ -233,3 +243,30 @@ def test_owner_server_inspection_cannot_authorize_publication() -> None:
     assert "execute-uploads" not in str(job)
     assert owner["jobs"]["publish"]["needs"] == "authorize"
     assert "inspect-server" not in owner["jobs"]["publish"]["if"]
+
+
+def test_all_owner_callers_supply_exact_reusable_read_permissions() -> None:
+    owner = _workflow("publish-release.yml")
+    permissions = dict(owner["permissions"])
+    for job in owner["jobs"].values():
+        for scope, access in job.get("permissions", {}).items():
+            assert access == "read"
+            permissions[scope] = access
+    assert permissions == {
+        "contents": "read",
+        "pull-requests": "read",
+        "actions": "read",
+        "attestations": "read",
+    }
+    callers = []
+    for path in ROOT.glob("*.yml"):
+        workflow = _workflow(path.name)
+        for name, job in workflow["jobs"].items():
+            if job.get("uses") == "./.github/workflows/publish-release.yml":
+                callers.append((path.name, name))
+                assert job["permissions"] == permissions
+    assert set(callers) == {
+        ("ci.yml", "auto-publish-reviewed-release"),
+        ("release-please.yml", "prepare"),
+        ("uv-dependency-submission.yml", "submit-uv-lock"),
+    }

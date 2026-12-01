@@ -731,6 +731,13 @@ or registry write is available in this route, and temporary files are
 removed. A published or retargeted draft, unknown asset or changed byte
 fails closed.
 
+Because the owner is also a reusable workflow, each of its three
+callers declares the union of the owner's explicit read-only permissions
+(contents, pull requests, Actions and attestations). GitHub validates
+the reusable permission boundary even for conditionally skipped jobs.
+No write scope is added to a caller. A regression test checks all caller
+permission declarations against the owner's job-level requirements.
+
 This is a read-only owner consumption path, not a draft lifecycle
 implementation. Current-main movement, missing artifact pins or inability
 of the read-only workflow token to read a draft stops inspection.

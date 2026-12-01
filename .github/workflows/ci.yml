@@ -1225,6 +1225,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      actions: read
+      attestations: read
     uses: ./.github/workflows/publish-release.yml
     with:
       operation: publish
