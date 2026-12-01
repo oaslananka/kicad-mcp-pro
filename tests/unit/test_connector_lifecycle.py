@@ -5,7 +5,7 @@ import json
 import os
 import stat
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -53,6 +53,12 @@ def mock_registry(tmp_path: Path) -> Path:
     return root
 
 
+async def _hold_session(_registry: object, stop: object, *_args: object) -> int:
+    assert isinstance(stop, asyncio.Event)
+    await stop.wait()
+    return 0
+
+
 @pytest.mark.asyncio
 async def test_connector_lifecycle_start_and_stop(mock_registry) -> None:
     mgr = ConnectorLifecycleManager(registry_root=mock_registry)
@@ -64,9 +70,14 @@ async def test_connector_lifecycle_start_and_stop(mock_registry) -> None:
             "kicad_mcp.services.connector_lifecycle._single_registered_identity",
             return_value=record,
         ),
-        patch("kicad_mcp.services.connector_lifecycle._run_connector", new_callable=AsyncMock),
+        patch("kicad_mcp.cloud_managed_connector._run_registered_loop", side_effect=_hold_session),
     ):
         started = await mgr.start()
+        if os.name == "nt":
+            # Windows uses the owner scheduler route, not this POSIX runner.
+            assert started is False
+            assert not (mock_registry / "connector-enabled.json").exists()
+            return
         assert started is True
         assert mgr.is_running() is True
 
@@ -84,11 +95,16 @@ async def test_connector_prevents_duplicate_instance(mock_registry) -> None:
             "kicad_mcp.services.connector_lifecycle._single_registered_identity",
             return_value=record,
         ),
-        patch("kicad_mcp.services.connector_lifecycle._run_connector", new_callable=AsyncMock),
+        patch("kicad_mcp.cloud_managed_connector._run_registered_loop", side_effect=_hold_session),
     ):
+        if os.name == "nt":
+            assert await mgr.start() is False
+            assert not mgr.is_running()
+            return
         assert await mgr.start() is True
         # Second start call is a no-op / returns False or current running status
         assert await mgr.start() is False
+        assert await mgr.stop()
 
 
 @pytest.mark.asyncio

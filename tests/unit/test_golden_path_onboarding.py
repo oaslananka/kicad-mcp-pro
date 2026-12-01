@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,6 +142,7 @@ def test_windows_connector_enable_and_disable_use_owner_scheduler(
     monkeypatch.setattr(owner_routes, "os", SimpleNamespace(name="nt"))
     calls: list[str] = []
     registered = object()
+    monkeypatch.setattr(owner_routes, "_windows_registration_state", lambda _: "registered")
 
     def start(project: object, *, owner_confirm) -> None:
         assert project is registered
@@ -186,6 +188,12 @@ def test_windows_connector_enable_and_disable_use_owner_scheduler(
     assert "No owner-selected" in no_project.json()["error"]
 
     monkeypatch.setattr(cloud_windows_connector, "selected_project", lambda: registered)
+    monkeypatch.setattr(owner_routes, "_windows_registration_state", lambda _: "different_project")
+    assert (
+        owner_client.post("/api/cloud/connector/enable", headers=headers, json={}).status_code
+        == 409
+    )
+    monkeypatch.setattr(owner_routes, "_windows_registration_state", lambda _: "registered")
 
     def broken_enable(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("private path never shown")
@@ -250,4 +258,171 @@ def test_cloud_registration_never_claims_a_grant_or_autostarts_connector() -> No
     assert "gpEnableConnector').addEventListener('click', gpEnableConnector)" in html
     assert "Cloud access is NOT verified" in html
     assert "project and AI-client grants" in html
-    assert "gpPostOwner('/api/cloud/connector/enable')" in html
+    assert "gpPostOwner('/api/cloud/connector/' + action)" in html
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX local registry")
+def test_returning_connector_status_is_owner_only_and_project_bound(
+    owner_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hashlib
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from kicad_mcp.cloud_pair_keys import _save_owner_binding
+    from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
+
+    root = tmp_path / "registry"
+    root.mkdir(mode=0o700)
+    (root / "projects").mkdir(mode=0o700)
+    (root / "keys").mkdir(mode=0o700)
+    board = tmp_path / "board"
+    board.mkdir()
+    (board / "board.kicad_pro").write_text("{}", encoding="utf-8")
+    project_id = "00000000-0000-4000-8000-000000000002"
+    record = root / "projects" / f"{project_id}.json"
+    record.write_text(
+        json.dumps(
+            {
+                "ownerSub": "owner",
+                "cloudOrigin": owner_routes.DEFAULT_CLOUD_ORIGIN,
+                "deviceId": "00000000-0000-4000-8000-000000000001",
+                "projectId": project_id,
+                "keySlot": "00000000-0000-4000-8000-000000000003",
+                "directory": str(board),
+                "filenameStem": "board",
+            }
+        ),
+        encoding="utf-8",
+    )
+    record.chmod(0o600)
+    key = root / "keys" / "00000000-0000-4000-8000-000000000003.pem"
+    signer = Ed25519PrivateKey.generate()
+    key.write_bytes(
+        signer.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    key.chmod(0o600)
+    _save_owner_binding(
+        key,
+        origin=owner_routes.DEFAULT_CLOUD_ORIGIN,
+        device_id="00000000-0000-4000-8000-000000000001",
+        fingerprint=hashlib.sha256(
+            signer.public_key().public_bytes(
+                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+        ).hexdigest(),
+        owner_sub="owner",
+    )
+    manager = ConnectorLifecycleManager(root)
+    owner_client.app.state.owner_services = SimpleNamespace(connector=manager)
+    actual_config = owner_routes.get_config()
+    cfg = SimpleNamespace(host=actual_config.host, port=actual_config.port, project_dir=board)
+    monkeypatch.setattr(owner_routes, "get_config", lambda: cfg)
+    url = "/api/cloud/connector/status"
+    assert owner_client.get(url).status_code == 403
+    headers = owner_headers(owner_client)
+    status = owner_client.get(url)
+    assert status.headers["cache-control"] == "no-store"
+    assert status.json() == {
+        "registration": "registered",
+        "state": "off",
+        "can_start": True,
+        "can_stop": False,
+    }
+    cfg.project_dir = tmp_path / "other"
+    assert owner_client.get(url).json()["registration"] == "different_project"
+    assert (
+        owner_client.post("/api/cloud/connector/enable", headers=headers, json={}).status_code
+        == 409
+    )
+    assert not (root / "connector-enabled.json").exists()
+    assert str(board) not in owner_client.get(url).text
+
+
+@pytest.mark.parametrize(
+    ("scheduled", "run_state", "state", "can_start", "can_stop"),
+    [
+        ("Off", None, "off", True, False),
+        ("Scheduled (connection unverified)", "Running", "scheduled", False, True),
+        ("Scheduled (connection unverified)", "Ready", "unavailable", False, True),
+        ("Configured (task unverified)", None, "unavailable", False, True),
+        ("Unavailable", None, "unavailable", False, False),
+    ],
+)
+def test_windows_connector_recovery_status_never_claims_connected(
+    owner_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    scheduled: str,
+    run_state: str | None,
+    state: str,
+    can_start: bool,
+    can_stop: bool,
+) -> None:
+    from kicad_mcp import cloud_windows_task_scheduler
+    from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
+
+    monkeypatch.setattr(owner_routes, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(owner_routes, "_windows_registration_state", lambda _: "registered")
+    monkeypatch.setattr(cloud_windows_task_scheduler, "scheduler_state", lambda: scheduled)
+    monkeypatch.setattr(cloud_windows_task_scheduler, "task_run_state", lambda: run_state)
+    owner_client.app.state.owner_services = SimpleNamespace(
+        connector=ConnectorLifecycleManager(tmp_path / "registry")
+    )
+    owner_headers(owner_client)
+    assert owner_client.get("/api/cloud/connector/status").json() == {
+        "registration": "registered",
+        "state": state,
+        "can_start": can_start,
+        "can_stop": can_stop,
+    }
+
+
+def test_windows_registration_uses_verified_origin_folder_and_stem(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from kicad_mcp import cloud_windows_connector, cloud_windows_local_selection
+
+    folder = tmp_path / "board"
+    folder.mkdir()
+    (folder / "board.kicad_pro").write_text("{}", encoding="utf-8")
+    project = SimpleNamespace(origin=owner_routes.DEFAULT_CLOUD_ORIGIN)
+    selection = SimpleNamespace(directory=folder, filename_stem="board")
+    monkeypatch.setattr(cloud_windows_connector, "selected_project", lambda: None)
+    assert owner_routes._windows_registration_state(folder) == "not_registered"
+    monkeypatch.setattr(cloud_windows_connector, "selected_project", lambda: project)
+    monkeypatch.setattr(
+        cloud_windows_local_selection, "inspect_owner_selected_project", lambda _: selection
+    )
+    assert owner_routes._windows_registration_state(folder) == "registered"
+    assert owner_routes._windows_registration_state(None) == "different_project"
+    assert owner_routes._windows_registration_state(tmp_path) == "different_project"
+    selection.filename_stem = "other"
+    assert owner_routes._windows_registration_state(folder) == "different_project"
+    project.origin = "https://different.example"
+    assert owner_routes._windows_registration_state(folder) == "needs_attention"
+
+
+def test_status_failure_does_not_offer_pair_or_start(
+    owner_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(owner_routes, "os", SimpleNamespace(name="posix"))
+    manager = SimpleNamespace(registration_state=Mock(side_effect=OSError("private registry")))
+    owner_client.app.state.owner_services = SimpleNamespace(connector=manager)
+    owner_headers(owner_client)
+    response = owner_client.get("/api/cloud/connector/status")
+    assert response.json() == {
+        "registration": "needs_attention",
+        "state": "unavailable",
+        "can_start": False,
+        "can_stop": False,
+    }
+    assert str(tmp_path) not in response.text and "private registry" not in response.text

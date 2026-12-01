@@ -183,3 +183,33 @@ def test_resume_denies_missing_and_invalid_lease_token(browser: TestClient) -> N
     ]:
         response = browser.post("/api/maintenance/resume", headers=headers, json=body)
         assert response.status_code == expected
+
+
+def test_external_connector_conflict_has_actionable_safe_message(browser: TestClient) -> None:
+    from kicad_mcp.cloud_managed_connector import ConnectorAlreadyRunningError
+
+    connector = browser.app.state.owner_services.connector
+    connector.start.side_effect = ConnectorAlreadyRunningError("private process information")
+    response = browser.post("/api/cloud/connector/enable", headers=approved(browser), json={})
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "A local Cloud Connector is already running. Use that connection; "
+        "stop it explicitly before starting another."
+    }
+    assert "private process information" not in response.text
+
+
+def test_stop_conflict_and_unverified_stop_are_not_success(browser: TestClient) -> None:
+    from kicad_mcp.cloud_managed_connector import ConnectorAlreadyRunningError
+
+    manager = browser.app.state.owner_services.connector
+    headers = approved(browser)
+    manager.stop.side_effect = ConnectorAlreadyRunningError("another process")
+    response = browser.post("/api/cloud/connector/disable", headers=headers, json={})
+    assert response.status_code == 409
+    assert "original controls" in response.json()["error"]
+    manager.stop.side_effect = None
+    manager.stop.return_value = False
+    response = browser.post("/api/cloud/connector/disable", headers=headers, json={})
+    assert response.status_code == 409
+    assert "could not be verified" in response.json()["error"]

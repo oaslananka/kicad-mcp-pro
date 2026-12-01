@@ -112,9 +112,10 @@ def prepare_handoff(
 ) -> RegistrationHandoff:
     """Verify current owner-only state and a newly paired key; do not mutate."""
     try:
-        if (root / "connector-enabled.json").exists() or (
-            root / "connector-enabled.json"
-        ).is_symlink():
+        if any(
+            os.path.lexists(root / marker)
+            for marker in ("connector-enabled.json", "connector-application.json")
+        ):
             raise LocalApprovalDeniedError(_DENIED)
         previous = _single_registered_identity(root)
         origin = previous["cloudOrigin"]

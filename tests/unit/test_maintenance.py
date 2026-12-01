@@ -50,6 +50,8 @@ def test_maintenance_apply_cleanup_removes_app_state_only(tmp_path) -> None:
     reg_dir.mkdir()
     app_file = reg_dir / "connector-status.json"
     app_file.write_text("{}", encoding="utf-8")
+    marker = reg_dir / "connector-application.json"
+    marker.write_text("{}", encoding="utf-8")
 
     svc = MaintenanceService(registry_root=reg_dir)
     res = svc.apply_cleanup(user_project_roots=[project_dir])
@@ -61,6 +63,7 @@ def test_maintenance_apply_cleanup_removes_app_state_only(tmp_path) -> None:
 
     # App state cleaned
     assert not app_file.exists()
+    assert not marker.exists()
 
 
 def test_cleanup_preserves_unknown_and_nested_user_data(tmp_path) -> None:
