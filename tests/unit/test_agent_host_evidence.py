@@ -23,6 +23,8 @@ def _temp_host_repo(tmp_path: Path) -> Path:
         "docs/evidence/agent-host/2026-10-31-linux-codex-native-smoke.json",
         "docs/evidence/agent-host/2026-10-31-linux-codex-native-sanitized-log.json",
     }
+    for row in catalog["reviewedNativeObservations"]:
+        paths.add("docs/evidence/agent-host/" + row["report"])
     for row in catalog["hosts"]:
         paths.add(row["configuration"])
         paths.add(row["guide"])

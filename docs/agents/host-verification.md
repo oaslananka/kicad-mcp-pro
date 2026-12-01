@@ -23,9 +23,9 @@ examples changes its local `kicad` stdio command, arguments, or explicit
 `readonly/default` environment. This checks repository configuration, **not**
 a genuine host-originated tool call or agent Skill discovery.
 
-## Reviewed native-host observation catalog — 2026-10-31 (#1219)
+## Reviewed native-host observation catalog — 2026-12-01 (#1219)
 
-The source catalog now binds exactly one **reviewed Codex/Linux/stdio** observation
+The source catalog preserves the historical **reviewed Codex/Linux/stdio** observation
 to `docs/evidence/agent-host/2026-10-31-linux-codex-native-smoke.json`
 and its sanitized log. The repository CI checks the archive's bounded files,
 source/version/OS/transport identity, complete sanitized native tool inventory,
@@ -42,6 +42,37 @@ therefore retains `evidenceScope=repository-static` and every host's
 successful generic MCP SDK session, including an isolated published-package
 board/DRC test, cannot be substituted for a model-originated client call.
 Claude, Cursor, Copilot, Gemini and OpenCode receive no new compatibility claim.
+
+### Installed Codex observations — 2026-12-01
+
+Two additional observations used the noneditable installed KiCad MCP Pro
+**4.26.0** runtime from reviewed source
+`a5c72e2368080aad1905d01d0917eb407823995d`, with KiCad CLI **10.0.8**.
+Both native Codex app-server sessions discovered all seven maintained Skills,
+the same 25 tools (all readonly per the installed policy), and successfully
+called `kicad_get_server_info` and `kicad_get_version` through the host.
+
+| Host | Observation | Isolation |
+| --- | --- | --- |
+| Linux Codex 0.172.0 | [Sanitized result](../evidence/agent-host/2026-12-01-linux-codex-installed-readonly.json) | Private mount, PID and network namespaces; 3 CAD files unchanged |
+| Windows Codex 0.169.0 | [Sanitized result](../evidence/agent-host/2026-12-01-windows-codex-installed-readonly.json) | Private profile, explicit unbound IPC and Job Object; not an OS sandbox; 4 CAD files unchanged |
+
+The original sanitized bytes are pinned independently in the catalog checker.
+These are installed-runtime observations, not the historical direct-source
+report schema; no source-import or independent binary provenance claim is
+inferred. The Windows RPC smoke succeeded, but the first cleanup encountered
+a transient SQLite lock; a separate cleanup removed the profile and verified
+all CAD hashes against the original fixture. Linux's first launch stopped
+before starting Codex because the private interpreter alias was missing;
+the alias was added without opening the network or user home. Both tests
+used disposable fixtures, no model turn, and no provider spend.
+
+See the dated [Linux observation](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7325585582)
+and [Windows replay](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7325823204).
+Neither establishes independent host attestation, arbitrary OS/version or
+transport compatibility, model-selected tools, or actual GUI editing.
+The catalog keeps every host's full-smoke status `not-run` and reports these
+observations separately. The other hosts remain unverified at this scope.
 
 Native binary installation in ordinary untrusted PR CI remains prohibited.
 Promoting a host to validated compatibility requires a separately reviewed,

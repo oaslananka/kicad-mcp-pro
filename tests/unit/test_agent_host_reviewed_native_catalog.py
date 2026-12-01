@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -28,6 +29,8 @@ def _fixture(tmp_path: Path) -> Path:
         EVIDENCE / REPORT,
         EVIDENCE / LOG,
     ]
+    for row in catalog["reviewedNativeObservations"]:
+        paths.append(EVIDENCE / row["report"])
     for row in catalog["hosts"]:
         paths.extend([Path(row["configuration"]), Path(row["guide"])])
     for path in paths:
@@ -47,7 +50,7 @@ def _change(tmp_path: Path, path: Path, key: str, value: object) -> None:
 def test_reviewed_codex_observation_remains_not_attested() -> None:
     catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
     record = catalog["reviewedNativeObservations"]
-    assert len(record) == 1
+    assert len(record) == 3
     assert record[0]["host"] == "codex"
     assert record[0]["os"] == "linux"
     assert record[0]["transport"] == "stdio"
@@ -116,3 +119,52 @@ def test_real_ci_script_entrypoint_accepts_reviewed_archive() -> None:
     run = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
     assert run.returncode == 0, run.stderr
     assert "static only" in run.stdout
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+@pytest.mark.parametrize(
+    "change", ["modified", "missing", "digest-rewritten", "promoted", "linked"]
+)
+def test_installed_observation_requires_original_reviewed_bytes(
+    tmp_path: Path, platform: str, change: str
+) -> None:
+    repo = _fixture(tmp_path)
+    path = repo / CATALOG
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    record = next(row for row in catalog["reviewedNativeObservations"][1:] if row["os"] == platform)
+    report = repo / EVIDENCE / record["report"]
+    assert hashlib.sha256(report.read_bytes()).hexdigest() == record["sha256"]
+    if change == "missing":
+        report.unlink()
+    elif change == "linked":
+        original = report.with_suffix(".copy")
+        report.rename(original)
+        try:
+            report.symlink_to(original)
+        except OSError:
+            pytest.skip("symlink creation unavailable")
+    elif change == "promoted":
+        record["verification"] = "passed"
+    else:
+        report.write_bytes(report.read_bytes() + b" ")
+        if change == "digest-rewritten":
+            record["sha256"] = hashlib.sha256(report.read_bytes()).hexdigest()
+    path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+    assert any("reviewed native observation" in issue for issue in check(repo))
+
+
+def test_current_installed_observations_preserve_matching_readonly_sets() -> None:
+    catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
+    rows = catalog["reviewedNativeObservations"][1:]
+    assert [r["os"] for r in rows] == ["linux", "windows"]
+    assert all(r["verification"] == "installed-readonly-not-independently-attested" for r in rows)
+    reports = [json.loads((ROOT / EVIDENCE / r["report"]).read_bytes()) for r in rows]
+    for report in reports:
+        assert len(report["tools"]) == 25 and len(report["skills"]) == 7
+        assert report["safe_calls"] == ["kicad_get_server_info", "kicad_get_version"]
+        assert report["all_readonly"] is True
+        assert report["model_turn"] is False and report["independent_attestation"] is False
+    assert reports[0]["tools"] == reports[1]["tools"]
+    assert reports[0]["skills"] == reports[1]["skills"]
+    assert reports[1]["os_sandbox"] is False
+    assert check(ROOT) == []
