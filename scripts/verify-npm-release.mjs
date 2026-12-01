@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import https from "node:https";
 import { basename, join } from "node:path";
 import { argv, exit } from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -57,29 +58,79 @@ function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+// The authority is fixed, not parsed from a caller-controlled URL. Only the
+// two canonical package/version paths are accepted at the transport boundary.
+const REGISTRY_PATH = /^\/(?:kicad-mcp-pro|%40oaslananka%2Fkicad-protocol-schemas)\/[0-9]+\.[0-9]+\.[0-9]+$|^\/(?:kicad-mcp-pro\/-\/kicad-mcp-pro|%40oaslananka\/kicad-protocol-schemas\/-\/kicad-protocol-schemas)-[0-9]+\.[0-9]+\.[0-9]+\.tgz$/;
+const MAX_METADATA_BYTES = 4 * 1024 * 1024;
+const MAX_TARBALL_BYTES = 32 * 1024 * 1024;
+
+function registryGet(path, maxBytes) {
+  if (!REGISTRY_PATH.test(path) || path.length > 160) {
+    throw new Error("Unreviewed npm registry path");
+  }
+  return new Promise((resolve, reject) => {
+    const request = https.get({
+      hostname: "registry.npmjs.org",
+      port: 443,
+      path,
+      agent: false,
+      rejectUnauthorized: true,
+      signal: AbortSignal.timeout(30_000),
+      headers: { "Accept-Encoding": "identity" },
+    }, (response) => {
+      response.on("error", reject);
+      if (response.statusCode !== 200) {
+        response.destroy();
+        resolve({ status: response.statusCode, body: Buffer.alloc(0) });
+        return;
+      }
+      if ((response.headers["content-encoding"] ?? "identity") !== "identity") {
+        response.destroy();
+        reject(new Error("Unexpected npm registry content encoding"));
+        return;
+      }
+      let size = 0;
+      const chunks = [];
+      response.on("data", (chunk) => {
+        size += chunk.length;
+        if (size > maxBytes) {
+          response.destroy(new Error("npm registry response exceeds size limit"));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on("aborted", () => reject(new Error("Incomplete npm registry response")));
+      response.on("end", () => {
+        if (!response.complete) {
+          reject(new Error("Incomplete npm registry response"));
+          return;
+        }
+        resolve({ status: 200, body: Buffer.concat(chunks, size) });
+      });
+    });
+    request.on("error", reject);
+  });
+}
+
 async function fetchJson(packageName, version, allowMissing = false) {
   requireReleaseIdentity(packageName, version);
-  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (allowMissing && response.status === 404) return MISSING_VERSION;
-  if (!response.ok || response.status !== 200)
-    throw new Error(`npm registry metadata request failed: ${response.status}`);
-  return response.json();
+  const path = `/${encodeURIComponent(packageName)}/${version}`;
+  const { status, body } = await registryGet(path, MAX_METADATA_BYTES);
+  if (allowMissing && status === 404) return MISSING_VERSION;
+  if (status !== 200) {
+    throw new Error(`npm registry metadata request failed: ${status}`);
+  }
+  return JSON.parse(body.toString("utf8"));
 }
 
 async function fetchBytes(packageName, version) {
   requireReleaseIdentity(packageName, version);
-  const scoped = packageName === "@oaslananka/kicad-protocol-schemas";
-  const path = scoped ? "%40oaslananka/kicad-protocol-schemas/-/kicad-protocol-schemas" : "kicad-mcp-pro/-/kicad-mcp-pro";
-  const response = await fetch(`https://registry.npmjs.org/${path}-${encodeURIComponent(version)}.tgz`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(30_000),
-  });
-  if (!response.ok)
-    throw new Error(`npm registry tarball request failed: ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
+  const path = new URL(packageTarballUrl(packageName, version)).pathname;
+  const { status, body } = await registryGet(path, MAX_TARBALL_BYTES);
+  if (status !== 200) {
+    throw new Error(`npm registry tarball request failed: ${status}`);
+  }
+  return body;
 }
 
 function trustedRegistryBase(registryUrl) {

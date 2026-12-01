@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import https from "node:https";
+import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -14,6 +17,39 @@ import {
 
 const PACKAGE = "kicad-mcp-pro";
 const VERSION = "3.33.0";
+
+let registryHandler;
+let originalGet;
+test.beforeEach(() => {
+  originalGet = https.get;
+  registryHandler = async () => assert.fail("Unexpected network request");
+  https.get = (options, callback) => {
+    const request = new EventEmitter();
+    queueMicrotask(async () => {
+      try {
+        assert.equal(options.hostname, "registry.npmjs.org");
+        assert.equal(options.port, 443);
+        assert.equal(options.agent, false);
+        assert.equal(options.rejectUnauthorized, true);
+        assert.equal(options.headers["Accept-Encoding"], "identity");
+        assert.ok(options.signal instanceof AbortSignal);
+        const result = await registryHandler(`https://${options.hostname}${options.path}`, { redirect: "error" });
+        const body = result.rawBody ?? (result.json ? Buffer.from(JSON.stringify(await result.json())) : result.arrayBuffer ? Buffer.from(await result.arrayBuffer()) : Buffer.alloc(0));
+        const response = Readable.from([body]);
+        response.statusCode = result.status;
+        response.headers = result.headers ?? {};
+        response.complete = result.complete ?? true;
+        callback(response);
+      } catch (error) {
+        request.emit("error", error);
+      }
+    });
+    return request;
+  };
+});
+test.afterEach(() => {
+  https.get = originalGet;
+});
 
 function registryMetadata(payload, distOverrides = {}) {
   return {
@@ -55,8 +91,8 @@ test("published digest verification rejects a cross-origin tarball before fetchi
   writeFileSync(checksumsPath, `${"0".repeat(64)}  package.tgz\n`);
 
   const requested = [];
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => {
+  const originalFetch = registryHandler;
+  registryHandler = async (input) => {
     const url = String(input);
     requested.push(url);
     if (requested.length === 1) {
@@ -87,7 +123,7 @@ test("published digest verification rejects a cross-origin tarball before fetchi
     );
     assert.equal(requested.length, 1);
   } finally {
-    globalThis.fetch = originalFetch;
+    registryHandler = originalFetch;
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -99,9 +135,9 @@ test("published digest verification retries a temporarily unavailable registry t
   const digest = createHash("sha256").update(payload).digest("hex");
   writeFileSync(checksumsPath, `${digest}  kicad-mcp-pro-${VERSION}.tgz\n`);
 
-  const originalFetch = globalThis.fetch;
+  const originalFetch = registryHandler;
   let tarballAttempts = 0;
-  globalThis.fetch = async (input) => {
+  registryHandler = async (input) => {
     const url = String(input);
     if (!url.endsWith(".tgz")) {
       return {
@@ -126,7 +162,7 @@ test("published digest verification retries a temporarily unavailable registry t
     });
     assert.equal(tarballAttempts, 2);
   } finally {
-    globalThis.fetch = originalFetch;
+    registryHandler = originalFetch;
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -138,9 +174,9 @@ test("default retry budget tolerates a registry tarball propagation window longe
   const digest = createHash("sha256").update(payload).digest("hex");
   writeFileSync(checksumsPath, `${digest}  kicad-mcp-pro-${VERSION}.tgz\n`);
 
-  const originalFetch = globalThis.fetch;
+  const originalFetch = registryHandler;
   let tarballAttempts = 0;
-  globalThis.fetch = async (input) => {
+  registryHandler = async (input) => {
     const url = String(input);
     if (!url.endsWith(".tgz")) {
       return {
@@ -164,7 +200,7 @@ test("default retry budget tolerates a registry tarball propagation window longe
     });
     assert.equal(tarballAttempts, 7);
   } finally {
-    globalThis.fetch = originalFetch;
+    registryHandler = originalFetch;
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -176,11 +212,11 @@ test("basename fallback warning does not log registry-controlled names", async (
   const digest = createHash("sha256").update(payload).digest("hex");
   writeFileSync(checksumsPath, `${digest}  local-name.tgz\n`);
 
-  const originalFetch = globalThis.fetch;
+  const originalFetch = registryHandler;
   const originalLog = console.log;
   const logs = [];
   let requestNumber = 0;
-  globalThis.fetch = async () => {
+  registryHandler = async () => {
     requestNumber += 1;
     if (requestNumber === 1) {
       return {
@@ -212,7 +248,7 @@ test("basename fallback warning does not log registry-controlled names", async (
     assert.match(logs[0], /basename differs/i);
     assert.doesNotMatch(logs[0], /local-name|registry-name/i);
   } finally {
-    globalThis.fetch = originalFetch;
+    registryHandler = originalFetch;
     console.log = originalLog;
     rmSync(directory, { recursive: true, force: true });
   }
@@ -233,8 +269,8 @@ for (const [label, mutate, expected] of [
     writeFileSync(checksumsPath, `${createHash("sha256").update(payload).digest("hex")}  kicad-mcp-pro-${VERSION}.tgz\n`);
     const metadata = registryMetadata(payload);
     mutate(metadata);
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input) => String(input).endsWith(".tgz")
+    const originalFetch = registryHandler;
+    registryHandler = async (input) => String(input).endsWith(".tgz")
       ? { ok: true, status: 200, arrayBuffer: async () => payload.buffer }
       : { ok: true, status: 200, json: async () => metadata };
     try {
@@ -243,7 +279,7 @@ for (const [label, mutate, expected] of [
       }), expected);
       assert.equal(existsSync(outputDir), false);
     } finally {
-      globalThis.fetch = originalFetch;
+      registryHandler = originalFetch;
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -257,8 +293,8 @@ test("verified integrity preserves the historical receipt bytes for retry", asyn
   const digest = createHash("sha256").update(payload).digest("hex");
   writeFileSync(checksumsPath, `${digest}  kicad-mcp-pro-${VERSION}.tgz\n`);
   const metadata = registryMetadata(payload);
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (input) => String(input).endsWith(".tgz")
+  const originalFetch = registryHandler;
+  registryHandler = async (input) => String(input).endsWith(".tgz")
     ? { ok: true, status: 200, arrayBuffer: async () => payload.buffer }
     : { ok: true, status: 200, json: async () => metadata };
   try {
@@ -266,7 +302,7 @@ test("verified integrity preserves the historical receipt bytes for retry", asyn
     const receipt = readFileSync(join(outputDir, "npm-published-digest.json"), "utf8");
     assert.equal(receipt, `${JSON.stringify({ package: PACKAGE, version: VERSION, tarball: packageTarballUrl(PACKAGE, VERSION), sha256: digest }, null, 2)}\n`);
   } finally {
-    globalThis.fetch = originalFetch;
+    registryHandler = originalFetch;
     rmSync(directory, { recursive: true, force: true });
   }
 });
@@ -277,9 +313,9 @@ for (const [status, expected] of [[404, false], [401, null], [403, null], [429, 
     const directory = temporaryDirectory();
     const checksumsPath = join(directory, "SHA256SUMS.txt");
     writeFileSync(checksumsPath, `${"0".repeat(64)}  kicad-mcp-pro-${VERSION}.tgz\n`);
-    const originalFetch = globalThis.fetch;
+    const originalFetch = registryHandler;
     let requests = 0;
-    globalThis.fetch = async (url, options) => {
+    registryHandler = async (url, options) => {
       requests += 1;
       assert.equal(url, packageMetadataUrl(PACKAGE, VERSION));
       assert.equal(options.redirect, "error");
@@ -291,7 +327,7 @@ for (const [status, expected] of [[404, false], [401, null], [403, null], [429, 
       else assert.equal(await result, expected);
       assert.equal(requests, 1);
     } finally {
-      globalThis.fetch = originalFetch;
+      registryHandler = originalFetch;
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -304,10 +340,10 @@ for (const [label, fault] of [["matching", null], ["different bytes", "digest"],
     const payload = new TextEncoder().encode("reviewed release bytes");
     const digest = fault === "digest" ? "0".repeat(64) : createHash("sha256").update(payload).digest("hex");
     writeFileSync(checksumsPath, `${digest}  kicad-mcp-pro-${VERSION}.tgz\n`);
-    const originalFetch = globalThis.fetch;
+    const originalFetch = registryHandler;
     const metadata = registryMetadata(payload);
     if (fault === "identity") metadata.version = "9.9.9";
-    globalThis.fetch = async (url) => {
+    registryHandler = async (url) => {
       if (fault === "network") throw new Error("network unavailable");
       if (!String(url).endsWith(".tgz")) return { ok: true, status: 200, json: async () => metadata };
       if (fault === "missing") return { ok: false, status: 404 };
@@ -318,7 +354,7 @@ for (const [label, fault] of [["matching", null], ["different bytes", "digest"],
       if (fault) await assert.rejects(result);
       else assert.equal(await result, true);
     } finally {
-      globalThis.fetch = originalFetch;
+      registryHandler = originalFetch;
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -334,14 +370,14 @@ for (const [label, entry] of [
     const directory = temporaryDirectory();
     const checksumsPath = join(directory, "SHA256SUMS.txt");
     writeFileSync(checksumsPath, `${entry}\n`);
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => assert.fail("registry must not be accessed");
+    const originalFetch = registryHandler;
+    registryHandler = async () => assert.fail("registry must not be accessed");
     try {
       await assert.rejects(checkNpmPublication({
         packageName: PACKAGE, version: VERSION, checksumsPath,
       }), /checksum/i);
     } finally {
-      globalThis.fetch = originalFetch;
+      registryHandler = originalFetch;
       rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -358,9 +394,9 @@ for (const [name, version] of [
     const directory = temporaryDirectory();
     const checksumsPath = join(directory, "SHA256SUMS.txt");
     writeFileSync(checksumsPath, `${"0".repeat(64)}  package.tgz\n`);
-    const originalFetch = globalThis.fetch;
+    const originalFetch = registryHandler;
     let requests = 0;
-    globalThis.fetch = async () => {
+    registryHandler = async () => {
       requests += 1;
       throw new Error("unexpected registry access");
     };
@@ -371,7 +407,29 @@ for (const [name, version] of [
       }), /reviewed stable npm release identity/i);
       assert.equal(requests, 0);
     } finally {
-      globalThis.fetch = originalFetch;
+      registryHandler = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
+
+
+for (const [label, response, message] of [
+  ["redirect", { status: 302, headers: { location: "https://attacker.invalid" } }, /HTTP|request failed/i],
+  ["compressed metadata", { status: 200, headers: { "content-encoding": "gzip" } }, /encoding/i],
+  ["oversized metadata", { status: 200, rawBody: Buffer.alloc(4 * 1024 * 1024 + 1) }, /size limit/i],
+  ["incomplete metadata", { status: 200, rawBody: Buffer.from("{}"), complete: false }, /incomplete/i],
+]) {
+  test(`registry transport rejects ${label} without following another destination`, async () => {
+    const directory = temporaryDirectory();
+    const checksumsPath = join(directory, "SHA256SUMS.txt");
+    writeFileSync(checksumsPath, `${"0".repeat(64)}  kicad-mcp-pro-${VERSION}.tgz\n`);
+    let requests = 0;
+    registryHandler = async () => { requests += 1; return response; };
+    try {
+      await assert.rejects(checkNpmPublication({ packageName: PACKAGE, version: VERSION, checksumsPath }), message);
+      assert.equal(requests, 1);
+    } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   });
