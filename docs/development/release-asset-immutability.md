@@ -1302,10 +1302,11 @@ for the exact source and producer invocation, with the signed SBOM matching
 the retained JSON. An extra publication receipt in a preparation ZIP is
 rejected. With paired `--npm-output` and `--archive-sha256` options, the
 same verified extraction can be assembled into a local four-asset family.
-The reviewed Node verifier independently reads the official registry in
-one bounded attempt, verifies package identity and SHA-256/SHA-512, and
-returns a canonical receipt. Its downloaded tarball and receipt must
-match the signed package identity and digest; the original three assets
+The owner-side Python verifier independently reads the fixed official
+registry with bounded responses and connect/read timeouts, without
+subprocesses, redirects or retries. It verifies exact package identity,
+SHA-256 and SHA-512 and constructs the canonical receipt directly from
+verified bytes; the original three assets
 must still match the retained producer inventory. A missing registry
 version, readback failure, changed sidecar or existing output fails closed.
 The output directory contains the four assets and a SHA-pinned manifest.

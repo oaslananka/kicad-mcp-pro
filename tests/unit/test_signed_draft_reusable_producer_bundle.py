@@ -562,7 +562,7 @@ def test_npm_stage_requires_independent_registry_readback(
     capsys: pytest.CaptureFixture[str],
     fault: str | None,
 ) -> None:
-    import subprocess
+    import base64
     import sys
 
     from scripts import check_signed_draft_producer_bundle as module
@@ -575,36 +575,36 @@ def test_npm_stage_requires_independent_registry_readback(
     )
     calls = []
 
-    def registry(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-        calls.append(command)
-        assert command[1].endswith("/scripts/verify-npm-release.mjs")
-        assert command[command.index("--package") + 1] == "kicad-mcp-pro"
-        assert command[command.index("--version") + 1] == "4.5.0"
-        checksums = Path(command[command.index("--checksums") + 1])
-        readback = Path(command[command.index("--output-dir") + 1])
-        assert not readback.exists()
-        if fault == "missing":
-            raise subprocess.CalledProcessError(1, command)
-        package = (checksums.parent / NPM_PACKAGE).read_bytes()
-        readback.mkdir()
-        (readback / NPM_PACKAGE).write_bytes(b"wrong" if fault == "wrong_bytes" else package)
-        receipt = {
-            "package": "kicad-mcp-pro",
-            "version": "4.5.0",
-            "tarball": "https://registry.npmjs.org/kicad-mcp-pro/-/kicad-mcp-pro-4.5.0.tgz",
-            "sha256": hashlib.sha256(package).hexdigest(),
-        }
-        if fault == "wrong_digest":
-            receipt["sha256"] = "0" * 64
-        elif fault == "wrong_version":
-            receipt["version"] = "9.9.9"
-        elif fault == "changed_sidecar":
-            (checksums.parent / "mcp-npm-sbom.cdx.json").write_text("changed")
-        (readback / "npm-published-digest.json").write_text(json.dumps(receipt, indent=2) + "\n")
-        return subprocess.CompletedProcess(command, 0, "", "")
+    from scripts import check_npm_registry_receipt as registry_module
 
-    monkeypatch.setattr(module.subprocess, "run", registry)
-    monkeypatch.setattr(module.shutil, "which", lambda name: "/usr/bin/node")
+    def registry(version: str, *, tarball: bool) -> bytes:
+        assert version == "4.5.0"
+        calls.append(tarball)
+        if fault == "missing":
+            raise ValueError("npm registry HTTP 404")
+        package = b"verified npm tarball"
+        if fault == "changed_sidecar":
+            paths = list(
+                tmp_path.glob("kicad-producer-bundle-1179-*/verified/mcp-npm-sbom.cdx.json")
+            )
+            assert len(paths) == 1
+            paths[0].write_text("changed")
+        if tarball:
+            return b"wrong" if fault == "wrong_bytes" else package
+        metadata = {
+            "name": "kicad-mcp-pro",
+            "version": "9.9.9" if fault == "wrong_version" else version,
+            "dist": {
+                "tarball": "https://registry.npmjs.org/kicad-mcp-pro/-/kicad-mcp-pro-4.5.0.tgz",
+                "integrity": "sha512-"
+                + base64.b64encode(
+                    hashlib.sha512(b"wrong" if fault == "wrong_digest" else package).digest()
+                ).decode("ascii"),
+            },
+        }
+        return json.dumps(metadata).encode()
+
+    monkeypatch.setattr(registry_module, "_fetch", registry)
     if fault is not None:
         with pytest.raises(ValueError):
             verify_producer_bundle(client, verifier, **args)
@@ -644,4 +644,4 @@ def test_npm_stage_requires_independent_registry_readback(
             "npm-published-digest.json",
         }
         assert (output / "assets" / NPM_PACKAGE).read_bytes() == b"verified npm tarball"
-    assert len(calls) == 1
+    assert calls == ([False] if fault in {"missing", "wrong_version"} else [False, True])

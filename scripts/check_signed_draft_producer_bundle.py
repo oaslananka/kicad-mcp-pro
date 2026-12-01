@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from scripts.assemble_mcp_server_draft_assets import _VERSION, _expected
 from scripts.check_draft_producer_archive import REPOSITORY
 from scripts.check_draft_producer_job import JobGitHubCLI, verify_producer_job
 from scripts.check_draft_release_inventory import digest, manifest_for
+from scripts.check_npm_registry_receipt import read_npm_receipt
 from scripts.check_release_family_inventory import verify_family
 from scripts.check_signed_draft_asset import (
     _NPM_VERSION,
@@ -130,77 +130,20 @@ def _tarball_stage_destination(
 
 
 def _read_npm_receipt(extracted: Path, *, tag: str, signature: dict[str, object]) -> bytes:
-    """Re-read the official registry using the reviewed bounded Node verifier."""
+    """Verify the signed tarball against the official registry without subprocesses."""
     match = _NPM_VERSION.fullmatch(tag)
-    node = shutil.which("node")
-    if match is None or node is None:
-        raise ValueError("npm registry verifier requires exact launcher tag and Node")
+    if match is None:
+        raise ValueError("npm registry verifier requires exact launcher tag")
     version = match.group(1)
     package = f"kicad-mcp-pro-{version}.tgz"
     expected = signature["sha256"]
-    if signature["package"] != package or digest(extracted / package) != expected:
+    if (
+        not isinstance(expected, str)
+        or signature["package"] != package
+        or digest(extracted / package) != expected
+    ):
         raise ValueError("npm registry input differs from signed tarball")
-    readback = extracted.parent / "registry-readback"
-    if readback.exists() or readback.is_symlink():
-        raise ValueError("npm registry readback output must not exist")
-    try:
-        subprocess.run(
-            [
-                node,
-                str(Path(__file__).resolve().with_name("verify-npm-release.mjs")),
-                "--package",
-                "kicad-mcp-pro",
-                "--version",
-                version,
-                "--checksums",
-                str(extracted / "mcp-npm-SHA256SUMS.txt"),
-                "--output-dir",
-                str(readback),
-                "--retries",
-                "1",
-                "--retry-delay-ms",
-                "0",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
-    except subprocess.SubprocessError as exc:
-        raise ValueError("independent npm registry readback failed") from exc
-    return _validated_npm_receipt(readback, package=package, version=version, expected=expected)
-
-
-def _validated_npm_receipt(
-    readback: Path, *, package: str, version: str, expected: object
-) -> bytes:
-    receipt = readback / "npm-published-digest.json"
-    tarball = readback / package
-    if (
-        readback.is_symlink()
-        or not readback.is_dir()
-        or {p.name for p in readback.iterdir()} != {package, receipt.name}
-    ):
-        raise ValueError("unexpected npm registry readback inventory")
-    if any(p.is_symlink() or not p.is_file() for p in (tarball, receipt)):
-        raise ValueError("invalid npm registry readback files")
-    if (
-        tarball.stat().st_size > 32 * 1024 * 1024
-        or receipt.stat().st_size > 1024
-        or digest(tarball) != expected
-    ):
-        raise ValueError("npm registry readback digest or size mismatch")
-    raw = receipt.read_bytes()
-    expected_receipt = {
-        "package": "kicad-mcp-pro",
-        "version": version,
-        "tarball": f"https://registry.npmjs.org/kicad-mcp-pro/-/{package}",
-        "sha256": expected,
-    }
-    # Require the exact canonical bytes emitted by the reviewed Node verifier.
-    if raw != (json.dumps(expected_receipt, indent=2) + "\n").encode():
-        raise ValueError("npm registry receipt differs from exact signed release identity")
-    return raw
+    return read_npm_receipt(version, expected)
 
 
 def _stage_tarball_bundle(
