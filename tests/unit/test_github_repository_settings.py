@@ -108,6 +108,9 @@ def test_repository_settings_audit_workflow_is_default_branch_only_and_read_only
     _require("secrets.RELEASE_PLEASE_TOKEN" not in workflow, "audit must not use release PAT")
     _require("steps.audit-app-token.outputs.token" in workflow, "audit must use app token")
     _require("permission-actions: read" in workflow, "audit token must request Actions read")
+    _require("permission-contents: read" in workflow, "audit token must request Contents read")
+    assert "permission-contents: write" not in workflow
+
     _require(
         "permission-administration: read" in workflow,
         "audit token must request Administration read",

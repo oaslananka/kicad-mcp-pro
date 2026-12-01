@@ -5,6 +5,9 @@ name: Publish Release
 on:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      OASLANANKA_OPS_APP_PRIVATE_KEY:
+        required: true
 
 permissions:
   contents: read

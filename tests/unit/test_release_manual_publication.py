@@ -47,7 +47,9 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     events = workflow["on"]
     assert set(events) == {"workflow_dispatch", "workflow_call"}
     assert events["workflow_dispatch"] is None
-    assert events["workflow_call"] is None
+    assert events["workflow_call"] == {
+        "secrets": {"OASLANANKA_OPS_APP_PRIVATE_KEY": {"required": True}}
+    }
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert workflow["concurrency"]["group"] == "publish-release-${{ github.repository }}"
     # Keep older pending releases instead of silently replacing them.
@@ -68,7 +70,9 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     assert "needs.required-pr-gate.result == 'success'" in caller["if"]
     assert "needs.sonarcloud.result == 'success'" in caller["if"]
     assert caller["uses"] == "./.github/workflows/publish-release.yml"
-    assert caller["secrets"] == "inherit"
+    assert caller["secrets"] == {
+        "OASLANANKA_OPS_APP_PRIVATE_KEY": "${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}"
+    }
     assert caller["permissions"] == {"contents": "read", "pull-requests": "read"}
 
 

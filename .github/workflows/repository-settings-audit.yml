@@ -29,6 +29,7 @@ jobs:
           client-id: ${{ vars.OASLANANKA_OPS_APP_CLIENT_ID }}
           private-key: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}
           permission-actions: read
+          permission-contents: read
           permission-administration: read
       - name: Compare live repository settings with reviewed policy
         env:
