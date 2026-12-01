@@ -33,7 +33,7 @@ class FakeClient:
             "url": f"https://api.github.com/repos/{REPO}/actions/runs/{RUN}",
             "repository": {"full_name": REPO, "id": 1255527274},
             "head_repository": {"full_name": REPO, "id": 1255527274},
-            "path": ".github/workflows/publish-release.yml",
+            "path": ".github/workflows/publish-release-draft.yml",
             "event": "workflow_dispatch",
             "actor": {"login": "oaslananka", "id": 285490571},
             "triggering_actor": {"login": "oaslananka", "id": 285490571},

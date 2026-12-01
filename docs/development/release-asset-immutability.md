@@ -579,7 +579,7 @@ owner run main commit must be the **same commit** as the approved tag target;
 a merely active unrelated workflow run cannot adopt an old draft. It rejects
 foreign repositories, PR/fork/other workflow origins, stale run attempts,
 non-main or completed owner runs, published Releases, and changed tags.
-Only an **active manual dispatch of `publish-release.yml` on main** can
+Only an **active manual dispatch of `publish-release-draft.yml` on main** can
 qualify; current production release dispatches and workflows are unchanged.
 
 The preflight also binds the numeric owner and repository identities and
@@ -806,7 +806,7 @@ rewired and the nine allowlisted legacy mutations are unchanged.
 
 The experimental script scripts/check_draft_release_owner_readiness.py composes
 three independent checks, without mutating remote state: the pinned
-per-family role contract, the authenticated active publish-release.yml
+per-family role contract, the authenticated active publish-release-draft.yml
 owner-run identity, and a live draft inventory downloaded from GitHub by
 each verified numeric asset ID into an isolated temporary directory.
 The shared staging reader now validates the complete remote asset name and
@@ -859,7 +859,7 @@ python -m scripts.check_signed_python_handoff generate \
 ```
 
 The future owner must attest these exact bytes under the reviewed
-`publish-release.yml` workflow and separately pin the manifest SHA-256.
+`publish-release-draft.yml` workflow and separately pin the manifest SHA-256.
 The read-only verifier accepts the same identity arguments with operation
 `verify`, plus `--manifest python-worker-manifest.json` and
 `--manifest-sha256 "$OWNER_PIN"`. Expected IDs, tag, source and pin must
@@ -1214,6 +1214,50 @@ This is a package discovery readback, not full server metadata equality,
 artifact provenance, a signed registry receipt or proof of the publishing
 identity. The result always reports `publicationAuthorized: false`. It does
 not publish or activate a production workflow.
+
+### Serialized manual draft owner (wired candidate, not activated)
+
+The future draft owner is the separate manual-only
+publish-release-draft.yml workflow. It shares the exact existing
+repository-wide publish-release queue (queue=max, no cancellation).
+Do not call or nest it inside the reusable owner: doing so would both
+contend for the same queue and force the CI/maintenance callers to
+receive signing and Actions write permissions. The existing reusable
+publish-release.yml stays unchanged. The draft-run and Python owner
+signature checks now pin only publish-release-draft.yml; the old owner
+and rehearsal signers cannot satisfy the new production identity.
+
+The workflow accepts the existing draft ID, reviewed server tag and
+completed preparation run/attempt, and independently pinned python-dist
+artifact ID and raw archive SHA-256 (listed in the preparation summary).\nIt runs only for the exact original
+owner on current canonical main, first attempt, with identical workflow
+and source SHA. Each fresh runner uses the locked dependencies and
+independently fetches the exact producer ZIP and verified package bytes.
+No release/App/admin credential is minted or passed to a worker.
+
+Four jobs prepare and sign the canonical manifest, regenerate and
+verify the signed manifest before one exact API dispatch (returned
+numeric child ID only), regenerate and sign the binding for that exact
+child and upload both records, and reconcile the exact terminal
+receipt with independent registry evidence. Only the dispatch job
+has Actions write; only the manifest and request jobs can attest.
+The receipt job matches the signing job's independently returned
+artifact ID/digest, derives the expected receipt pin, and performs
+the existing full receipt delivery verification. It cannot upload
+or finalize a GitHub Release. A lost dispatch response is not retried.
+
+This route still fails the positive draft-first prerequisite under
+the current published-first configuration. The final cutover policy
+must explicitly cover the new owner graph, tagged workers, other
+families and exclusive writer ownership. The complete ruleset requires
+bypass-actor visibility, which a restricted workflow token may lack;
+the candidate must fail closed rather than mint broader credentials.
+Actual token visibility, dispatch/signing timing, the bounded request
+and receipt wait windows and real registry acceptance remain unqualified.
+The existing receipt wait is five minutes; a delayed worker may fail
+closed. Do not dispatch a production tag until those boundaries are
+reviewed and the full migration is ready. No existing production
+writer has been retired by this change.
 
 ### Tagged Python registry worker (wired candidate, not activated)
 

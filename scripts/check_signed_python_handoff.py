@@ -19,6 +19,7 @@ from pathlib import Path
 from scripts.assemble_mcp_server_draft_assets import _SHA, _VERSION, _expected, _source_files
 from scripts.check_draft_producer_archive import REPOSITORY
 from scripts.check_draft_release_inventory import digest
+from scripts.check_draft_release_owner import _OWNER_PATH
 from scripts.check_signed_draft_asset import (
     AttestationVerifier,
     GitHubAttestationCLI,
@@ -28,7 +29,7 @@ from scripts.check_signed_draft_asset import (
 from scripts.runtime_path_safety import approved_runtime_path
 
 _MANIFEST = "python-worker-manifest.json"
-_OWNER_WORKFLOW = ".github/workflows/publish-release.yml"
+_OWNER_WORKFLOW = _OWNER_PATH
 _WORKER_WORKFLOW = ".github/workflows/publish-python.yml"
 _MAX_MANIFEST_BYTES = 16384
 

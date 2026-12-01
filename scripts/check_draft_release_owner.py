@@ -14,7 +14,7 @@ from scripts.check_draft_release_inventory import _draft_release
 from scripts.check_release_family_inventory import _TAG
 from scripts.stage_draft_release_assets import _SHA, GitHubCLI, _valid_inputs
 
-_OWNER_PATH = ".github/workflows/publish-release.yml"
+_OWNER_PATH = ".github/workflows/publish-release-draft.yml"
 _OWNER_RUN_MISMATCH = "workflow run is not the expected active main owner dispatch"
 # Only the reviewed personal repository owner may initiate or re-run
 # a release-authorizing workflow_dispatch; repository write access is broader.

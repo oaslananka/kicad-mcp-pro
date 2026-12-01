@@ -334,6 +334,10 @@ def test_readonly_receipt_collector_consumes_all_selected_producers() -> None:
     summary = job["steps"][-1]
     assert summary["if"] == "inputs.server_tag != ''"
     assert "GITHUB_STEP_SUMMARY" in summary["run"]
+    assert "producer_artifact_id" in summary["run"]
+    assert "producer_archive_sha256" in summary["run"]
+    assert "select(length == 1)" in summary["run"]
+    assert "not activated" in summary["run"]
     assert "inspect-server" in summary["run"]
     assert "steps.store-server.outputs.artifact-id" in summary["env"]["ARTIFACT_ID"]
     assert store["if"] == "inputs.server_tag != ''"

@@ -118,7 +118,7 @@ def test_signed_exact_child_binding_is_read_only(binding) -> None:
         assert result[field] is False
     assert client.reads == [IDENTITY.owner_run_id, RUN, IDENTITY.owner_run_id, RUN]
     assert client.tag_reads == 2
-    assert verifier.calls[0]["signer"] == ".github/workflows/publish-release.yml"
+    assert verifier.calls[0]["signer"] == ".github/workflows/publish-release-draft.yml"
     assert verifier.calls[0]["source_ref"] == "refs/heads/main"
     payload = json.loads(args["binding"].read_bytes())
     assert payload["workerRunId"] == RUN

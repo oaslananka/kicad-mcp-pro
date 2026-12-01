@@ -41,7 +41,7 @@ def _validate_workflow_concurrency(path: pathlib.Path, doc: dict) -> None:
         if not isinstance(group, dict) or "queue" not in group:
             continue
         if (
-            path.name != "publish-release.yml"
+            path.name not in ("publish-release.yml", "publish-release-draft.yml")
             or index != 0
             or group.get("group") != "publish-release-${{ github.repository }}"
             or group.get("cancel-in-progress") is not False

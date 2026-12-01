@@ -72,7 +72,7 @@ class Signature:
     def verify(
         self, *, path: Path, repo: str, sha: str, signer: str, source_ref: str
     ) -> list[dict[str, Any]]:
-        if signer != ".github/workflows/publish-release.yml":
+        if signer != ".github/workflows/publish-release-draft.yml":
             return self.producer.verify(
                 path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref
             )
@@ -1897,3 +1897,81 @@ def test_tagged_worker_current_policy_denies_before_runtime_or_io(tmp_path) -> N
     with pytest.raises(ValueError, match="draft-first"):
         tagged.prepare("prepare", root)
     assert not root.exists()
+
+
+def test_manual_draft_owner_all_four_phases(receipt_delivery_case, monkeypatch, tmp_path) -> None:
+    """Execute the orchestration against exact signed producer/request/receipt fixtures."""
+    from scripts import run_python_draft_owner as owner
+    from scripts.check_signed_python_dispatch_binding import dispatch_bytes
+
+    client, verifier, registry, child, item, _, args = receipt_delivery_case
+    identity = args["identity"]
+    request_id = args["artifact_id"]
+    producer = args["downloaded_zip"].read_bytes()
+    request = args["archive"].read_bytes()
+    receipt = args["receipt_archive"].read_bytes()
+    downloads = []
+
+    def download(repo, selected, output, *, max_bytes):
+        assert repo == REPO
+        data = {
+            identity.handoff.producer_artifact_id: producer,
+            request_id: request,
+            item["id"]: receipt,
+        }[selected]
+        assert max_bytes == len(data)
+        output.write_bytes(data)
+        downloads.append(selected)
+
+    # Exercise the future cutover configuration only in this fixture.
+    monkeypatch.setattr(owner, "require_draft_first", lambda _: None)
+    monkeypatch.setattr(owner, "_runtime_identity", lambda: identity.handoff)
+    monkeypatch.setattr(owner, "DeliveryGitHubCLI", lambda: client)
+    monkeypatch.setattr(owner, "GitHubAttestationCLI", lambda: verifier)
+    monkeypatch.setattr(owner, "download_producer_archive", download)
+    monkeypatch.setattr(owner, "PyPIReadClient", lambda: registry)
+    monkeypatch.setattr(owner, "verify_registry_provenance", registry.verify)
+    for key, value in {
+        "PRODUCER_ARCHIVE_PIN": hashlib.sha256(producer).hexdigest(),
+        "OWNER_MANIFEST_PIN": identity.manifest_sha256,
+        "WORKER_RUN_ID": str(identity.worker_run_id),
+        "REQUEST_ARTIFACT_ID": str(request_id),
+        "REQUEST_ARCHIVE_PIN": hashlib.sha256(request).hexdigest(),
+    }.items():
+        monkeypatch.setenv(key, value)
+    child.update(status="in_progress", conclusion=None)
+    manifest = owner.run_phase("manifest", tmp_path / "manifest")
+    assert manifest["manifestSha256"] == identity.manifest_sha256
+    dispatch = owner.run_phase("dispatch", tmp_path / "dispatch")
+    assert dispatch["ref"] == TAG
+    assert dispatch["inputs"]["manifest_sha256"] == identity.manifest_sha256
+    binding = owner.run_phase("request", tmp_path / "binding")
+    assert binding["workerRunId"] == identity.worker_run_id
+    assert (
+        tmp_path / "binding/request/python-worker-dispatch.json"
+    ).read_bytes() == dispatch_bytes(identity)
+    child.update(status="completed", conclusion="success")
+    terminal = owner.run_phase("receipt", tmp_path / "terminal")
+    assert terminal["receiptArtifactVerified"] is True
+    assert terminal["registryReceiptVerified"] is True
+    assert terminal["publicationAuthorized"] is False
+    assert downloads == [identity.handoff.producer_artifact_id] * 4 + [request_id, item["id"]]
+    monkeypatch.setenv("OWNER_MANIFEST_PIN", "0" * 64)
+    with pytest.raises(ValueError, match="regenerated manifest"):
+        owner.run_phase("dispatch", tmp_path / "wrong-manifest")
+    monkeypatch.setenv("OWNER_MANIFEST_PIN", identity.manifest_sha256)
+    monkeypatch.setenv("REQUEST_ARCHIVE_PIN", "0" * 64)
+    with pytest.raises(ValueError, match="upload pins"):
+        owner.run_phase("receipt", tmp_path / "wrong-request")
+    monkeypatch.setenv("PRODUCER_ARCHIVE_PIN", "0" * 64)
+    with pytest.raises(ValueError, match="independent preparation pin"):
+        owner.run_phase("manifest", tmp_path / "wrong-producer")
+
+
+def test_draft_owner_current_policy_denies_without_runtime_or_api(tmp_path) -> None:
+    from scripts import run_python_draft_owner as owner
+
+    output = tmp_path / "owner"
+    with pytest.raises(ValueError, match="draft-first"):
+        owner.run_phase("manifest", output)
+    assert not output.exists()

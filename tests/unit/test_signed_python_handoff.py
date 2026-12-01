@@ -61,7 +61,7 @@ def test_exact_signed_request_never_authorizes_publication(handoff) -> None:
             "path": args["manifest"].resolve(),
             "repo": "oaslananka/kicad-mcp-pro",
             "sha": IDENTITY.source_commit,
-            "signer": ".github/workflows/publish-release.yml",
+            "signer": ".github/workflows/publish-release-draft.yml",
             "source_ref": "refs/heads/main",
         }
     ]

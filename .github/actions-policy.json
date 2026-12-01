@@ -31,6 +31,11 @@
     "SonarSource/sonarqube-scan-action"
   ],
   "workflow_write_permissions": {
+    "publish-release-draft.yml": {
+      "dispatch": ["actions"],
+      "manifest": ["artifact-metadata", "attestations", "id-token"],
+      "request": ["artifact-metadata", "attestations", "id-token"]
+    },
     "tagged-handoff-rehearsal.yml": {
       "dispatch": ["actions"],
       "sign": ["artifact-metadata", "attestations", "id-token"]

@@ -1,0 +1,204 @@
+name: Draft release owner (Python handoff candidate)
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_tag:
+        description: Exact protected server tag.
+        type: string
+        required: true
+      draft_release_id:
+        description: Existing numeric unpublished draft release ID.
+        type: string
+        required: true
+      producer_run_id:
+        description: Completed reusable preparation run ID.
+        type: string
+        required: true
+      producer_attempt:
+        description: Exact completed preparation attempt.
+        type: string
+        required: true
+      producer_artifact_id:
+        description: Reviewed python-dist artifact ID.
+        type: string
+        required: true
+      producer_archive_sha256:
+        description: Independent raw producer archive SHA-256.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Share the existing repository-wide owner queue; never nest either owner.
+concurrency:
+  group: publish-release-${{ github.repository }}
+  cancel-in-progress: false
+  queue: max
+
+env:
+  SERVER_TAG: ${{ inputs.server_tag }}
+  RELEASE_ID: ${{ inputs.draft_release_id }}
+  PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+  PRODUCER_ATTEMPT: ${{ inputs.producer_attempt }}
+  PRODUCER_ARTIFACT_ID: ${{ inputs.producer_artifact_id }}
+  PRODUCER_ARCHIVE_PIN: ${{ inputs.producer_archive_sha256 }}
+
+jobs:
+  manifest:
+    if: >-
+      github.repository == 'oaslananka/kicad-mcp-pro' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.actor == 'oaslananka' &&
+      github.actor_id == '285490571' &&
+      github.triggering_actor == 'oaslananka' &&
+      github.run_attempt == '1' &&
+      github.workflow_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    outputs:
+      pin: ${{ steps.prepare.outputs.pin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Verify draft and producer and prepare exact owner manifest
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$GITHUB_SHA" ]]
+          uv run --locked --all-extras --group release python -m scripts.run_python_draft_owner manifest --directory owner-private > owner-phase.json
+          pin="$(jq -er '.manifestSha256 | select(test("^[0-9a-f]{64}$"))' owner-phase.json)"
+          printf 'pin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+      - name: Sign exact owner manifest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: owner-private/request/python-worker-manifest.json
+
+  dispatch:
+    needs: manifest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+      attestations: read
+    outputs:
+      child: ${{ steps.dispatch.outputs.child }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Verify signed manifest and dispatch exactly once
+        id: dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_MANIFEST_PIN: ${{ needs.manifest.outputs.pin }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$GITHUB_SHA" ]]
+          uv run --locked --all-extras --group release python -m scripts.run_python_draft_owner dispatch --directory owner-private > owner-phase.json
+          child="$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' -X POST \
+            repos/oaslananka/kicad-mcp-pro/actions/workflows/publish-python.yml/dispatches --input owner-phase.json |
+            jq -er '.workflow_run_id | select(type == "number" and . > 0 and floor == .) | tostring')"
+          [[ "$child" =~ ^[1-9][0-9]{0,14}$ && "$child" != "$GITHUB_RUN_ID" && "$child" != "$PRODUCER_RUN_ID" ]]
+          printf 'child=%s\n' "$child" >> "$GITHUB_OUTPUT"
+
+  request:
+    needs: [manifest, dispatch]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    outputs:
+      artifact-id: ${{ steps.store.outputs.artifact-id }}
+      digest: ${{ steps.store.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Prepare exact returned child binding
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_MANIFEST_PIN: ${{ needs.manifest.outputs.pin }}
+          WORKER_RUN_ID: ${{ needs.dispatch.outputs.child }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$GITHUB_SHA" ]]
+          uv run --locked --all-extras --group release python -m scripts.run_python_draft_owner request --directory owner-private > owner-phase.json
+      - name: Sign exact child binding
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: owner-private/request/python-worker-dispatch.json
+      - name: Deliver signed owner records
+        id: store
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ format('python-worker-request-{0}-{1}', github.run_attempt, needs.dispatch.outputs.child) }}
+          path: owner-private/request/*.json
+          if-no-files-found: error
+          retention-days: 3
+
+  receipt:
+    needs: [manifest, dispatch, request]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Reconcile exact signed terminal registry receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_MANIFEST_PIN: ${{ needs.manifest.outputs.pin }}
+          WORKER_RUN_ID: ${{ needs.dispatch.outputs.child }}
+          REQUEST_ARTIFACT_ID: ${{ needs.request.outputs.artifact-id }}
+          REQUEST_ARCHIVE_PIN: ${{ needs.request.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$GITHUB_SHA" ]]
+          uv run --locked --all-extras --group release python -m scripts.run_python_draft_owner receipt --directory owner-private > owner-phase.json
+          jq -e '.receiptArtifactVerified == true and .registryReceiptVerified == true and .publicationAuthorized == false' owner-phase.json >/dev/null
+          cat owner-phase.json
