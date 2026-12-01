@@ -205,3 +205,34 @@ jobs:
     with:
       tag: ${{ inputs.server_tag }}
       source_commit: ${{ inputs.source_commit }}
+
+  bind-producers:
+    name: Verify exact producer artifact output receipts
+    needs: [source, python, mcpb, pcm, schemas, npm, container, registry]
+    if: always() && needs.source.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Match upload output pins against exact GitHub artifact records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCER_NEEDS: ${{ toJSON(needs) }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          RUN_ID: ${{ github.run_id }}
+          SOURCE_SHA: ${{ inputs.source_commit }}
+          SERVER_SELECTED: ${{ inputs.server_tag != '' }}
+          SCHEMAS_SELECTED: ${{ inputs.schemas_tag != '' }}
+          NPM_SELECTED: ${{ inputs.include_npm }}
+          CONTAINER_SELECTED: ${{ inputs.include_container }}
+          REGISTRY_SELECTED: ${{ inputs.include_registry }}
+        run: |
+          set -euo pipefail
+          python3 -m scripts.check_producer_output_receipts

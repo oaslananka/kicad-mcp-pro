@@ -2,6 +2,13 @@ name: Prepare npm launcher (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      npm-draft-release-evidence-id:
+        description: Exact uploaded npm-draft-release-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.npm-draft-release-evidence-id }}
+      npm-draft-release-evidence-digest:
+        description: Exact uploaded npm-draft-release-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.npm-draft-release-evidence-digest }}
     inputs:
       tag:
         description: Existing protected mcp-npm-vX.Y.Z tag to prepare.
@@ -17,6 +24,9 @@ permissions:
 
 jobs:
   prepare:
+    outputs:
+      npm-draft-release-evidence-id: ${{ steps.upload-npm-draft-release-evidence.outputs.artifact-id }}
+      npm-draft-release-evidence-digest: ${{ steps.upload-npm-draft-release-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -106,6 +116,7 @@ jobs:
           sbom-path: release-assets/mcp-npm/sbom.cdx.json
       - name: Store npm draft preparation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-npm-draft-release-evidence
         with:
           name: npm-draft-release-evidence
           path: release-assets/draft/mcp-npm/

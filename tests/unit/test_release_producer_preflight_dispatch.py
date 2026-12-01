@@ -274,3 +274,54 @@ def test_optional_family_tag_identity_and_cost_flags_fail_closed(
         check=False,
     )
     assert (proc.returncode == 0) is succeeds, proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("filename", "job", "roles"),
+    [
+        ("prepare-python.yml", "build", ("python-dist", "python-release-evidence")),
+        ("prepare-mcpb.yml", "prepare", ("mcpb-release-evidence",)),
+        ("prepare-kicad-pcm.yml", "prepare", ("kicad-pcm-release-evidence",)),
+        ("prepare-protocol-schemas.yml", "prepare", ("protocol-schemas-release-evidence",)),
+        ("prepare-npm.yml", "prepare", ("npm-draft-release-evidence",)),
+        ("prepare-mcp-container.yml", "prepare", ("container-build-source-evidence",)),
+        ("prepare-mcp-registry.yml", "prepare", ("mcp-registry-draft-evidence",)),
+    ],
+)
+def test_producer_exports_exact_upload_id_and_digest(filename, job, roles) -> None:
+    document = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
+    outputs = document[True]["workflow_call"]["outputs"]
+    producer = document["jobs"][job]
+    expected = {}
+    for role in roles:
+        upload = next(
+            step for step in producer["steps"] if step.get("with", {}).get("name") == role
+        )
+        assert upload["uses"].startswith("actions/upload-artifact@")
+        assert upload["with"]["if-no-files-found"] == "error"
+        for field in ("id", "digest"):
+            key = f"{role}-{field}"
+            expected[key] = f"${{{{ steps.{upload['id']}.outputs.artifact-{field} }}}}"
+            assert outputs[key]["value"] == f"${{{{ jobs.{job}.outputs.{key} }}}}"
+    assert producer["outputs"] == expected
+    assert set(outputs) == set(expected)
+    assert producer["permissions"]["contents"] == "read"
+
+
+def test_readonly_receipt_collector_consumes_all_selected_producers() -> None:
+    job = _config()["jobs"]["bind-producers"]
+    assert set(job["needs"]) == {
+        "source",
+        "python",
+        "mcpb",
+        "pcm",
+        "schemas",
+        "npm",
+        "container",
+        "registry",
+    }
+    assert job["if"] == "always() && needs.source.result == 'success'"
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["steps"][0]["with"]["persist-credentials"] is False
+    assert "scripts.check_producer_output_receipts" in job["steps"][-1]["run"]
+    assert job["steps"][-1]["env"]["PRODUCER_NEEDS"] == "$" + "{{ toJSON(needs) }}"

@@ -2,6 +2,19 @@ name: Prepare Python (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      python-dist-id:
+        description: Exact uploaded python-dist artifact id.
+        value: ${{ jobs.build.outputs.python-dist-id }}
+      python-dist-digest:
+        description: Exact uploaded python-dist artifact digest.
+        value: ${{ jobs.build.outputs.python-dist-digest }}
+      python-release-evidence-id:
+        description: Exact uploaded python-release-evidence artifact id.
+        value: ${{ jobs.build.outputs.python-release-evidence-id }}
+      python-release-evidence-digest:
+        description: Exact uploaded python-release-evidence artifact digest.
+        value: ${{ jobs.build.outputs.python-release-evidence-digest }}
     inputs:
       tag:
         description: Exact protected mcp-server tag for the distributions to prepare.
@@ -17,6 +30,11 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      python-dist-id: ${{ steps.upload-python-dist.outputs.artifact-id }}
+      python-dist-digest: ${{ steps.upload-python-dist.outputs.artifact-digest }}
+      python-release-evidence-id: ${{ steps.upload-python-release-evidence.outputs.artifact-id }}
+      python-release-evidence-digest: ${{ steps.upload-python-release-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -86,14 +104,18 @@ jobs:
           subject-checksums: release-evidence/SHA256SUMS.txt
           sbom-path: release-evidence/sbom.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-python-dist
         with:
           name: python-dist
           path: |
             dist/*.whl
             dist/*.tar.gz
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-python-release-evidence
         with:
           name: python-release-evidence
           path: release-evidence
+          if-no-files-found: error
           retention-days: 14

@@ -2,6 +2,13 @@ name: Prepare MCP container build (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      container-build-source-evidence-id:
+        description: Exact uploaded container-build-source-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.container-build-source-evidence-id }}
+      container-build-source-evidence-digest:
+        description: Exact uploaded container-build-source-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.container-build-source-evidence-digest }}
     inputs:
       tag:
         description: Existing protected mcp-server-vX.Y.Z tag.
@@ -17,6 +24,9 @@ permissions:
 
 jobs:
   prepare:
+    outputs:
+      container-build-source-evidence-id: ${{ steps.upload-container-build-source-evidence.outputs.artifact-id }}
+      container-build-source-evidence-digest: ${{ steps.upload-container-build-source-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -134,6 +144,7 @@ jobs:
           subject-checksums: release-assets/mcp-container/SHA256SUMS.txt
       - name: Store container build-source evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-container-build-source-evidence
         with:
           name: container-build-source-evidence
           path: release-assets/mcp-container/

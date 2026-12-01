@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.unit.test_release_manual_publication import run_owner_shell
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 REPO = "oaslananka/kicad-mcp-pro"
@@ -72,9 +71,6 @@ def test_dependency_submission_uses_read_only_caller_and_separate_owner_gate() -
 def test_dependency_gate_selects_only_current_forward_main_source(
     tmp_path: Path, repo: str, caller: str, event: str, head: str, relation: str, expected: bool
 ) -> None:
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash unavailable")
     gh = tmp_path / "gh"
     gh.write_text(
         '#!/bin/sh\ncase "$2" in\n'
@@ -85,12 +81,11 @@ def test_dependency_gate_selects_only_current_forward_main_source(
     )
     gh.chmod(0o755)
     output = tmp_path / "output"
-    gate = _workflow("publish-release.yml")["jobs"]["authorize-dependencies"]["steps"][0]["run"]
-    result = subprocess.run(
-        [bash, "-e", "-o", "pipefail", "-c", gate],
-        env={
-            **os.environ,
-            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+    result = run_owner_shell(
+        tmp_path,
+        "authorize-dependencies",
+        0,
+        {
             "GITHUB_OUTPUT": str(output),
             "REPOSITORY_NAME": repo,
             "EVENT_NAME": event,
@@ -102,10 +97,6 @@ def test_dependency_gate_selects_only_current_forward_main_source(
             "MOCK_HEAD": head,
             "MOCK_RELATION": relation,
         },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
     )
     assert (result.returncode == 0) is expected
     assert ("approved=true" in output.read_text()) is expected
@@ -125,9 +116,6 @@ def test_dependency_gate_selects_only_current_forward_main_source(
 def test_dependency_submit_rechecks_head_and_requires_success_receipt(
     tmp_path: Path, head: str, response: str, expected_posts: int, success: bool
 ) -> None:
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash unavailable")
     gh = tmp_path / "gh"
     gh.write_text(
         '#!/bin/sh\ncase "$2" in\n'
@@ -138,12 +126,11 @@ def test_dependency_submit_rechecks_head_and_requires_success_receipt(
     )
     gh.chmod(0o755)
     posts = tmp_path / "posts"
-    submit = _workflow("publish-release.yml")["jobs"]["submit-dependencies"]["steps"][-1]["run"]
-    result = subprocess.run(
-        [bash, "-e", "-o", "pipefail", "-c", submit],
-        env={
-            **os.environ,
-            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+    result = run_owner_shell(
+        tmp_path,
+        "submit-dependencies",
+        -1,
+        {
             "REPOSITORY_NAME": REPO,
             "SNAPSHOT_SHA": SHA,
             "RUNNER_TEMP": str(tmp_path),
@@ -151,10 +138,6 @@ def test_dependency_submit_rechecks_head_and_requires_success_receipt(
             "MOCK_RESPONSE": response,
             "MOCK_POSTS": str(posts),
         },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
     )
     assert (result.returncode == 0) is success
     assert (len(posts.read_text().splitlines()) if posts.exists() else 0) == expected_posts

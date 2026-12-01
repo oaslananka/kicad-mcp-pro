@@ -2,6 +2,13 @@ name: Prepare KiCad PCM (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      kicad-pcm-release-evidence-id:
+        description: Exact uploaded kicad-pcm-release-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.kicad-pcm-release-evidence-id }}
+      kicad-pcm-release-evidence-digest:
+        description: Exact uploaded kicad-pcm-release-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.kicad-pcm-release-evidence-digest }}
     inputs:
       tag:
         description: Existing protected server release tag to prepare.
@@ -21,6 +28,9 @@ concurrency:
 
 jobs:
   prepare:
+    outputs:
+      kicad-pcm-release-evidence-id: ${{ steps.upload-kicad-pcm-release-evidence.outputs.artifact-id }}
+      kicad-pcm-release-evidence-digest: ${{ steps.upload-kicad-pcm-release-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -112,9 +122,9 @@ jobs:
 
       - name: Store KiCad PCM release evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-kicad-pcm-release-evidence
         with:
           name: kicad-pcm-release-evidence
           path: release-assets/kicad-pcm
           if-no-files-found: error
           retention-days: 14
-

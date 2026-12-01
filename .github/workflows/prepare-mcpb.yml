@@ -2,6 +2,13 @@ name: Prepare MCPB (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      mcpb-release-evidence-id:
+        description: Exact uploaded mcpb-release-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.mcpb-release-evidence-id }}
+      mcpb-release-evidence-digest:
+        description: Exact uploaded mcpb-release-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.mcpb-release-evidence-digest }}
     inputs:
       tag:
         description: Protected mcp-server release tag for MCPB preparation.
@@ -21,6 +28,9 @@ concurrency:
 
 jobs:
   prepare:
+    outputs:
+      mcpb-release-evidence-id: ${{ steps.upload-mcpb-release-evidence.outputs.artifact-id }}
+      mcpb-release-evidence-digest: ${{ steps.upload-mcpb-release-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -185,6 +195,7 @@ jobs:
 
       - name: Store MCPB release evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-mcpb-release-evidence
         with:
           name: mcpb-release-evidence
           path: release-assets/mcpb

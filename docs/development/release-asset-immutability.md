@@ -624,6 +624,27 @@ dispatched and no uploads, tag or immutable-release setting changed.
 Cryptographic package/registry receipt verification and the exclusive
 draft-first publication owner remain separate #1179 requirements.
 
+## Producer upload output binding (non-publishing preflight)
+
+All seven reusable preparers export the numeric artifact ID and SHA-256
+archive digest directly from the pinned upload action (eight output pairs,
+including both Python archives). Missing files fail the upload. The
+non-publishing preflight now has a read-only final receipt job which
+requires every selected producer to succeed and checks the returned
+IDs/digests against the corresponding GitHub artifact metadata. It rejects
+missing, malformed, duplicate or unexpected output pins, wrong run,
+repository, source, role, expired artifact or mismatched digest. Unselected
+producers must remain skipped; optional families require the server family.
+The check needs only Actions and Contents read permissions.
+
+This is a same-run output-to-metadata binding, not a completed-run or
+run-attempt proof. It does not download or verify archive bytes, verify
+producer job signatures, authorize a registry upload, or grant publication
+authority. The existing exact completed-run, archive, extraction and signed
+package gates remain required. A later owner job can consume the same
+explicit ID/digest outputs without discovering artifacts by name alone.
+Production package publishers and legacy mutation allowances are unchanged.
+
 ## Exact stable release-family inventory gate (implemented; not wired)
 
 The read-only family gate validates mandatory asset **roles**, rather than

@@ -2,6 +2,13 @@ name: Prepare Protocol Schemas (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      protocol-schemas-release-evidence-id:
+        description: Exact uploaded protocol-schemas-release-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.protocol-schemas-release-evidence-id }}
+      protocol-schemas-release-evidence-digest:
+        description: Exact uploaded protocol-schemas-release-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.protocol-schemas-release-evidence-digest }}
     inputs:
       tag:
         description: Existing protected schemas tag to prepare.
@@ -17,6 +24,9 @@ permissions:
 
 jobs:
   prepare:
+    outputs:
+      protocol-schemas-release-evidence-id: ${{ steps.upload-protocol-schemas-release-evidence.outputs.artifact-id }}
+      protocol-schemas-release-evidence-digest: ${{ steps.upload-protocol-schemas-release-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -119,6 +129,7 @@ jobs:
           sbom-path: release-assets/protocol-schemas/sbom.cdx.json
       - name: Store release evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-protocol-schemas-release-evidence
         with:
           name: protocol-schemas-release-evidence
           path: release-assets/protocol-schemas

@@ -2,6 +2,13 @@ name: Prepare MCP Registry manifest (non-publishing)
 
 on:
   workflow_call:
+    outputs:
+      mcp-registry-draft-evidence-id:
+        description: Exact uploaded mcp-registry-draft-evidence artifact id.
+        value: ${{ jobs.prepare.outputs.mcp-registry-draft-evidence-id }}
+      mcp-registry-draft-evidence-digest:
+        description: Exact uploaded mcp-registry-draft-evidence artifact digest.
+        value: ${{ jobs.prepare.outputs.mcp-registry-draft-evidence-digest }}
     inputs:
       tag:
         description: Existing protected mcp-server-vX.Y.Z source tag.
@@ -17,6 +24,9 @@ permissions:
 
 jobs:
   prepare:
+    outputs:
+      mcp-registry-draft-evidence-id: ${{ steps.upload-mcp-registry-draft-evidence.outputs.artifact-id }}
+      mcp-registry-draft-evidence-digest: ${{ steps.upload-mcp-registry-draft-evidence.outputs.artifact-digest }}
     if: >-
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
@@ -81,6 +91,7 @@ jobs:
           subject-checksums: release-assets/mcp-registry/SHA256SUMS.txt
       - name: Store registry draft preparation
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: upload-mcp-registry-draft-evidence
         with:
           name: mcp-registry-draft-evidence
           path: release-assets/mcp-registry/

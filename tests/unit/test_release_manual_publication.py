@@ -24,6 +24,58 @@ def _workflow(name: str) -> dict:
     return workflow
 
 
+def run_owner_shell(
+    tmp_path: Path, job: str, step: int, variables: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Exercise reviewed owner shell with fixture-only environment and no live gh."""
+    allowed = {
+        ("authorize", 0),
+        ("authorize-prepare", 0),
+        ("authorize-dependencies", 0),
+        ("submit-dependencies", -1),
+    }
+    if (job, step) not in allowed:
+        raise ValueError("unreviewed release shell fixture")
+    shell = shutil.which("bash")
+    if shell is None:
+        pytest.skip("Bash is not installed on this platform")
+    jq = shutil.which("jq")
+    if jq is None:
+        pytest.skip("jq is not installed on this platform")
+    command = _workflow("publish-release.yml")["jobs"][job]["steps"][step]["run"]
+    # Never inherit credential, startup-script or CLI configuration variables.
+    # All network CLI calls must hit the test's own stub, including accidental
+    # calls from the manual recovery gate.
+    gh = tmp_path / "gh"
+    if not gh.exists():
+        gh.write_text("#!/bin/sh\\nexit 97\\n", encoding="utf-8")
+        gh.chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    environment = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
+    environment.update(variables)
+    environment.update(
+        {
+            "HOME": str(home),
+            "GH_CONFIG_DIR": str(home),
+            "PATH": os.pathsep.join(
+                (str(tmp_path), str(Path(shell).parent), str(Path(jq).parent), os.defpath)
+            ),
+            "LC_ALL": "C",
+        }
+    )
+    if any(key in environment for key in ("GH_TOKEN", "GITHUB_TOKEN", "BASH_ENV", "ENV")):
+        raise ValueError("credential or startup environment is not a test input")
+    return subprocess.run(
+        [shell, "-e", "-o", "pipefail", "-c", command],
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
 def test_daily_prepare_never_creates_releases() -> None:
     workflow = _workflow("release-please.yml")
     events = workflow["on"]
@@ -173,7 +225,6 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
     expected_exit: int,
 ) -> None:
     """Execute the actual Actions gate shell; stub only the GitHub network CLI."""
-    command = _workflow("publish-release.yml")["jobs"]["authorize"]["steps"][0]["run"]
     gh = tmp_path / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"
@@ -189,8 +240,6 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
     gh.chmod(0o755)
     output = tmp_path / "output"
     environment = {
-        **os.environ,
-        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "GITHUB_OUTPUT": str(output),
         "EVENT_NAME": "push",
         "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
@@ -199,17 +248,7 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
         "MOCK_LATER": later_response,
         "MOCK_GH_COUNT": str(tmp_path / "attempts"),
     }
-    shell = shutil.which("bash")
-    if shell is None:
-        pytest.skip("Bash is not installed on this platform")
-    result = subprocess.run(
-        [shell, "-e", "-o", "pipefail", "-c", command],
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
+    result = run_owner_shell(tmp_path, "authorize", 0, environment)
     assert (result.returncode == 0) is (expected_exit == 0)
     assert "approved=false" in output.read_text()
     assert "approved=true" not in output.read_text()
@@ -229,9 +268,6 @@ def test_release_gate_authorizes_only_exact_reviewed_release_merge(
     tmp_path: Path, branch: str, expected_approval: bool
 ) -> None:
     """Exercise the actual shell without minting credentials or publishing."""
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash is not installed on this platform")
     repo = "oaslananka/kicad-mcp-pro"
     sha = "a" * 40
     payload = json.dumps(
@@ -251,23 +287,13 @@ def test_release_gate_authorizes_only_exact_reviewed_release_merge(
     command.chmod(0o755)
     output = tmp_path / "gate-output"
     environment = {
-        **os.environ,
-        "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "GITHUB_OUTPUT": str(output),
         "EVENT_NAME": "push",
         "REPOSITORY_NAME": repo,
         "CI_HEAD_SHA": sha,
         "MOCK_MERGED_PR_JSON": payload,
     }
-    script = _workflow("publish-release.yml")["jobs"]["authorize"]["steps"][0]["run"]
-    result = subprocess.run(
-        [bash, "-e", "-o", "pipefail", "-c", script],
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    result = run_owner_shell(tmp_path, "authorize", 0, environment)
     assert result.returncode == 0, result.stderr
     assert ("approved=true" in output.read_text()) is expected_approval
 
@@ -288,17 +314,15 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
     tmp_path: Path, actor: str, triggering_actor: str, expected_approval: bool
 ) -> None:
     """Execute the actual authorization shell with no GitHub/network dependency."""
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash is not installed on this platform")
     output = tmp_path / "output"
     gate = _workflow("publish-release.yml")["jobs"]["authorize"]["steps"][0]
     assert gate["env"]["ACTOR"] == "${{ github.actor }}"
     assert gate["env"]["TRIGGERING_ACTOR"] == "${{ github.triggering_actor }}"
-    result = subprocess.run(
-        [bash, "-e", "-o", "pipefail", "-c", gate["run"]],
-        env={
-            **os.environ,
+    result = run_owner_shell(
+        tmp_path,
+        "authorize",
+        0,
+        {
             "GITHUB_OUTPUT": str(output),
             "EVENT_NAME": "workflow_dispatch",
             "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
@@ -306,10 +330,6 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
             "ACTOR": actor,
             "TRIGGERING_ACTOR": triggering_actor,
         },
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=15,
     )
     assert (result.returncode == 0) is expected_approval
     assert "approved=false" in output.read_text()
@@ -377,20 +397,16 @@ def test_release_preparation_routes_through_existing_serialized_owner() -> None:
 def test_prepare_gate_exact_caller_event_and_current_source(
     tmp_path: Path, caller: str, event: str, source: str, current: str, expected: bool
 ) -> None:
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash unavailable")
     repo = "oaslananka/kicad-mcp-pro"
     output = tmp_path / "output"
     gh = tmp_path / "gh"
     gh.write_text('#!/bin/sh\nprintf "%s\\n" "$MOCK_MAIN_SHA"\n')
     gh.chmod(0o755)
-    gate = _workflow("publish-release.yml")["jobs"]["authorize-prepare"]["steps"][0]["run"]
-    result = subprocess.run(
-        [bash, "-e", "-o", "pipefail", "-c", gate],
-        env={
-            **os.environ,
-            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+    result = run_owner_shell(
+        tmp_path,
+        "authorize-prepare",
+        0,
+        {
             "GITHUB_OUTPUT": str(output),
             "REPOSITORY_NAME": repo,
             "EVENT_NAME": event,
@@ -401,10 +417,47 @@ def test_prepare_gate_exact_caller_event_and_current_source(
             "OPERATION": "prepare",
             "MOCK_MAIN_SHA": current * 40,
         },
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=15,
     )
     assert ("approved=true" in output.read_text()) is expected
     assert (result.returncode == 0) is expected
+
+
+def test_owner_shell_never_inherits_live_credentials_or_startup_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check the test harness itself, not production authorization."""
+    output = tmp_path / "output"
+    gh = tmp_path / "gh"
+    gh.write_text(
+        '#!/bin/sh\n[ -z "${GH_TOKEN+x}" ] || exit 91\n'
+        '[ -z "${GITHUB_TOKEN+x}" ] || exit 92\n'
+        'printf "%s\\n" "[]"\n',
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    startup = tmp_path / "startup"
+    startup.write_text("exit 93\n", encoding="utf-8")
+    # Use synthetic values only; no real credentials are read or logged.
+    sentinel = "fixture-environment-sentinel"
+    monkeypatch.setenv("GH_TOKEN", sentinel)
+    monkeypatch.setenv("GITHUB_TOKEN", sentinel)
+    monkeypatch.setenv("BASH_ENV", str(startup))
+    result = run_owner_shell(
+        tmp_path,
+        "authorize",
+        0,
+        {
+            "GITHUB_OUTPUT": str(output),
+            "EVENT_NAME": "push",
+            "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
+            "CI_HEAD_SHA": "a" * 40,
+        },
+    )
+    assert result.returncode == 0
+    assert "approved=false" in output.read_text()
+    assert "approved=true" not in output.read_text()
+
+
+def test_owner_shell_denies_unreviewed_step_before_execution(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="unreviewed release shell"):
+        run_owner_shell(tmp_path, "publish", -1, {})
