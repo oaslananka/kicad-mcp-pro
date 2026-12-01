@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from scripts.check_draft_release_owner import verify_tag_protection
+from scripts.check_tagged_python_cutover import require_runtime_environment
 from scripts.probe_release_ruleset_visibility import probe
 from tests.unit.test_draft_release_owner import REPO, TAG, FakeOwnerClient
 
@@ -66,7 +67,7 @@ def test_release_validation_probe_uses_only_read_only_pr_token() -> None:
     assert "environment" not in job
     checkout, probe_step = job["steps"]
     assert checkout["with"] == {"persist-credentials": False}
-    assert probe_step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    require_runtime_environment(probe_step["env"], {})
     assert "python3 -m scripts.probe_release_ruleset_visibility" in probe_step["run"]
     assert "GITHUB_STEP_SUMMARY" in probe_step["run"]
     assert "secrets." not in str(job)

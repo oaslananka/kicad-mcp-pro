@@ -155,9 +155,19 @@ export async function verifyPublishedNpmDigest({
     retries,
     retryDelayMs,
   );
+  if (metadata?.name !== packageName || metadata?.version !== version) {
+    throw new Error("npm registry package identity mismatch");
+  }
   const rawTarballUrl = metadata?.dist?.tarball;
   if (!rawTarballUrl) throw new Error("npm metadata has no tarball URL");
   validatePublishedTarballMetadata(rawTarballUrl);
+  const integrity = metadata.dist.integrity;
+  if (
+    typeof integrity !== "string" ||
+    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)
+  ) {
+    throw new Error("npm metadata requires canonical SHA-512 integrity");
+  }
 
   const tarballUrl = packageTarballUrl(packageName, version);
   const tarball = await retry(
@@ -170,6 +180,11 @@ export async function verifyPublishedNpmDigest({
   const actual = sha256(tarball);
   if (expected !== actual) {
     throw new Error("Published npm tarball sha256 mismatch");
+  }
+
+  const actualIntegrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
+  if (integrity !== actualIntegrity) {
+    throw new Error("Published npm tarball integrity mismatch");
   }
 
   mkdirSync(outputDir, { recursive: true });

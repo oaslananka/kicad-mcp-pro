@@ -1193,6 +1193,17 @@ succeeded and both ZIPs and signatures were independently verified
 No registry environment or production signing identity was used.
 
 
+### npm registry readback identity and integrity
+
+The shared npm launcher and protocol-schema verifier checks the exact package
+name and version in the official registry response. The downloaded canonical
+package tarball must match both the independently retained SHA-256 checksum
+and the registry's canonical SHA-512 integrity value before writing evidence.
+The historical digest receipt format is unchanged so retries against existing
+mutable releases can reconcile identical evidence bytes. This readback does
+not verify the publisher's attestation, prove exclusive writer ownership, or
+authorize publication.
+
 ### Official MCP Registry installation readback (read-only, not wired)
 
 For a reviewed stable server release, use the manifest from its exact source tag:

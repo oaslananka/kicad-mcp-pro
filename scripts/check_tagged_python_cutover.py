@@ -230,6 +230,20 @@ def _owner_phase(phase: str) -> str:
     )
 
 
+def require_runtime_environment(actual: object, expected: dict[str, str]) -> None:
+    """Require the job-scoped GitHub expression, never a supplied credential.
+
+    Other reviewed bindings cannot replace the credential binding, and the
+    exact environment is checked without mutating the parsed workflow.
+    """
+    if not isinstance(actual, dict) or "GH_TOKEN" in expected:
+        raise ValueError("unexpected tagged verification environment")
+    remaining = dict(actual)
+    runtime_expression = remaining.pop("GH_TOKEN", None)
+    if runtime_expression != "${{ github.token }}" or remaining != expected:
+        raise ValueError("unexpected tagged verification environment")
+
+
 def _shell(
     step: dict[str, Any],
     command: str,
@@ -237,15 +251,10 @@ def _shell(
     env: dict[str, str] | None = None,
     step_id: str | None = None,
 ) -> None:
-    expected_env = {"GH_TOKEN": "${{ github.token }}", **(env or {})}
+    require_runtime_environment(step.get("env"), env or {})
     keys = {"name", "env", "run"} | ({"id"} if step_id else set())
     run = step.get("run")
-    if (
-        set(step) != keys
-        or step.get("env") != expected_env
-        or step.get("id") != step_id
-        or run != command
-    ):
+    if set(step) != keys or step.get("id") != step_id or run != command:
         raise ValueError("unexpected tagged verification command or environment")
 
 

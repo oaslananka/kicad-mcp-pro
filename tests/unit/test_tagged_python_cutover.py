@@ -207,3 +207,32 @@ def test_owner_wait_budget_must_match_reviewed_job_timeout(tmp_path, job, timeou
     owner["jobs"][job]["timeout-minutes"] = timeout
     _write(root, OWNER, owner)
     assert any("tagged Python" in error for error in validate_cutover(root))
+
+
+@pytest.mark.parametrize("expression", [None, "literal-value", "${{ secrets.OTHER }}"])
+def test_runtime_credential_binding_rejects_unreviewed_expression(expression: str | None) -> None:
+    from scripts.check_tagged_python_cutover import require_runtime_environment
+
+    with pytest.raises(ValueError, match="environment"):
+        require_runtime_environment({"GH_TOKEN": expression}, {})
+
+
+@pytest.mark.parametrize("environment", [None, {}, {"UNREVIEWED": "1"}])
+def test_runtime_credential_binding_rejects_missing_environment(environment: object) -> None:
+    from scripts.check_tagged_python_cutover import require_runtime_environment
+
+    with pytest.raises(ValueError, match="environment"):
+        require_runtime_environment(environment, {})
+
+
+def test_runtime_credential_binding_cannot_be_overridden_by_extra_environment() -> None:
+    from scripts.check_tagged_python_cutover import require_runtime_environment
+
+    runtime_expression = "${{ github.token }}"
+    binding = {"GH_TOKEN": runtime_expression}
+    require_runtime_environment(binding, {})
+    with pytest.raises(ValueError, match="environment"):
+        require_runtime_environment(binding, binding)
+    with pytest.raises(ValueError, match="environment"):
+        require_runtime_environment({**binding, "UNREVIEWED": "1"}, {})
+    assert list(binding) == ["GH_TOKEN"]
