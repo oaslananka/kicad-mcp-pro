@@ -413,9 +413,8 @@ def _validate_worker(worker: dict[Any, Any], *, draft: bool) -> None:
         or set(jobs) != expected_jobs
     ):
         raise ValueError("unexpected tagged Python worker events, selectors or legacy jobs")
-    if not draft:
-        if events.get("release") != {"types": ["published"]}:
-            raise ValueError("unexpected legacy Python release trigger")
+    if not draft and events.get("release") != {"types": ["published"]}:
+        raise ValueError("unexpected legacy Python release trigger")
     (verify,) = _job(
         jobs,
         "verify-tagged-request",
