@@ -346,3 +346,33 @@ for (const [label, entry] of [
     }
   });
 }
+
+
+for (const [name, version] of [
+  ["https://attacker.invalid", VERSION],
+  ["@another/package", VERSION],
+  [PACKAGE, "../private"],
+  [PACKAGE, "1.2.3?redirect=https://attacker.invalid"],
+]) {
+  test(`post-publish verifier rejects unreviewed identity ${name} ${version}`, async () => {
+    const directory = temporaryDirectory();
+    const checksumsPath = join(directory, "SHA256SUMS.txt");
+    writeFileSync(checksumsPath, `${"0".repeat(64)}  package.tgz\n`);
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      throw new Error("unexpected registry access");
+    };
+    try {
+      await assert.rejects(verifyPublishedNpmDigest({
+        packageName: name, version, checksumsPath,
+        outputDir: join(directory, "out"), retries: 1,
+      }), /reviewed stable npm release identity/i);
+      assert.equal(requests, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}

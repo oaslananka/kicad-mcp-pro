@@ -16,6 +16,17 @@ const RELEASE_PACKAGES = new Set([
   "@oaslananka/kicad-protocol-schemas",
 ]);
 
+function requireReleaseIdentity(packageName, version) {
+  if (
+    !RELEASE_PACKAGES.has(packageName) ||
+    typeof version !== "string" ||
+    version.length > 32 ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)
+  ) {
+    throw new Error("Expected a reviewed stable npm release identity");
+  }
+}
+
 function parseArgs(args) {
   const parsed = new Map();
   for (let index = 0; index < args.length; index += 2) {
@@ -46,8 +57,9 @@ function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-async function fetchJson(url, allowMissing = false) {
-  const response = await fetch(url, {
+async function fetchJson(packageName, version, allowMissing = false) {
+  requireReleaseIdentity(packageName, version);
+  const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(packageName)}/${encodeURIComponent(version)}`, {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
@@ -57,8 +69,11 @@ async function fetchJson(url, allowMissing = false) {
   return response.json();
 }
 
-async function fetchBytes(url) {
-  const response = await fetch(url, {
+async function fetchBytes(packageName, version) {
+  requireReleaseIdentity(packageName, version);
+  const scoped = packageName === "@oaslananka/kicad-protocol-schemas";
+  const path = scoped ? "%40oaslananka/kicad-protocol-schemas/-/kicad-protocol-schemas" : "kicad-mcp-pro/-/kicad-mcp-pro";
+  const response = await fetch(`https://registry.npmjs.org/${path}-${encodeURIComponent(version)}.tgz`, {
     redirect: "error",
     signal: AbortSignal.timeout(30_000),
   });
@@ -158,7 +173,6 @@ async function verifyTarball({
   metadata,
   packageName,
   version,
-  tarballUrl,
   expected,
   retries,
   retryDelayMs,
@@ -178,7 +192,7 @@ async function verifyTarball({
   }
 
   const tarball = await retry(
-    () => fetchBytes(tarballUrl),
+    () => fetchBytes(packageName, version),
     retries,
     retryDelayMs,
   );
@@ -198,28 +212,19 @@ async function verifyTarball({
 // An unavailable registry is not proof that a version can be published.
 // This read-only preflight returns false only for a canonical version GET 404.
 export async function checkNpmPublication({ packageName, version, checksumsPath }) {
-  if (
-    !RELEASE_PACKAGES.has(packageName) ||
-    typeof version !== "string" ||
-    version.length > 32 ||
-    !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)
-  ) {
-    throw new Error("Expected a reviewed stable npm release identity");
-  }
-  const tarballUrl = packageTarballUrl(packageName, version);
+  requireReleaseIdentity(packageName, version);
   const localName = `${packageName.replace(/^@/, "").replace("/", "-")}-${version}.tgz`;
   const checksums = readChecksums(checksumsPath);
   const expected = checksums.get(localName);
   if (checksums.size !== 1 || !/^[0-9a-f]{64}$/.test(expected ?? "")) {
     throw new Error("Invalid reviewed npm SHA-256 checksum for exact release");
   }
-  const metadata = await fetchJson(packageMetadataUrl(packageName, version), true);
+  const metadata = await fetchJson(packageName, version, true);
   if (metadata === MISSING_VERSION) return false;
   await verifyTarball({
     metadata,
     packageName,
     version,
-    tarballUrl,
     expected,
     retries: 1,
     retryDelayMs: 0,
@@ -236,9 +241,11 @@ export async function verifyPublishedNpmDigest({
   retries = DEFAULT_RETRIES,
   retryDelayMs = DEFAULT_RETRY_DELAY_MS,
 }) {
+  requireReleaseIdentity(packageName, version);
+  trustedRegistryBase(registryUrl);
   const checksums = readChecksums(checksumsPath);
   const metadata = await retry(
-    () => fetchJson(packageMetadataUrl(packageName, version, registryUrl)),
+    () => fetchJson(packageName, version),
     retries,
     retryDelayMs,
   );
@@ -249,7 +256,6 @@ export async function verifyPublishedNpmDigest({
     metadata,
     packageName,
     version,
-    tarballUrl,
     expected,
     retries,
     retryDelayMs,
