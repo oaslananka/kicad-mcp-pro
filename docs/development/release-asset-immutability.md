@@ -676,6 +676,36 @@ package gates remain required. A later owner job can consume the same
 explicit ID/digest outputs without discovering artifacts by name alone.
 Production package publishers and legacy mutation allowances are unchanged.
 
+## Signed server preparation bundle
+
+The non-publishing preflight now assembles the entire server family after
+the selected producer output IDs and archive digests are verified. It
+extracts only the exact expected ZIP members using the existing bounded
+extraction logic and validates the four required producer archives.
+Python wheel and sdist, MCPB and PCM are checked against their respective
+reusable signer workflows, exact source SHA, main source ref and signed
+run ID/attempt. All four package digests must equal their entries in the
+assembled eleven-file inventory; the manifest and staged bytes are
+rechecked after signature verification.
+
+The final read-only job exports the manifest SHA-256 and stores a
+one-day preparation artifact, including the inventory and report, with
+its own upload ID and digest. An invalid or incomplete server family
+does not produce an approved bundle. A downstream owner must verify
+these pins and recheck its own live draft/lock/registry boundaries.
+This is not proof of the exact producing job or completed caller run,
+all sidecar signatures, registry publication, exclusive writer ownership
+or permission to publish. Optional schema/npm/container/registry roles
+still receive only their raw archive checks here. The existing
+completed-run checks and registry-specific acceptance remain required.
+
+A historical PCM release package was independently downloaded, extracted
+and verified with the legacy signer profile and exact tag/run/attempt.
+That confirms the byte and signature verification tools against a real
+package, not live execution of the new reusable signer path. All legacy
+publishers, mutation allowances and published-first settings remain
+unchanged until the complete owner cutover is accepted.
+
 ## Exact stable release-family inventory gate (implemented; not wired)
 
 The read-only family gate validates mandatory asset **roles**, rather than

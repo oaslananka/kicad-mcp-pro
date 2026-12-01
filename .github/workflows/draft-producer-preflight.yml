@@ -211,22 +211,30 @@ jobs:
     needs: [source, python, mcpb, pcm, schemas, npm, container, registry]
     if: always() && needs.source.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       actions: read
+      attestations: read
+    outputs:
+      server-manifest-sha256: ${{ steps.bind.outputs.server-manifest-sha256 }}
+      server-bundle-id: ${{ steps.store-server.outputs.artifact-id }}
+      server-bundle-digest: ${{ steps.store-server.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
       - name: Match upload output pins against exact GitHub artifact records
+        id: bind
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCER_NEEDS: ${{ toJSON(needs) }}
           REPOSITORY_NAME: ${{ github.repository }}
           REPOSITORY_ID: ${{ github.repository_id }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SERVER_TAG: ${{ inputs.server_tag }}
           SOURCE_SHA: ${{ inputs.source_commit }}
           SERVER_SELECTED: ${{ inputs.server_tag != '' }}
           SCHEMAS_SELECTED: ${{ inputs.schemas_tag != '' }}
@@ -253,4 +261,25 @@ jobs:
               --output "$receipts/$artifact_id.zip" \
               "https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/artifacts/$artifact_id/zip"
           done < "$receipts/ids"
-          python3 -m scripts.check_producer_output_receipts --archive-dir "$receipts"
+          if [[ "$SERVER_SELECTED" == 'true' ]]; then
+            # Assemble and verify the actual staged package bytes, not only
+            # the producers' attestation step status. No write token is used.
+            bundle="$RUNNER_TEMP/approved-server-bundle"
+            python3 -m scripts.prepare_owner_server_assets --archive-dir "$receipts" \
+              --output "$bundle" > "$receipts/server-report.json"
+            pin="$(jq -er '.manifestSha256 | select(test("^[0-9a-f]{64}$"))' "$receipts/server-report.json")"
+            echo "server-manifest-sha256=$pin" >> "$GITHUB_OUTPUT"
+            cat "$receipts/server-report.json"
+            cp "$receipts/server-report.json" "$bundle/preparation-report.json"
+          else
+            python3 -m scripts.check_producer_output_receipts --archive-dir "$receipts"
+          fi
+      - name: Store signed server preparation bundle
+        if: inputs.server_tag != ''
+        id: store-server
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: owner-server-preparation
+          path: ${{ runner.temp }}/approved-server-bundle
+          if-no-files-found: error
+          retention-days: 1

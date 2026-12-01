@@ -321,7 +321,21 @@ def test_readonly_receipt_collector_consumes_all_selected_producers() -> None:
         "registry",
     }
     assert job["if"] == "always() && needs.source.result == 'success'"
-    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["permissions"] == {"contents": "read", "actions": "read", "attestations": "read"}
     assert job["steps"][0]["with"]["persist-credentials"] is False
-    assert "scripts.check_producer_output_receipts" in job["steps"][-1]["run"]
-    assert job["steps"][-1]["env"]["PRODUCER_NEEDS"] == "$" + "{{ toJSON(needs) }}"
+    bind = next(step for step in job["steps"] if step.get("id") == "bind")
+    assert "scripts.check_producer_output_receipts" in bind["run"]
+    assert bind["env"]["PRODUCER_NEEDS"] == "$" + "{{ toJSON(needs) }}"
+    assert "scripts.prepare_owner_server_assets" in bind["run"]
+    assert bind["env"]["RUN_ATTEMPT"] == "$" + "{{ github.run_attempt }}"
+    assert bind["env"]["SERVER_TAG"] == "$" + "{{ inputs.server_tag }}"
+    store = job["steps"][-1]
+    assert store["id"] == "store-server"
+    assert store["if"] == "inputs.server_tag != ''"
+    assert store["with"]["name"] == "owner-server-preparation"
+    assert store["with"]["if-no-files-found"] == "error"
+    assert job["outputs"] == {
+        "server-manifest-sha256": "$" + "{{ steps.bind.outputs.server-manifest-sha256 }}",
+        "server-bundle-id": "$" + "{{ steps.store-server.outputs.artifact-id }}",
+        "server-bundle-digest": "$" + "{{ steps.store-server.outputs.artifact-digest }}",
+    }

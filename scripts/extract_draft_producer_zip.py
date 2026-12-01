@@ -105,6 +105,70 @@ def _members(archive: zipfile.ZipFile, expected: set[str]) -> list[zipfile.ZipIn
     return entries
 
 
+def _archive_digest(path: Path) -> str:
+    if not path.is_file():
+        raise ValueError("missing regular producer ZIP")
+    h = hashlib.sha256()
+    size = 0
+    with path.open("rb") as archive_input:
+        for chunk in iter(lambda: archive_input.read(1024 * 1024), b""):
+            size += len(chunk)
+            if size > _MAX_TOTAL_BYTES:
+                raise ValueError("producer ZIP exceeds archive size limit")
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def extract_pinned_archive(
+    *,
+    downloaded_zip: Path,
+    archive_sha256: str,
+    tag: str,
+    role: str,
+    output: Path,
+    producer_profile: str,
+) -> None:
+    """Extract exact members of an independently digest-pinned archive.
+
+    This local helper grants no run identity or producer authorization.
+    """
+    expected_names = _allowed_members(tag, role, producer_profile)
+    output = Path(output).expanduser()
+    if output.is_symlink() or output.exists():
+        raise ValueError("output must not already exist")
+    if downloaded_zip.is_symlink():
+        raise ValueError("downloaded ZIP must not be a symlink")
+    source = approved_runtime_path(downloaded_zip)
+    if _archive_digest(source) != archive_sha256:
+        raise ValueError("producer ZIP differs from pinned SHA256")
+    parent = approved_runtime_path(output.parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    if output.resolve() == source:
+        raise ValueError("extract output cannot replace the downloaded ZIP")
+    with tempfile.TemporaryDirectory(prefix=".kicad-verified-zip-", dir=parent) as tmp:
+        staging = Path(tmp)
+        try:
+            with zipfile.ZipFile(source) as archive:
+                entries = _members(archive, expected_names)
+                for info in entries:
+                    with (
+                        archive.open(info, "r") as src,
+                        (staging / info.filename).open("xb") as dest,
+                    ):
+                        shutil.copyfileobj(src, dest, length=1024 * 1024)
+                    if (staging / info.filename).stat().st_size != info.file_size:
+                        raise ValueError("incomplete extracted ZIP member")
+        except (zipfile.BadZipFile, RuntimeError) as exc:
+            raise ValueError("unreadable or corrupted producer ZIP") from exc
+        if role == _SCHEMA_ROLE:
+            schema_package = next(n for n in expected_names if n.endswith(".tgz"))
+            _check_schema_checksum(staging, schema_package)
+        # Rehash ZIP after member extraction to reject substitutions during extraction.
+        if _archive_digest(source) != archive_sha256:
+            raise ValueError("producer ZIP changed during extraction")
+        os.rename(staging, output)
+
+
 def verify_and_extract(
     client: ReadOnlyArtifactClient,
     *,
@@ -132,40 +196,17 @@ def verify_and_extract(
         downloaded_zip=downloaded_zip,
         producer_profile=producer_profile,
     )
-    output = Path(output).expanduser()
-    if output.is_symlink() or output.exists():
-        raise ValueError("output must not already exist")
-    source = approved_runtime_path(downloaded_zip)
-    parent = approved_runtime_path(output.parent)
-    parent.mkdir(parents=True, exist_ok=True)
-    if output.resolve() == source:
-        raise ValueError("extract output cannot replace the downloaded ZIP")
-    with tempfile.TemporaryDirectory(prefix=".kicad-verified-zip-", dir=parent) as tmp:
-        staging = Path(tmp)
-        try:
-            with zipfile.ZipFile(source) as archive:
-                entries = _members(archive, expected_names)
-                for info in entries:
-                    with (
-                        archive.open(info, "r") as src,
-                        (staging / info.filename).open("xb") as dest,
-                    ):
-                        shutil.copyfileobj(src, dest, length=1024 * 1024)
-                    if (staging / info.filename).stat().st_size != info.file_size:
-                        raise ValueError("incomplete extracted ZIP member")
-        except (zipfile.BadZipFile, RuntimeError) as exc:
-            raise ValueError("unreadable or corrupted producer ZIP") from exc
-        if role == _SCHEMA_ROLE:
-            schema_package = next(n for n in expected_names if n.endswith(".tgz"))
-            _check_schema_checksum(staging, schema_package)
-        # Rehash ZIP after member extraction to reject substitutions during extraction.
-        h = hashlib.sha256()
-        with source.open("rb") as archive_input:
-            for chunk in iter(lambda: archive_input.read(1024 * 1024), b""):
-                h.update(chunk)
-        if h.hexdigest() != verified["archiveSha256"]:
-            raise ValueError("producer ZIP changed during extraction")
-        os.rename(staging, output)
+    archive_sha256 = verified["archiveSha256"]
+    if not isinstance(archive_sha256, str):
+        raise ValueError("missing verified archive digest")
+    extract_pinned_archive(
+        downloaded_zip=downloaded_zip,
+        archive_sha256=archive_sha256,
+        tag=tag,
+        role=role,
+        output=output,
+        producer_profile=producer_profile,
+    )
     return {
         **verified,
         "extractedCount": len(expected_names),
