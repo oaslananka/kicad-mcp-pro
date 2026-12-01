@@ -22,7 +22,7 @@ function isStableVersion(version) {
   const parts = version.split(".");
   return parts.length === 3 && parts.every((part) =>
     part.length > 0 &&
-    (part.length === 1 || part[0] !== "0") &&
+    (part.length === 1 || !part.startsWith("0")) &&
     [...part].every((digit) => digit >= "0" && digit <= "9")
   );
 }

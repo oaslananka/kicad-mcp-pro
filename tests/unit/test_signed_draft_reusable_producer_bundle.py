@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.check_draft_producer_job import _REUSABLE_JOB_NAMES
-from scripts.check_signed_draft_producer_bundle import verify_producer_bundle
+from scripts.check_signed_draft_producer_bundle import SchemaStageRequest, verify_producer_bundle
 from tests.unit.test_extract_draft_producer_zip import _zip
 from tests.unit.test_signed_draft_producer_bundle import _case
 
@@ -206,8 +207,9 @@ def _schema_stage_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
         return signed
 
     verifier.verify_sbom = verify_sbom
-    args["schema_output"] = tmp_path / "bundle"
-    args["archive_sha256"] = hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest()
+    args["schema_stage"] = SchemaStageRequest(
+        tmp_path / "bundle", hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest()
+    )
     return client, verifier, args
 
 
@@ -216,7 +218,7 @@ def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path:
 
     client, verifier, args = _schema_stage_case(tmp_path)
     result = verify_producer_bundle(client, verifier, **args)
-    output = args["schema_output"]
+    output = args["schema_stage"].output
     manifest = output / "manifest.json"
     pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
     assert result["manifestSha256"] == pin
@@ -251,11 +253,11 @@ def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path:
 )
 def test_schema_stage_refuses_unreviewed_or_changed_evidence(tmp_path: Path, fault: str) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    output = args["schema_output"]
+    output = args["schema_stage"].output
     if fault == "wrong_pin":
-        args["archive_sha256"] = "0" * 64
+        args["schema_stage"] = replace(args["schema_stage"], archive_sha256="0" * 64)
     elif fault == "missing_pin":
-        del args["archive_sha256"]
+        args["schema_stage"] = replace(args["schema_stage"], archive_sha256=None)
     elif fault == "wrong_signature":
         verifier.tamper = "wrong_run"
     elif fault == "existing_output":
@@ -285,7 +287,7 @@ def test_schema_stage_refuses_unreviewed_or_changed_evidence(tmp_path: Path, fau
 
 def test_schema_stage_refuses_missing_destination_parent(tmp_path: Path) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    args["schema_output"] = tmp_path / "missing" / "bundle"
+    args["schema_stage"] = replace(args["schema_stage"], output=tmp_path / "missing" / "bundle")
     with pytest.raises(ValueError, match="parent must exist"):
         verify_producer_bundle(client, verifier, **args)
     assert not (tmp_path / "missing").exists()
@@ -316,13 +318,13 @@ def test_schema_stage_rejects_archive_replaced_after_independent_pin_check(tmp_p
     client.workflow_jobs = substitute
     with pytest.raises(ValueError, match="verified schema archive differs from independent pin"):
         verify_producer_bundle(client, verifier, **args)
-    assert not args["schema_output"].exists()
+    assert not args["schema_stage"].output.exists()
     assert verifier.calls == []
 
 
 def test_schema_stage_preserves_destination_created_during_verification(tmp_path: Path) -> None:
     client, verifier, args = _schema_stage_case(tmp_path)
-    output = args["schema_output"]
+    output = args["schema_stage"].output
     original = verifier.verify
 
     def create_destination(
@@ -353,10 +355,20 @@ def test_schema_stage_cli(
 
     client, verifier, args = _schema_stage_case(tmp_path)
     if invalid_pin:
-        args["archive_sha256"] = "0" * 64
+        args["schema_stage"] = replace(args["schema_stage"], archive_sha256="0" * 64)
     command = ["check_signed_draft_producer_bundle"]
     for name, value in args.items():
-        command.extend(("--" + name.replace("_", "-"), str(value)))
+        if name == "schema_stage":
+            command.extend(
+                (
+                    "--schema-output",
+                    str(value.output),
+                    "--archive-sha256",
+                    str(value.archive_sha256),
+                )
+            )
+        else:
+            command.extend(("--" + name.replace("_", "-"), str(value)))
     monkeypatch.setattr(sys, "argv", command)
     monkeypatch.setattr(module, "JobGitHubCLI", lambda: client)
     monkeypatch.setattr(module, "GitHubAttestationCLI", lambda: verifier)
@@ -364,7 +376,7 @@ def test_schema_stage_cli(
         with pytest.raises(SystemExit) as error:
             module.main()
         assert error.value.code == 2
-        assert not args["schema_output"].exists()
+        assert not args["schema_stage"].output.exists()
     else:
         assert module.main() == 0
         report = json.loads(capsys.readouterr().out)
@@ -403,7 +415,7 @@ def test_schema_stage_requires_matching_signed_sbom(tmp_path: Path, fault: str) 
         verifier.verify_sbom = tamper
     with pytest.raises(ValueError, match="SBOM|sbom"):
         verify_producer_bundle(client, verifier, **args)
-    assert not args["schema_output"].exists()
+    assert not args["schema_stage"].output.exists()
 
 
 @pytest.mark.parametrize(
@@ -434,3 +446,13 @@ def test_schema_sbom_rejects_ambiguous_json(tmp_path: Path, raw: bytes) -> None:
             package_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
         )
     assert verifier.calls == []
+
+
+@pytest.mark.parametrize("pin", [None, "0" * 64])
+def test_explicit_schema_stage_without_output_is_rejected(tmp_path: Path, pin: str | None) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    args["schema_stage"] = SchemaStageRequest(None, pin)
+    with pytest.raises(ValueError, match="schema staging requires"):
+        verify_producer_bundle(client, verifier, **args)
+    assert verifier.calls == []
+    assert not (tmp_path / "bundle").exists()

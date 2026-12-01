@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -82,11 +83,17 @@ def _signable_packages(*, role: str, tag: str, profile: str) -> tuple[str, list[
     return kind, packages
 
 
+@dataclass(frozen=True, slots=True)
+class SchemaStageRequest:
+    """Paired local destination and independent archive pin."""
+
+    output: Path | None
+    archive_sha256: str | None
+
+
 def _schema_stage_destination(
     *, role: str, profile: str, output: Path | None, pin: str | None, archive: Path
-) -> Path | None:
-    if output is None and pin is None:
-        return None
+) -> Path:
     if (
         role != "protocol-schemas-release-evidence"
         or profile != "reusable"
@@ -168,20 +175,22 @@ def verify_producer_bundle(
     artifact_id: int,
     downloaded_zip: Path,
     producer_profile: str = "legacy",
-    schema_output: Path | None = None,
-    archive_sha256: str | None = None,
+    schema_stage: SchemaStageRequest | None = None,
 ) -> dict[str, object]:
     """Verify every signed package against one immutable caller-run identity."""
     if repo != REPOSITORY:
         raise ValueError("unapproved repository or signed-package role")
     kind, expected_packages = _signable_packages(role=role, tag=tag, profile=producer_profile)
-    destination = _schema_stage_destination(
-        role=role,
-        profile=producer_profile,
-        output=schema_output,
-        pin=archive_sha256,
-        archive=downloaded_zip,
-    )
+    archive_sha256 = schema_stage.archive_sha256 if schema_stage is not None else None
+    destination = None
+    if schema_stage is not None:
+        destination = _schema_stage_destination(
+            role=role,
+            profile=producer_profile,
+            output=schema_stage.output,
+            pin=archive_sha256,
+            archive=downloaded_zip,
+        )
     staged: dict[str, object] = {}
 
     # The same caller-owned run identity is passed unchanged to each gate.
@@ -327,8 +336,9 @@ def main() -> int:
             artifact_id=args.artifact_id,
             downloaded_zip=args.downloaded_zip,
             producer_profile=args.producer_profile,
-            schema_output=args.schema_output,
-            archive_sha256=args.archive_sha256,
+            schema_stage=SchemaStageRequest(args.schema_output, args.archive_sha256)
+            if args.schema_output is not None or args.archive_sha256 is not None
+            else None,
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(2, f"signed producer bundle: FAIL: {exc}\n")
