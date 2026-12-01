@@ -161,6 +161,35 @@ def _reject_constant(value: str) -> NoReturn:
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+class RegistryVersionMissingError(ValueError):
+    """The official exact-version resource explicitly reported absence."""
+
+
+def _decode_response(raw: bytes) -> dict[str, Any]:
+    if len(raw) > _MAX_BYTES:
+        raise ValueError("registry JSON exceeds size limit")
+    try:
+        result = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("invalid registry JSON") from exc
+    if not isinstance(result, dict):
+        raise ValueError("invalid registry response")
+    return result
+
+
+def _require_success(status: int, media: str, raw: bytes) -> None:
+    if status == 404 and media.split(";", 1)[0].strip() == "application/problem+json":
+        problem = _decode_response(raw)
+        if _canonical(problem) == _canonical(
+            {"title": "Not Found", "status": 404, "detail": "Server not found"}
+        ):
+            raise RegistryVersionMissingError(
+                "registry readback returned HTTP 404: Server not found"
+            )
+    if status != 200:
+        raise ValueError(f"registry readback returned HTTP {status}")
+
+
 def fetch_release(version: str) -> dict[str, Any]:
     """Fetch only the canonical official registry exact-version resource."""
     if len(version) > 32 or not _VERSION.fullmatch(version):
@@ -177,30 +206,36 @@ def fetch_release(version: str) -> dict[str, Any]:
             retries=False,
             decode_content=False,
         ) as response:
-            if response.status != 200:
-                raise ValueError(f"registry readback returned HTTP {response.status}")
             if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                 raise ValueError("unexpected registry content encoding")
             raw = response.read(_MAX_BYTES + 1)
+            _require_success(response.status, response.headers.get("Content-Type", ""), raw)
     finally:
         pool.clear()
-    if len(raw) > _MAX_BYTES:
-        raise ValueError("registry JSON exceeds size limit")
+    return _decode_response(raw)
+
+
+def before_publish(manifest: dict[str, Any]) -> str:
+    """Return an explicit absence or matching discovery record; never authorize writes."""
+    version = _release_version(manifest)
     try:
-        result = json.loads(raw, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
-    except (ValueError, RecursionError) as exc:
-        raise ValueError("invalid registry JSON") from exc
-    if not isinstance(result, dict):
-        raise ValueError("invalid registry response")
-    return result
+        response = fetch_release(version)
+    except RegistryVersionMissingError:
+        return "missing"
+    verify_installation_contract(manifest, response)
+    return "matched"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument("--before-publish", action="store_true")
     args = parser.parse_args(argv)
     try:
         manifest = validate_manifest_file(args.manifest)
+        if args.before_publish:
+            print(before_publish(manifest))
+            return 0
         result = verify_installation_contract(manifest, fetch_release(_release_version(manifest)))
     except (OSError, ValueError, RecursionError, urllib3.exceptions.HTTPError) as exc:
         print(f"MCP Registry readback failed: {exc}", file=sys.stderr)

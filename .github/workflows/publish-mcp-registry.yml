@@ -7,6 +7,7 @@ on:
       - pyproject.toml
       - src/kicad_mcp/__init__.py
       - scripts/publish_mcp_registry.py
+      - scripts/check_mcp_registry_readback.py
       - scripts/validate_mcp_manifest.py
       - .github/workflows/publish-mcp-registry.yml
       - docs/submission/openai-mcp-registry.md
@@ -128,4 +129,34 @@ jobs:
 
           echo "Package artifacts for ${version} were not available after waiting." >&2
           exit 1
-      - run: uv run --all-extras python scripts/publish_mcp_registry.py
+      - name: Load reviewed registry readback helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: |
+            scripts
+            docs
+          persist-credentials: false
+      - name: Reconcile exact official registry version
+        shell: bash
+        env:
+          MCP_REGISTRY_TARGET: official
+          MCP_REGISTRY_DRY_RUN: "false"
+        run: |
+          set -euo pipefail
+          [[ -z "${MCP_REGISTRY_URL:-}" ]] || exit 1
+          # Keep the tag's manifest inside the reviewed helper's filesystem boundary.
+          cp -- server.json .release-tools/registry-input.json || exit 1
+          verify=(uv run --project .. --locked --no-sync python -m scripts.check_mcp_registry_readback --manifest registry-input.json)
+          state="$(cd .release-tools && "${verify[@]}" --before-publish)" || exit 1
+          case "$state" in
+            matched) echo "Exact discovery record already present; skip publish." ;;
+            missing)
+              cmp -s -- server.json .release-tools/registry-input.json || exit 1
+              uv run --all-extras python scripts/publish_mcp_registry.py || exit 1
+              ;;
+            *) exit 1 ;;
+          esac
+          cmp -s -- server.json .release-tools/registry-input.json || exit 1
+          (cd .release-tools && "${verify[@]}") || exit 1

@@ -1333,6 +1333,22 @@ review rather than overwrite the consumer tag. The non-publishing cache-only
 preparation still does not establish an OCI image digest. Central draft-first
 publisher migration and live owner acceptance remain separate gates.
 
+### MCP Registry publisher reconciliation
+
+The existing official discovery publisher checks the exact version before
+publishing. A matching active installation contract skips the publisher;
+only the explicit official HTTP 404 `Server not found` problem response
+permits a new submission. Conflicting, inactive, or inconclusive records
+stop the operation. After a submission or a no-op, the exact active
+installation contract must be read back successfully. The reviewed helper
+comes from the workflow SHA, with its schema and documentation checks intact;
+the source tag's manifest is copied inside its approved filesystem boundary
+and compared byte-for-byte before any submission and before final readback.
+A generic registry URL override is not accepted by this official workflow.
+This is discovery reconciliation, not artifact provenance or an atomic
+exclusive-writer guarantee. A successful submission with failed readback
+must be reconciled on retry; it does not authorize final Release publication.
+
 ### Owner inspection of MCP Registry discovery
 
 Select `inspect-registry` in the existing Publish Release workflow on

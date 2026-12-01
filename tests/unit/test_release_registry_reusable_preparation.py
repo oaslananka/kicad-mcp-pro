@@ -178,3 +178,88 @@ def test_source_guard_fails_closed(
         check=False,
     )
     assert (result.returncode == 0) is ok, result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Ubuntu shell-only registry reconciliation")
+@pytest.mark.parametrize("conditional", [False, True])
+@pytest.mark.parametrize(
+    ("before", "after", "override", "ok", "writes"),
+    [
+        ("matched", "matched", "", True, 0),
+        ("missing", "matched", "", True, 1),
+        ("denied", "matched", "", False, 0),
+        ("unexpected", "matched", "", False, 0),
+        ("missing", "denied", "", False, 1),
+        ("matched", "denied", "", False, 0),
+        ("missing", "publish_denied", "", False, 1),
+        ("missing", "matched", "https://example.test", False, 0),
+    ],
+)
+def test_existing_publisher_reconciles_exact_discovery(
+    tmp_path: Path,
+    before: str,
+    after: str,
+    override: str,
+    ok: bool,
+    writes: int,
+    conditional: bool,
+) -> None:
+    steps = yaml.safe_load(LEGACY.read_text(encoding="utf-8"))["jobs"]["publish"]["steps"]
+    loader = next(s for s in steps if s.get("name") == "Load reviewed registry readback helper")
+    reconcile = next(
+        s for s in steps if s.get("name") == "Reconcile exact official registry version"
+    )
+    assert loader["with"]["ref"] == "${{ github.workflow_sha }}"
+    assert loader["with"]["persist-credentials"] is False
+    assert loader["with"]["sparse-checkout"].split() == ["scripts", "docs"]
+    assert reconcile["env"] == {"MCP_REGISTRY_TARGET": "official", "MCP_REGISTRY_DRY_RUN": "false"}
+    assert steps.index(loader) < steps.index(reconcile)
+    (tmp_path / ".release-tools").mkdir()
+    (tmp_path / "server.json").write_text("reviewed bytes", encoding="utf-8")
+    uv = tmp_path / "uv"
+    uv.write_text(
+        """#!/bin/sh
+case "$2" in
+  --project)
+    [ "$(basename "$PWD")" = .release-tools ] || exit 77
+    [ "$(cat registry-input.json)" = 'reviewed bytes' ] || exit 77
+    if [ "${11}" = --before-publish ]; then
+      [ "$MOCK_BEFORE" != denied ] || exit 1
+      echo "$MOCK_BEFORE"
+    else
+      [ "$MOCK_AFTER" != denied ] || exit 1
+      echo matched
+    fi
+    ;;
+  --all-extras)
+    printf 'publish\\n' >> "$MOCK_LOG"
+    [ "$MOCK_AFTER" != publish_denied ] || exit 1
+    ;;
+  *) exit 77 ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    uv.chmod(0o755)
+    log = tmp_path / "writes"
+    script = reconcile["run"]
+    if conditional:
+        script = "reconcile() {\n" + script + "\n}\nif reconcile; then exit 0; else exit 1; fi"
+    result = subprocess.run(
+        ["/bin/bash", "-euo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "MOCK_BEFORE": before,
+            "MOCK_AFTER": after,
+            "MOCK_LOG": str(log),
+            "MCP_REGISTRY_URL": override,
+            **reconcile["env"],
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is ok, result.stderr
+    assert (len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0) == writes

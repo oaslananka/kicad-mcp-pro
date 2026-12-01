@@ -135,10 +135,16 @@ def test_fetch_rejects_nonrelease_versions_before_network(monkeypatch, version) 
 
 
 class FakeResponse:
-    def __init__(self, payload: bytes, status: int = 200, encoding: str = "identity") -> None:
+    def __init__(
+        self,
+        payload: bytes,
+        status: int = 200,
+        encoding: str = "identity",
+        media: str = "application/json",
+    ) -> None:
         self.payload = payload
         self.status = status
-        self.headers = {"Content-Encoding": encoding}
+        self.headers = {"Content-Encoding": encoding, "Content-Type": media}
 
     def __enter__(self) -> FakeResponse:
         return self
@@ -226,3 +232,50 @@ def test_cli_rejects_bad_registry_response(monkeypatch, capsys) -> None:
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "readback failed" in captured.err
+
+
+_MISSING = b'{"title":"Not Found","status":404,"detail":"Server not found"}'
+
+
+@pytest.mark.parametrize(
+    ("payload", "status", "media", "encoding"),
+    [
+        (_MISSING, 404, "application/problem+json", "identity"),
+        (_MISSING, 404, "application/json", "identity"),
+        (_MISSING, 403, "application/problem+json", "identity"),
+        (_MISSING, 302, "application/problem+json", "identity"),
+        (_MISSING, 404, "application/problem+json", "gzip"),
+        (b"{}", 404, "application/problem+json", "identity"),
+        (
+            b'{"title":"Not Found","status":404,"detail":"Other"}',
+            404,
+            "application/problem+json",
+            "identity",
+        ),
+    ],
+)
+def test_before_publish_requires_explicit_missing_record(
+    monkeypatch, manifest, payload, status, media, encoding
+) -> None:
+    pool = install_pool(monkeypatch, FakeResponse(payload, status, encoding, media))
+    if (payload, status, media, encoding) == (
+        _MISSING,
+        404,
+        "application/problem+json",
+        "identity",
+    ):
+        assert readback.before_publish(manifest) == "missing"
+        with pytest.raises(ValueError, match="HTTP 404"):
+            readback.fetch_release("4.26.0")
+    else:
+        with pytest.raises(ValueError):
+            readback.before_publish(manifest)
+    assert pool.cleared
+
+
+def test_before_publish_matching_record_is_noop(monkeypatch, manifest, registry_response) -> None:
+    monkeypatch.setattr(readback, "fetch_release", lambda _version: registry_response)
+    assert readback.before_publish(manifest) == "matched"
+    registry_response["server"]["packages"][0]["identifier"] = "different"
+    with pytest.raises(ValueError, match="installation contract differs"):
+        readback.before_publish(manifest)
