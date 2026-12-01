@@ -154,7 +154,7 @@ jobs:
             matched) echo "Exact discovery record already present; skip publish." ;;
             missing)
               cmp -s -- server.json .release-tools/registry-input.json || exit 1
-              uv run --all-extras python scripts/publish_mcp_registry.py || exit 1
+              uv run --locked --all-extras python scripts/publish_mcp_registry.py || exit 1
               ;;
             *) exit 1 ;;
           esac

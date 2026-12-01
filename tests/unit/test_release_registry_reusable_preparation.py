@@ -231,7 +231,8 @@ case "$2" in
       echo matched
     fi
     ;;
-  --all-extras)
+  --locked)
+    [ "$*" = "run --locked --all-extras python scripts/publish_mcp_registry.py" ] || exit 77
     printf 'publish\\n' >> "$MOCK_LOG"
     [ "$MOCK_AFTER" != publish_denied ] || exit 1
     ;;
