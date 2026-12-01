@@ -522,7 +522,7 @@ staging coordinator for **an already-created draft**. It is **not** integrated
 with the current publishers. It never creates a tag or Release, changes Release
 metadata, or publishes a draft.
 
-Default execution is **read-only**:
+Command-line execution is **read-only**:
 
 1. Validate an independently SHA-256-pinned approved manifest against local
    build outputs, plus repository, numeric Release ID and reviewed source SHA.
@@ -548,14 +548,18 @@ uv run python -m scripts.stage_draft_release_assets \
   --manifest-sha256 "$TRUSTED_MANIFEST_SHA256"
 ~~~
 
-After **human-reviewed evidence, exclusive per-release orchestration and
-explicit operator authorization**, the same command can be invoked with
---execute-uploads plus --confirm-repository and --confirm-release-id matching
-the exact repo and numeric ID. This separately rechecks draft identity and
-existing assets, uploads only missing approved files through the authenticated **numeric
-release-ID asset upload API** (no tag lookup or asset replacement), downloads them independently and applies the full
-prepublication inventory verifier. A failed/partial upload leaves the Release
-a draft, so an authorized retry must revalidate the pinned artifacts.
+The standalone CLI cannot upload, even with explicit repository and release
+ID confirmation. Internal staging requires an owner recheck callback. The
+server and tarball owner integrations share the same draft-first cutover,
+active owner identity and protected tag checks, including before each write.
+They reverify the signed producer and pinned inventory; npm and Protocol
+Schemas additionally verify their exact published registry bytes. The
+internal coordinator uploads only missing approved files through the numeric
+Release ID, downloads them independently and applies the inventory verifier.
+A partial upload leaves the Release a draft; an authorized retry revalidates
+pinned artifacts, preserves matching bytes, and uploads missing files only.
+These internal integrations have synthetic lifecycle tests but no production
+workflow writer or independent proof of exclusive ownership yet.
 
 GitHub operations are **not atomic** with concurrent publication. Production
 callers must hold an exclusive per-release lock and prevent other publishers

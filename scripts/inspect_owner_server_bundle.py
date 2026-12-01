@@ -254,23 +254,11 @@ def inspect_bundle(
     )
 
 
-def stage_verified_bundle(
-    client: ReadOnlyArtifactClient,
-    draft: OwnerDraftClient,
-    verifier: AttestationVerifier,
-    *,
-    pins: BundlePins,
-    owner_run_id: int,
-    owner_run_attempt: int,
-) -> dict[str, Any]:
-    """Future owner-only staging integration; deliberately no CLI/workflow writer.
-
-    The caller must independently establish live exclusive writer ownership.
-    The positive static cutover gate and active-run checks cannot prove it.
-    This is exercised with injected clients, not exposed to production yet.
-    """
-    # Keep the existing read-only CLI standard-library-only. The future
-    # writer requires the repository's YAML policy checker dependency.
+def owner_recheck(
+    draft: OwnerDraftClient, pins: BundlePins, owner_run_id: int, owner_run_attempt: int
+) -> Callable[[], None]:
+    """Construct a live identity/cutover guard, not an exclusive writer lock."""
+    # Lazy import keeps the read-only CLI standard-library-only.
     from scripts.check_release_draft_cutover import require_draft_first
 
     def check_owner() -> None:
@@ -286,6 +274,25 @@ def stage_verified_bundle(
             owner_head_sha=pins.source_sha,
         )
 
+    return check_owner
+
+
+def stage_verified_bundle(
+    client: ReadOnlyArtifactClient,
+    draft: OwnerDraftClient,
+    verifier: AttestationVerifier,
+    *,
+    pins: BundlePins,
+    owner_run_id: int,
+    owner_run_attempt: int,
+) -> dict[str, Any]:
+    """Future owner-only staging integration; deliberately no CLI/workflow writer.
+
+    The caller must independently establish live exclusive writer ownership.
+    The positive static cutover gate and active-run checks cannot prove it.
+    This is exercised with injected clients, not exposed to production yet.
+    """
+    check_owner = owner_recheck(draft, pins, owner_run_id, owner_run_attempt)
     check_owner()
     result = _consume_bundle(
         client,

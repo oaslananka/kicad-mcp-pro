@@ -179,9 +179,8 @@ def test_corrupt_zip_with_matching_digest_still_denied(tmp_path: Path) -> None:
     assert not draft.release_calls
 
 
-def _stage_context(tmp_path: Path, monkeypatch) -> tuple:
+def _ready_configuration(tmp_path: Path, monkeypatch) -> None:
     from scripts.check_release_draft_cutover import _PUBLISHERS
-    from tests.unit.test_draft_release_owner import FakeOwnerClient
     from tests.unit.test_release_draft_cutover import (
         _draft,
         _fixture,
@@ -190,7 +189,6 @@ def _stage_context(tmp_path: Path, monkeypatch) -> tuple:
         _wire_owner_callees,
     )
 
-    api, draft, kwargs = _case(tmp_path)
     root = _fixture(tmp_path / "configuration")
     _draft(root)
     _ready_owner(root)
@@ -200,6 +198,13 @@ def _stage_context(tmp_path: Path, monkeypatch) -> tuple:
     _wire_owner_callees(root)
     (root / ".github/actions-policy.json").write_text(json.dumps({"release_asset_mutations": []}))
     monkeypatch.setattr(owner, "REPO_ROOT", root)
+
+
+def _stage_context(tmp_path: Path, monkeypatch) -> tuple:
+    from tests.unit.test_draft_release_owner import FakeOwnerClient
+
+    api, draft, kwargs = _case(tmp_path)
+    _ready_configuration(tmp_path, monkeypatch)
     context = FakeOwnerClient()
     context.run_data["head_sha"] = SOURCE
     context.tag_sha = SOURCE

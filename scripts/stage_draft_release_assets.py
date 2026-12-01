@@ -1,7 +1,7 @@
 """Safely reconcile an existing GitHub draft Release without publishing it (#1179).
 
-The default is read-only. --execute-uploads requires explicit release identity
-confirmation and uploads *missing* assets by numeric ID (never clobbering). This program does
+The CLI is read-only. Internal owner-controlled staging uploads *missing* assets
+by numeric ID (never clobbering), with a required owner recheck. This program does
 not create releases, edit release metadata, change tags, or publish drafts.
 """
 
@@ -295,6 +295,8 @@ def stage(
     execute_uploads: bool = False,
     recheck_owner: Callable[[], None] | None = None,
 ) -> dict[str, object]:
+    if execute_uploads and recheck_owner is None:
+        raise ValueError("draft uploads require an owner recheck")
     _valid_inputs(repo, release_id, tag, source_commit)
     manifest = _approved_manifest(manifest_path, manifest_sha256, approved_dir, tag, source_commit)
     approved = {asset["name"]: asset for asset in manifest["assets"]}
@@ -382,15 +384,8 @@ def main() -> int:
     parser.add_argument("--approved-assets", required=True, type=Path)
     parser.add_argument("--manifest", required=True, type=Path)
     parser.add_argument("--manifest-sha256", required=True)
-    parser.add_argument("--execute-uploads", action="store_true")
-    parser.add_argument("--confirm-repository")
-    parser.add_argument("--confirm-release-id", type=int)
     args = parser.parse_args()
     try:
-        if args.execute_uploads and (
-            args.confirm_repository != args.repo or args.confirm_release_id != args.release_id
-        ):
-            raise ValueError("write requires exact repository and release ID confirmation")
         outcome = stage(
             GitHubCLI(),
             repo=args.repo,
@@ -400,7 +395,6 @@ def main() -> int:
             approved_dir=args.approved_assets,
             manifest_path=args.manifest,
             manifest_sha256=args.manifest_sha256,
-            execute_uploads=args.execute_uploads,
         )
     except (OSError, ValueError) as exc:
         parser.exit(2, f"draft Release staging: FAIL: {exc}\n")

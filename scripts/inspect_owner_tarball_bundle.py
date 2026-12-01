@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -24,7 +25,7 @@ from scripts.check_signed_draft_producer_bundle import (
     TarballStageRequest,
     verify_producer_bundle,
 )
-from scripts.inspect_owner_server_bundle import BundlePins
+from scripts.inspect_owner_server_bundle import BundlePins, OwnerDraftClient, owner_recheck
 from scripts.stage_draft_release_assets import DraftClient, GitHubCLI, stage
 
 
@@ -44,15 +45,16 @@ def _verify_schema_registry(tag: str, report: dict[str, object]) -> None:
     read_npm_receipt(version, signed["sha256"], kind="schemas")
 
 
-def inspect_tarball(
+def _consume_tarball(
     client: ProducerClient,
     draft: DraftClient,
     verifier: AttestationVerifier,
     *,
     pins: BundlePins,
     job_id: int,
+    recheck_owner: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Rebuild the pinned family, then inspect existing draft bytes, never write."""
+    """Rebuild the pinned family before reconciling exact draft bytes."""
     if _NPM_VERSION.fullmatch(pins.tag):
         kind, role = "npm", "npm-draft-release-evidence"
     elif _SCHEMA_VERSION.fullmatch(pins.tag):
@@ -96,8 +98,45 @@ def inspect_tarball(
             approved_dir=bundle / "assets",
             manifest_path=bundle / "manifest.json",
             manifest_sha256=pins.manifest_sha256,
+            execute_uploads=recheck_owner is not None,
+            recheck_owner=recheck_owner,
         )
     return {**report, **plan, "exclusiveWriterVerified": False, "publicationAuthorized": False}
+
+
+def inspect_tarball(
+    client: ProducerClient,
+    draft: DraftClient,
+    verifier: AttestationVerifier,
+    *,
+    pins: BundlePins,
+    job_id: int,
+) -> dict[str, Any]:
+    """Public inspection remains read-only."""
+    return _consume_tarball(client, draft, verifier, pins=pins, job_id=job_id)
+
+
+def stage_verified_tarball(
+    client: ProducerClient,
+    draft: OwnerDraftClient,
+    verifier: AttestationVerifier,
+    *,
+    pins: BundlePins,
+    job_id: int,
+    owner_run_id: int,
+    owner_run_attempt: int,
+) -> dict[str, Any]:
+    """Internal owner staging; caller must independently establish exclusive ownership.
+
+    No CLI or production workflow exposes this path before the complete cutover.
+    """
+    check_owner = owner_recheck(draft, pins, owner_run_id, owner_run_attempt)
+    check_owner()
+    result = _consume_tarball(
+        client, draft, verifier, pins=pins, job_id=job_id, recheck_owner=check_owner
+    )
+    check_owner()
+    return result
 
 
 def main() -> int:
