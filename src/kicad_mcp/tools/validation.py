@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..config import get_config
-from ..discovery import get_cli_capabilities
+from ..discovery import get_cli_capabilities, is_numbered_duplicate_kicad_file
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
 from ..path_safety import resolve_under
@@ -1090,11 +1090,13 @@ def _capture_bounded_erc_revision(path: Path, remaining: int) -> SchematicFileRe
     return revision
 
 
-def _capture_erc_sheet_revisions(top_file: Path) -> list[SchematicFileRevision]:
+def _capture_erc_sheet_revisions(
+    top_file: Path, additional_files: Sequence[Path] = (), *, project_root: Path | None = None
+) -> list[SchematicFileRevision]:
     """Capture linked saved sheets, not a globally atomic filesystem snapshot."""
 
-    root = top_file.parent.resolve()
-    pending = [top_file]
+    root = (project_root or top_file.parent).resolve()
+    pending = [*additional_files, top_file]
     revisions: dict[Path, SchematicFileRevision] = {}
     total = 0
     while pending:
@@ -3027,6 +3029,107 @@ PROJECT_GATE_CATEGORIES: frozenset[str] = frozenset(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _ProjectGateInputs:
+    selection: tuple[Path | None, ...]
+    paths: tuple[Path, ...]
+
+
+def _project_gate_inputs() -> _ProjectGateInputs:
+    """Inventory saved CAD inputs used by the bundled gates, including flat sheets."""
+    cfg = get_config()
+    selection = (cfg.project_dir, cfg.project_file, cfg.sch_file, cfg.pcb_file)
+    files = {path for path in selection[1:] if path is not None}
+    root = cfg.project_dir or next((path.parent for path in selection[1:] if path), None)
+    if root is not None:
+        files.update(
+            path for path in root.glob("*.kicad_sch") if not is_numbered_duplicate_kicad_file(path)
+        )
+        files.update(root.glob("*.kicad_dru"))
+        for path in files:
+            if resolve_under(root, path) != Path(os.path.abspath(path)):
+                raise ValueError("Redirected project input requires review.")
+    return _ProjectGateInputs(selection, tuple(sorted(files)))
+
+
+def _saved_file_stamp(path: Path) -> tuple[tuple[int, ...], str] | None:
+    from .schematic import _schematic_file_identity
+
+    try:
+        before = path.stat()
+    except FileNotFoundError:
+        return None
+    if not path.is_file():
+        raise ValueError("Project input is not a regular file.")
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    identity = _schematic_file_identity(before)
+    if _schematic_file_identity(path.stat()) != identity:
+        raise ValueError("Project input changed during analysis; save edits and retry.")
+    return identity, digest
+
+
+@dataclass(frozen=True, slots=True)
+class _ProjectGateRevision:
+    inputs: _ProjectGateInputs
+    sheets: list[SchematicFileRevision]
+    other_files: dict[Path, tuple[tuple[int, ...], str] | None]
+
+    @classmethod
+    def capture(cls) -> _ProjectGateRevision:
+        inputs = _project_gate_inputs()
+        sheet_paths = [path for path in inputs.paths if path.suffix.casefold() == ".kicad_sch"]
+        top = get_config().sch_file or next(iter(sheet_paths), None)
+        sheets = (
+            _capture_erc_sheet_revisions(top, sheet_paths, project_root=inputs.selection[0])
+            if top is not None
+            else []
+        )
+        sheet_set = {revision.path for revision in sheets}
+        return cls(
+            inputs,
+            sheets,
+            {path: _saved_file_stamp(path) for path in inputs.paths if path not in sheet_set},
+        )
+
+    def verify(self) -> None:
+        if _project_gate_inputs() != self.inputs:
+            raise ValueError("Project input selection or inventory changed; save edits and retry.")
+        _verify_erc_sheet_revisions(self.sheets)
+        for path, expected in self.other_files.items():
+            if _saved_file_stamp(path) != expected:
+                raise ValueError("Project input changed during analysis; save edits and retry.")
+
+
+def _project_revision_blocker(exc: Exception) -> GateOutcome:
+    return GateOutcome(
+        name="Project revision",
+        status="BLOCKED",
+        summary=f"Saved project evidence is not consistent ({exc}). Save edits and retry.",
+    )
+
+
+def _run_consistent_project_gates(evaluate: Callable[[], list[GateOutcome]]) -> list[GateOutcome]:
+    """Discard mixed saved-file evidence; do not cache native ERC/DRC verdicts."""
+    from .schematic import SchematicChangedDuringAnalysisError, reuse_checked_schematic_parses
+
+    try:
+        revision = _ProjectGateRevision.capture()
+        revision.verify()
+    except (OSError, ValueError) as exc:
+        return [_project_revision_blocker(exc)]
+    try:
+        with reuse_checked_schematic_parses(revision.sheets):
+            outcomes = evaluate()
+    except SchematicChangedDuringAnalysisError as exc:
+        return [_project_revision_blocker(exc)]
+    try:
+        revision.verify()
+    except (OSError, ValueError) as exc:
+        return [_project_revision_blocker(exc)]
+    return outcomes
+
+
 def _evaluate_project_gate(
     *,
     manufacturer: str | None = None,
@@ -3035,6 +3138,16 @@ def _evaluate_project_gate(
 ) -> list[GateOutcome]:
     """Evaluate the project gate. When ``only_categories`` is given, run only the
     evaluators whose edit-impact category is in that set (selective re-validation)."""
+    return _run_consistent_project_gates(
+        lambda: _project_gate_outcomes(manufacturer, tier, only_categories)
+    )
+
+
+def _project_gate_outcomes(
+    manufacturer: str | None,
+    tier: str | None,
+    only_categories: set[str] | frozenset[str] | None,
+) -> list[GateOutcome]:
     if _is_project_empty():
         return [_empty_project_onboarding_outcome()]
 
@@ -4168,12 +4281,11 @@ def _evaluate_route_corner_style_gate(
     )
 
 
-def _evaluate_professional_release_gate(
-    *,
-    max_90_degree_corners: int = 0,
-    manufacturer: str | None = None,
-    tier: str | None = None,
-) -> GateOutcome:
+def _professional_gate_outcomes(
+    max_90_degree_corners: int,
+    manufacturer: str | None,
+    tier: str | None,
+) -> list[GateOutcome]:
     corner_style = _evaluate_route_corner_style_gate(max_90_degree_corners=max_90_degree_corners)
     if corner_style.status == "FAIL":
         # A cosmetic bend is not a native DRC or electrical defect. Keep the
@@ -4184,7 +4296,7 @@ def _evaluate_professional_release_gate(
             summary="Cosmetic routing-style advisory; not an electrical or DRC failure.",
             details=[corner_style.summary, *corner_style.details],
         )
-    outcomes = [
+    return [
         _evaluate_schematic_gate(),
         _evaluate_pcb_gate(),
         _evaluate_pcb_transfer_gate(),
@@ -4193,6 +4305,17 @@ def _evaluate_professional_release_gate(
         corner_style,
         _evaluate_manufacturing_gate(manufacturer=manufacturer, tier=tier),
     ]
+
+
+def _evaluate_professional_release_gate(
+    *,
+    max_90_degree_corners: int = 0,
+    manufacturer: str | None = None,
+    tier: str | None = None,
+) -> GateOutcome:
+    outcomes = _run_consistent_project_gates(
+        lambda: _professional_gate_outcomes(max_90_degree_corners, manufacturer, tier)
+    )
     status = _combined_status(outcomes)
     details: list[str] = []
     for outcome in outcomes:

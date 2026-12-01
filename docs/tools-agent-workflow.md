@@ -35,6 +35,17 @@ Project selection is process-wide, not per MCP session. A shared Streamable HTTP
 | Sourcing/BOM | BOM and pricing tools | none unless fields are explicitly updated | unresolved line list, exact part-code matches, warnings |
 | Diagnostics | `doctor`, capability and environment checks | none | runtime diagnostics, missing dependency list |
 
+## Consistent project quality evidence
+
+`project_quality_gate`, `project_quality_gate_report`, and
+`project_professional_release_gate` reuse schematic parses only for one checked
+saved-project evaluation. Native ERC and DRC still run normally. The bundle
+returns `BLOCKED` and asks for a retry if the selected project, saved schematic
+hierarchy, PCB, project file or local DRC rules change while checks run. Save
+edits and rerun the entire gate rather than mixing results from different
+revisions. This detects observed saved-file changes; it does not lock the
+filesystem, freeze external libraries or certify unsaved editor state.
+
 ## Safe starter tools
 
 For first contact, agents should prefer read-only discovery and diagnostics:
