@@ -265,6 +265,15 @@ def _npm_tarball_name(kind: str, version: str) -> str:
     raise ValueError("unapproved npm tarball family")
 
 
+def _approved_package_names(kind: str, version: str) -> set[str]:
+    if kind in {"schemas", "npm"}:
+        return {_npm_tarball_name(kind, version)}
+    if kind == "registry":
+        return {"server.json", "registry-dry-run.json"}
+    allowed = _expected(version)["python_dist" if kind == "python" else kind]
+    return {n for n in allowed if n.endswith((".whl", ".tar.gz", ".mcpb", ".zip"))}
+
+
 def verify_signed_asset(
     verifier: AttestationVerifier,
     *,
@@ -282,13 +291,7 @@ def verify_signed_asset(
     )
     expected_invocation = _approved_run_invocation(producer_run_id, producer_run_attempt)
     signer = _approved_signer(kind, signer_profile, source_ref, expected_invocation)
-    if kind in {"schemas", "npm"}:
-        allowed_packages = {_npm_tarball_name(kind, version)}
-    elif kind == "registry":
-        allowed_packages = {"server.json", "registry-dry-run.json"}
-    else:
-        allowed = _expected(version)["python_dist" if kind == "python" else kind]
-        allowed_packages = {n for n in allowed if n.endswith((".whl", ".tar.gz", ".mcpb", ".zip"))}
+    allowed_packages = _approved_package_names(kind, version)
     if package.is_symlink() or package.name not in allowed_packages:
         raise ValueError("unapproved or linked signed package")
     path = approved_runtime_path(package)

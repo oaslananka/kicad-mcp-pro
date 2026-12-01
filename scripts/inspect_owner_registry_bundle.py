@@ -35,7 +35,8 @@ from scripts.inspect_owner_server_bundle import BundlePins
 from scripts.stage_draft_release_assets import DraftClient, GitHubCLI
 
 _ROLE = "mcp-registry-draft-evidence"
-_NAMES = ("server.json", "registry-dry-run.json")
+_SERVER_MANIFEST = "server.json"
+_NAMES = (_SERVER_MANIFEST, "registry-dry-run.json")
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -54,9 +55,9 @@ def _check_preparation(root: Path, pins: BundlePins) -> dict[str, Any]:
     sums = root / "SHA256SUMS.txt"
     if sums.stat().st_size != len(expected) or sums.read_bytes() != expected.encode():
         raise ValueError("registry preparation checksum inventory mismatch")
-    if digest(root / "server.json") != pins.manifest_sha256:
+    if digest(root / _SERVER_MANIFEST) != pins.manifest_sha256:
         raise ValueError("registry manifest differs from independent pin")
-    manifest = _load(root / "server.json")
+    manifest = _load(root / _SERVER_MANIFEST)
     if pins.tag != f"mcp-server-v{_release_version(manifest)}":
         raise ValueError("registry manifest version differs from exact tag")
     if _canonical(_load(root / "registry-dry-run.json")) != _canonical(
