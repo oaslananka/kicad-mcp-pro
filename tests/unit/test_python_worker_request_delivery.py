@@ -703,3 +703,46 @@ def test_download_adapter_kills_stalled_process(tmp_path, monkeypatch) -> None:
     assert len(processes) == 1
     assert processes[0].poll() is not None
     assert path.stat().st_size == 0
+
+
+def test_request_wait_accepts_slow_signing_with_bounded_reads(delivery, monkeypatch) -> None:
+    from scripts import check_python_worker_request_delivery as cli
+
+    client, _, args = delivery
+    original = client.workflow_artifacts
+    clock = [0.0]
+    pauses = []
+
+    def listing(repo, run_id):
+        if clock[0] < 300:
+            client.list_reads += 1
+            return {"total_count": 0, "artifacts": []}
+        return original(repo, run_id)
+
+    def sleep(seconds):
+        clock[0] += seconds
+        pauses.append(seconds)
+
+    monkeypatch.setattr(client, "workflow_artifacts", listing)
+    monkeypatch.setattr(cli.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cli.time, "sleep", sleep)
+    assert cli.wait_for_request(client, args["identity"])["id"] == ARTIFACT
+    assert 300 <= clock[0] <= 315
+    assert client.list_reads <= 24
+
+
+def test_request_wait_never_accepts_evidence_after_deadline(delivery, monkeypatch) -> None:
+    from scripts import check_python_worker_request_delivery as cli
+
+    client, _, args = delivery
+    clock = [0.0]
+    original = client.workflow_artifacts
+
+    def delayed(repo, run_id):
+        clock[0] += 601
+        return original(repo, run_id)
+
+    monkeypatch.setattr(client, "workflow_artifacts", delayed)
+    monkeypatch.setattr(cli.time, "monotonic", lambda: clock[0])
+    with pytest.raises(ValueError, match="timed out"):
+        cli.wait_for_request(client, args["identity"])

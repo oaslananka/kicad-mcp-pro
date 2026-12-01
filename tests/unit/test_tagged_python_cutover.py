@@ -198,3 +198,12 @@ def test_immutable_action_updates_are_not_second_pins(tmp_path: Path) -> None:
     step["uses"] = "actions/checkout@main"
     _write(root, WORKER, worker)
     assert any("tagged Python" in error for error in validate_cutover(root))
+
+
+@pytest.mark.parametrize(("job", "timeout"), [("receipt", 30), ("receipt", 120), ("manifest", 60)])
+def test_owner_wait_budget_must_match_reviewed_job_timeout(tmp_path, job, timeout) -> None:
+    root = _candidate(tmp_path)
+    owner = _workflow(root, OWNER)
+    owner["jobs"][job]["timeout-minutes"] = timeout
+    _write(root, OWNER, owner)
+    assert any("tagged Python" in error for error in validate_cutover(root))

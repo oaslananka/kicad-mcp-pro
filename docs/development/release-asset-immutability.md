@@ -1254,8 +1254,18 @@ bypass-actor visibility, which a restricted workflow token may lack;
 the candidate must fail closed rather than mint broader credentials.
 Actual token visibility, dispatch/signing timing, the bounded request
 and receipt wait windows and real registry acceptance remain unqualified.
-The existing receipt wait is five minutes; a delayed worker may fail
-closed. Do not dispatch a production tag until those boundaries are
+The request wait is bounded to ten minutes and 42 observations, with
+three initial five-second intervals followed by fifteen-second intervals.
+The terminal receipt wait is bounded to 45 minutes and 94 observations,
+with three initial five-second intervals followed by thirty-second
+intervals. Monotonic deadlines include the time spent in API reads;
+success returned after the deadline is rejected. The enclosing owner
+receipt job has a 60-minute hard timeout, leaving time for independent
+producer and receipt verification. Other reviewed job limits remain
+unchanged. Every poll revalidates the exact active owner/child identity;
+a terminal or invalid owner stops the wait without redispatch. A runner
+queue or environment approval may still exceed the budget; fail closed
+rather than retry a registry write. Timing fixtures are not live acceptance. Do not dispatch a production tag until those boundaries are
 reviewed and the full migration is ready. No existing production
 writer has been retired by this change.
 
@@ -1276,9 +1286,22 @@ nonempty, invalid or unavailable visibility, plus whether the existing
 strict ruleset predicate passes. It emits no actor identifiers, raw
 response, credential, exclusive-writer claim or publication approval.
 The diagnostic may succeed while protection verification is false;
-it is an observation, not a release gate. Use the actual runner result
-to qualify the permission boundary before selecting the final owner
-architecture. Do not interpret a missing list as evidence of safety.
+it is an observation, not a release gate. The actual read-only runner
+returned absent bypass visibility, whereas the authorized operator
+observed an explicit empty list. Ruleset history/version endpoints
+also require Administration write access. A public ruleset projection,
+current-user bypass flag, stored policy or stale signed snapshot does
+not prove the complete live bypass list.
+
+Prefer keeping privileged policy observations in the existing authorized
+operator control plane, separate from build/registry runners. A future
+delegation design must bind exact source, draft, tag and invocation to
+independently authenticated policy evidence, recheck freshness and live
+changes, and fail closed when the policy authority is unavailable. It
+must preserve strict full verification at finalization. That design and
+its trust/credential lifecycle are not implemented or accepted here.
+Do not introduce an administrator credential into the worker, relax the
+existing predicate or activate production solely on these observations.
 
 ### Static cutover boundary for the tagged Python route
 

@@ -99,6 +99,16 @@ def _inputs_ok(events: dict[str, Any], fields: set[str], *, required: bool) -> b
     return True
 
 
+_JOB_TIMEOUTS = {
+    "manifest": 15,
+    "dispatch": 15,
+    "request": 15,
+    "receipt": 60,
+    "verify-tagged-request": 15,
+    "publish-tagged-pypi": 25,
+}
+
+
 def _job(
     jobs: dict[str, Any],
     name: str,
@@ -132,7 +142,7 @@ def _job(
         or job.get("outputs") != outputs
         or job.get("runs-on") != "ubuntu-24.04"
         or type(job.get("timeout-minutes")) is not int
-        or not 0 < job["timeout-minutes"] <= 30
+        or job["timeout-minutes"] != _JOB_TIMEOUTS[name]
     ):
         raise ValueError(f"{name}: unexpected tagged job gate, scope or graph")
     sequence = job["steps"]

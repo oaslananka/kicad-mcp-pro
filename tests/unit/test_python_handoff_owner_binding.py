@@ -1616,7 +1616,7 @@ def test_wait_terminal_worker_fails_closed(signed_receipt_case, monkeypatch, cha
     identity = args["identity"]
     with pytest.raises(ValueError):
         delivery.wait_terminal_worker(client, identity)
-    assert len(sleeps) == (59 if change == "timeout" else 0)
+    assert len(sleeps) == (delivery._MAX_RECEIPT_POLLS - 1 if change == "timeout" else 0)
 
 
 def test_reconcile_receipt_without_worker_supplied_pin(receipt_delivery_case, monkeypatch) -> None:
@@ -1975,3 +1975,63 @@ def test_draft_owner_current_policy_denies_without_runtime_or_api(tmp_path) -> N
     with pytest.raises(ValueError, match="draft-first"):
         owner.run_phase("manifest", output)
     assert not output.exists()
+
+
+def test_receipt_wait_allows_worker_longer_than_old_five_minute_limit(
+    signed_receipt_case, monkeypatch
+) -> None:
+    from scripts import check_owner_python_receipt_delivery as delivery
+
+    client, _, _, child, _, args = signed_receipt_case
+    child.update(status="in_progress", conclusion=None)
+    clock = [0.0]
+    pauses = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        clock[0] += seconds
+        if clock[0] >= 600:
+            child.update(status="completed", conclusion="success")
+
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(delivery.time, "sleep", sleep)
+    delivery.wait_terminal_worker(client, args["identity"])
+    assert 600 <= clock[0] <= 630
+    assert len(pauses) <= 25
+    assert max(pauses) <= 30
+
+
+def test_receipt_wait_rejects_late_success_after_deadline(signed_receipt_case, monkeypatch) -> None:
+    from scripts import check_owner_python_receipt_delivery as delivery
+
+    client, _, _, child, _, args = signed_receipt_case
+    clock = [0.0]
+    original = client.workflow_run
+
+    def delayed(repo, run_id):
+        result = original(repo, run_id)
+        if run_id == args["identity"].worker_run_id:
+            clock[0] += 2800
+        return result
+
+    monkeypatch.setattr(delivery.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(client, "workflow_run", delayed)
+    with pytest.raises(ValueError, match="timed out"):
+        delivery.wait_terminal_worker(client, args["identity"])
+
+
+def test_receipt_wait_stops_when_owner_ends_between_polls(signed_receipt_case, monkeypatch) -> None:
+    from scripts import check_owner_python_receipt_delivery as delivery
+
+    client, _, _, child, _, args = signed_receipt_case
+    child.update(status="in_progress", conclusion=None)
+    pauses = []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        client.run_data["status"] = "completed"
+
+    monkeypatch.setattr(delivery.time, "sleep", sleep)
+    with pytest.raises(ValueError, match="active main owner"):
+        delivery.wait_terminal_worker(client, args["identity"])
+    assert pauses == [5]

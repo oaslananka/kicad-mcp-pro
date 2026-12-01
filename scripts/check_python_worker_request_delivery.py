@@ -14,7 +14,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol
+from typing import IO, Any, Protocol, TypedDict
 
 from scripts.check_draft_producer_archive import REPOSITORY, _verify_artifact
 from scripts.check_draft_producer_job import _REUSABLE_JOB_NAMES, verify_producer_job
@@ -48,9 +48,17 @@ from scripts.runtime_path_safety import approved_runtime_path
 _DOWNLOAD_TIMEOUT = 120
 _MAX_ARCHIVE = 65536
 _MAX_MEMBER = 16384
-_MAX_POLLS = 30
+_MAX_POLLS = 42
+_REQUEST_WAIT_SECONDS = 600
 _POLL_INTERVAL = 5
 _FILES = {"python-worker-dispatch.json", "python-worker-manifest.json"}
+
+
+class _WorkerRuntime(TypedDict):
+    runtime_ref: str
+    runtime_sha: str
+    runtime_run_id: int
+    runtime_attempt: int
 
 
 class DeliveryClient(DispatchClient, Protocol):
@@ -94,7 +102,7 @@ def _request_metadata(client: DeliveryClient, identity: DispatchIdentity) -> dic
         raise RequestNotReadyError("owner request artifact not yet present")
     if len(candidates) != 1:
         raise ValueError("expected exactly one owner request artifact")
-    item = candidates[0]
+    item: dict[str, Any] = candidates[0]
     artifact_id = item.get("id")
     if type(artifact_id) is not int or artifact_id <= 0:
         raise ValueError("invalid request artifact ID")
@@ -123,21 +131,34 @@ def _check_request_pin(metadata: dict[str, Any], report: dict[str, Any]) -> None
         raise ValueError("owner request artifact ID or digest changed")
 
 
-def wait_for_request(client: DeliveryClient, identity: DispatchIdentity) -> dict[str, Any]:
-    """Bound discovery attempts; retry absence only, never conflicting evidence.
+def _pause_before_poll(deadline: float, attempt: int, steady_interval: int) -> None:
+    """Keep initial handoffs responsive and bound later API traffic."""
+    remaining = deadline - time.monotonic()
+    if remaining > 0:
+        delay = _POLL_INTERVAL if attempt < 3 else steady_interval
+        time.sleep(min(delay, remaining))
 
-    The enclosing job must also impose a wall-clock timeout on API calls.
+
+def wait_for_request(client: DeliveryClient, identity: DispatchIdentity) -> dict[str, Any]:
+    """Bound elapsed wait and discovery attempts; retry absence only.
+
+    The enclosing job imposes an additional hard deadline on API calls.
     """
     dispatch_bytes(identity)
+    deadline = time.monotonic() + _REQUEST_WAIT_SECONDS
     for attempt in range(_MAX_POLLS):
+        if time.monotonic() >= deadline:
+            break
         try:
             metadata = discover_request(client, identity)
         except RequestNotReadyError:
             if attempt + 1 < _MAX_POLLS:
-                time.sleep(_POLL_INTERVAL)
+                _pause_before_poll(deadline, attempt, 15)
             continue
         _check_live(client, identity)
-        return metadata
+        if time.monotonic() < deadline:
+            return metadata
+        break
     raise ValueError("owner request artifact delivery timed out")
 
 
@@ -294,7 +315,7 @@ def _verify_delivery(
         _extract_request(data, root)
         binding = root / "python-worker-dispatch.json"
         manifest = root / "python-worker-manifest.json"
-        runtime = {
+        runtime: _WorkerRuntime = {
             "runtime_ref": runtime_ref,
             "runtime_sha": runtime_sha,
             "runtime_run_id": runtime_run_id,
@@ -484,7 +505,7 @@ def discover_producer_job(client: ProducerClient, handoff: HandoffIdentity) -> i
     return job_id
 
 
-def _copy_bounded(source: BinaryIO, destination: BinaryIO, limit: int) -> None:
+def _copy_bounded(source: IO[bytes], destination: IO[bytes], limit: int) -> None:
     remaining = limit
     while remaining:
         block = source.read(min(1024 * 1024, remaining))
@@ -561,7 +582,7 @@ def fetch_producer_delivery(
     if not parent.is_dir():
         raise ValueError("producer output parent must exist")
     output = parent / output.name
-    runtime = {
+    runtime: _WorkerRuntime = {
         "runtime_ref": runtime_ref,
         "runtime_sha": runtime_sha,
         "runtime_run_id": runtime_run_id,
