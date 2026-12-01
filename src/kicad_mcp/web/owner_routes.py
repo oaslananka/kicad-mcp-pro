@@ -28,6 +28,7 @@ from kicad_mcp.config import get_config
 from kicad_mcp.services.client_config import ClientConfigError, write_client_config_safe
 from kicad_mcp.services.cloud_onboarding import DEFAULT_CLOUD_ORIGIN, CloudOnboardingService
 from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
+from kicad_mcp.services.local_project_preference import remember_project
 from kicad_mcp.services.maintenance import (
     CleanupPreview,
     CleanupResult,
@@ -237,7 +238,13 @@ async def api_owner_project_select(request: Request) -> JSONResponse:
         return _response({"error": "Select an existing local project folder."}, 400)
     from .routes import api_config_post
 
-    return await api_config_post(request)
+    response = await api_config_post(request)
+    if response.status_code != 200:
+        return response
+    payload = json.loads(bytes(response.body))
+    selected = get_config().project_dir
+    payload["recent_project_saved"] = selected is not None and remember_project(selected)
+    return _response(payload)
 
 
 async def api_cloud_setup_start(request: Request) -> JSONResponse:

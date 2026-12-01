@@ -91,6 +91,65 @@ def test_project_picker_never_works_without_same_origin_csrf(
     assert calls == ["picker"]
 
 
+def test_recent_project_is_a_hint_not_authority_after_restart(
+    owner_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from kicad_mcp.services import local_project_preference
+
+    preference = tmp_path.resolve() / "dashboard"
+    monkeypatch.setattr(local_project_preference, "_preference_root", lambda: preference)
+    project = tmp_path.resolve() / "My board"
+    project.mkdir()
+    (project / "demo.kicad_pro").write_text("{}", encoding="utf-8")
+    headers = owner_headers(owner_client)
+    response = owner_client.post(
+        "/api/owner/project/select", json={"project_dir": str(project)}, headers=headers
+    )
+    assert response.status_code == 200
+    assert response.json()["recent_project_saved"] is True
+    monkeypatch.delenv("KICAD_MCP_PROJECT_DIR", raising=False)
+    reset_config()
+    with TestClient(
+        Starlette(routes=web_routes), base_url=ORIGIN, client=("127.0.0.1", 50001)
+    ) as restarted:
+        assert restarted.get("/api/experience").status_code == 403
+        headers = owner_headers(restarted)
+        experience = restarted.get("/api/experience").json()
+        assert experience["project"] is None
+        assert experience["recent_project"] == str(project.resolve())
+        assert (
+            restarted.post(
+                "/api/owner/project/select", json={"project_dir": str(project)}
+            ).status_code
+            == 403
+        )
+        applied = restarted.post(
+            "/api/owner/project/select", json={"project_dir": str(project)}, headers=headers
+        )
+        assert applied.status_code == 200
+        assert restarted.get("/api/experience").json()["project"]["valid"] is True
+
+
+def test_recent_project_persistence_failure_preserves_active_selection(
+    owner_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from kicad_mcp.services import local_project_preference
+
+    blocked = tmp_path / "blocked"
+    blocked.write_text("not a directory", encoding="utf-8")
+    monkeypatch.setattr(local_project_preference, "_preference_root", lambda: blocked)
+    project = tmp_path / "board"
+    project.mkdir()
+    (project / "demo.kicad_pro").write_text("{}", encoding="utf-8")
+    headers = owner_headers(owner_client)
+    response = owner_client.post(
+        "/api/owner/project/select", json={"project_dir": str(project)}, headers=headers
+    )
+    assert response.status_code == 200
+    assert response.json()["recent_project_saved"] is False
+    assert owner_client.get("/api/experience").json()["project"]["valid"] is True
+
+
 def test_native_picker_cancellation_is_recoverable(
     owner_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
