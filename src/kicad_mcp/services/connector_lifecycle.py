@@ -94,6 +94,9 @@ class ConnectorLifecycleManager:
         if not self.is_running():
             return ConnectorStatus(state=ConnectorState.UNAVAILABLE, active_project_id=active_proj)
 
+        return self._running_status(active_proj)
+
+    def _running_status(self, active_proj: str | None) -> ConnectorStatus:
         try:
             if not self._owns_authority or not _is_enabled(
                 self.root, self._resolve_active_record(), _APPLICATION_FILE

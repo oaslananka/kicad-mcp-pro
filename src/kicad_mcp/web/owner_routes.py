@@ -386,9 +386,12 @@ def api_cloud_connector_status(request: Request) -> JSONResponse:
             registration = manager.registration_state(project_dir, DEFAULT_CLOUD_ORIGIN)
             external = manager.has_external_connector()
             status = manager.get_status()
-            state = (
-                "external" if external else ("unavailable" if status.error else status.state.value)
-            )
+            if external:
+                state = "external"
+            elif status.error:
+                state = "unavailable"
+            else:
+                state = status.state.value
             can_stop = manager.is_running()
             can_start = registration == "registered" and not external and not can_stop
     except (OSError, ValueError, RuntimeError):
@@ -403,29 +406,31 @@ def api_cloud_connector_status(request: Request) -> JSONResponse:
     )
 
 
+async def _enable_windows_connector_response() -> JSONResponse:
+    from kicad_mcp.cloud_windows_connector import selected_project
+    from kicad_mcp.cloud_windows_task_scheduler import enable_windows_connector, scheduler_state
+
+    try:
+        project = selected_project()
+        if project is None:
+            return _response({"error": "No owner-selected Windows project"}, 409)
+        if _windows_registration_state(get_config().project_dir) != "registered":
+            return _response({"error": "Select the registered Cloud project before starting."}, 409)
+        await asyncio.to_thread(
+            enable_windows_connector, project, owner_confirm=lambda _project: True
+        )
+        return _response({"ok": True, "status": scheduler_state()})
+    except (OSError, ValueError, RuntimeError):
+        return _response({"error": "Windows Connector could not be scheduled"}, 409)
+
+
 async def api_cloud_connector_enable(request: Request) -> JSONResponse:
     _, denied = _authorize_mutation(request)
     if denied:
         return denied
     manager = _services(request).connector
     if os.name == "nt" and isinstance(manager, ConnectorLifecycleManager):
-        from kicad_mcp.cloud_windows_connector import selected_project
-        from kicad_mcp.cloud_windows_task_scheduler import enable_windows_connector, scheduler_state
-
-        try:
-            project = selected_project()
-            if project is None:
-                return _response({"error": "No owner-selected Windows project"}, 409)
-            if _windows_registration_state(get_config().project_dir) != "registered":
-                return _response(
-                    {"error": "Select the registered Cloud project before starting."}, 409
-                )
-            await asyncio.to_thread(
-                enable_windows_connector, project, owner_confirm=lambda _project: True
-            )
-            return _response({"ok": True, "status": scheduler_state()})
-        except (OSError, ValueError, RuntimeError):
-            return _response({"error": "Windows Connector could not be scheduled"}, 409)
+        return await _enable_windows_connector_response()
     try:
         if isinstance(manager, ConnectorLifecycleManager):
             project_dir = get_config().project_dir
