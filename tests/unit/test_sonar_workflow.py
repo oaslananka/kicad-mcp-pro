@@ -131,3 +131,13 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "\ntest -" not in script
     config = (ROOT / "sonar-project.properties").read_text("utf8")
     assert "sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info" in config
+
+
+def test_cloud_readiness_waits_for_final_tcp_listener_not_init_socket() -> None:
+    script = (ROOT / "apps/cloud/scripts/ci-sonar-coverage.sh").read_text("utf8")
+    probes = [
+        line for line in script.splitlines() if "pg_isready" in line and "docker exec" in line
+    ]
+    assert probes
+    assert all("-h 127.0.0.1 -p 5432" in line for line in probes)
+    assert '[[ "$ready" == true ]]' in script
