@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Publish reviewed release, or inspect an existing server draft without writes.
+        description: Publish reviewed release, or inspect an existing draft without writes.
         type: choice
-        options: [publish, inspect-server]
+        options: [publish, inspect-server, inspect-tarball]
         default: publish
       server_tag:
-        description: Exact server tag on the selected main commit.
+        description: Exact family tag on the selected main commit (server, npm or schemas).
         required: false
         type: string
       preparation_run_id:
@@ -23,7 +23,7 @@ on:
         required: false
         type: string
       bundle_artifact_id:
-        description: Owner server preparation artifact ID from the reviewed run.
+        description: Owner server bundle or exact tarball producer artifact ID.
         required: false
         type: string
       bundle_archive_sha256:
@@ -32,6 +32,10 @@ on:
         type: string
       bundle_manifest_sha256:
         description: Independent inventory manifest SHA-256 pin.
+        required: false
+        type: string
+      producer_job_id:
+        description: Exact successful producer job ID (inspect-tarball only).
         required: false
         type: string
       draft_release_id:
@@ -76,6 +80,7 @@ jobs:
           (inputs.bundle_artifact_id == '') &&
           (inputs.bundle_archive_sha256 == '') &&
           (inputs.bundle_manifest_sha256 == '') &&
+          (inputs.producer_job_id == '') &&
           (inputs.draft_release_id == '') &&
           github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository))
       )
@@ -438,10 +443,11 @@ jobs:
       github.repository == 'oaslananka/kicad-mcp-pro' &&
       github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' &&
-      inputs.operation == 'inspect-server' &&
+      (inputs.operation == 'inspect-server' || inputs.operation == 'inspect-tarball') &&
       github.workflow_sha == github.sha &&
       github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository) &&
       github.actor == 'oaslananka' &&
+      github.actor_id == '285490571' &&
       github.triggering_actor == 'oaslananka'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -454,12 +460,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Inspect independently pinned server preparation and draft
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        if: inputs.operation == 'inspect-tarball'
+        with:
+          version-file: uv.toml
+          enable-cache: false
+      - name: Inspect independently pinned family preparation and draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.sha }}
           SERVER_TAG: ${{ inputs.server_tag }}
+          OPERATION: ${{ inputs.operation }}
+          PRODUCER_JOB: ${{ inputs.producer_job_id }}
           PREPARATION_RUN: ${{ inputs.preparation_run_id }}
           PREPARATION_ATTEMPT: ${{ inputs.preparation_run_attempt }}
           ARTIFACT_ID: ${{ inputs.bundle_artifact_id }}
@@ -470,7 +483,15 @@ jobs:
           set -euo pipefail
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
-          [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          case "$OPERATION" in
+            inspect-server)
+              [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ && -z "$PRODUCER_JOB" ]]
+              ;;
+            inspect-tarball)
+              [[ "$SERVER_TAG" =~ ^(mcp-npm|protocol-schemas)-v[0-9]+\.[0-9]+\.[0-9]+$ && "$PRODUCER_JOB" =~ ^[1-9][0-9]{0,19}$ ]]
+              ;;
+            *) exit 1 ;;
+          esac
           [[ "$ARCHIVE_PIN" =~ ^[0-9a-f]{64}$ && "$MANIFEST_PIN" =~ ^[0-9a-f]{64}$ ]]
           for number in "$PREPARATION_RUN" "$PREPARATION_ATTEMPT" "$ARTIFACT_ID" "$RELEASE_ID"; do
             [[ "$number" =~ ^[1-9][0-9]{0,19}$ ]]
@@ -485,9 +506,13 @@ jobs:
               --max-filesize 536870912 --header "Accept: application/vnd.github+json" \
               --output "$work/bundle.zip" \
               "https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/artifacts/$ARTIFACT_ID/zip"
-          python3 -m scripts.inspect_owner_server_bundle \
-            --tag "$SERVER_TAG" --source-sha "$SOURCE_SHA" \
-            --run-id "$PREPARATION_RUN" --run-attempt "$PREPARATION_ATTEMPT" \
-            --artifact-id "$ARTIFACT_ID" --archive-sha256 "$ARCHIVE_PIN" \
-            --manifest-sha256 "$MANIFEST_PIN" --release-id "$RELEASE_ID" \
-            --downloaded-zip "$work/bundle.zip"
+          args=(--tag "$SERVER_TAG" --source-sha "$SOURCE_SHA"
+            --run-id "$PREPARATION_RUN" --run-attempt "$PREPARATION_ATTEMPT"
+            --artifact-id "$ARTIFACT_ID" --archive-sha256 "$ARCHIVE_PIN"
+            --manifest-sha256 "$MANIFEST_PIN" --release-id "$RELEASE_ID"
+            --downloaded-zip "$work/bundle.zip")
+          if [[ "$OPERATION" == inspect-server ]]; then
+            python3 -m scripts.inspect_owner_server_bundle "${args[@]}"
+          else
+            uv run --locked --no-dev python -m scripts.inspect_owner_tarball_bundle "${args[@]}" --job-id "$PRODUCER_JOB"
+          fi

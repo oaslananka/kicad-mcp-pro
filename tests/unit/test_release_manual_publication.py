@@ -207,7 +207,7 @@ def test_prepare_uses_reviewed_gate_on_exact_source() -> None:
 def test_owner_server_inspection_cannot_authorize_publication() -> None:
     owner = _workflow("publish-release.yml")
     inputs = owner["on"]["workflow_dispatch"]["inputs"]
-    assert inputs["operation"]["options"] == ["publish", "inspect-server"]
+    assert inputs["operation"]["options"] == ["publish", "inspect-server", "inspect-tarball"]
     assert inputs["operation"]["default"] == "publish"
     fields = {
         "server_tag",
@@ -216,6 +216,7 @@ def test_owner_server_inspection_cannot_authorize_publication() -> None:
         "bundle_artifact_id",
         "bundle_archive_sha256",
         "bundle_manifest_sha256",
+        "producer_job_id",
         "draft_release_id",
     }
     assert set(inputs) == {"operation", *fields}
@@ -243,6 +244,11 @@ def test_owner_server_inspection_cannot_authorize_publication() -> None:
     assert "execute-uploads" not in str(job)
     assert owner["jobs"]["publish"]["needs"] == "authorize"
     assert "inspect-server" not in owner["jobs"]["publish"]["if"]
+    assert "inputs.operation == 'inspect-tarball'" in condition
+    assert "scripts.inspect_owner_tarball_bundle" in job["steps"][-1]["run"]
+    assert "inspect-tarball" not in owner["jobs"]["publish"]["if"]
+    assert "id-token" not in job["permissions"]
+    assert "--job-id" in job["steps"][-1]["run"]
 
 
 def test_all_owner_callers_supply_exact_reusable_read_permissions() -> None:
