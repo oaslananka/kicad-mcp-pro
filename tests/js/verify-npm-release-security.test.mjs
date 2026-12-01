@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  checkNpmPublication,
   packageMetadataUrl,
   packageTarballUrl,
   verifyPublishedNpmDigest,
@@ -269,3 +270,79 @@ test("verified integrity preserves the historical receipt bytes for retry", asyn
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+for (const [status, expected] of [[404, false], [401, null], [403, null], [429, null], [500, null], [503, null]]) {
+  test(`preflight distinguishes registry HTTP ${status} from verified absence`, async () => {
+    const directory = temporaryDirectory();
+    const checksumsPath = join(directory, "SHA256SUMS.txt");
+    writeFileSync(checksumsPath, `${"0".repeat(64)}  kicad-mcp-pro-${VERSION}.tgz\n`);
+    const originalFetch = globalThis.fetch;
+    let requests = 0;
+    globalThis.fetch = async (url, options) => {
+      requests += 1;
+      assert.equal(url, packageMetadataUrl(PACKAGE, VERSION));
+      assert.equal(options.redirect, "error");
+      return { ok: false, status };
+    };
+    try {
+      const result = checkNpmPublication({ packageName: PACKAGE, version: VERSION, checksumsPath });
+      if (expected === null) await assert.rejects(result, /metadata request failed/i);
+      else assert.equal(await result, expected);
+      assert.equal(requests, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
+
+for (const [label, fault] of [["matching", null], ["different bytes", "digest"], ["missing tarball", "missing"], ["network failure", "network"], ["wrong version", "identity"]]) {
+  test(`preflight existing release: ${label}`, async () => {
+    const directory = temporaryDirectory();
+    const checksumsPath = join(directory, "SHA256SUMS.txt");
+    const payload = new TextEncoder().encode("reviewed release bytes");
+    const digest = fault === "digest" ? "0".repeat(64) : createHash("sha256").update(payload).digest("hex");
+    writeFileSync(checksumsPath, `${digest}  kicad-mcp-pro-${VERSION}.tgz\n`);
+    const originalFetch = globalThis.fetch;
+    const metadata = registryMetadata(payload);
+    if (fault === "identity") metadata.version = "9.9.9";
+    globalThis.fetch = async (url) => {
+      if (fault === "network") throw new Error("network unavailable");
+      if (!String(url).endsWith(".tgz")) return { ok: true, status: 200, json: async () => metadata };
+      if (fault === "missing") return { ok: false, status: 404 };
+      return { ok: true, status: 200, arrayBuffer: async () => payload.buffer };
+    };
+    try {
+      const result = checkNpmPublication({ packageName: PACKAGE, version: VERSION, checksumsPath });
+      if (fault) await assert.rejects(result);
+      else assert.equal(await result, true);
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}
+
+
+for (const [label, entry] of [
+  ["different version", `${"0".repeat(64)}  kicad-mcp-pro-0.0.1.tgz`],
+  ["duplicate name", `${"0".repeat(64)}  kicad-mcp-pro-${VERSION}.tgz\n${"0".repeat(64)}  kicad-mcp-pro-${VERSION}.tgz`],
+  ["malformed digest", `invalid  kicad-mcp-pro-${VERSION}.tgz`],
+]) {
+  test(`preflight rejects ${label} before registry access`, async () => {
+    const directory = temporaryDirectory();
+    const checksumsPath = join(directory, "SHA256SUMS.txt");
+    writeFileSync(checksumsPath, `${entry}\n`);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => assert.fail("registry must not be accessed");
+    try {
+      await assert.rejects(checkNpmPublication({
+        packageName: PACKAGE, version: VERSION, checksumsPath,
+      }), /checksum/i);
+    } finally {
+      globalThis.fetch = originalFetch;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+}

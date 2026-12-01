@@ -1204,6 +1204,16 @@ mutable releases can reconcile identical evidence bytes. This readback does
 not verify the publisher's attestation, prove exclusive writer ownership, or
 authorize publication.
 
+Both npm publishers run a read-only preflight using the reviewed workflow
+revision before attaching evidence. Only an exact canonical version GET
+returning HTTP 404 is treated as absent; network/authentication/rate-limit
+errors, malformed metadata or mismatched existing bytes stop the workflow.
+The checksum must name the exact reviewed package/version. An existing
+version must pass both hashes before the job may skip publishing; the publish
+step requires an explicit false result, not a missing output. Preflight has
+no registry writes or automatic retries and does not replace the independent
+owner authorization or registry-side protection against concurrent publishing.
+
 ### Official MCP Registry installation readback (read-only, not wired)
 
 For a reviewed stable server release, use the manifest from its exact source tag:

@@ -106,7 +106,7 @@ def test_publish_workflows_are_idempotent_for_existing_versions() -> None:
     assert python_workflow.count("packages-dir: pending-dist") == 2
     assert python_workflow.count("stage-pypi-upload") == 2
     assert "Check if version already published" in npm_workflow
-    assert "steps.check-published.outputs.already_published != 'true'" in npm_workflow
+    assert "steps.check-published.outputs.already_published == 'false'" in npm_workflow
 
 
 def test_npm_publishers_use_oidc_without_long_lived_tokens() -> None:
@@ -226,3 +226,19 @@ def test_npm_publish_waits_for_matching_python_distribution() -> None:
     assert "uv run --project ../.. --frozen --no-sync python -I" in steps[gate]["run"]
     assert "package.json" in steps[gate]["run"]
     assert steps[gate]["timeout-minutes"] == 15
+
+
+def test_npm_preflight_fails_closed_before_attachment_or_publication() -> None:
+    import yaml
+
+    for filename in ("publish-npm.yml", "publish-protocol-schemas.yml"):
+        workflow = yaml.safe_load(_read(f".github/workflows/{filename}"))
+        steps = workflow["jobs"]["publish"]["steps"]
+        probe = next(i for i, step in enumerate(steps) if step.get("id") == "check-published")
+        attachment = next(i for i, step in enumerate(steps) if "Attach" in step.get("name", ""))
+        publisher = next(step for step in steps if step.get("run", "").startswith("npm publish "))
+        assert probe < attachment
+        assert "../../.release-tools/scripts/verify-npm-release.mjs" in steps[probe]["run"]
+        assert "--preflight true" in steps[probe]["run"]
+        assert "npm view" not in steps[probe]["run"]
+        assert publisher["if"] == "steps.check-published.outputs.already_published == 'false'"

@@ -10,6 +10,11 @@ const DEFAULT_REGISTRY_URL = "https://registry.npmjs.org";
 const DEFAULT_RETRIES = 36;
 const DEFAULT_RETRY_DELAY_MS = 10_000;
 const TRUSTED_REGISTRY_ORIGIN = new URL(DEFAULT_REGISTRY_URL).origin;
+const MISSING_VERSION = Symbol("verified missing version");
+const RELEASE_PACKAGES = new Set([
+  "kicad-mcp-pro",
+  "@oaslananka/kicad-protocol-schemas",
+]);
 
 function parseArgs(args) {
   const parsed = new Map();
@@ -30,7 +35,9 @@ export function readChecksums(path) {
   for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
     if (!line.trim()) continue;
     const [digest, ...nameParts] = line.trim().split(/\s+/);
-    entries.set(nameParts.join(" "), digest);
+    const name = nameParts.join(" ");
+    if (entries.has(name)) throw new Error("Duplicate npm checksum entry");
+    entries.set(name, digest);
   }
   return entries;
 }
@@ -39,15 +46,22 @@ function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url, { redirect: "error" });
-  if (!response.ok)
+async function fetchJson(url, allowMissing = false) {
+  const response = await fetch(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (allowMissing && response.status === 404) return MISSING_VERSION;
+  if (!response.ok || response.status !== 200)
     throw new Error(`npm registry metadata request failed: ${response.status}`);
   return response.json();
 }
 
 async function fetchBytes(url) {
-  const response = await fetch(url, { redirect: "error" });
+  const response = await fetch(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!response.ok)
     throw new Error(`npm registry tarball request failed: ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
@@ -140,6 +154,79 @@ function resolveExpectedChecksum(checksums, tarballName) {
   return tarballEntries[0][1];
 }
 
+async function verifyTarball({
+  metadata,
+  packageName,
+  version,
+  tarballUrl,
+  expected,
+  retries,
+  retryDelayMs,
+}) {
+  if (metadata?.name !== packageName || metadata?.version !== version) {
+    throw new Error("npm registry package identity mismatch");
+  }
+  const rawTarballUrl = metadata?.dist?.tarball;
+  if (!rawTarballUrl) throw new Error("npm metadata has no tarball URL");
+  validatePublishedTarballMetadata(rawTarballUrl);
+  const integrity = metadata.dist.integrity;
+  if (
+    typeof integrity !== "string" ||
+    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)
+  ) {
+    throw new Error("npm metadata requires canonical SHA-512 integrity");
+  }
+
+  const tarball = await retry(
+    () => fetchBytes(tarballUrl),
+    retries,
+    retryDelayMs,
+  );
+  const actual = sha256(tarball);
+  if (expected !== actual) {
+    throw new Error("Published npm tarball sha256 mismatch");
+  }
+
+  const actualIntegrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
+  if (integrity !== actualIntegrity) {
+    throw new Error("Published npm tarball integrity mismatch");
+  }
+
+  return { tarball, actual };
+}
+
+// An unavailable registry is not proof that a version can be published.
+// This read-only preflight returns false only for a canonical version GET 404.
+export async function checkNpmPublication({ packageName, version, checksumsPath }) {
+  if (
+    !RELEASE_PACKAGES.has(packageName) ||
+    typeof version !== "string" ||
+    version.length > 32 ||
+    !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)
+  ) {
+    throw new Error("Expected a reviewed stable npm release identity");
+  }
+  const tarballUrl = packageTarballUrl(packageName, version);
+  const localName = `${packageName.replace(/^@/, "").replace("/", "-")}-${version}.tgz`;
+  const checksums = readChecksums(checksumsPath);
+  const expected = checksums.get(localName);
+  if (checksums.size !== 1 || !/^[0-9a-f]{64}$/.test(expected ?? "")) {
+    throw new Error("Invalid reviewed npm SHA-256 checksum for exact release");
+  }
+  const metadata = await fetchJson(packageMetadataUrl(packageName, version), true);
+  if (metadata === MISSING_VERSION) return false;
+  await verifyTarball({
+    metadata,
+    packageName,
+    version,
+    tarballUrl,
+    expected,
+    retries: 1,
+    retryDelayMs: 0,
+  });
+  return true;
+}
+
 export async function verifyPublishedNpmDigest({
   packageName,
   version,
@@ -155,37 +242,18 @@ export async function verifyPublishedNpmDigest({
     retries,
     retryDelayMs,
   );
-  if (metadata?.name !== packageName || metadata?.version !== version) {
-    throw new Error("npm registry package identity mismatch");
-  }
-  const rawTarballUrl = metadata?.dist?.tarball;
-  if (!rawTarballUrl) throw new Error("npm metadata has no tarball URL");
-  validatePublishedTarballMetadata(rawTarballUrl);
-  const integrity = metadata.dist.integrity;
-  if (
-    typeof integrity !== "string" ||
-    !/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)
-  ) {
-    throw new Error("npm metadata requires canonical SHA-512 integrity");
-  }
-
   const tarballUrl = packageTarballUrl(packageName, version);
-  const tarball = await retry(
-    () => fetchBytes(tarballUrl),
-    retries,
-    retryDelayMs,
-  );
   const tarballName = basename(new URL(tarballUrl).pathname);
   const expected = resolveExpectedChecksum(checksums, tarballName);
-  const actual = sha256(tarball);
-  if (expected !== actual) {
-    throw new Error("Published npm tarball sha256 mismatch");
-  }
-
-  const actualIntegrity = `sha512-${createHash("sha512").update(tarball).digest("base64")}`;
-  if (integrity !== actualIntegrity) {
-    throw new Error("Published npm tarball integrity mismatch");
-  }
+  const { tarball, actual } = await verifyTarball({
+    metadata,
+    packageName,
+    version,
+    tarballUrl,
+    expected,
+    retries,
+    retryDelayMs,
+  });
 
   mkdirSync(outputDir, { recursive: true });
   writeFileSync(join(outputDir, tarballName), tarball);
@@ -197,6 +265,15 @@ export async function verifyPublishedNpmDigest({
 
 async function main() {
   const args = parseArgs(argv.slice(2));
+  if (args.get("--preflight") === "true") {
+    const published = await checkNpmPublication({
+      packageName: required(args, "--package"),
+      version: required(args, "--version"),
+      checksumsPath: required(args, "--checksums"),
+    });
+    console.log(String(published));
+    return;
+  }
   await verifyPublishedNpmDigest({
     packageName: required(args, "--package"),
     version: required(args, "--version"),

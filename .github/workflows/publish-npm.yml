@@ -127,6 +127,21 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
+      - name: Check if version already published
+        id: check-published
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          already_published="$(node ../../.release-tools/scripts/verify-npm-release.mjs \
+            --package kicad-mcp-pro \
+            --version "$version" \
+            --checksums ../../release-assets/mcp-npm/SHA256SUMS.txt \
+            --preflight true)"
+          case "$already_published" in
+            true|false) printf 'already_published=%s\n' "$already_published" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
       - name: Attach npm evidence to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -145,19 +160,8 @@ jobs:
             --execute "$upload_dir"/*
       - name: Verify npm checksums before publish
         run: (cd ../../release-assets/mcp-npm && sha256sum --check SHA256SUMS.txt)
-      - name: Check if version already published
-        id: check-published
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          if npm view "kicad-mcp-pro@${version}" version --json >/dev/null 2>&1; then
-            echo "already_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "already_published=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Wait for matching Python wheel
-        if: steps.check-published.outputs.already_published != 'true'
+        if: steps.check-published.outputs.already_published == 'false'
         timeout-minutes: 15
         shell: bash
         run: |
@@ -165,7 +169,7 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           uv run --project ../.. --frozen --no-sync python -I ../../.release-tools/scripts/wait_for_pypi_wheel.py "$version"
       - run: npm publish "${NPM_TARBALL}" --access public --provenance
-        if: steps.check-published.outputs.already_published != 'true'
+        if: steps.check-published.outputs.already_published == 'false'
         env:
           NPM_TARBALL: ${{ steps.npm-evidence.outputs.tarball }}
       - name: Verify npm published tarball digest
@@ -173,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          node ../../scripts/verify-npm-release.mjs \
+          node ../../.release-tools/scripts/verify-npm-release.mjs \
             --package kicad-mcp-pro \
             --version "$version" \
             --checksums ../../release-assets/mcp-npm/SHA256SUMS.txt \

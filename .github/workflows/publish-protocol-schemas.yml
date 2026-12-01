@@ -127,6 +127,21 @@ jobs:
           sparse-checkout: scripts
           persist-credentials: false
 
+      - name: Check if version already published
+        id: check-published
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          already_published="$(node ../../.release-tools/scripts/verify-npm-release.mjs \
+            --package @oaslananka/kicad-protocol-schemas \
+            --version "$version" \
+            --checksums ../../release-assets/protocol-schemas/SHA256SUMS.txt \
+            --preflight true)"
+          case "$already_published" in
+            true|false) printf 'already_published=%s\n' "$already_published" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
       - name: Attach evidence to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -145,22 +160,8 @@ jobs:
             --execute "$upload_dir"/*
       - name: Verify checksums before publish
         run: (cd ../../release-assets/protocol-schemas && sha256sum --check SHA256SUMS.txt)
-      - name: Check if version already published
-        id: check-published
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
-          pkg="@oaslananka/kicad-protocol-schemas"
-          if npm view "${pkg}@${version}" version --json 2>/dev/null; then
-            echo "already_published=true" >> "$GITHUB_OUTPUT"
-            echo "found=true"
-          else
-            echo "already_published=false" >> "$GITHUB_OUTPUT"
-            echo "not found"
-          fi
       - name: Publish to npm
-        if: steps.check-published.outputs.already_published != 'true'
+        if: steps.check-published.outputs.already_published == 'false'
         run: npm publish "${NPM_TARBALL}" --access public --provenance --ignore-scripts
         env:
           NPM_TARBALL: ${{ steps.pack-evidence.outputs.tarball }}
@@ -169,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          node ../../scripts/verify-npm-release.mjs \
+          node ../../.release-tools/scripts/verify-npm-release.mjs \
             --package @oaslananka/kicad-protocol-schemas \
             --version "$version" \
             --checksums ../../release-assets/protocol-schemas/SHA256SUMS.txt \
