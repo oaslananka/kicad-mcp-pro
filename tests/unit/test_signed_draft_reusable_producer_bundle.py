@@ -191,6 +191,21 @@ def test_wrong_schema_role_on_mcp_package_is_refused(tmp_path: Path) -> None:
 
 def _schema_stage_case(tmp_path: Path) -> tuple[Any, Any, dict[str, Any]]:
     client, verifier, args = _fixture(tmp_path, SCHEMAS_ROLE)
+    original_verify = verifier.verify
+
+    def verify_sbom(
+        *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+    ) -> list[dict[str, Any]]:
+        signed = original_verify(
+            path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref
+        )
+        for entry in signed:
+            statement = entry["verificationResult"]["statement"]
+            statement["predicateType"] = "https://cyclonedx.org/bom"
+            statement["predicate"] = {"bomFormat": "CycloneDX"}
+        return signed
+
+    verifier.verify_sbom = verify_sbom
     args["schema_output"] = tmp_path / "bundle"
     args["archive_sha256"] = hashlib.sha256(args["downloaded_zip"].read_bytes()).hexdigest()
     return client, verifier, args
@@ -205,6 +220,7 @@ def test_schema_bundle_stages_exact_signed_package_and_family_manifest(tmp_path:
     manifest = output / "manifest.json"
     pin = hashlib.sha256(manifest.read_bytes()).hexdigest()
     assert result["manifestSha256"] == pin
+    assert result["schemaSbomAttestationVerified"] is True
     assert result["familyAssetNamesVerified"] is True
     assert result["publicationAuthorized"] is False
     assert result["registryReceiptVerified"] is False
@@ -354,3 +370,67 @@ def test_schema_stage_cli(
         report = json.loads(capsys.readouterr().out)
         assert report["assetCount"] == 3
         assert report["publicationAuthorized"] is False
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["missing", "wrong_run", "wrong_subject", "wrong_predicate", "changed_bom", "no_verifier"],
+)
+def test_schema_stage_requires_matching_signed_sbom(tmp_path: Path, fault: str) -> None:
+    client, verifier, args = _schema_stage_case(tmp_path)
+    original = verifier.verify_sbom
+
+    def tamper(
+        *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+    ) -> list[dict[str, Any]]:
+        records = original(path=path, repo=repo, sha=sha, signer=signer, source_ref=source_ref)
+        if fault == "missing":
+            return []
+        result = records[0]["verificationResult"]
+        if fault == "wrong_run":
+            result["signature"]["certificate"]["runInvocationURI"] += "-wrong"
+        elif fault == "wrong_subject":
+            result["statement"]["subject"][0]["digest"]["sha256"] = "0" * 64
+        elif fault == "wrong_predicate":
+            result["statement"]["predicateType"] = "https://slsa.dev/provenance/v1"
+        elif fault == "changed_bom":
+            result["statement"]["predicate"]["components"] = []
+        return records
+
+    if fault == "no_verifier":
+        del verifier.verify_sbom
+    else:
+        verifier.verify_sbom = tamper
+    with pytest.raises(ValueError, match="SBOM|sbom"):
+        verify_producer_bundle(client, verifier, **args)
+    assert not args["schema_output"].exists()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"bomFormat":"CycloneDX","bomFormat":"CycloneDX"}',
+        b'{"bomFormat":"other"}',
+        b'{"bomFormat":"CycloneDX","version":NaN}',
+    ],
+)
+def test_schema_sbom_rejects_ambiguous_json(tmp_path: Path, raw: bytes) -> None:
+    from scripts.check_signed_draft_asset import verify_schema_sbom
+
+    _, verifier, args = _schema_stage_case(tmp_path)
+    package = tmp_path / SCHEMAS_PACKAGE
+    package.write_bytes(b"signed package")
+    sbom = tmp_path / "sbom.cdx.json"
+    sbom.write_bytes(raw)
+    with pytest.raises(ValueError):
+        verify_schema_sbom(
+            verifier,
+            package=package,
+            sbom=sbom,
+            tag=args["tag"],
+            source_commit=args["source_commit"],
+            run_id=args["run_id"],
+            run_attempt=args["run_attempt"],
+            package_sha256=hashlib.sha256(package.read_bytes()).hexdigest(),
+        )
+    assert verifier.calls == []

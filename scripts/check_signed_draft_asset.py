@@ -15,7 +15,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from scripts.assemble_mcp_server_draft_assets import _VERSION, _expected
 from scripts.check_draft_producer_archive import REPOSITORY
@@ -25,6 +25,7 @@ _SHA = re.compile(r"^[0-9a-f]{40}$")
 _SCHEMA_VERSION = re.compile(r"^protocol-schemas-v(\d+\.\d+\.\d+)$", re.ASCII)
 _MAIN_REF = "refs/heads/main"
 _PREDICATE = "https://slsa.dev/provenance/v1"
+_SBOM_PREDICATE = "https://cyclonedx.org/bom"
 _MIN_SAFE_GH_VERSION = (2, 102, 0)
 _GH_VERSION = re.compile(r"^gh version (\d+)\.(\d+)\.(\d+)(?:\s|$)", re.ASCII)
 _SIGNERS = {
@@ -46,6 +47,13 @@ _REUSABLE_SIGNERS = {
 
 class AttestationVerifier(Protocol):
     def verify(
+        self, *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+    ) -> list[dict[str, Any]]: ...
+
+
+@runtime_checkable
+class SbomAttestationVerifier(Protocol):
+    def verify_sbom(
         self, *, path: Path, repo: str, sha: str, signer: str, source_ref: str
     ) -> list[dict[str, Any]]: ...
 
@@ -80,8 +88,30 @@ class GitHubAttestationCLI:
         except subprocess.SubprocessError as exc:
             raise ValueError("GitHub CLI attestation command failed") from exc
 
-    def _verify(
+    def verify_sbom(
         self, *, path: Path, repo: str, sha: str, signer: str, source_ref: str
+    ) -> list[dict[str, Any]]:
+        try:
+            return self._verify(
+                path=path,
+                repo=repo,
+                sha=sha,
+                signer=signer,
+                source_ref=source_ref,
+                predicate=_SBOM_PREDICATE,
+            )
+        except subprocess.SubprocessError as exc:
+            raise ValueError("GitHub CLI SBOM attestation command failed") from exc
+
+    def _verify(
+        self,
+        *,
+        path: Path,
+        repo: str,
+        sha: str,
+        signer: str,
+        source_ref: str,
+        predicate: str = _PREDICATE,
     ) -> list[dict[str, Any]]:
         executable = shutil.which("gh")
         if executable is None:
@@ -102,7 +132,7 @@ class GitHubAttestationCLI:
                 "--source-digest",
                 sha,
                 "--predicate-type",
-                _PREDICATE,
+                predicate,
                 "--format",
                 "json",
             ],
@@ -300,6 +330,92 @@ def verify_signed_asset(
         "registryReceiptVerified": False,
         "publicationAuthorized": False,
     }
+
+
+def _unique_sbom_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("duplicate key in SBOM JSON")
+    return value
+
+
+def _canonical_sbom(value: object) -> str:
+    if not isinstance(value, dict) or value.get("bomFormat") != "CycloneDX":
+        raise ValueError("invalid CycloneDX SBOM")
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _matching_sbom(
+    entry: dict[str, Any], *, package: str, sha256: str, invocation: str, canonical: str
+) -> bool:
+    result = entry.get("verificationResult")
+    if not isinstance(result, dict):
+        return False
+    statement = result.get("statement")
+    signature = result.get("signature")
+    certificate = signature.get("certificate") if isinstance(signature, dict) else None
+    if (
+        not isinstance(statement, dict)
+        or statement.get("predicateType") != _SBOM_PREDICATE
+        or not isinstance(certificate, dict)
+        or certificate.get("runInvocationURI") != invocation
+    ):
+        return False
+    subjects = statement.get("subject")
+    return (
+        isinstance(subjects, list)
+        and any(_subject_matches(subject, package, sha256) for subject in subjects)
+        and _canonical_sbom(statement.get("predicate")) == canonical
+    )
+
+
+def verify_schema_sbom(
+    verifier: SbomAttestationVerifier,
+    *,
+    package: Path,
+    sbom: Path,
+    tag: str,
+    source_commit: str,
+    run_id: int,
+    run_attempt: int,
+    package_sha256: str,
+) -> None:
+    """Require a separately signed CycloneDX predicate for the exact reusable run."""
+    version = _approved_package_version(
+        tag=tag, source_commit=source_commit, kind="schemas", source_ref=_MAIN_REF
+    )
+    invocation = _approved_run_invocation(run_id, run_attempt)
+    if invocation is None or package.name != f"oaslananka-kicad-protocol-schemas-{version}.tgz":
+        raise ValueError("unapproved schema SBOM identity")
+    if package.is_symlink() or sbom.is_symlink() or sbom.name != "sbom.cdx.json":
+        raise ValueError("unapproved schema SBOM files")
+    package = approved_runtime_path(package)
+    sbom = approved_runtime_path(sbom)
+    if _sha256(package) != package_sha256 or sbom.stat().st_size > 4 * 1024 * 1024:
+        raise ValueError("schema SBOM input exceeds bounds or package digest mismatch")
+    raw = sbom.read_bytes()
+    canonical = _canonical_sbom(json.loads(raw, object_pairs_hook=_unique_sbom_object))
+    records = verifier.verify_sbom(
+        path=package,
+        repo=REPOSITORY,
+        sha=source_commit,
+        signer=_REUSABLE_SIGNERS["schemas"],
+        source_ref=_MAIN_REF,
+    )
+    if not isinstance(records, list) or not any(
+        isinstance(entry, dict)
+        and _matching_sbom(
+            entry,
+            package=package.name,
+            sha256=package_sha256,
+            invocation=invocation,
+            canonical=canonical,
+        )
+        for entry in records
+    ):
+        raise ValueError("no matching signed schema SBOM for exact producer invocation")
+    if sbom.read_bytes() != raw or _sha256(package) != package_sha256:
+        raise ValueError("schema SBOM inputs changed during signature verification")
 
 
 def main() -> int:

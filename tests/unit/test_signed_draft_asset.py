@@ -131,8 +131,9 @@ def test_symlink_package_is_rejected(tmp_path: Path) -> None:
         verify_signed_asset(verifier, package=linked, tag=TAG, source_commit=SHA, kind="mcpb")
 
 
+@pytest.mark.parametrize("sbom", [False, True])
 def test_real_cli_invocation_enforces_exact_source_and_signer(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sbom: bool
 ) -> None:
     source = tmp_path / "package.mcpb"
     source.write_bytes(b"test")
@@ -150,7 +151,9 @@ def test_real_cli_invocation_enforces_exact_source_and_signer(
         "scripts.check_signed_draft_asset.shutil.which", lambda _: "/usr/local/bin/gh"
     )
     monkeypatch.setattr("scripts.check_signed_draft_asset.subprocess.run", stub_run)
-    result = GitHubAttestationCLI().verify(
+    verifier = GitHubAttestationCLI()
+    operation = verifier.verify_sbom if sbom else verifier.verify
+    result = operation(
         path=source,
         repo="oaslananka/kicad-mcp-pro",
         sha=SHA,
@@ -166,15 +169,19 @@ def test_real_cli_invocation_enforces_exact_source_and_signer(
         ("--signer-workflow", "oaslananka/kicad-mcp-pro/.github/workflows/publish-mcpb.yml"),
         ("--source-ref", "refs/heads/main"),
         ("--source-digest", SHA),
-        ("--predicate-type", "https://slsa.dev/provenance/v1"),
+        (
+            "--predicate-type",
+            "https://cyclonedx.org/bom" if sbom else "https://slsa.dev/provenance/v1",
+        ),
         ("--format", "json"),
     ):
         assert command[command.index(flag) + 1] == value
 
 
+@pytest.mark.parametrize("sbom", [False, True])
 @pytest.mark.parametrize("failure", ["version", "verify", "timeout"])
 def test_cli_nonzero_status_must_not_be_accepted(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str, sbom: bool
 ) -> None:
     def failing_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if command[1] == "version" and failure != "version":
@@ -186,8 +193,9 @@ def test_cli_nonzero_status_must_not_be_accepted(
     monkeypatch.setattr("scripts.check_signed_draft_asset.shutil.which", lambda _: "/usr/bin/gh")
     monkeypatch.setattr("scripts.check_signed_draft_asset.subprocess.run", failing_run)
     verifier = GitHubAttestationCLI()
-    with pytest.raises(ValueError, match="GitHub CLI attestation command failed"):
-        verifier.verify(
+    operation = verifier.verify_sbom if sbom else verifier.verify
+    with pytest.raises(ValueError, match="GitHub CLI (SBOM )?attestation command failed"):
+        operation(
             path=tmp_path / "sample",
             repo="oaslananka/kicad-mcp-pro",
             sha=SHA,

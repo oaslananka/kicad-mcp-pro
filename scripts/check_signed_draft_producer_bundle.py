@@ -25,6 +25,8 @@ from scripts.check_signed_draft_asset import (
     _SCHEMA_VERSION,
     AttestationVerifier,
     GitHubAttestationCLI,
+    SbomAttestationVerifier,
+    verify_schema_sbom,
     verify_signed_asset,
 )
 from scripts.extract_draft_producer_zip import _archive_digest, verify_and_extract
@@ -147,6 +149,7 @@ def _stage_schema_bundle(
         "manifestSha256": pin,
         "assetCount": len(family["assetNames"]),
         "familyAssetNamesVerified": True,
+        "schemaSbomAttestationVerified": True,
         "draftAssetsVerified": False,
     }
 
@@ -247,6 +250,18 @@ def verify_producer_bundle(
                 }
             )
         if destination is not None and initial is not None:
+            if not isinstance(verifier, SbomAttestationVerifier):
+                raise ValueError("schema SBOM attestation verifier required")
+            verify_schema_sbom(
+                verifier,
+                package=extracted / expected_packages[0],
+                sbom=extracted / "sbom.cdx.json",
+                tag=tag,
+                source_commit=source_commit,
+                run_id=run_id,
+                run_attempt=run_attempt,
+                package_sha256=str(signatures[0]["sha256"]),
+            )
             staged = _stage_schema_bundle(
                 extracted=extracted,
                 destination=destination,

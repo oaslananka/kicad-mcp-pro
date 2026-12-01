@@ -1302,10 +1302,16 @@ path after signature verification. It contains the versioned tarball,
 `protocol-schemas-SHA256SUMS.txt`, `protocol-schemas-sbom.cdx.json`, and a
 separate `manifest.json` with its SHA-256 returned in the result. A changed
 sidecar, mismatched archive pin, signature, family, or existing destination
-fails closed. This is local preparation only: the SBOM bytes are bound by
-the reviewed archive pin, not a newly verified SBOM attestation. The
-registry receipt, exact producing-job attribution, exclusive writer,
-GitHub draft upload and publication remain unverified. The existing
+fails closed. Local preparation additionally requires a separate verified
+CycloneDX attestation for the same reusable signer, source, tarball digest
+and exact certificate run invocation. The signed predicate must match the
+retained SBOM JSON, not merely the tarball's SLSA provenance. The registry
+receipt, exact producing-job attribution, exclusive writer, GitHub draft
+upload and publication remain unverified. On the existing published
+protocol-schemas-v2.2.0 release, independent read-only `gh attestation verify`
+checks confirmed both SLSA and CycloneDX signatures from the legacy tagged
+publisher and an identical SBOM JSON predicate. This is historical evidence
+of the predicate shape, not reusable producer acceptance. The existing
 verification-only command is unchanged when the two new options are absent.
 
 ### Read-only ruleset visibility qualification
