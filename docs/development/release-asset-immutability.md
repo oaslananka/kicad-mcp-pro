@@ -316,6 +316,44 @@ verified draft lifecycle are still required before moving the live publisher.
 No draft creation, tag push, registry write, release publication or immutable
 setting change occurs through this check.
 
+## Serialized maintenance owner
+
+Release preparation, dependency submission and reviewed publication now
+enter the same reusable owner workflow and repository-wide non-cancelling
+queue. The existing daily/manual preparation and main path-triggered/manual
+dependency entry points remain read-only callers. They pass only the named
+existing App secret and an explicit operation. Publication retains its
+separate reviewed-CI/owner recovery authorization; a maintenance approval
+cannot authorize the publication job or its draft family calls.
+
+Preparation requires the expected same-repository caller, main workflow
+reference and source SHA, and current main. The dependency route retains
+the original canonical repository restriction. A queued dependency request
+may select a newer main SHA only after checking forward ancestry. It
+checks out that exact trusted revision, validates the snapshot identity,
+and checks current main before minting the App token and before submission.
+An advanced or unverifiable source at the final boundary stops submission;
+a fresh main invocation is the recovery path. The existing detector and
+correlator remain unchanged, and the response must confirm success and
+a positive snapshot ID. No blind POST retry is added.
+
+The maintenance writer uses only the reviewed App scopes for its operation:
+preparation uses contents/pull-request write, metadata synchronization
+uses contents write/pull-request read, and dependency submission uses
+contents write only. The dependency caller includes pull-request read
+because the shared reusable workflow also declares read-only jobs for the
+other operations. Neither caller requests contents write. The old
+dependency-submission workflow write allowance is removed.
+
+The draft-only cutover checker recognizes only the exact named direct
+maintenance jobs with their separate positive gates and literal scopes.
+A generic maintenance approval, extra scope, competing workflow writer,
+or reusable caller write cannot satisfy the guard. This is necessary
+static evidence, not proof of live App permissions or queue exclusivity.
+The five legacy package writers and production draft lifecycle still
+require migration and live acceptance. No publication setting changes
+are implied by this candidate.
+
 ## Isolated release PR metadata synchronization
 
 The release preparation workflow retains its scheduled and manual
@@ -340,7 +378,7 @@ rerun the entire preparation workflow.
 This is isolation and a path/version boundary, not semantic approval
 of generated metadata, proof of live writer exclusivity, or permission
 to publish. Generated contents still require protected release PR
-review and CI. The current owner queue and maintenance migration remain
+review and CI. Live owner queue and maintenance execution remain
 separate acceptance work. A replay of the historical 4.26.1 sync delta
 reconstructed the exact existing commit tree locally; the changed
 workflow still needs live non-publishing acceptance after review.

@@ -1226,5 +1226,7 @@ jobs:
       contents: read
       pull-requests: read
     uses: ./.github/workflows/publish-release.yml
+    with:
+      operation: publish
     secrets:
       OASLANANKA_OPS_APP_PRIVATE_KEY: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}

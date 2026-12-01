@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github" / "workflows" / "release-please.yml"
+WORKFLOW = ROOT / ".github" / "workflows" / "publish-release.yml"
 SYNC_SCRIPT = ROOT / "scripts" / "sync_release_artifacts.py"
 
 

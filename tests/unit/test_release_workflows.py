@@ -131,7 +131,7 @@ def test_release_automation_uses_short_lived_github_app_token() -> None:
     )
     pinned_shas = []
 
-    for workflow, count in ((release, 2), (audit, 1), (publish, 1)):
+    for workflow, count in ((release, 0), (audit, 1), (publish, 4)):
         pins = action_pattern.findall(workflow)
         _require(len(pins) == count, "GitHub App token actions must use full SHA pins")
         pinned_shas.extend(pins)
@@ -141,7 +141,7 @@ def test_release_automation_uses_short_lived_github_app_token() -> None:
         "Release, audit, and publish workflows must use the same GitHub App action SHA",
     )
 
-    for workflow in (release, audit):
+    for workflow in (publish, audit):
         _require(
             "vars.OASLANANKA_OPS_APP_CLIENT_ID" in workflow,
             "GitHub App client ID must come from a repository variable",
@@ -153,7 +153,7 @@ def test_release_automation_uses_short_lived_github_app_token() -> None:
         _require("RELEASE_PLEASE_TOKEN" not in workflow, "long-lived release PAT must be removed")
 
     _require(
-        "permission-contents: write" in release and "permission-pull-requests: write" in release,
+        "permission-contents: write" in publish and "permission-pull-requests: write" in publish,
         "release installation token permissions must be explicit",
     )
     _require(

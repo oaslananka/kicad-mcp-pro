@@ -198,7 +198,40 @@ def _contents_write_possible(permissions: object) -> bool:
     return permissions.get("contents") not in (None, "read", "none")
 
 
-def _app_token_error(step: object, *, authorized_owner: bool) -> str | None:
+def _maintenance_gate_valid(jobs: dict[str, Any], operation: str) -> bool:
+    gate = jobs.get(f"authorize-{operation}")
+    outputs = {"approved": "${{ steps.gate.outputs.approved }}"}
+    if operation == "dependencies":
+        outputs["source"] = "${{ steps.gate.outputs.source }}"
+    return (
+        isinstance(gate, dict)
+        and gate.get("if") == f"inputs.operation == '{operation}'"
+        and gate.get("permissions") == {"contents": "read"}
+        and gate.get("outputs") == outputs
+    )
+
+
+def _prepare_app_scope(
+    name: object, job: dict[str, Any], *, gate_valid: bool
+) -> dict[str, str] | None:
+    """Only the two reviewed direct preparation jobs may use this distinct gate."""
+    if not gate_valid or "uses" in job:
+        return None
+    approval = "needs.authorize-prepare.outputs.approved == 'true'"
+    if name == "release" and job.get("needs") == "authorize-prepare" and job.get("if") == approval:
+        return {"permission-contents": "write", "permission-pull-requests": "write"}
+    if (
+        name == "sync"
+        and job.get("needs") == ["authorize-prepare", "release", "generate"]
+        and job.get("if") == approval + " && needs.generate.outputs.changed == 'true'"
+    ):
+        return {"permission-contents": "write", "permission-pull-requests": "read"}
+    return None
+
+
+def _app_token_error(
+    step: object, *, authorized_owner: bool, maintenance_scope: dict[str, str] | None
+) -> str | None:
     if not isinstance(step, dict):
         return "invalid step"
     action = step.get("uses")
@@ -220,16 +253,42 @@ def _app_token_error(step: object, *, authorized_owner: bool) -> str | None:
     }
     if any(access not in ("read", "write") for access in permissions.values()):
         return "App token permission must be literal read or write"
+    if maintenance_scope is not None:
+        if permissions != maintenance_scope or "owner" in options or "repositories" in options:
+            return "maintenance App token must use the exact reviewed repository scopes"
+        return None
     if not authorized_owner and any(access == "write" for access in permissions.values()):
         return "App write token must be minted by an authorized owner job"
     return None
 
 
-def _writer_job_errors(workflow: Path, job_name: object, job: object, *, owner: bool) -> list[str]:
+def _writer_job_errors(
+    workflow: Path,
+    job_name: object,
+    job: object,
+    *,
+    owner: bool,
+    prepare_gate: bool,
+    dependency_gate: bool,
+) -> list[str]:
     context = f"{workflow.name}: exclusive writer: {job_name}"
     if not isinstance(job, dict):
         return [f"{context}: invalid job"]
-    authorized_owner = owner and "uses" not in job and _requires_owner_approval(job)
+    reserved_maintenance = owner and job_name in ("release", "sync", "submit-dependencies")
+    authorized_owner = (
+        owner and not reserved_maintenance and "uses" not in job and _requires_owner_approval(job)
+    )
+    maintenance_scope = _prepare_app_scope(job_name, job, gate_valid=owner and prepare_gate)
+    if (
+        owner
+        and dependency_gate
+        and job_name == "submit-dependencies"
+        and "uses" not in job
+        and job.get("needs") == "authorize-dependencies"
+        and job.get("if") == "needs.authorize-dependencies.outputs.approved == 'true'"
+    ):
+        maintenance_scope = {"permission-contents": "write"}
+
     errors: list[str] = []
     if _contents_write_possible(job.get("permissions")) and not authorized_owner:
         errors.append(f"{context}: contents write requires a positively gated owner job")
@@ -239,7 +298,9 @@ def _writer_job_errors(workflow: Path, job_name: object, job: object, *, owner: 
     if not isinstance(steps, list):
         return errors + [f"{context}: invalid steps"]
     for step in steps:
-        if problem := _app_token_error(step, authorized_owner=authorized_owner):
+        if problem := _app_token_error(
+            step, authorized_owner=authorized_owner, maintenance_scope=maintenance_scope
+        ):
             errors.append(f"{context}: {problem}")
     return errors
 
@@ -274,8 +335,19 @@ def _exclusive_writer_errors(root: Path) -> list[str]:
         owner = path.name == "publish-release.yml"
         if owner and not isinstance(jobs.get("authorize"), dict):
             errors.append(f"{path.name}: exclusive writer: missing authorize job")
+        prepare_gate = owner and _maintenance_gate_valid(jobs, "prepare")
+        dependency_gate = owner and _maintenance_gate_valid(jobs, "dependencies")
         for name, job in jobs.items():
-            errors.extend(_writer_job_errors(path, name, job, owner=owner))
+            errors.extend(
+                _writer_job_errors(
+                    path,
+                    name,
+                    job,
+                    owner=owner,
+                    prepare_gate=prepare_gate,
+                    dependency_gate=dependency_gate,
+                )
+            )
     return errors
 
 

@@ -30,9 +30,10 @@ def test_daily_prepare_never_creates_releases() -> None:
     assert set(events) == {"schedule", "workflow_dispatch"}
     assert events["schedule"] == [{"cron": "37 3 * * *"}]
     assert events["workflow_dispatch"] is None
-    job = workflow["jobs"]["release"]
+    job = workflow["jobs"]["prepare"]
     assert "github.ref == 'refs/heads/main'" in job["if"]
-    steps = job["steps"]
+    owner = _workflow("publish-release.yml")
+    steps = owner["jobs"]["release"]["steps"]
     action = next(
         step for step in steps if "googleapis/release-please-action@" in step.get("uses", "")
     )
@@ -41,7 +42,7 @@ def test_daily_prepare_never_creates_releases() -> None:
     assert any(step.get("id") == "release-pr-branch" for step in steps)
     assert any(
         "scripts/sync_release_artifacts.py --write" in str(step)
-        for step in workflow["jobs"]["generate"]["steps"]
+        for step in owner["jobs"]["generate"]["steps"]
     )
 
 
@@ -50,9 +51,10 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     events = workflow["on"]
     assert set(events) == {"workflow_dispatch", "workflow_call"}
     assert events["workflow_dispatch"] is None
-    assert events["workflow_call"] == {
-        "secrets": {"OASLANANKA_OPS_APP_PRIVATE_KEY": {"required": True}}
+    assert events["workflow_call"]["secrets"] == {
+        "OASLANANKA_OPS_APP_PRIVATE_KEY": {"required": True}
     }
+    assert events["workflow_call"]["inputs"]["operation"]["default"] == "publish"
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert workflow["concurrency"]["group"] == "publish-release-${{ github.repository }}"
     # Keep older pending releases instead of silently replacing them.
@@ -73,6 +75,7 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     assert "needs.required-pr-gate.result == 'success'" in caller["if"]
     assert "needs.sonarcloud.result == 'success'" in caller["if"]
     assert caller["uses"] == "./.github/workflows/publish-release.yml"
+    assert caller["with"] == {"operation": "publish"}
     assert caller["secrets"] == {
         "OASLANANKA_OPS_APP_PRIVATE_KEY": "${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}"
     }
@@ -126,7 +129,7 @@ def test_publish_action_does_not_create_release_pr_or_sync_artifacts() -> None:
 
 def test_publish_and_prepare_use_short_lived_pinned_github_app_actions() -> None:
     for filename, jobname in (
-        ("release-please.yml", "release"),
+        ("publish-release.yml", "release"),
         ("publish-release.yml", "publish"),
     ):
         steps = _workflow(filename)["jobs"][jobname]["steps"]
@@ -316,7 +319,7 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
 
 
 def test_release_pr_generation_and_writer_use_separate_jobs() -> None:
-    jobs = _workflow("release-please.yml")["jobs"]
+    jobs = _workflow("publish-release.yml")["jobs"]
     producer = jobs["generate"]
     writer = jobs["sync"]
     assert producer["needs"] == "release"
@@ -325,10 +328,83 @@ def test_release_pr_generation_and_writer_use_separate_jobs() -> None:
     assert "secrets." not in str(producer)
     assert "create-github-app-token" not in str(producer)
     assert "scripts/sync_release_artifacts.py --write" in str(producer)
-    assert writer["needs"] == ["release", "generate"]
+    assert writer["needs"] == ["authorize-prepare", "release", "generate"]
     assert "scripts/sync_release_artifacts.py --write" not in str(writer)
     assert "git apply --cached" in str(writer)
     assert "check_release_sync_delta.py" in str(writer)
     assert "git commit-tree" in str(writer)
     assert "git push" in str(writer)
     assert writer["steps"][0]["with"]["ref"] == "${{ github.sha }}"
+
+
+def test_release_preparation_routes_through_existing_serialized_owner() -> None:
+    caller = _workflow("release-please.yml")
+    assert set(caller["jobs"]) == {"prepare"}
+    prepare = caller["jobs"]["prepare"]
+    assert prepare["uses"] == "./.github/workflows/publish-release.yml"
+    assert prepare["with"] == {"operation": "prepare"}
+    assert prepare["permissions"] == {"contents": "read", "pull-requests": "read"}
+    assert prepare["secrets"] == {
+        "OASLANANKA_OPS_APP_PRIVATE_KEY": "${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}"
+    }
+    owner = _workflow("publish-release.yml")
+    assert owner["concurrency"]["queue"] == "max"
+    assert owner["concurrency"]["cancel-in-progress"] is False
+    jobs = owner["jobs"]
+    assert "inputs.operation == 'prepare'" in jobs["authorize-prepare"]["if"]
+    assert "inputs.operation == 'prepare'" not in jobs["authorize"]["if"]
+    assert jobs["release"]["needs"] == "authorize-prepare"
+    assert jobs["release"]["if"] == "needs.authorize-prepare.outputs.approved == 'true'"
+    assert jobs["sync"]["needs"] == ["authorize-prepare", "release", "generate"]
+    assert jobs["sync"]["if"] == (
+        "needs.authorize-prepare.outputs.approved == 'true' "
+        "&& needs.generate.outputs.changed == 'true'"
+    )
+
+
+@pytest.mark.parametrize(
+    ("caller", "event", "source", "current", "expected"),
+    [
+        ("release-please.yml", "schedule", "a", "a", True),
+        ("release-please.yml", "workflow_dispatch", "a", "a", True),
+        ("ci.yml", "workflow_dispatch", "a", "a", False),
+        ("publish-release.yml", "workflow_dispatch", "a", "a", False),
+        ("release-please.yml", "push", "a", "a", False),
+        ("release-please.yml", "schedule", "b", "a", False),
+        ("release-please.yml", "schedule", "a", "b", False),
+    ],
+)
+def test_prepare_gate_exact_caller_event_and_current_source(
+    tmp_path: Path, caller: str, event: str, source: str, current: str, expected: bool
+) -> None:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("Bash unavailable")
+    repo = "oaslananka/kicad-mcp-pro"
+    output = tmp_path / "output"
+    gh = tmp_path / "gh"
+    gh.write_text('#!/bin/sh\nprintf "%s\\n" "$MOCK_MAIN_SHA"\n')
+    gh.chmod(0o755)
+    gate = _workflow("publish-release.yml")["jobs"]["authorize-prepare"]["steps"][0]["run"]
+    result = subprocess.run(
+        [bash, "-e", "-o", "pipefail", "-c", gate],
+        env={
+            **os.environ,
+            "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
+            "GITHUB_OUTPUT": str(output),
+            "REPOSITORY_NAME": repo,
+            "EVENT_NAME": event,
+            "WORKFLOW_REF": f"{repo}/.github/workflows/{caller}@refs/heads/main",
+            "WORKFLOW_SHA": source * 40,
+            "SOURCE_SHA": "a" * 40,
+            "SOURCE_REF": "refs/heads/main",
+            "OPERATION": "prepare",
+            "MOCK_MAIN_SHA": current * 40,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=15,
+    )
+    assert ("approved=true" in output.read_text()) is expected
+    assert (result.returncode == 0) is expected

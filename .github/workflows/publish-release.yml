@@ -5,6 +5,11 @@ name: Publish Release
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      operation:
+        description: "Run publication, release preparation or dependency submission"
+        type: string
+        default: publish
     secrets:
       OASLANANKA_OPS_APP_PRIVATE_KEY:
         required: true
@@ -12,7 +17,7 @@ on:
 permissions:
   contents: read
 
-# Serialize automatic and manual publication of the same release family.
+# Serialize publication and maintenance writers for this repository.
 concurrency:
   group: publish-release-${{ github.repository }}
   cancel-in-progress: false
@@ -25,7 +30,14 @@ jobs:
     if: >-
       (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      github.workflow_sha == github.sha &&
+      (
+        (github.event_name == 'push' && inputs.operation == 'publish' &&
+          github.workflow_ref == format('{0}/.github/workflows/ci.yml@refs/heads/main', github.repository)) ||
+        (github.event_name == 'workflow_dispatch' &&
+          (inputs.operation == '' || inputs.operation == 'publish') &&
+          github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository))
+      )
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -129,3 +141,327 @@ jobs:
           token: ${{ steps.release-app-token.outputs.token }}
           skip-github-pull-request: true
           skip-github-release: false
+
+  authorize-prepare:
+    # Maintenance cannot authorize publication. Require the exact main caller
+    # and current source before any preparation write token is minted.
+    if: inputs.operation == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      approved: ${{ steps.gate.outputs.approved }}
+    steps:
+      - name: Authorize current release preparation
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          echo 'approved=false' >> "$GITHUB_OUTPUT"
+          [[ "$OPERATION" == 'prepare' ]]
+          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' || "$REPOSITORY_NAME" == 'oaslananka-ops/kicad-mcp-pro' ]]
+          [[ "$EVENT_NAME" == 'schedule' || "$EVENT_NAME" == 'workflow_dispatch' ]]
+          [[ "$SOURCE_REF" == 'refs/heads/main' && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$WORKFLOW_SHA" == "$SOURCE_SHA" ]]
+          [[ "$WORKFLOW_REF" == "$REPOSITORY_NAME/.github/workflows/release-please.yml@refs/heads/main" ]]
+          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$current" != "$SOURCE_SHA" ]]; then
+            echo '::error::Release preparation source is stale; run again from current main.'
+            exit 1
+          fi
+          echo 'approved=true' >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: authorize-prepare
+    if: needs.authorize-prepare.outputs.approved == 'true'
+    runs-on: ubuntu-24.04
+    outputs:
+      head: ${{ steps.release-pr-branch.outputs.head }}
+      number: ${{ steps.release-pr-branch.outputs.number }}
+    steps:
+      # Use a short-lived GitHub App installation token so release PR creation and the
+      # release-artifact sync push trigger the normal CI graph without a long-lived maintainer PAT.
+      - name: Mint release automation token
+        id: release-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.OASLANANKA_OPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          token: ${{ steps.release-app-token.outputs.token }}
+          # Daily and on-demand preparation never tags or publishes.
+          skip-github-release: true
+
+      # Capture the exact same-repository PR identity before the read-only generation job.
+      - name: Detect release PR branch
+        id: release-pr-branch
+        env:
+          GH_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs="$(gh pr list --repo "$REPOSITORY_NAME" --state open \
+            --head release-please--branches--main --base main --limit 2 \
+            --json number,headRefName,headRefOid,baseRefName,isCrossRepository)"
+          jq -e 'type == "array" and length <= 1' <<< "$prs" >/dev/null
+          if [[ "$(jq length <<< "$prs")" == 0 ]]; then
+            exit 0
+          fi
+          jq -e '.[0] | .headRefName == "release-please--branches--main"
+            and .baseRefName == "main" and .isCrossRepository == false
+            and (.number | type == "number" and . > 0 and floor == .)
+            and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$"))' <<< "$prs" >/dev/null
+          echo "head=$(jq -r '.[0].headRefOid' <<< "$prs")" >> "$GITHUB_OUTPUT"
+          echo "number=$(jq -r '.[0].number' <<< "$prs")" >> "$GITHUB_OUTPUT"
+
+  generate:
+    name: Generate release metadata without write credentials
+    needs: release
+    if: needs.release.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.delta.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.release.outputs.head }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version-file: uv.toml
+          enable-cache: false
+      - name: Generate canonical release artifacts
+        id: delta
+        env:
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_HEAD"
+          uv run --all-extras python scripts/sync_release_artifacts.py --write
+          git diff --binary --full-index --no-ext-diff --no-renames "$RELEASE_HEAD" -- > "$RUNNER_TEMP/release-sync.patch"
+          if [[ -s "$RUNNER_TEMP/release-sync.patch" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Transfer proposed generated delta
+        if: steps.delta.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-sync-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-sync.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  sync:
+    name: Apply validated path-bounded release PR delta
+    needs: [authorize-prepare, release, generate]
+    if: needs.authorize-prepare.outputs.approved == 'true' && needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # This fresh runner executes only trusted main scripts, never PR scripts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-sync-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-sync-input
+      - name: Validate proposed delta in a separate Git index
+        id: validated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
+          RELEASE_PR: ${{ needs.release.outputs.number }}
+          GIT_INDEX_FILE: ${{ runner.temp }}/release-sync.index
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_HEAD" =~ ^[0-9a-f]{40}$ && "$RELEASE_PR" =~ ^[1-9][0-9]*$ ]]
+          pr="$(gh api "repos/$REPOSITORY_NAME/pulls/$RELEASE_PR")"
+          jq -e --arg repo "$REPOSITORY_NAME" --arg head "$RELEASE_HEAD" '
+            .state == "open" and .head.sha == $head
+            and .head.ref == "release-please--branches--main" and .head.repo.full_name == $repo
+            and .base.ref == "main" and .base.repo.full_name == $repo' <<< "$pr" >/dev/null
+          gh auth setup-git
+          git fetch --no-tags --depth=1 origin refs/heads/release-please--branches--main
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_HEAD"
+          patch="$RUNNER_TEMP/release-sync-input/release-sync.patch"
+          test -f "$patch" && test ! -L "$patch"
+          size="$(stat -c %s "$patch")"
+          [[ "$size" -gt 0 && "$size" -le 4194304 ]]
+          test ! -e "$GIT_INDEX_FILE"
+          git read-tree "$RELEASE_HEAD"
+          git apply --cached --check "$patch"
+          git apply --cached "$patch"
+          before="$RUNNER_TEMP/release-sync-before"
+          after="$RUNNER_TEMP/release-sync-after"
+          mkdir "$before" "$after"
+          git show "$RELEASE_HEAD:pyproject.toml" > "$before/pyproject.toml"
+          for file in uv.lock src/kicad_mcp/__init__.py; do
+            git show "$RELEASE_HEAD:$file" > "$before/${file##*/}"
+            git show ":$file" > "$after/${file##*/}"
+          done
+          git diff --cached --raw --no-renames --abbrev=40 -z "$RELEASE_HEAD" |
+            python3 scripts/check_release_sync_delta.py --before "$before" --after "$after"
+          tree="$(git write-tree)"
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Mint release PR sync token after validation
+        id: sync-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.OASLANANKA_OPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Sync canonical release artifacts onto the exact release PR
+        env:
+          GH_TOKEN: ${{ steps.sync-app-token.outputs.token }}
+          APP_SLUG: ${{ steps.sync-app-token.outputs.app-slug }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
+          RELEASE_PR: ${{ needs.release.outputs.number }}
+          VALIDATED_TREE: ${{ steps.validated.outputs.tree }}
+        run: |
+          set -euo pipefail
+          [[ "$VALIDATED_TREE" =~ ^[0-9a-f]{40}$ && "$RELEASE_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PR" =~ ^[1-9][0-9]*$ && "$APP_SLUG" =~ ^[a-zA-Z0-9-]+$ ]]
+          pr="$(gh api "repos/$REPOSITORY_NAME/pulls/$RELEASE_PR")"
+          jq -e --arg repo "$REPOSITORY_NAME" --arg head "$RELEASE_HEAD" '
+            .state == "open" and .head.sha == $head
+            and .head.ref == "release-please--branches--main" and .head.repo.full_name == $repo
+            and .base.ref == "main" and .base.repo.full_name == $repo' <<< "$pr" >/dev/null
+          app_user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          [[ "$app_user_id" =~ ^[1-9][0-9]*$ ]]
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${app_user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          commit="$(git commit-tree "$VALIDATED_TREE" -p "$RELEASE_HEAD" -m 'chore: sync canonical release artifacts')"
+          gh auth setup-git
+          git push origin "$commit:refs/heads/release-please--branches--main"
+
+  authorize-dependencies:
+    # Preserve dependency submission only for the original trusted repository.
+    # Coalesce queued requests to a verified forward main revision rather
+    # than replacing the current dependency graph with an old snapshot.
+    if: inputs.operation == 'dependencies'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      approved: ${{ steps.gate.outputs.approved }}
+      source: ${{ steps.gate.outputs.source }}
+    steps:
+      - name: Select trusted current dependency snapshot source
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          echo 'approved=false' >> "$GITHUB_OUTPUT"
+          [[ "$OPERATION" == 'dependencies' ]]
+          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' ]]
+          [[ "$EVENT_NAME" == 'push' || "$EVENT_NAME" == 'workflow_dispatch' ]]
+          [[ "$SOURCE_REF" == 'refs/heads/main' && "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$WORKFLOW_SHA" == "$SOURCE_SHA" ]]
+          [[ "$WORKFLOW_REF" == "$REPOSITORY_NAME/.github/workflows/uv-dependency-submission.yml@refs/heads/main" ]]
+          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
+          [[ "$current" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$current" != "$SOURCE_SHA" ]]; then
+            relation="$(gh api "repos/$REPOSITORY_NAME/compare/$SOURCE_SHA...$current" --jq .status)"
+            [[ "$relation" == 'ahead' ]]
+          fi
+          echo "source=$current" >> "$GITHUB_OUTPUT"
+          echo 'approved=true' >> "$GITHUB_OUTPUT"
+
+  submit-dependencies:
+    needs: authorize-dependencies
+    if: needs.authorize-dependencies.outputs.approved == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.authorize-dependencies.outputs.source }}
+          persist-credentials: false
+      - name: Generate and verify current locked dependency snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          SNAPSHOT_SHA: ${{ needs.authorize-dependencies.outputs.source }}
+        run: |
+          set -euo pipefail
+          [[ "$SNAPSHOT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SNAPSHOT_SHA"
+          snapshot="$RUNNER_TEMP/uv-dependency-snapshot.json"
+          python3 scripts/submit_uv_dependency_snapshot.py \
+            --sha "$SNAPSHOT_SHA" --ref refs/heads/main --job-id "$GITHUB_RUN_ID" > "$snapshot"
+          jq -e --arg sha "$SNAPSHOT_SHA" --arg run "$GITHUB_RUN_ID" '
+            .version == 0 and .sha == $sha and .ref == "refs/heads/main"
+            and .job.id == $run and .job.correlator == "main:uv-lock-dependency-submission"
+            and .detector.name == "kicad-mcp-pro-uv-lock"
+            and (.manifests["uv.lock"].resolved | type == "object" and length > 0)
+            ' "$snapshot" >/dev/null
+          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
+          test "$current" = "$SNAPSHOT_SHA"
+      - name: Mint dependency submission token after source verification
+        id: dependency-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.OASLANANKA_OPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Submit to GitHub dependency graph
+        env:
+          GH_TOKEN: ${{ steps.dependency-app-token.outputs.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          SNAPSHOT_SHA: ${{ needs.authorize-dependencies.outputs.source }}
+        run: |
+          set -euo pipefail
+          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' && "$SNAPSHOT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          current="$(gh api "repos/$REPOSITORY_NAME/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$current" != "$SNAPSHOT_SHA" ]]; then
+            echo '::error::Dependency snapshot became stale; no submission. Run again from main.'
+            exit 1
+          fi
+          receipt="$(gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "repos/$REPOSITORY_NAME/dependency-graph/snapshots" \
+            --input "$RUNNER_TEMP/uv-dependency-snapshot.json")"
+          jq -e '.result == "SUCCESS" and (.id | type == "number" and . > 0 and floor == .)' <<< "$receipt" >/dev/null
+          echo "Dependency snapshot accepted: $(jq -r .id <<< "$receipt")"

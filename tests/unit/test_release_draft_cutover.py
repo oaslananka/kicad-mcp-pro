@@ -613,3 +613,139 @@ def test_draft_cutover_rejects_nonowner_app_admin_write(tmp_path: Path) -> None:
         "exclusive writer" in error and "App write token" in error
         for error in validate_cutover(root, {"release_asset_mutations": []})
     )
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("    if: inputs.operation == 'prepare'\n", "    if: always()\n"),
+        ("  authorize-prepare:\n", "  other-prepare:\n"),
+        (
+            "  release:\n    needs: authorize-prepare\n",
+            "  release:\n    needs: authorize\n",
+        ),
+        (
+            "    if: needs.authorize-prepare.outputs.approved == 'true'\n",
+            "    if: always()\n",
+        ),
+        (
+            "    if: needs.authorize-prepare.outputs.approved == 'true' "
+            "&& needs.generate.outputs.changed == 'true'\n",
+            "    if: needs.generate.outputs.changed == 'true'\n",
+        ),
+        (
+            "  release:\n    needs: authorize-prepare\n",
+            "  other-writer:\n    needs: authorize-prepare\n",
+        ),
+        (
+            "  release:\n    needs: authorize-prepare\n",
+            "  release:\n    permissions:\n      contents: write\n    needs: authorize-prepare\n",
+        ),
+    ],
+)
+def test_draft_prepare_writer_boundary_rejects_gate_drift(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    source = owner.read_text()
+    assert old in source
+    owner.write_text(source.replace(old, new, 1))
+    assert any(
+        "exclusive writer" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_prepare_writer_rejects_wider_app_scope(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    source = owner.read_text()
+    start = source.index("  release:\n")
+    owner.write_text(
+        source[:start]
+        + source[start:].replace(
+            "          permission-pull-requests: write\n",
+            "          permission-pull-requests: write\n"
+            "          permission-administration: write\n",
+            1,
+        )
+    )
+    assert any(
+        "exclusive writer" in problem and "maintenance App token" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_preparation_must_not_authorize_publication(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    source = owner.read_text()
+    old = "  publish:\n    needs: authorize\n    if: needs.authorize.outputs.approved == 'true'\n"
+    assert old in source
+    owner.write_text(
+        source.replace(
+            old,
+            "  publish:\n    needs: authorize-prepare\n"
+            "    if: needs.authorize-prepare.outputs.approved == 'true'\n",
+        )
+    )
+    assert any(
+        "exclusive writer" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("    if: inputs.operation == 'dependencies'\n", "    if: always()\n"),
+        ("  authorize-dependencies:\n", "  other-dependencies:\n"),
+        (
+            "  submit-dependencies:\n    needs: authorize-dependencies\n",
+            "  submit-dependencies:\n    needs: authorize\n",
+        ),
+        (
+            "    if: needs.authorize-dependencies.outputs.approved == 'true'\n",
+            "    if: always()\n",
+        ),
+        (
+            "  submit-dependencies:\n    needs: authorize-dependencies\n",
+            "  other-writer:\n    needs: authorize-dependencies\n",
+        ),
+        (
+            "  submit-dependencies:\n    needs: authorize-dependencies\n",
+            "  submit-dependencies:\n    permissions:\n      contents: write\n"
+            "    needs: authorize-dependencies\n",
+        ),
+    ],
+)
+def test_draft_dependency_writer_rejects_gate_drift(tmp_path: Path, old: str, new: str) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    source = owner.read_text()
+    assert old in source
+    owner.write_text(source.replace(old, new, 1))
+    assert any(
+        "exclusive writer" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+def test_draft_dependency_writer_rejects_extra_app_scope(tmp_path: Path) -> None:
+    root = _draft_with_reviewed_family_calls(tmp_path)
+    owner = root / ".github" / "workflows" / "publish-release.yml"
+    source = owner.read_text()
+    start = source.index("  submit-dependencies:\n")
+    owner.write_text(
+        source[:start]
+        + source[start:].replace(
+            "          permission-contents: write\n",
+            "          permission-contents: write\n          permission-pull-requests: write\n",
+            1,
+        )
+    )
+    assert any(
+        "exclusive writer" in problem and "maintenance App token" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
