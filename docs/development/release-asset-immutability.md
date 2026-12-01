@@ -745,6 +745,34 @@ Live caller, token access and reusable signature acceptance remain
 unverified. No legacy publisher has been retired, and the result does
 not grant any upload, exclusive-writer or publication authority.
 
+## Guarded server staging integration (not enabled)
+
+The server consumer also has an internal staging integration for the future
+exclusive owner. The public inspect-server CLI remains read-only and there
+is no workflow writer calling the new function yet.
+
+Before accessing a draft, the staging path requires explicit draft-first
+and immediate-tag configuration for every release-producing package and
+a successful full static cutover check using the on-disk mutation policy.
+A successful published-first policy check is not sufficient. It verifies
+the active owner run and exact protected-tag/draft identity, reuses the
+independently pinned bundle and signed package checks, and reconciles only
+missing assets. The owner and static cutover prerequisites are rechecked
+before every individual upload, before final inventory download and after
+the integrated staging result. An invalid or completed owner stops the
+next upload. A subsequent independently approved attempt re-verifies the
+existing bytes and adds only missing assets; unknown results are not
+blindly retried. No overwrite, delete or publication operation is added.
+
+The integration tests exercise all eleven assets, preserving an existing
+matching asset, stopping after one accepted upload, and completing only
+the remaining assets on a fresh attempt. A successful result still
+reports no exclusive-writer or publication authorization. These checks
+cannot prove live concurrency ownership, App installation scopes or
+registry receipts. The production workflow must not invoke this path
+until those boundaries and the remaining legacy writer retirement are
+completed and accepted.
+
 ## Exact stable release-family inventory gate (implemented; not wired)
 
 The read-only family gate validates mandatory asset **roles**, rather than

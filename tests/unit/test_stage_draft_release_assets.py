@@ -776,3 +776,31 @@ def test_api_asset_name_is_url_encoded(monkeypatch: pytest.MonkeyPatch, tmp_path
     path = tmp_path / "my asset #1.whl"
     GitHubCLI().upload_asset(REPO, 42, path)
     assert arguments[0][-1].endswith("/releases/42/assets?name=my%20asset%20%231.whl")
+
+
+def test_owner_guard_rechecked_before_every_upload_and_final_read(tmp_path: Path) -> None:
+    fake, kwargs = _case(tmp_path)
+    calls = []
+
+    def guard() -> None:
+        calls.append(len(fake.upload_calls))
+
+    result = stage(fake, **kwargs, execute_uploads=True, recheck_owner=guard)
+    assert result["readyForFinalInventoryCheck"] is True
+    assert calls == [0, 1, 2]
+
+
+def test_owner_revocation_stops_next_upload_and_safe_resume(tmp_path: Path) -> None:
+    fake, kwargs = _case(tmp_path)
+
+    def revoked() -> None:
+        if fake.upload_calls:
+            raise ValueError("owner run no longer active")
+
+    with pytest.raises(ValueError, match="no longer active"):
+        stage(fake, **kwargs, execute_uploads=True, recheck_owner=revoked)
+    assert fake.upload_calls == ["A.whl"]
+    assert set(fake.remote) == {"A.whl"}
+    result = stage(fake, **kwargs, execute_uploads=True, recheck_owner=lambda: None)
+    assert result["readyForFinalInventoryCheck"] is True
+    assert fake.upload_calls == ["A.whl", "B.tar.gz"]

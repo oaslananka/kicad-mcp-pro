@@ -177,3 +177,92 @@ def test_corrupt_zip_with_matching_digest_still_denied(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="invalid preparation ZIP"):
         owner.inspect_bundle(api, draft, SignedSubjects(), **kwargs)
     assert not draft.release_calls
+
+
+def _stage_context(tmp_path: Path, monkeypatch) -> tuple:
+    from scripts.check_release_draft_cutover import _PUBLISHERS
+    from tests.unit.test_draft_release_owner import FakeOwnerClient
+    from tests.unit.test_release_draft_cutover import (
+        _draft,
+        _fixture,
+        _ready_owner,
+        _safe_release_please_owner,
+        _wire_owner_callees,
+    )
+
+    api, draft, kwargs = _case(tmp_path)
+    root = _fixture(tmp_path / "configuration")
+    _draft(root)
+    _ready_owner(root)
+    _safe_release_please_owner(root)
+    for publisher in _PUBLISHERS:
+        (root / ".github/workflows" / publisher).write_text("on:\n  workflow_call:\n")
+    _wire_owner_callees(root)
+    (root / ".github/actions-policy.json").write_text(json.dumps({"release_asset_mutations": []}))
+    monkeypatch.setattr(owner, "REPO_ROOT", root)
+    context = FakeOwnerClient()
+    context.run_data["head_sha"] = SOURCE
+    context.tag_sha = SOURCE
+    context.release_data["tag_name"] = TAG
+
+    class Writer(FakeGitHub):
+        def workflow_run(self, repo: str, run_id: int) -> dict:
+            return context.workflow_run(repo, run_id)
+
+        def tag_ruleset(self, repo: str) -> dict:
+            return context.tag_ruleset(repo)
+
+        def upload_asset(self, repo: str, release_id: int, path: Path) -> None:
+            super().upload_asset(repo, release_id, path)
+            if context.run_data.get("stop_after_upload"):
+                context.run_data["status"] = "completed"
+
+    writer = Writer(draft.files, existing=tuple(draft.remote), tag=TAG)
+    return api, writer, context, owner.BundlePins(**kwargs)
+
+
+def test_current_published_first_mode_blocks_integrated_staging(tmp_path: Path) -> None:
+    api, draft, kwargs = _case(tmp_path)
+    with pytest.raises(ValueError, match="draft-first"):
+        owner.stage_verified_bundle(
+            api,
+            draft,
+            SignedSubjects(),
+            pins=owner.BundlePins(**kwargs),
+            owner_run_id=98765,
+            owner_run_attempt=2,
+        )
+    assert not draft.release_calls and not draft.upload_calls
+
+
+def test_integrated_staging_and_idempotent_retry(tmp_path: Path, monkeypatch) -> None:
+    api, draft, context, pins = _stage_context(tmp_path, monkeypatch)
+    result = owner.stage_verified_bundle(
+        api, draft, SignedSubjects(), pins=pins, owner_run_id=98765, owner_run_attempt=2
+    )
+    assert result["readyForFinalInventoryCheck"] is True
+    assert result["publicationAuthorized"] is False
+    assert len(draft.upload_calls) == 10
+    assert context.calls.count("run") >= 10
+    owner.stage_verified_bundle(
+        api, draft, SignedSubjects(), pins=pins, owner_run_id=98765, owner_run_attempt=2
+    )
+    assert len(draft.upload_calls) == 10
+
+
+def test_integrated_staging_stops_when_owner_completes(tmp_path: Path, monkeypatch) -> None:
+    api, draft, context, pins = _stage_context(tmp_path, monkeypatch)
+    context.run_data["stop_after_upload"] = True
+    with pytest.raises(ValueError, match="active main owner"):
+        owner.stage_verified_bundle(
+            api, draft, SignedSubjects(), pins=pins, owner_run_id=98765, owner_run_attempt=2
+        )
+    assert len(draft.upload_calls) == 1
+    assert len(draft.remote) == 2
+    context.run_data["status"] = "in_progress"
+    context.run_data["stop_after_upload"] = False
+    result = owner.stage_verified_bundle(
+        api, draft, SignedSubjects(), pins=pins, owner_run_id=98765, owner_run_attempt=2
+    )
+    assert len(draft.upload_calls) == 10
+    assert result["readyForFinalInventoryCheck"] is True

@@ -2,7 +2,8 @@
 
 The archive and manifest pins must come independently from the reviewed
 preparation run. Reverify package signatures and plan the exact draft
-inventory. This never grants upload or publication authority.
+inventory. The public CLI never grants upload or publication authority.
+The dormant staging integration is for future exclusive-owner orchestration only.
 """
 
 from __future__ import annotations
@@ -14,8 +15,10 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from scripts.assemble_mcp_server_draft_assets import _VERSION, _expected
 from scripts.check_draft_producer_archive import (
@@ -25,12 +28,13 @@ from scripts.check_draft_producer_archive import (
     _verify_artifact,
     _verify_run,
 )
+from scripts.check_draft_release_owner import OwnerClient, verify_owner
 from scripts.check_release_family_inventory import verify_family
 from scripts.check_signed_draft_asset import AttestationVerifier, GitHubAttestationCLI
 from scripts.extract_draft_producer_zip import _archive_digest, _members
 from scripts.plan_draft_release_retry import _approved_manifest
 from scripts.prepare_owner_server_assets import _sign_staged
-from scripts.runtime_path_safety import approved_runtime_path
+from scripts.runtime_path_safety import REPO_ROOT, approved_runtime_path
 from scripts.stage_draft_release_assets import DraftClient, GitHubCLI, stage
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -108,7 +112,24 @@ def _check_signatures(
     return signed
 
 
-def inspect_bundle(
+@dataclass(frozen=True)
+class BundlePins:
+    tag: str
+    source_sha: str
+    run_id: int
+    run_attempt: int
+    artifact_id: int
+    archive_sha256: str
+    manifest_sha256: str
+    downloaded_zip: Path
+    release_id: int
+
+
+class OwnerDraftClient(OwnerClient, DraftClient, Protocol):
+    """Owner identity and exact draft reconciliation API."""
+
+
+def _consume_bundle(
     client: ReadOnlyArtifactClient,
     draft: DraftClient,
     verifier: AttestationVerifier,
@@ -122,6 +143,7 @@ def inspect_bundle(
     manifest_sha256: str,
     downloaded_zip: Path,
     release_id: int,
+    recheck_owner: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     if (
         not _VERSION.fullmatch(tag)
@@ -180,7 +202,8 @@ def inspect_bundle(
             approved_dir=root / "assets",
             manifest_path=root / "manifest.json",
             manifest_sha256=manifest_sha256,
-            execute_uploads=False,
+            execute_uploads=recheck_owner is not None,
+            recheck_owner=recheck_owner,
         )
     return {
         **plan,
@@ -196,6 +219,90 @@ def inspect_bundle(
         "exclusiveWriterVerified": False,
         "publicationAuthorized": False,
     }
+
+
+def inspect_bundle(
+    client: ReadOnlyArtifactClient,
+    draft: DraftClient,
+    verifier: AttestationVerifier,
+    *,
+    tag: str,
+    source_sha: str,
+    run_id: int,
+    run_attempt: int,
+    artifact_id: int,
+    archive_sha256: str,
+    manifest_sha256: str,
+    downloaded_zip: Path,
+    release_id: int,
+) -> dict[str, Any]:
+    """Always read-only, including the public CLI."""
+    return _consume_bundle(
+        client,
+        draft,
+        verifier,
+        tag=tag,
+        source_sha=source_sha,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        artifact_id=artifact_id,
+        archive_sha256=archive_sha256,
+        manifest_sha256=manifest_sha256,
+        downloaded_zip=downloaded_zip,
+        release_id=release_id,
+    )
+
+
+def stage_verified_bundle(
+    client: ReadOnlyArtifactClient,
+    draft: OwnerDraftClient,
+    verifier: AttestationVerifier,
+    *,
+    pins: BundlePins,
+    owner_run_id: int,
+    owner_run_attempt: int,
+) -> dict[str, Any]:
+    """Future owner-only staging integration; deliberately no CLI/workflow writer.
+
+    The caller must independently establish live exclusive writer ownership.
+    The positive static cutover gate and active-run checks cannot prove it.
+    This is exercised with injected clients, not exposed to production yet.
+    """
+    # Keep the existing read-only CLI standard-library-only. The future
+    # writer requires the repository's YAML policy checker dependency.
+    from scripts.check_release_draft_cutover import require_draft_first
+
+    def check_owner() -> None:
+        require_draft_first(REPO_ROOT)
+        verify_owner(
+            draft,
+            repo=REPOSITORY,
+            release_id=pins.release_id,
+            tag=pins.tag,
+            source_commit=pins.source_sha,
+            owner_run_id=owner_run_id,
+            owner_run_attempt=owner_run_attempt,
+            owner_head_sha=pins.source_sha,
+        )
+
+    check_owner()
+    result = _consume_bundle(
+        client,
+        draft,
+        verifier,
+        tag=pins.tag,
+        source_sha=pins.source_sha,
+        run_id=pins.run_id,
+        run_attempt=pins.run_attempt,
+        artifact_id=pins.artifact_id,
+        archive_sha256=pins.archive_sha256,
+        manifest_sha256=pins.manifest_sha256,
+        downloaded_zip=pins.downloaded_zip,
+        release_id=pins.release_id,
+        recheck_owner=check_owner,
+    )
+    check_owner()
+    return result
 
 
 def main() -> int:

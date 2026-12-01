@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - fixed gh CLI invocation; never uses a shell
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
@@ -282,6 +283,7 @@ def stage(
     manifest_path: Path,
     manifest_sha256: str,
     execute_uploads: bool = False,
+    recheck_owner: Callable[[], None] | None = None,
 ) -> dict[str, object]:
     _valid_inputs(repo, release_id, tag, source_commit)
     manifest = _approved_manifest(manifest_path, manifest_sha256, approved_dir, tag, source_commit)
@@ -313,7 +315,12 @@ def stage(
         approved=set(approved),
     )
     missing = fresh["uploadMissingOnly"]
-    if not isinstance(missing, list):
+    preserved = fresh["preserveExisting"]
+    if (
+        not isinstance(missing, list)
+        or not isinstance(preserved, list)
+        or not all(isinstance(name, str) for name in (*missing, *preserved))
+    ):
         raise ValueError("invalid draft upload plan")
     for index, name in enumerate(missing):
         if index:
@@ -331,7 +338,7 @@ def stage(
             )
             _check_intermediate_inventory(
                 current,
-                set(fresh["preserveExisting"]) | set(missing[:index]),
+                set(preserved) | set(missing[:index]),
                 approved,
             )
         if not isinstance(name, str) or name not in approved:
@@ -344,7 +351,11 @@ def stage(
             or digest(path) != item["sha256"]
         ):
             raise ValueError("approved asset changed before upload")
+        if recheck_owner is not None:
+            recheck_owner()
         client.upload_asset(repo, release_id, path)
+    if recheck_owner is not None:
+        recheck_owner()
     _, final = _reconcile_snapshot(
         client,
         repo=repo,

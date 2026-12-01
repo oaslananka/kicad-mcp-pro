@@ -411,3 +411,32 @@ def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[s
     errors.extend(_exclusive_writer_errors(root))
 
     return errors
+
+
+def require_draft_first(root: Path) -> None:
+    """Positive static prerequisite for future owner uploads, not a runtime lock."""
+    try:
+        config = json.loads((root / "release-please-config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("draft-first configuration cannot be verified") from exc
+    packages = config.get("packages") if isinstance(config, dict) else None
+    if (
+        not isinstance(packages, dict)
+        or not packages
+        or not all(isinstance(settings, dict) for settings in packages.values())
+    ):
+        raise ValueError("draft-first package configuration is invalid")
+    active = [
+        settings
+        for settings in packages.values()
+        if settings.get("skip-github-release", config.get("skip-github-release")) is not True
+    ]
+    if not active or any(
+        settings.get("draft", config.get("draft")) is not True
+        or settings.get("force-tag-creation", config.get("force-tag-creation")) is not True
+        for settings in active
+    ):
+        raise ValueError("draft-first publication is not explicitly enabled for all families")
+    problems = validate_cutover(root)
+    if problems:
+        raise ValueError("draft-first cutover incomplete: " + "; ".join(problems))

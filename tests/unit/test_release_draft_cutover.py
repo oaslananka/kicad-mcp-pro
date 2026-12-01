@@ -749,3 +749,35 @@ def test_draft_dependency_writer_rejects_extra_app_scope(tmp_path: Path) -> None
         "exclusive writer" in problem and "maintenance App token" in problem
         for problem in validate_cutover(root, {"release_asset_mutations": []})
     )
+
+
+def test_write_precondition_requires_positive_draft_mode(tmp_path: Path) -> None:
+    from scripts.check_release_draft_cutover import require_draft_first
+
+    root = _fixture(tmp_path)
+    assert validate_cutover(root) == []
+    with pytest.raises(ValueError, match="draft-first"):
+        require_draft_first(root)
+
+
+def test_write_precondition_rejects_partial_cutover(tmp_path: Path) -> None:
+    from scripts.check_release_draft_cutover import require_draft_first
+
+    root = _fixture(tmp_path)
+    _draft(root)
+    with pytest.raises(ValueError, match="draft-first"):
+        require_draft_first(root)
+
+
+def test_write_precondition_accepts_only_complete_static_candidate(tmp_path: Path) -> None:
+    from scripts.check_release_draft_cutover import require_draft_first
+
+    root = _fixture(tmp_path)
+    _draft(root)
+    _ready_owner(root)
+    _safe_release_please_owner(root)
+    for publisher in _PUBLISHERS:
+        (root / ".github/workflows" / publisher).write_text("on:\n  workflow_call:\n")
+    _wire_owner_callees(root)
+    (root / ".github/actions-policy.json").write_text(json.dumps({"release_asset_mutations": []}))
+    require_draft_first(root)
