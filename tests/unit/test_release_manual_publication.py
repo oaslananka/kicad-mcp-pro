@@ -39,7 +39,10 @@ def test_daily_prepare_never_creates_releases() -> None:
     assert action["with"]["skip-github-release"] is True
     assert "skip-github-pull-request" not in action["with"]
     assert any(step.get("id") == "release-pr-branch" for step in steps)
-    assert any("scripts/sync_release_artifacts.py --write" in str(step) for step in steps)
+    assert any(
+        "scripts/sync_release_artifacts.py --write" in str(step)
+        for step in workflow["jobs"]["generate"]["steps"]
+    )
 
 
 def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
@@ -310,3 +313,22 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
     assert ("approved=true" in output.read_text()) is expected_approval
     if not expected_approval:
         assert "manual release recovery requires the repository owner" in result.stdout
+
+
+def test_release_pr_generation_and_writer_use_separate_jobs() -> None:
+    jobs = _workflow("release-please.yml")["jobs"]
+    producer = jobs["generate"]
+    writer = jobs["sync"]
+    assert producer["needs"] == "release"
+    assert producer["permissions"] == {"contents": "read"}
+    assert not producer.get("environment")
+    assert "secrets." not in str(producer)
+    assert "create-github-app-token" not in str(producer)
+    assert "scripts/sync_release_artifacts.py --write" in str(producer)
+    assert writer["needs"] == ["release", "generate"]
+    assert "scripts/sync_release_artifacts.py --write" not in str(writer)
+    assert "git apply --cached" in str(writer)
+    assert "check_release_sync_delta.py" in str(writer)
+    assert "git commit-tree" in str(writer)
+    assert "git push" in str(writer)
+    assert writer["steps"][0]["with"]["ref"] == "${{ github.sha }}"

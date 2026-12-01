@@ -316,6 +316,35 @@ verified draft lifecycle are still required before moving the live publisher.
 No draft creation, tag push, registry write, release publication or immutable
 setting change occurs through this check.
 
+## Isolated release PR metadata synchronization
+
+The release preparation workflow retains its scheduled and manual
+non-publishing triggers. The Release Please job captures exactly one
+open same-repository release PR and its head SHA. A separate read-only
+runner checks out that SHA, runs the canonical metadata generator, and
+transfers a proposed patch. It does not receive the release App secret.
+
+A fresh writer runner checks out the workflow's trusted main source.
+It fetches the exact PR head, checks PR identity and freshness, applies
+the bounded patch to a separate Git index (not a PR working tree), and
+validates the resulting paths and file modes before minting the App
+write token. Only modifications to existing canonical generated files
+are permitted; changes to the initializer and lockfile must be exactly
+the project-version refresh. Dependency changes are rejected. The
+writer rechecks the PR head, creates a commit with the validated tree
+and exact parent, and uses a normal push to the fixed release PR branch.
+An empty delta skips the writer; concurrent drift fails closed rather
+than forcing an update. If an artifact is absent on a partial rerun,
+rerun the entire preparation workflow.
+
+This is isolation and a path/version boundary, not semantic approval
+of generated metadata, proof of live writer exclusivity, or permission
+to publish. Generated contents still require protected release PR
+review and CI. The current owner queue and maintenance migration remain
+separate acceptance work. A replay of the historical 4.26.1 sync delta
+reconstructed the exact existing commit tree locally; the changed
+workflow still needs live non-publishing acceptance after review.
+
 ## Proposed draft-first orchestration (design only)
 
 The design below covers the remaining acceptance criteria of #1179. It is not

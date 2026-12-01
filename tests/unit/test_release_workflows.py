@@ -131,9 +131,9 @@ def test_release_automation_uses_short_lived_github_app_token() -> None:
     )
     pinned_shas = []
 
-    for workflow in (release, audit, publish):
+    for workflow, count in ((release, 2), (audit, 1), (publish, 1)):
         pins = action_pattern.findall(workflow)
-        _require(len(pins) == 1, "GitHub App token action must use exactly one full SHA pin")
+        _require(len(pins) == count, "GitHub App token actions must use full SHA pins")
         pinned_shas.extend(pins)
 
     _require(

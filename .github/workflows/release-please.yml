@@ -20,6 +20,9 @@ jobs:
       (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    outputs:
+      head: ${{ steps.release-pr-branch.outputs.head }}
+      number: ${{ steps.release-pr-branch.outputs.number }}
     steps:
       # Use a short-lived GitHub App installation token so release PR creation and the
       # release-artifact sync push trigger the normal CI graph without a long-lived maintainer PAT.
@@ -41,43 +44,159 @@ jobs:
           # Daily and on-demand preparation never tags or publishes.
           skip-github-release: true
 
-      # release-please bumps package versions, while several tracked generated artifacts
-      # derive values from the bumped pyproject and cannot be maintained safely by its
-      # field updaters alone. Regenerate every canonical release-derived artifact through
-      # one entry point, then push any drift onto the release PR branch before CI evaluates it.
+      # Capture the exact same-repository PR identity before the read-only generation job.
       - name: Detect release PR branch
         id: release-pr-branch
         env:
           GH_TOKEN: ${{ steps.release-app-token.outputs.token }}
           REPOSITORY_NAME: ${{ github.repository }}
         run: |
-          branch="$(gh pr list --repo "${REPOSITORY_NAME}" --state open --head release-please--branches--main --json headRefName --jq '.[0].headRefName // ""')"
-          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          prs="$(gh pr list --repo "$REPOSITORY_NAME" --state open \
+            --head release-please--branches--main --base main --limit 2 \
+            --json number,headRefName,headRefOid,baseRefName,isCrossRepository)"
+          jq -e 'type == "array" and length <= 1' <<< "$prs" >/dev/null
+          if [[ "$(jq length <<< "$prs")" == 0 ]]; then
+            exit 0
+          fi
+          jq -e '.[0] | .headRefName == "release-please--branches--main"
+            and .baseRefName == "main" and .isCrossRepository == false
+            and (.number | type == "number" and . > 0 and floor == .)
+            and (.headRefOid | type == "string" and test("^[0-9a-f]{40}$"))' <<< "$prs" >/dev/null
+          echo "head=$(jq -r '.[0].headRefOid' <<< "$prs")" >> "$GITHUB_OUTPUT"
+          echo "number=$(jq -r '.[0].number' <<< "$prs")" >> "$GITHUB_OUTPUT"
 
-      - if: ${{ steps.release-pr-branch.outputs.branch != '' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  generate:
+    name: Generate release metadata without write credentials
+    needs: release
+    if: needs.release.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.delta.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ steps.release-pr-branch.outputs.branch }}
-          token: ${{ steps.release-app-token.outputs.token }}
+          ref: ${{ needs.release.outputs.head }}
           persist-credentials: false
-      - if: ${{ steps.release-pr-branch.outputs.branch != '' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version-file: uv.toml
           enable-cache: false
-      - if: ${{ steps.release-pr-branch.outputs.branch != '' }}
-        name: Sync canonical release artifacts onto the release PR
+      - name: Generate canonical release artifacts
+        id: delta
         env:
-          RELEASE_PR_BRANCH: ${{ steps.release-pr-branch.outputs.branch }}
-          GH_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
         run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_HEAD"
           uv run --all-extras python scripts/sync_release_artifacts.py --write
-          if [ -n "$(git status --porcelain)" ]; then
-            app_slug="${{ steps.release-app-token.outputs.app-slug }}"
-            app_user_id="$(gh api "/users/${app_slug}[bot]" --jq .id)"
-            git config user.name "${app_slug}[bot]"
-            git config user.email "${app_user_id}+${app_slug}[bot]@users.noreply.github.com"
-            git commit -am "chore: sync canonical release artifacts"
-            gh auth setup-git
-            git push origin "HEAD:${RELEASE_PR_BRANCH}"
+          git diff --binary --full-index --no-ext-diff --no-renames "$RELEASE_HEAD" -- > "$RUNNER_TEMP/release-sync.patch"
+          if [[ -s "$RUNNER_TEMP/release-sync.patch" ]]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
           fi
+      - name: Transfer proposed generated delta
+        if: steps.delta.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-sync-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-sync.patch
+          if-no-files-found: error
+          retention-days: 1
+
+  sync:
+    name: Apply validated path-bounded release PR delta
+    needs: [release, generate]
+    if: needs.generate.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # This fresh runner executes only trusted main scripts, never PR scripts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-sync-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-sync-input
+      - name: Validate proposed delta in a separate Git index
+        id: validated
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
+          RELEASE_PR: ${{ needs.release.outputs.number }}
+          GIT_INDEX_FILE: ${{ runner.temp }}/release-sync.index
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_HEAD" =~ ^[0-9a-f]{40}$ && "$RELEASE_PR" =~ ^[1-9][0-9]*$ ]]
+          pr="$(gh api "repos/$REPOSITORY_NAME/pulls/$RELEASE_PR")"
+          jq -e --arg repo "$REPOSITORY_NAME" --arg head "$RELEASE_HEAD" '
+            .state == "open" and .head.sha == $head
+            and .head.ref == "release-please--branches--main" and .head.repo.full_name == $repo
+            and .base.ref == "main" and .base.repo.full_name == $repo' <<< "$pr" >/dev/null
+          gh auth setup-git
+          git fetch --no-tags --depth=1 origin refs/heads/release-please--branches--main
+          test "$(git rev-parse FETCH_HEAD)" = "$RELEASE_HEAD"
+          patch="$RUNNER_TEMP/release-sync-input/release-sync.patch"
+          test -f "$patch" && test ! -L "$patch"
+          size="$(stat -c %s "$patch")"
+          [[ "$size" -gt 0 && "$size" -le 4194304 ]]
+          test ! -e "$GIT_INDEX_FILE"
+          git read-tree "$RELEASE_HEAD"
+          git apply --cached --check "$patch"
+          git apply --cached "$patch"
+          before="$RUNNER_TEMP/release-sync-before"
+          after="$RUNNER_TEMP/release-sync-after"
+          mkdir "$before" "$after"
+          git show "$RELEASE_HEAD:pyproject.toml" > "$before/pyproject.toml"
+          for file in uv.lock src/kicad_mcp/__init__.py; do
+            git show "$RELEASE_HEAD:$file" > "$before/${file##*/}"
+            git show ":$file" > "$after/${file##*/}"
+          done
+          git diff --cached --raw --no-renames --abbrev=40 -z "$RELEASE_HEAD" |
+            python3 scripts/check_release_sync_delta.py --before "$before" --after "$after"
+          tree="$(git write-tree)"
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Mint release PR sync token after validation
+        id: sync-app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.OASLANANKA_OPS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OASLANANKA_OPS_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Sync canonical release artifacts onto the exact release PR
+        env:
+          GH_TOKEN: ${{ steps.sync-app-token.outputs.token }}
+          APP_SLUG: ${{ steps.sync-app-token.outputs.app-slug }}
+          REPOSITORY_NAME: ${{ github.repository }}
+          RELEASE_HEAD: ${{ needs.release.outputs.head }}
+          RELEASE_PR: ${{ needs.release.outputs.number }}
+          VALIDATED_TREE: ${{ steps.validated.outputs.tree }}
+        run: |
+          set -euo pipefail
+          [[ "$VALIDATED_TREE" =~ ^[0-9a-f]{40}$ && "$RELEASE_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_PR" =~ ^[1-9][0-9]*$ && "$APP_SLUG" =~ ^[a-zA-Z0-9-]+$ ]]
+          pr="$(gh api "repos/$REPOSITORY_NAME/pulls/$RELEASE_PR")"
+          jq -e --arg repo "$REPOSITORY_NAME" --arg head "$RELEASE_HEAD" '
+            .state == "open" and .head.sha == $head
+            and .head.ref == "release-please--branches--main" and .head.repo.full_name == $repo
+            and .base.ref == "main" and .base.repo.full_name == $repo' <<< "$pr" >/dev/null
+          app_user_id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          [[ "$app_user_id" =~ ^[1-9][0-9]*$ ]]
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${app_user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          commit="$(git commit-tree "$VALIDATED_TREE" -p "$RELEASE_HEAD" -m 'chore: sync canonical release artifacts')"
+          gh auth setup-git
+          git push origin "$commit:refs/heads/release-please--branches--main"
