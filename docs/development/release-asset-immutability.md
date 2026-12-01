@@ -960,6 +960,28 @@ succeeded and both ZIPs and signatures were independently verified
 No registry environment or production signing identity was used.
 
 
+### Official MCP Registry installation readback (read-only, not wired)
+
+For a reviewed stable server release, use the manifest from its exact source tag:
+
+```bash
+python -m scripts.check_mcp_registry_readback --manifest server.json
+```
+
+This checks the active exact-version official Registry record over HTTPS and
+compares the canonical repository and all three PyPI, npm and OCI package
+installation contracts, including pinned release versions, registry addresses,
+transport and arguments. The comparison accounts only for the observed
+optional `isRequired: false` and legacy OCI `image` / `registry` omissions;
+missing or modified required arguments, unexpected fields or stale package
+versions fail closed. It rejects redirects, duplicate JSON keys and responses
+larger than 1 MiB, with a 15-second socket timeout and no automatic retry.
+
+This is a package discovery readback, not full server metadata equality,
+artifact provenance, a signed registry receipt or proof of the publishing
+identity. The result always reports `publicationAuthorized: false`. It does
+not publish or activate a production workflow.
+
 ### Python registry receipt preparation (read-only, not wired)
 
 After the worker has independently verified the signed request and producer
