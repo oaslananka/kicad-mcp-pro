@@ -4,6 +4,40 @@ name: Publish Release
 # Explicit manual recovery remains possible; no privileged workflow_run trigger.
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Publish reviewed release, or inspect an existing server draft without writes.
+        type: choice
+        options: [publish, inspect-server]
+        default: publish
+      server_tag:
+        description: Exact server tag on the selected main commit.
+        required: false
+        type: string
+      preparation_run_id:
+        description: Completed non-publishing preparation run ID.
+        required: false
+        type: string
+      preparation_run_attempt:
+        description: Exact successful preparation run attempt.
+        required: false
+        type: string
+      bundle_artifact_id:
+        description: Owner server preparation artifact ID from the reviewed run.
+        required: false
+        type: string
+      bundle_archive_sha256:
+        description: Independent artifact archive SHA-256 pin.
+        required: false
+        type: string
+      bundle_manifest_sha256:
+        description: Independent inventory manifest SHA-256 pin.
+        required: false
+        type: string
+      draft_release_id:
+        description: Existing unpublished draft numeric release ID.
+        required: false
+        type: string
   workflow_call:
     inputs:
       operation:
@@ -36,6 +70,13 @@ jobs:
           github.workflow_ref == format('{0}/.github/workflows/ci.yml@refs/heads/main', github.repository)) ||
         (github.event_name == 'workflow_dispatch' &&
           (inputs.operation == '' || inputs.operation == 'publish') &&
+          (inputs.server_tag == '') &&
+          (inputs.preparation_run_id == '') &&
+          (inputs.preparation_run_attempt == '') &&
+          (inputs.bundle_artifact_id == '') &&
+          (inputs.bundle_archive_sha256 == '') &&
+          (inputs.bundle_manifest_sha256 == '') &&
+          (inputs.draft_release_id == '') &&
           github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository))
       )
     runs-on: ubuntu-24.04
@@ -388,3 +429,64 @@ jobs:
           REPOSITORY_NAME: ${{ github.repository }}
           SNAPSHOT_SHA: ${{ needs.authorize-dependencies.outputs.source }}
         run: python3 -I .release-tools/scripts/release_operation_gate.py submit-dependencies
+
+  inspect-server:
+    # This is an independent read-only route. Never authorize a writer
+    # using its result. Existing publication behavior remains unchanged.
+    if: >-
+      github.repository == 'oaslananka/kicad-mcp-pro' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.operation == 'inspect-server' &&
+      github.workflow_sha == github.sha &&
+      github.workflow_ref == format('{0}/.github/workflows/publish-release.yml@refs/heads/main', github.repository) &&
+      github.actor == 'oaslananka' &&
+      github.triggering_actor == 'oaslananka'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Inspect independently pinned server preparation and draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+          SERVER_TAG: ${{ inputs.server_tag }}
+          PREPARATION_RUN: ${{ inputs.preparation_run_id }}
+          PREPARATION_ATTEMPT: ${{ inputs.preparation_run_attempt }}
+          ARTIFACT_ID: ${{ inputs.bundle_artifact_id }}
+          ARCHIVE_PIN: ${{ inputs.bundle_archive_sha256 }}
+          MANIFEST_PIN: ${{ inputs.bundle_manifest_sha256 }}
+          RELEASE_ID: ${{ inputs.draft_release_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$ARCHIVE_PIN" =~ ^[0-9a-f]{64}$ && "$MANIFEST_PIN" =~ ^[0-9a-f]{64}$ ]]
+          for number in "$PREPARATION_RUN" "$PREPARATION_ATTEMPT" "$ARTIFACT_ID" "$RELEASE_ID"; do
+            [[ "$number" =~ ^[1-9][0-9]{0,19}$ ]]
+          done
+          [[ "$(gh api repos/oaslananka/kicad-mcp-pro/git/ref/heads/main --jq .object.sha)" == "$SOURCE_SHA" ]]
+          [[ "$GH_TOKEN" =~ ^[A-Za-z0-9_]+$ ]]
+          work="$(mktemp -d "$RUNNER_TEMP/owner-server-inspection.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          printf 'header = "Authorization: Bearer %s"\n' "$GH_TOKEN" |
+            curl --disable --config - --noproxy '*' --fail --silent --show-error --location --max-redirs 3 \
+              --proto '=https' --proto-redir '=https' --max-time 90 \
+              --max-filesize 536870912 --header "Accept: application/vnd.github+json" \
+              --output "$work/bundle.zip" \
+              "https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/artifacts/$ARTIFACT_ID/zip"
+          python3 -m scripts.inspect_owner_server_bundle \
+            --tag "$SERVER_TAG" --source-sha "$SOURCE_SHA" \
+            --run-id "$PREPARATION_RUN" --run-attempt "$PREPARATION_ATTEMPT" \
+            --artifact-id "$ARTIFACT_ID" --archive-sha256 "$ARCHIVE_PIN" \
+            --manifest-sha256 "$MANIFEST_PIN" --release-id "$RELEASE_ID" \
+            --downloaded-zip "$work/bundle.zip"

@@ -45,7 +45,7 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     workflow = _workflow("publish-release.yml")
     events = workflow["on"]
     assert set(events) == {"workflow_dispatch", "workflow_call"}
-    assert events["workflow_dispatch"] is None
+    assert events["workflow_dispatch"]["inputs"]["operation"]["default"] == "publish"
     assert events["workflow_call"]["secrets"] == {
         "OASLANANKA_OPS_APP_PRIVATE_KEY": {"required": True}
     }
@@ -192,3 +192,44 @@ def test_prepare_uses_reviewed_gate_on_exact_source() -> None:
     assert gate["env"]["SOURCE_SHA"] == "$" + "{{ github.sha }}"
     assert gate["env"]["WORKFLOW_REF"] == "$" + "{{ github.workflow_ref }}"
     assert gate["run"] == "python3 -I scripts/release_operation_gate.py prepare"
+
+
+def test_owner_server_inspection_cannot_authorize_publication() -> None:
+    owner = _workflow("publish-release.yml")
+    inputs = owner["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["operation"]["options"] == ["publish", "inspect-server"]
+    assert inputs["operation"]["default"] == "publish"
+    fields = {
+        "server_tag",
+        "preparation_run_id",
+        "preparation_run_attempt",
+        "bundle_artifact_id",
+        "bundle_archive_sha256",
+        "bundle_manifest_sha256",
+        "draft_release_id",
+    }
+    assert set(inputs) == {"operation", *fields}
+    for field in fields:
+        assert inputs[field]["required"] is False
+        assert inputs[field]["type"] == "string"
+        assert f"(inputs.{field} == '')" in owner["jobs"]["authorize"]["if"]
+    job = owner["jobs"]["inspect-server"]
+    condition = job["if"]
+    for check in (
+        "inputs.operation == 'inspect-server'",
+        "github.event_name == 'workflow_dispatch'",
+        "github.repository == 'oaslananka/kicad-mcp-pro'",
+        "github.ref == 'refs/heads/main'",
+        "github.workflow_sha == github.sha",
+        "github.actor == 'oaslananka'",
+        "github.triggering_actor == 'oaslananka'",
+        "github.workflow_ref == format(",
+    ):
+        assert check in condition
+    assert job["permissions"] == {"contents": "read", "actions": "read", "attestations": "read"}
+    assert job["steps"][0]["with"]["persist-credentials"] is False
+    assert "scripts.inspect_owner_server_bundle" in job["steps"][-1]["run"]
+    assert "create-github-app-token" not in str(job)
+    assert "execute-uploads" not in str(job)
+    assert owner["jobs"]["publish"]["needs"] == "authorize"
+    assert "inspect-server" not in owner["jobs"]["publish"]["if"]

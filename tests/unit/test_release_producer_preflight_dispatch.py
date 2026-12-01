@@ -329,8 +329,13 @@ def test_readonly_receipt_collector_consumes_all_selected_producers() -> None:
     assert "scripts.prepare_owner_server_assets" in bind["run"]
     assert bind["env"]["RUN_ATTEMPT"] == "$" + "{{ github.run_attempt }}"
     assert bind["env"]["SERVER_TAG"] == "$" + "{{ inputs.server_tag }}"
-    store = job["steps"][-1]
+    store = next(step for step in job["steps"] if step.get("id") == "store-server")
     assert store["id"] == "store-server"
+    summary = job["steps"][-1]
+    assert summary["if"] == "inputs.server_tag != ''"
+    assert "GITHUB_STEP_SUMMARY" in summary["run"]
+    assert "inspect-server" in summary["run"]
+    assert "steps.store-server.outputs.artifact-id" in summary["env"]["ARTIFACT_ID"]
     assert store["if"] == "inputs.server_tag != ''"
     assert store["with"]["name"] == "owner-server-preparation"
     assert store["with"]["if-no-files-found"] == "error"

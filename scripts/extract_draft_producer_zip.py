@@ -83,7 +83,9 @@ def _check_schema_checksum(directory: Path, package: str) -> None:
         raise ValueError("Protocol Schemas tarball checksum differs from evidence")
 
 
-def _members(archive: zipfile.ZipFile, expected: set[str]) -> list[zipfile.ZipInfo]:
+def _members(
+    archive: zipfile.ZipFile, expected: set[str], *, allow_asset_paths: bool = False
+) -> list[zipfile.ZipInfo]:
     entries = archive.infolist()
     if len(entries) != len(expected) or {e.filename for e in entries} != expected:
         raise ValueError("unexpected, duplicate or missing ZIP archive members")
@@ -92,7 +94,15 @@ def _members(archive: zipfile.ZipFile, expected: set[str]) -> list[zipfile.ZipIn
         if (
             info.is_dir()
             or info.flag_bits & 1
-            or "/" in info.filename
+            or (
+                "/" in info.filename
+                and not (
+                    allow_asset_paths
+                    and info.filename.startswith("assets/")
+                    and info.filename.count("/") == 1
+                    and info.filename.split("/")[1] not in ("", ".", "..")
+                )
+            )
             or "\\" in info.filename
             or info.file_size <= 0
             or info.compress_size <= 0

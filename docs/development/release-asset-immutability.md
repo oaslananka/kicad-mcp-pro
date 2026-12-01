@@ -706,6 +706,38 @@ package, not live execution of the new reusable signer path. All legacy
 publishers, mutation allowances and published-first settings remain
 unchanged until the complete owner cutover is accepted.
 
+## Read-only owner server inspection
+
+The central Publish Release workflow has a separate manual
+`inspect-server` operation in the existing repository-wide owner queue.
+Only the original and triggering owner on exact canonical current main
+can use it. Choose that operation explicitly: the existing default
+`publish` recovery route is unchanged, and rejects inspection inputs.
+The preflight job summary supplies the six preparation fields. Supply
+the numeric ID of an existing unpublished server draft separately.
+The preparation must have succeeded on the exact selected main SHA and
+its artifact must not have expired.
+
+Inspection downloads the pinned bundle by ID, independently checks
+completed reusable preflight run/attempt and archive metadata, extracts
+only the eleven known assets and two metadata files, checks the separate
+manifest digest and all local bytes, and cryptographically re-verifies
+four staged package subjects against the exact reusable signer and
+invocation. The preparation report is not a trust authority.
+The existing draft reconciliation helper independently downloads
+already present assets and lists preserved and missing files, with
+upload execution explicitly false. No App token is minted, no Release
+or registry write is available in this route, and temporary files are
+removed. A published or retargeted draft, unknown asset or changed byte
+fails closed.
+
+This is a read-only owner consumption path, not a draft lifecycle
+implementation. Current-main movement, missing artifact pins or inability
+of the read-only workflow token to read a draft stops inspection.
+Live caller, token access and reusable signature acceptance remain
+unverified. No legacy publisher has been retired, and the result does
+not grant any upload, exclusive-writer or publication authority.
+
 ## Exact stable release-family inventory gate (implemented; not wired)
 
 The read-only family gate validates mandatory asset **roles**, rather than

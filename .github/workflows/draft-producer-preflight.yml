@@ -283,3 +283,29 @@ jobs:
           path: ${{ runner.temp }}/approved-server-bundle
           if-no-files-found: error
           retention-days: 1
+
+      - name: Display reviewed server inspection inputs
+        if: inputs.server_tag != ''
+        env:
+          SERVER_TAG: ${{ inputs.server_tag }}
+          MANIFEST_PIN: ${{ steps.bind.outputs.server-manifest-sha256 }}
+          ARCHIVE_PIN: ${{ steps.store-server.outputs.artifact-digest }}
+          ARTIFACT_ID: ${{ steps.store-server.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          [[ "$SERVER_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$MANIFEST_PIN" =~ ^[0-9a-f]{64}$ && "$ARCHIVE_PIN" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]{0,19}$ ]]
+          {
+            printf '## Server bundle ready for read-only owner inspection\n\n'
+            printf 'Select **inspect-server** in Publish Release, never publish for inspection.\n\n'
+            printf '| Input | Value |\n| --- | --- |\n'
+            printf '| server_tag | %s |\n' "$SERVER_TAG"
+            printf '| preparation_run_id | %s |\n' "$GITHUB_RUN_ID"
+            printf '| preparation_run_attempt | %s |\n' "$GITHUB_RUN_ATTEMPT"
+            printf '| bundle_artifact_id | %s |\n' "$ARTIFACT_ID"
+            printf '| bundle_archive_sha256 | %s |\n' "$ARCHIVE_PIN"
+            printf '| bundle_manifest_sha256 | %s |\n' "$MANIFEST_PIN"
+            printf '\nSupply the existing unpublished draft release ID separately. '
+            printf 'Use the same reviewed main SHA; the bundle expires after one day.\n'
+          } >> "$GITHUB_STEP_SUMMARY"
