@@ -641,7 +641,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <div class="gp-heading"><span class="gp-number">3</span><div><h3 id="gpCloudTitle">Cloud, only if you want it</h3><p>Local KiCad works without Cloud.</p></div></div>
         <div class="gp-field gp-cloud-actions">
           <a class="btn" href="https://kicad-mcp-pro.oaslananka.dev/sign-in" target="_blank" rel="noopener noreferrer">Sign in</a>
-          <button type="button" class="btn btn-primary" id="gpCloudPair" aria-label="Pair this computer and project with Cloud">Pair device and project</button>
+          <button type="button" class="btn btn-primary" id="gpCloudPair" disabled aria-label="Pair this computer and project with Cloud">Pair device and project</button>
         </div>
         <div id="gpCloudState" class="gp-review" role="status" aria-live="polite">Cloud access has not been verified in this session. Pair only if needed.</div>
         <a id="gpApprovalLink" class="btn gp-hidden" target="_blank" rel="noopener noreferrer">Approve device in browser</a>
@@ -649,6 +649,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <button type="button" class="btn gp-hidden" id="gpCheckPair" aria-label="Check Cloud pairing status">Check pairing</button>
           <button type="button" class="btn gp-hidden" id="gpCancelPair" aria-label="Cancel in-progress Cloud pairing">Cancel pairing</button>
           <button type="button" class="btn gp-hidden" id="gpEnableConnector" aria-label="Enable local background Connector">Enable local Connector</button>
+          <button type="button" class="btn gp-hidden" id="gpDisableConnector">Stop local Connector</button>
+          <button type="button" class="btn" id="gpRefreshConnector">Check connection</button>
         </div>
         <a class="gp-cloud-devices" href="https://kicad-mcp-pro.oaslananka.dev/devices" target="_blank" rel="noopener noreferrer">Review device and project permissions</a>
         <p class="gp-hint">Pairing does not automatically grant an AI client access. Review each permission in Cloud Devices.</p>
@@ -1795,10 +1797,13 @@ let gpClientPreview = null;
 let gpPairing = '';
 let gpPollCount = 0;
 let gpPollTimer = null;
+let gpConnectorTimer = null;
+let gpConnectorEpoch = 0;
+let gpConnectorBusy = false;
 
 function gpSay(id, message, state = '') {
   const el = document.getElementById(id);
-  el.textContent = message;
+  if (el.textContent !== message) el.textContent = message;
   el.classList.remove('gp-ok', 'gp-error');
   if (state) el.classList.add('gp-' + state);
 }
@@ -1817,11 +1822,20 @@ async function gpPostOwner(url, body = {}) {
     body: JSON.stringify(body)
   });
 }
+function gpOfferRecentProject(path) {
+  const input = byId('gpProjectPath');
+  if (document.activeElement !== input && !input.value.trim()) {
+    input.value = path;
+    input.title = path;
+  }
+  gpSay('gpProjectState', 'Previous project remembered. Choose Use project to open it, or Browse for another.');
+}
 async function gpLoadProject() {
   gpProject = '';
   try {
     await gpFetch('/api/owner/session');
-    const project = (await gpFetch('/api/experience')).project;
+    const experience = await gpFetch('/api/experience');
+    const project = experience.project;
     const path = typeof project?.path === 'string' ? project.path : '';
     if (path && document.activeElement !== byId('gpProjectPath')) {
       byId('gpProjectPath').value = path;
@@ -1836,10 +1850,13 @@ async function gpLoadProject() {
       gpSay('gpProjectState', 'Selected locally: ' + gpProject + '. Your files stay here.', 'ok');
     } else if (path) {
       gpSay('gpProjectState', 'No KiCad project (.kicad_pro) found in this folder. Choose an existing project.');
+    } else if (typeof experience.recent_project === 'string' && experience.recent_project) {
+      gpOfferRecentProject(experience.recent_project);
     } else {
       gpSay('gpProjectState', 'Choose a project folder. Cloud is optional.');
     }
   } catch (error) { gpSay('gpProjectState', 'Cannot read local status: ' + error.message, 'error'); }
+  await gpRefreshConnector();
 }
 async function gpChooseProject() {
   const button = byId('gpBrowse');
@@ -1871,6 +1888,9 @@ async function gpSaveProject() {
       throw new Error(result.error || 'The project selection could not be applied.');
     }
     await gpLoadProject();
+    if (gpProject && result.recent_project_saved === false) {
+      gpSay('gpProjectState', 'Selected locally, but this folder could not be remembered for next time.');
+    }
   } catch (error) {
     gpSay('gpProjectState', error.message + ' Your previous project is unchanged.', 'error');
   } finally { button.disabled = false; }
@@ -1927,6 +1947,7 @@ function gpStopPolling() {
   gpPollTimer = null;
 }
 async function gpStartPairing() {
+  if (gpConnectorBusy || byId('gpCloudPair').disabled) return;
   if (!gpProject) {
     gpPairingNeedsProject = true;
     gpSay('gpCloudState', 'Choose a valid local KiCad project before pairing.', 'error');
@@ -1941,8 +1962,11 @@ async function gpStartPairing() {
   }
   gpPairingNeedsProject = false;
   if (gpPairing) { gpSay('gpCloudState', 'A pairing is already in progress. Check or cancel it.'); return; }
+  ++gpConnectorEpoch;
+  clearTimeout(gpConnectorTimer);
   const button = byId('gpCloudPair');
   button.disabled = true;
+  gpConnectorBusy = true;
   gpSay('gpCloudState', 'Preparing owner-approved Cloud pairing...');
   try {
     const data = await gpPostOwner('/api/cloud/setup/start', {project_path: gpProject});
@@ -1959,11 +1983,12 @@ async function gpStartPairing() {
     }
     gpSay('gpCloudState', 'Preparing secure device authorization. ' +
       'No Cloud project or AI-client grant has been enabled.');
+    gpConnectorBusy = false;
     await gpCheckPairing();
   } catch (error) {
     gpSay('gpCloudState', 'Pairing unavailable: ' + error.message +
       '. Local KiCad remains ready.', 'error');
-  } finally { button.disabled = false; }
+  } finally { gpConnectorBusy = false; }
 }
 async function gpCheckPairing() {
   gpStopPolling();
@@ -1977,17 +2002,18 @@ async function gpCheckPairing() {
       byId('gpApprovalLink').classList.remove('gp-hidden');
     }
     if (data.status === 'ready' || data.status === 'project_registered') {
-      gpSay('gpCloudState', 'Device and project registered. Enable the local Connector, ' +
-        'then review Cloud project and AI-client grants in Devices.', 'ok');
-      byId('gpEnableConnector').classList.remove('gp-hidden');
+      gpPairing = '';
+      byId('gpApprovalLink').classList.add('gp-hidden');
       byId('gpCheckPair').classList.add('gp-hidden');
       byId('gpCancelPair').classList.add('gp-hidden');
+      await gpRefreshConnector();
       return;
     }
     if (data.status === 'failed' || data.status === 'cancelled') {
       gpSay('gpCloudState', 'Pairing did not complete. ' +
         (data.error || 'Check Cloud Devices before retrying.'), 'error');
       gpPairing = '';
+      byId('gpApprovalLink').classList.add('gp-hidden');
       byId('gpCheckPair').classList.add('gp-hidden');
       byId('gpCancelPair').classList.add('gp-hidden');
       return;
@@ -2012,25 +2038,89 @@ async function gpCancelPairing() {
     byId('gpApprovalLink').classList.add('gp-hidden');
     byId('gpCheckPair').classList.add('gp-hidden');
     byId('gpCancelPair').classList.add('gp-hidden');
+    await gpRefreshConnector();
     gpSay('gpCloudState', 'Pairing paused. Review Cloud Devices if approval was already completed.');
   } catch (error) {
     gpSay('gpCloudState', 'Could not cancel pairing: ' + error.message, 'error');
   }
 }
-async function gpEnableConnector() {
-  const button = byId('gpEnableConnector');
-  button.disabled = true;
+async function gpRefreshConnector() {
+  if (gpPairing || gpConnectorBusy) return;
+  clearTimeout(gpConnectorTimer);
+  const epoch = ++gpConnectorEpoch;
+  const pair = byId('gpCloudPair');
+  const start = byId('gpEnableConnector');
+  const stop = byId('gpDisableConnector');
+  let monitor = false;
   try {
-    const data = await gpPostOwner('/api/cloud/connector/enable');
-    if (!data.ok) throw new Error(data.error || 'Connector was not started.');
-    gpSay('gpCloudState', 'Local Connector scheduled (' +
-      (data.status || 'connection unverified') + '). Cloud access is NOT verified until ' +
-      'project and AI-client grants are approved in Devices.', 'ok');
-    button.classList.add('gp-hidden');
+    await gpFetch('/api/owner/session');
+    const data = await gpFetch('/api/cloud/connector/status');
+    if (epoch !== gpConnectorEpoch || gpPairing || gpConnectorBusy) return;
+    const registration = data.registration;
+    const state = data.state;
+    monitor = registration === 'registered' || state === 'external' || data.can_stop === true;
+    pair.classList.toggle('gp-hidden', registration !== 'not_registered' || state !== 'off');
+    pair.disabled = registration !== 'not_registered' || state !== 'off';
+    start.classList.toggle('gp-hidden', data.can_start !== true);
+    stop.classList.toggle('gp-hidden', data.can_stop !== true);
+    start.textContent = state === 'unavailable' ? 'Retry connection' : 'Enable local Connector';
+    start.setAttribute('aria-label', start.textContent);
+    const messages = {
+      off: 'Device and project registered. Start the local Connector when ready.',
+      connecting: 'Connecting to Cloud. Waiting for a verified connection.',
+      connected: 'Local Connector connected.',
+      unavailable: data.can_stop ? 'Connection needs attention. The Connector may be reconnecting. Stop it before retrying.' : 'Connection needs attention. Retry when ready.',
+      external: 'A Connector is already configured or running outside this panel. Use its original controls; no new connection was started.',
+      scheduled: 'Windows Connector scheduled (connection unverified). Check its availability in Cloud Devices.'
+    };
+    let message = messages[state] || 'Connection status unavailable. Check again.';
+    if (registration === 'different_project') {
+      message = 'A different Cloud project is registered locally. Select that project to connect; existing access is unchanged.';
+    } else if (registration === 'needs_attention') {
+      message = 'Existing Cloud registration needs attention. Review Cloud Devices before reconnecting; do not pair again.';
+    } else if (registration === 'not_registered' && state === 'off') {
+      message = 'Cloud access has not been verified in this session. Pair only if needed.';
+    } else if (registration === 'registered') {
+      message += ' Cloud access is NOT verified until project and AI-client grants are approved in Devices.';
+    }
+    gpSay('gpCloudState', message, state === 'connected' && registration === 'registered' ? 'ok' : '');
   } catch (error) {
-    gpSay('gpCloudState', 'Connector is not ready: ' + error.message, 'error');
-  } finally { button.disabled = false; }
+    if (epoch !== gpConnectorEpoch || gpPairing || gpConnectorBusy) return;
+    pair.disabled = true;
+    start.classList.add('gp-hidden');
+    stop.classList.add('gp-hidden');
+    gpSay('gpCloudState', 'Cannot verify local Connector status. Choose Check connection before retrying.', 'error');
+  } finally {
+    if (monitor && epoch === gpConnectorEpoch && !gpPairing && !gpConnectorBusy) {
+      gpConnectorTimer = setTimeout(gpRefreshConnector, 5000);
+    }
+  }
 }
+async function gpChangeConnector(action) {
+  if (gpConnectorBusy || gpPairing) return;
+  if (action === 'enable' && (!gpProject || byId('gpProjectPath').value.trim() !== gpProject)) {
+    gpSay('gpCloudState', 'Save the selected local project before connecting.', 'error');
+    return;
+  }
+  ++gpConnectorEpoch;
+  clearTimeout(gpConnectorTimer);
+  gpConnectorBusy = true;
+  const start = byId('gpEnableConnector');
+  const stop = byId('gpDisableConnector');
+  start.disabled = stop.disabled = true;
+  let failure = '';
+  try {
+    const data = await gpPostOwner('/api/cloud/connector/' + action);
+    if (!data.ok) throw new Error(data.error || 'Connector operation was not verified.');
+  } catch (error) { failure = error.message; }
+  finally {
+    gpConnectorBusy = false;
+    start.disabled = stop.disabled = false;
+    await gpRefreshConnector();
+    if (failure) gpSay('gpCloudState', failure, 'error');
+  }
+}
+async function gpEnableConnector() { await gpChangeConnector('enable'); }
 byId('gpFocusProject').addEventListener('click', () => {
   byId('gpProjectPath').scrollIntoView({block: 'center', behavior: 'smooth'});
   byId('gpProjectPath').focus();
@@ -2048,6 +2138,8 @@ byId('gpCloudPair').addEventListener('click', gpStartPairing);
 byId('gpCheckPair').addEventListener('click', gpCheckPairing);
 byId('gpCancelPair').addEventListener('click', gpCancelPairing);
 byId('gpEnableConnector').addEventListener('click', gpEnableConnector);
+byId('gpDisableConnector').addEventListener('click', () => gpChangeConnector('disable'));
+byId('gpRefreshConnector').addEventListener('click', gpRefreshConnector);
 gpLoadProject();
 
 function serverAction(action) {

@@ -40,6 +40,7 @@ from .owner_routes import (
     api_client_config_preview,
     api_cloud_connector_disable,
     api_cloud_connector_enable,
+    api_cloud_connector_status,
     api_cloud_project_active,
     api_cloud_setup_cancel,
     api_cloud_setup_start,
@@ -793,7 +794,11 @@ def api_experience(request: Request) -> JSONResponse:
         cli_available=cli_available,
         ipc_available=ipc_available,
     )
-    return JSONResponse(snapshot.to_dict(), headers={"Cache-Control": "no-store"})
+    from kicad_mcp.services.local_project_preference import recent_project
+
+    payload = snapshot.to_dict()
+    payload["recent_project"] = recent_project() if project_dir is None else None
+    return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------
@@ -821,6 +826,7 @@ web_routes: list[Route] = [
     Route("/api/cloud/setup/start", endpoint=api_cloud_setup_start, methods=["POST"]),
     Route("/api/cloud/setup/status", endpoint=api_cloud_setup_status, methods=["POST"]),
     Route("/api/cloud/setup/cancel", endpoint=api_cloud_setup_cancel, methods=["POST"]),
+    Route("/api/cloud/connector/status", endpoint=api_cloud_connector_status, methods=["GET"]),
     Route("/api/cloud/connector/enable", endpoint=api_cloud_connector_enable, methods=["POST"]),
     Route("/api/cloud/connector/disable", endpoint=api_cloud_connector_disable, methods=["POST"]),
     Route("/api/cloud/project/active", endpoint=api_cloud_project_active, methods=["POST"]),

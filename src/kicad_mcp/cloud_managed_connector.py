@@ -19,7 +19,7 @@ import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -59,6 +59,7 @@ if TYPE_CHECKING:
 
 _SERVICE_NAME = "kicad-mcp-cloud-connector.service"
 _ENABLED_FILE = "connector-enabled.json"
+_APPLICATION_FILE = "connector-application.json"
 _FOREGROUND_FILE = "connector-foreground.json"
 _STATUS_FILE = "connector-status.json"
 _SESSION_LOCK_FILE = "connector-session.lock"
@@ -165,7 +166,7 @@ def _identity_state(record: dict[str, str], marker: str = _ENABLED_FILE) -> dict
         "deviceId": record["deviceId"],
         "projectId": record["projectId"],
     }
-    if marker == _FOREGROUND_FILE:
+    if marker in (_FOREGROUND_FILE, _APPLICATION_FILE):
         state.update({field: record[field] for field in _FOREGROUND_FIELDS - _ENABLED_FIELDS})
     return state
 
@@ -175,7 +176,9 @@ def _enabled_record(root: Path, marker: str = _ENABLED_FILE) -> dict[str, Any] |
         value = _read_private_json(root, marker)
     except LocalApprovalDeniedError:
         return None
-    fields = _FOREGROUND_FIELDS if marker == _FOREGROUND_FILE else _ENABLED_FIELDS
+    fields = (
+        _FOREGROUND_FIELDS if marker in (_FOREGROUND_FILE, _APPLICATION_FILE) else _ENABLED_FIELDS
+    )
     if (
         value.keys() != fields
         or value.get("enabled") is not True
@@ -188,7 +191,7 @@ def _enabled_record(root: Path, marker: str = _ENABLED_FILE) -> dict[str, Any] |
 
 
 def _is_enabled(root: Path, record: dict[str, str], marker: str = _ENABLED_FILE) -> bool:
-    if marker == _FOREGROUND_FILE and os.path.lexists(root / _ENABLED_FILE):
+    if marker in (_FOREGROUND_FILE, _APPLICATION_FILE) and os.path.lexists(root / _ENABLED_FILE):
         return False
     enabled = _enabled_record(root, marker)
     if enabled is None or enabled != _identity_state(record, marker):
@@ -206,18 +209,22 @@ def _local_session_authority(
     foreground: bool,
     identity_loader: Callable[[Path], dict[str, str]],
     expected_identity: dict[str, str] | None = None,
+    application: bool = False,
 ) -> Iterator[str]:
     """Only an explicitly started foreground runner can create temporary authority."""
     # Called with exclusive session ownership. A crashed foreground marker
     # never grants the managed runner authority and can safely be discarded.
     if not foreground:
         _remove_private_file(root, _FOREGROUND_FILE)
-        yield _ENABLED_FILE
+        if not application:
+            _remove_private_file(root, _APPLICATION_FILE)
+        yield _APPLICATION_FILE if application else _ENABLED_FILE
         return
     if os.path.lexists(root / _ENABLED_FILE):
         raise ConnectorAlreadyRunningError(
             "A background Cloud Connector is enabled. Disable it before foreground connect."
         )
+    _remove_private_file(root, _APPLICATION_FILE)
     record = identity_loader(root)
     if expected_identity is not None and record != expected_identity:
         raise LocalApprovalDeniedError("Cloud registration changed; review it before reconnecting.")
@@ -339,7 +346,7 @@ def _enable() -> int:
 
 def _revoke_local_authority(root: Path) -> bool:
     removed = True
-    for marker in (_ENABLED_FILE, _FOREGROUND_FILE):
+    for marker in (_ENABLED_FILE, _FOREGROUND_FILE, _APPLICATION_FILE):
         try:
             _remove_private_file(root, marker)
         except (LocalApprovalDeniedError, OSError):
@@ -394,9 +401,9 @@ def _disable_foreground_session(root: Path, marker_removed: bool) -> int:
 
 def _disable() -> int:
     root = default_registry_root()
-    foreground_only = os.path.lexists(root / _FOREGROUND_FILE) and not os.path.lexists(
-        root / _ENABLED_FILE
-    )
+    foreground_only = (
+        os.path.lexists(root / _FOREGROUND_FILE) or os.path.lexists(root / _APPLICATION_FILE)
+    ) and not os.path.lexists(root / _ENABLED_FILE)
     # Remove local authority before stopping the process/socket. Even if the
     # registry is damaged, still stop an installed service to close its socket.
     marker_removed = _revoke_local_authority(root)
@@ -432,6 +439,8 @@ def _status() -> str:
     if os.name != "posix":
         return "Unavailable" if marker.exists() else "Off"
     if not os.path.lexists(marker):
+        if os.path.lexists(root / _APPLICATION_FILE) and _session_lock_held(root):
+            return "Unavailable"  # Application-owned state is reported by its own panel.
         return _foreground_connection_status(root)
     if sys.platform == "darwin":
         return "Unavailable"
@@ -973,6 +982,7 @@ async def _run_connector(
     foreground: bool = False,
     drain: asyncio.Event | None = None,
     expected_identity: dict[str, str] | None = None,
+    application_authority: AbstractContextManager[None] | None = None,
     identity_loader: Callable[[Path], dict[str, str]] = _single_registered_identity,
     project_resolver: Callable[..., LocalRegisteredRead] = resolve_registered_read,
     key_loader: Callable[..., Ed25519PrivateKey] = _load_bound_owner_key,
@@ -982,17 +992,22 @@ async def _run_connector(
     stop = stop_event if stop_event is not None else asyncio.Event()
     if drain is not None and not foreground:
         raise LocalApprovalDeniedError(_DENIED)
-    if not foreground and not _enabled_record(registry):
+    if application_authority is not None and foreground:
+        raise LocalApprovalDeniedError(_DENIED)
+    if not foreground and application_authority is None and not _enabled_record(registry):
         return 0
 
     with (
         _connector_session_lock(registry),
+        application_authority if application_authority is not None else nullcontext(),
         _local_session_authority(
-            registry, foreground, identity_loader, expected_identity
+            registry,
+            foreground,
+            identity_loader,
+            expected_identity,
+            application=application_authority is not None,
         ) as marker,
     ):
-        from contextlib import nullcontext
-
         from kicad_mcp.cloud_posix_update_control import watch
 
         control = (

@@ -221,6 +221,15 @@ def mock_api(page: Page) -> Iterator[None]:
             )
         elif "/api/owner/session" in url and method == "GET":
             route.fulfill(json={"csrf_token": secrets.token_urlsafe(24)})
+        elif "/api/cloud/connector/status" in url and method == "GET":
+            route.fulfill(
+                json={
+                    "registration": "not_registered",
+                    "state": "off",
+                    "can_start": False,
+                    "can_stop": False,
+                }
+            )
         elif "/api/experience" in url and method == "GET":
             route.fulfill(json={"project": {"path": MOCK_STATUS["project"]["dir"], "valid": True}})
         elif "/api/metrics" in url and method == "GET":
@@ -384,16 +393,20 @@ class TestDashboardSPA:
     def test_browser_support_link_navigates(self, page: Page, dashboard_url: str) -> None:
         """The browser dashboard opens support links with regular navigation."""
         destination = "https://github.com/sponsors/oaslananka"
-        page.route(
+        page.context.route(
             destination,
             lambda route: route.fulfill(
                 status=200, content_type="text/html", body="<p>Browser launched</p>"
             ),
         )
         page.goto(dashboard_url)
-        page.locator("a.nav-support.github").click()
-        page.wait_for_url(destination)
-        assert page.get_by_text("Browser launched").is_visible()
+        with page.expect_popup() as popup_info:
+            page.locator("a.nav-support.github").click()
+        popup = popup_info.value
+        popup.wait_for_url(destination)
+        assert popup.get_by_text("Browser launched").is_visible()
+        assert page.url.startswith(dashboard_url)
+        popup.close()
 
     @pytest.mark.parametrize(
         ("width", "height"),
@@ -502,12 +515,63 @@ class TestDashboardSPA:
         assert "Pair only if needed" in page.locator("#gpCloudState").inner_text()
         assert actions == []
 
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_remembered_project_requires_explicit_selection(
+        self, page: Page, dashboard_url: str, width: int
+    ) -> None:
+        page.set_viewport_size({"width": width, "height": 900})
+        previous = "/home/user/previous board"
+        project = None
+        actions: list[str] = []
+
+        def experience(route: Route) -> None:
+            route.fulfill(json={"project": project, "recent_project": previous})
+
+        def select(route: Route) -> None:
+            nonlocal project
+            actions.append("select")
+            assert route.request.post_data_json == {"project_dir": previous}
+            project = {"path": previous, "valid": True}
+            route.fulfill(json={"applied": ["project_dir"], "recent_project_saved": True})
+
+        def cloud(route: Route) -> None:
+            if route.request.method == "GET":
+                route.fulfill(
+                    json={
+                        "registration": "not_registered",
+                        "state": "off",
+                        "can_start": False,
+                        "can_stop": False,
+                    }
+                )
+            else:
+                actions.append("cloud mutation")
+                route.fulfill(status=409, json={"error": "Unexpected mutation"})
+
+        page.route("**/api/experience", experience)
+        page.route("**/api/owner/project/select", select)
+        page.route("**/api/cloud/**", cloud)
+        page.goto(dashboard_url)
+        page.get_by_text("Previous project remembered.", exact=False).wait_for()
+        assert page.locator("#gpProjectPath").input_value() == previous
+        assert "gp-ok" not in (page.locator("#gpProjectState").get_attribute("class") or "")
+        assert actions == []
+        page.locator("#gpCloudPair").click()
+        page.get_by_text(
+            "Choose a valid local KiCad project before pairing", exact=False
+        ).wait_for()
+        assert actions == []
+        page.locator("#gpSaveProject").click()
+        page.get_by_text(f"Selected locally: {previous}", exact=False).wait_for()
+        assert actions == ["select"]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
     def test_golden_path_project_ai_cloud_never_claims_unverified_access(
         self, page: Page, dashboard_url: str
     ) -> None:
         """New users select a project and review permissions without a terminal."""
         actions: list[str] = []
-        state = {"project": "/home/user/project", "cloud_checks": 0}
+        state = {"project": "/home/user/project", "cloud_checks": 0, "connector": "off"}
         link = "https://kicad-mcp-pro.oaslananka.dev/devices/pairing#challenge=sample&code=REVIEW"
 
         def owner_api(route: Route) -> None:
@@ -545,7 +609,15 @@ class TestDashboardSPA:
 
         def cloud_api(route: Route) -> None:
             path = urlsplit(route.request.url).path
-            if path == "/api/cloud/setup/start":
+            if path == "/api/cloud/connector/status":
+                paired = state["cloud_checks"] >= 2
+                payload = {
+                    "registration": "registered" if paired else "not_registered",
+                    "state": state["connector"],
+                    "can_start": paired and state["connector"] == "off",
+                    "can_stop": state["connector"] != "off",
+                }
+            elif path == "/api/cloud/setup/start":
                 actions.append("pair-request")
                 payload = {
                     "ok": True,
@@ -568,7 +640,8 @@ class TestDashboardSPA:
                 }
             elif path == "/api/cloud/connector/enable":
                 actions.append("connector")
-                payload = {"ok": True, "status": "Scheduled (connection unverified)"}
+                state["connector"] = "connecting"
+                payload = {"ok": True, "status": "started"}
             else:
                 route.fulfill(
                     status=404,
@@ -607,10 +680,70 @@ class TestDashboardSPA:
         assert "connector" not in actions
         page.evaluate("gpCheckPairing()")
         page.locator("#gpEnableConnector").wait_for(state="visible")
-        assert "connection" not in page.locator("#gpCloudState").inner_text().lower()
+        assert "Device and project registered" in page.locator("#gpCloudState").inner_text()
         page.locator("#gpEnableConnector").click()
         page.get_by_text("Cloud access is NOT verified", exact=False).wait_for()
         assert actions == ["project", "client", "pair-request", "connector"]
+
+    @pytest.mark.parametrize("width", [1440, 390])
+    def test_returning_cloud_connector_retries_without_pairing(
+        self, page: Page, dashboard_url: str, width: int
+    ) -> None:
+        page.set_viewport_size({"width": width, "height": 900})
+        state = {"registration": "registered", "state": "off", "can_start": True, "can_stop": False}
+        actions: list[str] = []
+
+        def cloud(route: Route) -> None:
+            path = urlsplit(route.request.url).path
+            if path.endswith("/status"):
+                route.fulfill(json=state)
+                return
+            actions.append(path)
+            if path.endswith("/enable"):
+                state.update(state="connecting", can_start=False, can_stop=True)
+                route.fulfill(json={"ok": True, "status": "started"})
+            elif path.endswith("/disable"):
+                state.update(state="off", can_start=True, can_stop=False)
+                route.fulfill(json={"ok": True, "status": "disabled"})
+            else:
+                route.fulfill(status=409, json={"error": "Unexpected pairing or mutation"})
+
+        page.route("**/api/cloud/**", cloud)
+        page.goto(dashboard_url)
+        start = page.locator("#gpEnableConnector")
+        stop = page.locator("#gpDisableConnector")
+        message = page.locator("#gpCloudState")
+        start.wait_for(state="visible")
+        assert not page.locator("#gpCloudPair").is_visible()
+        assert actions == []
+        start.click()
+        page.get_by_text("Waiting for a verified connection", exact=False).wait_for()
+        assert "connected." not in message.inner_text().lower()
+        state.update(state="connected")
+        page.get_by_text("Local Connector connected.", exact=False).wait_for(timeout=10000)
+        assert "Cloud access is NOT verified" in message.inner_text()
+        state.update(state="unavailable", can_start=True, can_stop=False)
+        page.get_by_role("button", name="Retry connection", exact=False).wait_for(timeout=10000)
+        assert not page.locator("#gpCloudPair").is_visible()
+        start.click()
+        stop.wait_for(state="visible")
+        page.reload()
+        stop.wait_for(state="visible")
+        assert not page.locator("#gpCloudPair").is_visible()
+        assert not start.is_visible()
+        stop.click()
+        start.wait_for(state="visible")
+        state.update(registration="different_project", state="off", can_start=False, can_stop=False)
+        page.locator("#gpRefreshConnector").click()
+        page.get_by_text("A different Cloud project is registered locally", exact=False).wait_for()
+        assert not start.is_visible()
+        assert not page.locator("#gpCloudPair").is_visible()
+        assert actions == [
+            "/api/cloud/connector/enable",
+            "/api/cloud/connector/enable",
+            "/api/cloud/connector/disable",
+        ]
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
     def test_local_first_choice_and_downloadable_client_config(
         self, page: Page, dashboard_url: str
@@ -972,10 +1105,10 @@ class TestDashboardSPA:
         page.route("**/api/owner/**", owner_api)
         page.goto(dashboard_url)
         page.evaluate('window.location.hash = "#setup-wizard"')
-        page.get_by_role("button", name="Next", exact=True).click()
+        page.get_by_role("button", name="Go to next setup step", exact=True).click()
         field = page.locator("#wizProjectDir")
         field.wait_for(state="visible")
-        page.get_by_role("button", name="Browse", exact=True).click()
+        page.get_by_role("button", name="Browse for project folder", exact=True).click()
         page.wait_for_function(
             '() => document.querySelector("#wizProjectDir").value === "C:/KiCad/Example Board"'
         )
@@ -983,7 +1116,7 @@ class TestDashboardSPA:
         assert requests == ["browse"]
 
         # Cancelling a subsequent picker must not discard the owner's selection.
-        page.get_by_role("button", name="Browse", exact=True).click()
+        page.get_by_role("button", name="Browse for project folder", exact=True).click()
         page.wait_for_function(
             '() => document.querySelector("#wizardMsg").textContent'
             '.includes("Folder selection canceled")'
@@ -1093,32 +1226,37 @@ class TestDashboardSPA:
         assert "mcpServers" in preview_text
 
     def test_setup_wizard_finish_step(self, page: Page, dashboard_url: str) -> None:
-        """Setup wizard step 4 allows test connection and finish."""
+        """Setup wizard verifies local health without claiming an AI connection."""
+
+        def save_project(route: Route) -> None:
+            if route.request.method == "POST":
+                assert route.request.post_data_json == {"project_dir": "/home/user/project"}
+                route.fulfill(json={"applied": ["project_dir"]})
+            else:
+                route.fulfill(json=MOCK_CONFIG)
+
+        page.route("**/api/config", save_project)
         page.goto(dashboard_url)
         page.wait_for_selector("#navVersion")
         page.evaluate('window.location.hash = "#setup-wizard"')
         page.wait_for_selector("#view-setup-wizard")
-        page.wait_for_selector("#wizardBody", timeout=5000)
-
-        # Advance through steps 1-4
-        for _ in range(4):
-            page.click('button:has-text("Next")')
-            page.wait_for_timeout(500)
-
-        # Step 4: Test & Finish
-        page.wait_for_selector('button:has-text("Test Connection")', timeout=3000)
-
-        # Test connection
-        page.click('button:has-text("Test Connection")')
+        page.get_by_text("KiCad CLI found", exact=False).wait_for()
+        next_step = page.get_by_role("button", name="Go to next setup step", exact=True)
+        next_step.click()
+        page.locator("#wizProjectDir").fill("/home/user/project")
+        next_step.click()
+        page.locator("#wizTransport").wait_for(state="visible")
+        next_step.click()
+        page.locator("#wizClient").wait_for(state="visible")
+        next_step.click()
+        page.get_by_role("button", name="Check local server health only", exact=True).click()
         page.wait_for_selector("#testResult.success", timeout=5000)
         result_text = page.text_content("#testResult") or ""
-        assert "Server" in result_text
-        assert "online" in result_text
-
-        # Finish returns to dashboard
-        page.click('button:has-text("Finish")')
-        page.wait_for_timeout(500)
-        assert page.is_visible("#view-dashboard")
+        assert "Local server: online" in result_text
+        assert "This verifies the local server only" in result_text
+        assert "make a real MCP request" in result_text
+        page.get_by_role("button", name="Finish setup wizard and return to overview").click()
+        page.locator("#view-dashboard").wait_for(state="visible")
 
     def test_setup_wizard_cancel(self, page: Page, dashboard_url: str) -> None:
         """Cancel button returns to dashboard."""

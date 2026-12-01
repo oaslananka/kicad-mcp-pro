@@ -1507,3 +1507,31 @@ async def test_installer_request_drains_real_foreground_loop(
     assert events == ["connected", "drained"]
     assert control.probe(root) is None
     assert not (root / connector._FOREGROUND_FILE).exists()
+
+
+@pytest.mark.anyio
+async def test_crashed_application_marker_never_enables_managed_runner(tmp_path: Path) -> None:
+    root, _ = _root(tmp_path)
+    record = connector._single_registered_identity(root)
+    connector._write_private_json(
+        root,
+        connector._APPLICATION_FILE,
+        connector._identity_state(record, connector._APPLICATION_FILE),
+    )
+
+    def unexpected(*_args: object) -> None:
+        pytest.fail("Application marker must not enable a managed runner")
+
+    assert await connector._run_connector(root=root, identity_loader=unexpected) == 0
+    assert not (root / connector._ENABLED_FILE).exists()
+    assert not connector._session_lock_held(root)
+    # Explicit foreground start may discard only the stale application marker
+    # while holding the real session lock.
+    with (
+        connector._connector_session_lock(root),
+        connector._local_session_authority(root, True, lambda _: record, record) as marker,
+    ):
+        assert marker == connector._FOREGROUND_FILE
+        assert not (root / connector._APPLICATION_FILE).exists()
+        assert connector._is_enabled(root, record, marker)
+    assert not (root / connector._FOREGROUND_FILE).exists()

@@ -39,6 +39,15 @@ dedicated `stdio` instances). This interim binding does **not** provide
 multiple independently selectable projects inside one shared HTTP process;
 do not use it as a multi-tenant KiCad editing engine.
 
+The local dashboard remembers the last valid folder explicitly chosen with
+**Use project**. After a restart with no configured active project, it offers
+that folder in the project field. Choose **Use project** again to open it,
+or **Browse** for another folder. This convenience record lives in the local
+user configuration directory; it does not change CLI/environment precedence,
+activate a project automatically, or grant Cloud/AI access. A missing, moved,
+or invalid project must be selected again. If the preference cannot be saved,
+the current local selection remains usable.
+
 The internal `project.stdio_worker` helper supports a different approach:
 trusted local code can map approved opaque project identifiers to separate
 `stdio` MCP worker processes. Each process keeps its own project and

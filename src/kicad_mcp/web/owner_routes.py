@@ -23,10 +23,12 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from kicad_mcp.cli_init import _resolve_config_path
+from kicad_mcp.cloud_managed_connector import ConnectorAlreadyRunningError
 from kicad_mcp.config import get_config
 from kicad_mcp.services.client_config import ClientConfigError, write_client_config_safe
 from kicad_mcp.services.cloud_onboarding import DEFAULT_CLOUD_ORIGIN, CloudOnboardingService
 from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
+from kicad_mcp.services.local_project_preference import remember_project
 from kicad_mcp.services.maintenance import (
     CleanupPreview,
     CleanupResult,
@@ -236,7 +238,13 @@ async def api_owner_project_select(request: Request) -> JSONResponse:
         return _response({"error": "Select an existing local project folder."}, 400)
     from .routes import api_config_post
 
-    return await api_config_post(request)
+    response = await api_config_post(request)
+    if response.status_code != 200:
+        return response
+    payload = json.loads(bytes(response.body))
+    selected = get_config().project_dir
+    payload["recent_project_saved"] = selected is not None and remember_project(selected)
+    return _response(payload)
 
 
 async def api_cloud_setup_start(request: Request) -> JSONResponse:
@@ -342,27 +350,112 @@ async def api_cloud_setup_cancel(request: Request) -> JSONResponse:
     return _response({"ok": True, "status": "cancelled"})
 
 
+def _windows_registration_state(project_dir: Path | None) -> str:
+    from kicad_mcp.cloud_windows_connector import selected_project
+    from kicad_mcp.cloud_windows_local_selection import inspect_owner_selected_project
+
+    project = selected_project()
+    if project is None:
+        return "not_registered"
+    selected = inspect_owner_selected_project(project)
+    if project.origin != DEFAULT_CLOUD_ORIGIN:
+        return "needs_attention"
+    if project_dir is None or project_dir.resolve() != selected.directory.resolve():
+        return "different_project"
+    matches = list(project_dir.glob("*.kicad_pro"))
+    if len(matches) != 1 or not matches[0].is_file() or matches[0].stem != selected.filename_stem:
+        return "different_project"
+    return "registered"
+
+
+def api_cloud_connector_status(request: Request) -> JSONResponse:
+    if _owner_session(request) is None:
+        return _response({"error": _OWNER_AUTH_REQUIRED}, 403)
+    manager = _services(request).connector
+    project_dir = get_config().project_dir
+    try:
+        if os.name == "nt":
+            from kicad_mcp.cloud_windows_task_scheduler import scheduler_state, task_run_state
+
+            registration = _windows_registration_state(project_dir)
+            scheduled = scheduler_state()
+            state = {"Off": "off", "Scheduled (connection unverified)": "scheduled"}.get(
+                scheduled, "unavailable"
+            )
+            can_start = registration == "registered" and state == "off"
+            can_stop = scheduled in (
+                "Scheduled (connection unverified)",
+                "Configured (task unverified)",
+            )
+            if state == "scheduled" and task_run_state() != "Running":
+                state = "unavailable"
+        else:
+            registration = manager.registration_state(project_dir, DEFAULT_CLOUD_ORIGIN)
+            external = manager.has_external_connector()
+            status = manager.get_status()
+            if external:
+                state = "external"
+            elif status.error:
+                state = "unavailable"
+            else:
+                state = status.state.value
+            can_stop = manager.is_running()
+            can_start = registration == "registered" and not external and not can_stop
+    except (OSError, ValueError, RuntimeError):
+        registration, state, can_start, can_stop = "needs_attention", "unavailable", False, False
+    return _response(
+        {
+            "registration": registration,
+            "state": state,
+            "can_start": can_start,
+            "can_stop": can_stop,
+        }
+    )
+
+
+async def _enable_windows_connector_response() -> JSONResponse:
+    from kicad_mcp.cloud_windows_connector import selected_project
+    from kicad_mcp.cloud_windows_task_scheduler import enable_windows_connector, scheduler_state
+
+    try:
+        project = selected_project()
+        if project is None:
+            return _response({"error": "No owner-selected Windows project"}, 409)
+        if _windows_registration_state(get_config().project_dir) != "registered":
+            return _response({"error": "Select the registered Cloud project before starting."}, 409)
+        await asyncio.to_thread(
+            enable_windows_connector, project, owner_confirm=lambda _project: True
+        )
+        return _response({"ok": True, "status": scheduler_state()})
+    except (OSError, ValueError, RuntimeError):
+        return _response({"error": "Windows Connector could not be scheduled"}, 409)
+
+
 async def api_cloud_connector_enable(request: Request) -> JSONResponse:
     _, denied = _authorize_mutation(request)
     if denied:
         return denied
     manager = _services(request).connector
     if os.name == "nt" and isinstance(manager, ConnectorLifecycleManager):
-        from kicad_mcp.cloud_windows_connector import selected_project
-        from kicad_mcp.cloud_windows_task_scheduler import enable_windows_connector, scheduler_state
-
-        try:
-            project = selected_project()
-            if project is None:
-                return _response({"error": "No owner-selected Windows project"}, 409)
-            await asyncio.to_thread(
-                enable_windows_connector, project, owner_confirm=lambda _project: True
-            )
-            return _response({"ok": True, "status": scheduler_state()})
-        except (OSError, ValueError, RuntimeError):
-            return _response({"error": "Windows Connector could not be scheduled"}, 409)
+        return await _enable_windows_connector_response()
     try:
-        started = await manager.start()
+        if isinstance(manager, ConnectorLifecycleManager):
+            project_dir = get_config().project_dir
+            if manager.registration_state(project_dir, DEFAULT_CLOUD_ORIGIN) != "registered":
+                return _response(
+                    {"error": "Select the registered Cloud project before starting."}, 409
+                )
+            started = await manager.start(project_dir)
+        else:
+            started = await manager.start()
+    except ConnectorAlreadyRunningError:
+        return _response(
+            {
+                "error": "A local Cloud Connector is already running. Use that connection; "
+                "stop it explicitly before starting another."
+            },
+            409,
+        )
     except (OSError, ValueError, RuntimeError):
         return _response({"error": "Unable to start connector"}, 409)
     if not started and not manager.is_running():
@@ -388,9 +481,13 @@ async def api_cloud_connector_disable(request: Request) -> JSONResponse:
             )
         return _response({"ok": True, "status": "disabled"})
     try:
-        await manager.stop()
+        stopped = await manager.stop()
+    except ConnectorAlreadyRunningError:
+        return _response({"error": "Stop the other Connector using its original controls."}, 409)
     except (OSError, ValueError, RuntimeError):
         return _response({"error": "Unable to stop connector"}, 409)
+    if not stopped:
+        return _response({"error": "Connector shutdown could not be verified"}, 409)
     return _response({"ok": True, "status": "disabled"})
 
 

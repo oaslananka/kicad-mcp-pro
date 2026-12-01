@@ -122,6 +122,7 @@ def test_approved_handoff_archives_old_and_installs_one_private_record(tmp_path:
     "fault",
     [
         "enabled",
+        "application_enabled",
         "wrong_device",
         "wrong_owner",
         "same_project",
@@ -135,6 +136,8 @@ def test_tampered_handoff_denied_without_mutation(tmp_path: Path, fault: str) ->
     root, previous, key, bound = setup(tmp_path)
     if fault == "enabled":
         (root / "connector-enabled.json").write_text("{}", encoding="utf8")
+    elif fault == "application_enabled":
+        (root / "connector-application.json").write_text("{}", encoding="utf8")
     elif fault == "bad_key":
         key.write_bytes(
             Ed25519PrivateKey.generate().private_bytes(
