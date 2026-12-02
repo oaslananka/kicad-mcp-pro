@@ -13,6 +13,10 @@ published.
 ## [4.26.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.0...mcp-server-v4.26.1) (2026-12-01)
 
 
+### Security
+
+* **cloud:** update WebSocket dependency ws to 8.23.1 to address CVE-2026-140009 ([#2030](https://github.com/oaslananka/kicad-mcp-pro/pull/2030)) ([9d7f5bf](https://github.com/oaslananka/kicad-mcp-pro/commit/9d7f5bfe199e772f346a41c94407e5d1acb38be8)). This change applies to the Cloud service; deployment is separate from Python/npm package publication.
+
 ### Bug Fixes
 
 * **validation:** reuse schematic parses and reject mixed project revisions ([#1953](https://github.com/oaslananka/kicad-mcp-pro/issues/1953)) ([b866776](https://github.com/oaslananka/kicad-mcp-pro/commit/b8667767a8ec93d887ccb48eb7c67328ad9f3cce))
