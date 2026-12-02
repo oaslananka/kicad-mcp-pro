@@ -10,6 +10,21 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.26.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.26.0...mcp-npm-v4.26.1) (2026-12-01)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
+### Security
+
+* The matching source release includes the Cloud service WebSocket dependency fix ([#2030](https://github.com/oaslananka/kicad-mcp-pro/pull/2030)); the npm launcher does not bundle the Cloud service.
+
+### Compatibility
+
+* The launcher selects the matching Python server 4.26.1; Cloud edit-group recovery and schematic validation improvements are provided by that server. Native compatibility limitations are described in the server changelog.
+
 ## [4.26.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.25.0...mcp-npm-v4.26.0) (2026-11-29)
 
 

@@ -10,6 +10,34 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.26.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.0...mcp-server-v4.26.1) (2026-12-01)
+
+
+### Security
+
+* **cloud:** update WebSocket dependency ws to 8.23.1 to address CVE-2026-140009 ([#2030](https://github.com/oaslananka/kicad-mcp-pro/pull/2030)) ([9d7f5bf](https://github.com/oaslananka/kicad-mcp-pro/commit/9d7f5bfe199e772f346a41c94407e5d1acb38be8)). This change applies to the Cloud service; deployment is separate from Python/npm package publication.
+
+### Bug Fixes
+
+* **validation:** reuse schematic parses and reject mixed project revisions ([#1953](https://github.com/oaslananka/kicad-mcp-pro/issues/1953)) ([b866776](https://github.com/oaslananka/kicad-mcp-pro/commit/b8667767a8ec93d887ccb48eb7c67328ad9f3cce))
+
+* **ci:** classify repository test sources in SonarCloud ([#2017](https://github.com/oaslananka/kicad-mcp-pro/issues/2017)) ([cc14b50](https://github.com/oaslananka/kicad-mcp-pro/commit/cc14b50db21dcfb9aa1aa06f307afa16392e71fe))
+* **cloud:** add accessible project review document title ([#2016](https://github.com/oaslananka/kicad-mcp-pro/issues/2016)) ([342fe8d](https://github.com/oaslananka/kicad-mcp-pro/commit/342fe8d29f8420681288be99096f394e5b5e5519))
+* **cloud:** preserve local Connector ownership and recover registered sessions ([#2025](https://github.com/oaslananka/kicad-mcp-pro/issues/2025)) ([b63c122](https://github.com/oaslananka/kicad-mcp-pro/commit/b63c122cc7b06dcd726241e871fe27dc9c6eb741))
+* **cloud:** preserve verified native PCB edit groups and recovery ([#2019](https://github.com/oaslananka/kicad-mcp-pro/issues/2019)) ([efc4ee9](https://github.com/oaslananka/kicad-mcp-pro/commit/efc4ee9f3c4a402dfbf380c2f5705cbf91bb5d93))
+* **cloud:** simplify project access to one Off / Read / Edit choice ([#2018](https://github.com/oaslananka/kicad-mcp-pro/issues/2018)) ([cf8b5fa](https://github.com/oaslananka/kicad-mcp-pro/commit/cf8b5fa848e918a9c14422e50f4bb7a61eb4e82f))
+* **deps:** patch cross-spawn in remaining lockfiles ([#2026](https://github.com/oaslananka/kicad-mcp-pro/issues/2026)) ([745577a](https://github.com/oaslananka/kicad-mcp-pro/commit/745577ab189420800ebda846096227b43a8989e3))
+* **web:** remember local project as an explicit reopen choice ([#2027](https://github.com/oaslananka/kicad-mcp-pro/issues/2027)) ([a5c72e2](https://github.com/oaslananka/kicad-mcp-pro/commit/a5c72e2368080aad1905d01d0917eb407823995d))
+
+
+### Documentation
+
+* **agents:** record installed Codex readonly observations ([#2028](https://github.com/oaslananka/kicad-mcp-pro/issues/2028)) ([5f8e118](https://github.com/oaslananka/kicad-mcp-pro/commit/5f8e118fbad219851db11d6efbb1734e72bb2e57))
+
+### Compatibility
+
+* The Python package permits kicad-python 0.9.x (locked SDK 0.9.0). Native table/reference-point updates and footprint polygon-closure parity remain limited on KiCad 10.0.8; this release does not claim those issues are resolved.
+
 ## [4.26.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.25.0...mcp-server-v4.26.0) (2026-11-29)
 
 
