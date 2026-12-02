@@ -12,7 +12,9 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -2047,7 +2049,20 @@ def _extract_lib_symbol_power_flags(content: str) -> dict[str, bool]:
 
 def parse_schematic_file(sch_file: Path) -> dict[str, Any]:
     """Parse a schematic file through the active backend adapter."""
-    return get_schematic_backend().parse_schematic_file(sch_file)
+    scope = _SCOPED_SCHEMATIC_PARSES.get()
+    if scope is None:
+        return get_schematic_backend().parse_schematic_file(sch_file)
+    path = sch_file.resolve()
+    if path not in scope.revisions:
+        return get_schematic_backend().parse_schematic_file(sch_file)
+    revision = scope.revisions[path]
+    revision.verify_unchanged()
+    if path not in scope.parsed:
+        data = get_schematic_backend().parse_schematic_file(sch_file)
+        revision.verify_unchanged()
+        scope.parsed[path] = deepcopy(data)
+        return data
+    return deepcopy(scope.parsed[path])
 
 
 def _extract_uuid(content: str) -> str:
@@ -6460,6 +6475,29 @@ class SchematicFileRevision:
             raise SchematicChangedDuringAnalysisError(message) from exc
         if not unchanged:
             raise SchematicChangedDuringAnalysisError(message)
+
+
+@dataclass(slots=True)
+class _ScopedSchematicParses:
+    revisions: dict[Path, SchematicFileRevision]
+    parsed: dict[Path, dict[str, Any]] = field(default_factory=dict)
+
+
+_SCOPED_SCHEMATIC_PARSES: ContextVar[_ScopedSchematicParses | None] = ContextVar(
+    "scoped_schematic_parses", default=None
+)
+
+
+@contextmanager
+def reuse_checked_schematic_parses(revisions: Sequence[SchematicFileRevision]) -> Iterator[None]:
+    """Reuse parsed data only inside a checked saved-source gate evaluation."""
+    token = _SCOPED_SCHEMATIC_PARSES.set(
+        _ScopedSchematicParses({revision.path: revision for revision in revisions})
+    )
+    try:
+        yield
+    finally:
+        _SCOPED_SCHEMATIC_PARSES.reset(token)
 
 
 def analyze_schematic_file(

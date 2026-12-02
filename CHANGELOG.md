@@ -15,6 +15,8 @@ published.
 
 ### Bug Fixes
 
+* **validation:** reuse schematic parses and reject mixed project revisions ([#1953](https://github.com/oaslananka/kicad-mcp-pro/issues/1953)) ([b866776](https://github.com/oaslananka/kicad-mcp-pro/commit/b8667767a8ec93d887ccb48eb7c67328ad9f3cce))
+
 * **ci:** classify repository test sources in SonarCloud ([#2017](https://github.com/oaslananka/kicad-mcp-pro/issues/2017)) ([cc14b50](https://github.com/oaslananka/kicad-mcp-pro/commit/cc14b50db21dcfb9aa1aa06f307afa16392e71fe))
 * **cloud:** add accessible project review document title ([#2016](https://github.com/oaslananka/kicad-mcp-pro/issues/2016)) ([342fe8d](https://github.com/oaslananka/kicad-mcp-pro/commit/342fe8d29f8420681288be99096f394e5b5e5519))
 * **cloud:** preserve local Connector ownership and recover registered sessions ([#2025](https://github.com/oaslananka/kicad-mcp-pro/issues/2025)) ([b63c122](https://github.com/oaslananka/kicad-mcp-pro/commit/b63c122cc7b06dcd726241e871fe27dc9c6eb741))
@@ -27,6 +29,10 @@ published.
 ### Documentation
 
 * **agents:** record installed Codex readonly observations ([#2028](https://github.com/oaslananka/kicad-mcp-pro/issues/2028)) ([5f8e118](https://github.com/oaslananka/kicad-mcp-pro/commit/5f8e118fbad219851db11d6efbb1734e72bb2e57))
+
+### Compatibility
+
+* The Python package permits kicad-python 0.9.x (locked SDK 0.9.0). Native table/reference-point updates and footprint polygon-closure parity remain limited on KiCad 10.0.8; this release does not claim those issues are resolved.
 
 ## [4.26.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.25.0...mcp-server-v4.26.0) (2026-11-29)
 

@@ -17,6 +17,10 @@ published.
 
 * **mcp-npm:** Synchronize kicad-mcp-pro versions
 
+### Compatibility
+
+* The launcher selects the matching Python server 4.26.1; Cloud edit-group recovery and schematic validation improvements are provided by that server. Native compatibility limitations are described in the server changelog.
+
 ## [4.26.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.25.0...mcp-npm-v4.26.0) (2026-11-29)
 
 
