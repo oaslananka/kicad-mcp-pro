@@ -105,6 +105,7 @@ class OfflineTrustedPcbIpcAdapter:
         command: Callable[[Board], object],
         expected_live_board_sha256: str | None = None,
         verifier: Callable[[Board, object], bool],
+        precondition: Callable[[Board], bool] | None = None,
     ) -> None:
         self._service = service
         self._policy = policy
@@ -118,6 +119,7 @@ class OfflineTrustedPcbIpcAdapter:
         )
         self._command = command
         self._verifier = verifier
+        self._precondition = precondition
         self._started = False
         self._staged = False
         self._identity: tuple[str, str] | None = None
@@ -131,6 +133,8 @@ class OfflineTrustedPcbIpcAdapter:
                 raise LocalWriteDeniedError(_DENIED)
             if compare_bytes:
                 _require_expected_live_snapshot(board, self._expected_live)
+                if self._precondition is not None and not self._precondition(board):
+                    raise LocalWriteDeniedError(_DENIED)
             self._identity = identity
         except Exception as exc:
             raise LocalWriteDeniedError(_DENIED) from exc
