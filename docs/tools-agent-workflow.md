@@ -87,6 +87,20 @@ unsupported. Neither field authorizes mutation or overrides recovery guards.
 
 `pcb_add_tracks_bulk` is **not** in that allowlist. While a transaction is open, calling it is refused with: *"pcb_add_tracks_bulk does not participate in the active native-live transaction. Commit or discard the transaction before using this operation."* Bulk track additions therefore cannot be staged inside a commit group. Either add tracks one at a time with `pcb_add_track` (which does participate), or commit or drop the current transaction before running the bulk call. On an IPC failure the session state becomes ambiguous and further transactions are blocked until the active board is reconciled, so treat a transaction as a single long-running unit rather than interleaving unrelated tool calls.
 
+Before planning a footprint move, read the actual live position and rotation.
+A standalone `pcb_move_footprint` (or its `pcb_move_component` alias) that
+already matches the requested pose reports a verified no-change result without
+resubmitting the footprint to KiCad. This avoids known native serialization
+side effects even when the target pose is unchanged. Position comparison and
+assignment use the same rounded integer nanometres. Do not include redundant
+moves in an edit group: native reads can still expose the committed pose while
+a change is staged, so a matching committed pose inside a transaction is
+refused and the group is rolled back rather than claiming a successful edit.
+Inspect the live state again before constructing a new group. The legacy
+signed move contract requires an actual mutation and denies an already
+satisfied pose rather than claiming a native commit. This does not resolve
+native geometry serialization issues on genuinely changed poses.
+
 **Cloud Tunnel:** a Connector worker is scoped to one request. Do not split a
 transaction into separate begin, move and push calls. Discover
 `pcb_apply_edit_group` through `local_mcp_catalog`, then send one

@@ -81,8 +81,10 @@ def _fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     (tmp_path / "KiCadMCPPro" / "Cloud" / "write-markers").mkdir(parents=True)
     folder = tmp_path / "disposable"
-    folder.mkdir()
+    folder.mkdir(mode=0o700)
     (folder / "disposable.kicad_pcb").write_bytes(START.encode("utf-8"))
+    if os.name == "posix":
+        (folder / "disposable.kicad_pcb").chmod(0o600)
     (folder / "disposable.kicad_pro").write_text("{}", encoding="utf-8")
     policy = OperatorProject(DEVICE, PROJECT, folder, "disposable")
     verified = VerifiedLocalBinding(
@@ -117,11 +119,12 @@ def _fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         version: int = 1,
         live_digest: str | None = None,
         rotation: float | None = None,
+        x_mm: float = 3.5,
     ) -> bytes:
         command = {
             "operation": "pcb_move_footprint",
             "reference": reference,
-            "xMm": 3.5,
+            "xMm": x_mm,
             "yMm": 4.25,
             "rotationDeg": rotation,
             "expectedBoardSha256": digest or hashlib.sha256(START.encode()).hexdigest(),
@@ -179,6 +182,38 @@ def _fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
         )
 
     return folder, board, signed, execute
+
+
+@pytest.mark.parametrize("rotation", [None, 0.0, 360.0])
+def test_signed_same_pose_does_not_claim_native_commit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, rotation: float | None
+) -> None:
+    folder, board, signed, execute = _fixture(monkeypatch, tmp_path)
+    board.footprint.position = Vector2.from_xy_mm(3.5, 4.25)
+    original = board.footprint.position
+
+    with pytest.raises(LocalWriteDeniedError, match="request denied"):
+        execute(signed(rotation=rotation))
+
+    assert board.calls == []
+    assert board.footprint.position is original
+    assert board.contents == START
+    assert (folder / "disposable.kicad_pcb").read_bytes() == START.encode()
+    board.footprint.position = Vector2.from_xy_mm(1, 1)
+    result = execute(signed(request_id="55555555-5555-4555-8555-555555555555"))
+    assert result["nativeCommitted"] is True
+    assert board.calls == ["begin", "update", "push"]
+
+
+def test_signed_fractional_nanometer_move_matches_verified_coordinate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, board, signed, execute = _fixture(monkeypatch, tmp_path)
+    board.footprint.position = Vector2.from_xy_mm(3.5, 4.25)
+    result = execute(signed(x_mm=3.5000006))
+    assert result["nativeCommitted"] is True
+    assert board.footprint.position.x == 3500001
+    assert board.calls == ["begin", "update", "push"]
 
 
 @WINDOWS

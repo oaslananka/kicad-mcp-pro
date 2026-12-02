@@ -37,6 +37,7 @@ from kicad_mcp.pcb.board_access import board_footprints
 from kicad_mcp.pcb.footprint_transform import (
     RotationAttribute,
     apply_footprint_rotation,
+    footprint_pose_matches,
     get_current_footprint_rotation,
     verify_footprint_rotation,
 )
@@ -134,9 +135,16 @@ def _native_move(
     rotation = cast(float | None, command["rotationDeg"])
     expected_rotation: list[tuple[RotationAttribute, float]] = []
 
+    def requires_change(board: Board) -> bool:
+        # The legacy signed receipt promises a native commit. A verified
+        # unchanged pose must not be represented as a committed mutation.
+        return not footprint_pose_matches(_footprint(board, reference), x_mm, y_mm, rotation)
+
     def stage(board: Board) -> object:
         footprint = _footprint(board, reference)
-        footprint.position = Vector2.from_xy_mm(x_mm, y_mm)
+        if footprint_pose_matches(footprint, x_mm, y_mm, rotation):
+            raise LocalWriteDeniedError(_DENIED)
+        footprint.position = Vector2.from_xy(mm_to_nm(x_mm), mm_to_nm(y_mm))
         if rotation is None:
             attribute, degrees = get_current_footprint_rotation(footprint)
         else:
@@ -168,6 +176,7 @@ def _native_move(
         expected_live_board_sha256=cast(str | None, command.get("expectedLiveBoardSha256")),
         command=stage,
         verifier=verify,
+        precondition=requires_change,
     )
 
 

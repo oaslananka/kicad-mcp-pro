@@ -24,6 +24,8 @@ from kipy.geometry import Angle
 from kipy.proto.common import types as common_types
 from kipy.proto.common.types.base_types_pb2 import Vector2 as VectorProto
 
+from ..utils.units import _coord_nm, mm_to_nm
+
 RotationAttribute = Literal["angle", "orientation"]
 _SUPPORTED_ROTATION_ATTRIBUTES: tuple[RotationAttribute, ...] = ("angle", "orientation")
 
@@ -246,6 +248,25 @@ def get_current_footprint_rotation(footprint: object) -> tuple[RotationAttribute
         )
     detail = ", ".join(failures) if failures else ", ".join(available)
     raise FootprintRotationError(f"Current footprint rotation could not be read ({detail}).")
+
+
+def footprint_pose_matches(
+    footprint: object, x_mm: float, y_mm: float, rotation_deg: float | None
+) -> bool:
+    """Recognize an exact already-satisfied pose without touching SDK setters."""
+    position = getattr(footprint, "position", None)
+    if position is None or (
+        _coord_nm(position, "x") != mm_to_nm(x_mm) or _coord_nm(position, "y") != mm_to_nm(y_mm)
+    ):
+        return False
+    _, current = get_current_footprint_rotation(footprint)
+    if not math.isfinite(current):
+        raise FootprintRotationError("Current footprint rotation must be finite.")
+    if rotation_deg is None:
+        return True
+    if not math.isfinite(rotation_deg):
+        raise FootprintRotationError("Requested footprint rotation must be finite.")
+    return (current - rotation_deg) % 360 == 0
 
 
 def apply_footprint_rotation(footprint: object, rotation_deg: float) -> RotationAttribute:
