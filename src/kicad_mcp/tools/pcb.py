@@ -4950,6 +4950,116 @@ def _register_board_state_tools(mcp: FastMCP, saved_state: SavedPcbStateService)
         )
 
 
+_FootprintMoveResult = tuple[str, RotationAttribute, float, bool] | None
+
+
+def _move_footprint_on_board(
+    board: Board,
+    *,
+    reference: str,
+    x_mm: float,
+    y_mm: float,
+    rotation_deg: float | None,
+    transaction_active: bool,
+) -> _FootprintMoveResult:
+    resolved = _find_move_footprint(board, reference)
+    if resolved is None:
+        if transaction_active:
+            raise FootprintRotationError(
+                f"Footprint '{reference}' was not found on the active board."
+            )
+        return None
+    footprint, native_id = resolved
+    if footprint_pose_matches(footprint, x_mm, y_mm, rotation_deg):
+        # Native GetItems exposes the committed pose, not necessarily
+        # an earlier staged change. Do not invent a mutation receipt.
+        if transaction_active:
+            raise FootprintRotationError(
+                "The committed footprint already has the requested pose, "
+                "but the staged pose cannot be verified. Commit or discard "
+                "the transaction before checking or requesting this move again."
+            )
+        attribute, degrees = get_current_footprint_rotation(footprint)
+        return native_id, attribute, degrees, False
+
+    footprint.position = Vector2.from_xy(mm_to_nm(x_mm), mm_to_nm(y_mm))
+    if rotation_deg is None:
+        attribute, degrees = get_current_footprint_rotation(footprint)
+    else:
+        attribute = apply_footprint_rotation(footprint, rotation_deg)
+        degrees = rotation_deg
+    list(board.update_items([cast(BoardItem, footprint)]))
+    return native_id, attribute, degrees, True
+
+
+def _verify_footprint_move_result(
+    board: Board, result: _FootprintMoveResult, *, x_mm: float, y_mm: float
+) -> bool:
+    if result is None:
+        return False
+    native_id, attribute, degrees, changed = result
+    return changed and _verify_footprint_transform(
+        board,
+        result,
+        native_id=native_id,
+        x_mm=x_mm,
+        y_mm=y_mm,
+        rotation_attribute=attribute,
+        rotation_deg=degrees,
+    )
+
+
+def _execute_footprint_move(
+    reference: str, x_mm: float, y_mm: float, rotation_deg: float | None
+) -> str:
+    transaction_active = _native_live_transaction_active()
+    result = execute_live_board_mutation(
+        "pcb_move_footprint",
+        partial(
+            _move_footprint_on_board,
+            reference=reference,
+            x_mm=x_mm,
+            y_mm=y_mm,
+            rotation_deg=rotation_deg,
+            transaction_active=transaction_active,
+        ),
+        verifier=(
+            partial(_verify_footprint_move_result, x_mm=x_mm, y_mm=y_mm)
+            if transaction_active
+            else None
+        ),
+    )
+    if result is None:
+        return f"Footprint '{reference}' was not found on the active board."
+    native_id, rotation_attribute, expected_rotation, changed = result
+
+    if transaction_active:
+        return _staged_message(f"Footprint move for '{reference}'")
+
+    reloaded = _find_move_footprint(get_board(), native_id)
+    if reloaded is None:
+        raise FootprintRotationError(
+            f"Footprint '{reference}' could not be reloaded by its native UUID."
+        )
+    refreshed, _ = reloaded
+    actual_rotation = verify_footprint_rotation(
+        refreshed,
+        rotation_attribute,
+        expected_rotation,
+        tolerance_deg=1e-3 if changed else 0.0,
+    )
+    _verify_footprint_position(refreshed, x_mm, y_mm)
+    if not changed:
+        return (
+            f"Footprint '{reference}' is already at ({x_mm}, {y_mm}) mm "
+            f"with verified rotation {actual_rotation:.3f} degrees; no changes were made."
+        )
+    return (
+        f"Moved footprint '{reference}' to ({x_mm}, {y_mm}) mm "
+        f"with verified rotation {actual_rotation:.3f} degrees."
+    )
+
+
 def _register_footprint_placement_tools(mcp: FastMCP) -> pcb_edit_group.NativeMutation:
     """Register the footprint placement tools."""
 
@@ -4989,86 +5099,7 @@ def _register_footprint_placement_tools(mcp: FastMCP) -> pcb_edit_group.NativeMu
         reference: str, x_mm: float, y_mm: float, rotation_deg: float | None = None
     ) -> str:
         """Move by unique footprint reference or live UUID; preserve angle unless specified."""
-        transaction_active = _native_live_transaction_active()
-
-        def move(board: Board) -> tuple[str, RotationAttribute, float, bool] | None:
-            resolved = _find_move_footprint(board, reference)
-            if resolved is None:
-                if transaction_active:
-                    raise FootprintRotationError(
-                        f"Footprint '{reference}' was not found on the active board."
-                    )
-                return None
-            footprint, native_id = resolved
-            if footprint_pose_matches(footprint, x_mm, y_mm, rotation_deg):
-                # Native GetItems exposes the committed pose, not necessarily
-                # an earlier staged change. Do not invent a mutation receipt.
-                if transaction_active:
-                    raise FootprintRotationError(
-                        "The committed footprint already has the requested pose, "
-                        "but the staged pose cannot be verified. Commit or discard "
-                        "the transaction before checking or requesting this move again."
-                    )
-                attribute, degrees = get_current_footprint_rotation(footprint)
-                return native_id, attribute, degrees, False
-
-            footprint.position = Vector2.from_xy(mm_to_nm(x_mm), mm_to_nm(y_mm))
-            if rotation_deg is None:
-                attribute, degrees = get_current_footprint_rotation(footprint)
-            else:
-                attribute = apply_footprint_rotation(footprint, rotation_deg)
-                degrees = rotation_deg
-            list(board.update_items([cast(BoardItem, footprint)]))
-            return native_id, attribute, degrees, True
-
-        def verify(board: Board, result: tuple[str, RotationAttribute, float, bool] | None) -> bool:
-            if result is None:
-                return False
-            native_id, attribute, degrees, changed = result
-            return changed and _verify_footprint_transform(
-                board,
-                result,
-                native_id=native_id,
-                x_mm=x_mm,
-                y_mm=y_mm,
-                rotation_attribute=attribute,
-                rotation_deg=degrees,
-            )
-
-        result = execute_live_board_mutation(
-            "pcb_move_footprint",
-            move,
-            verifier=verify if transaction_active else None,
-        )
-        if result is None:
-            return f"Footprint '{reference}' was not found on the active board."
-        native_id, rotation_attribute, expected_rotation, changed = result
-
-        if transaction_active:
-            return _staged_message(f"Footprint move for '{reference}'")
-
-        reloaded = _find_move_footprint(get_board(), native_id)
-        if reloaded is None:
-            raise FootprintRotationError(
-                f"Footprint '{reference}' could not be reloaded by its native UUID."
-            )
-        refreshed, _ = reloaded
-        actual_rotation = verify_footprint_rotation(
-            refreshed,
-            rotation_attribute,
-            expected_rotation,
-            tolerance_deg=1e-3 if changed else 0.0,
-        )
-        _verify_footprint_position(refreshed, x_mm, y_mm)
-        if not changed:
-            return (
-                f"Footprint '{reference}' is already at ({x_mm}, {y_mm}) mm "
-                f"with verified rotation {actual_rotation:.3f} degrees; no changes were made."
-            )
-        return (
-            f"Moved footprint '{reference}' to ({x_mm}, {y_mm}) mm "
-            f"with verified rotation {actual_rotation:.3f} degrees."
-        )
+        return _execute_footprint_move(reference, x_mm, y_mm, rotation_deg)
 
     return pcb_move_footprint
 
