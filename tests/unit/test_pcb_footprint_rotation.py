@@ -13,6 +13,7 @@ from kipy.proto.board.board_types_pb2 import BoardLayer
 from kicad_mcp.pcb.footprint_transform import (
     FootprintRotationError,
     apply_footprint_rotation,
+    footprint_pose_matches,
     get_current_footprint_rotation,
     verify_footprint_rotation,
 )
@@ -166,6 +167,39 @@ def test_verify_footprint_rotation_rejects_mismatch() -> None:
 
     with pytest.raises(FootprintRotationError, match="verification failed"):
         verify_footprint_rotation(footprint, "orientation", 180.0)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("invalid_current", [True, False])
+def test_same_pose_rejects_nonfinite_rotation(invalid: float, invalid_current: bool) -> None:
+    footprint = SimpleNamespace(
+        position=Vector2.from_xy_mm(10.0, 20.0),
+        orientation=invalid if invalid_current else 0.0,
+    )
+    requested = 0.0 if invalid_current else invalid
+    surface = "Current" if invalid_current else "Requested"
+    with pytest.raises(
+        FootprintRotationError, match=f"{surface} footprint rotation must be finite"
+    ):
+        footprint_pose_matches(footprint, 10.0, 20.0, requested)
+
+
+@pytest.mark.anyio
+@pytest.mark.mcp_mode("write")
+@pytest.mark.parametrize("active", [False, True])
+async def test_move_missing_footprint_never_writes(
+    mock_board: object, monkeypatch: pytest.MonkeyPatch, active: bool
+) -> None:
+    mock_board.get_footprints.return_value = []
+    monkeypatch.setattr("kicad_mcp.tools.pcb._native_live_transaction_active", lambda: active)
+    result = await call_tool_text(
+        build_server("full"),
+        "pcb_move_footprint",
+        {"reference": "missing", "x_mm": 10.0, "y_mm": 20.0},
+    )
+    assert "Footprint 'missing' was not found on the active board." in result
+    assert result.startswith("NOT_FOUND:")
+    mock_board.update_items.assert_not_called()
 
 
 @pytest.mark.anyio
@@ -1131,6 +1165,7 @@ async def test_move_transaction_verifier_uses_exact_uuid_and_position(
         assert operation == "pcb_move_footprint"
         updated = command(mock_board)
         assert verifier(mock_board, updated)
+        assert not verifier(mock_board, None)
         other.position = initial.position
         mock_board.get_footprints.return_value = [other]
         assert not verifier(mock_board, updated)

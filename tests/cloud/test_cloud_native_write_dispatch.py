@@ -205,6 +205,30 @@ def test_signed_same_pose_does_not_claim_native_commit(
     assert board.calls == ["begin", "update", "push"]
 
 
+def test_signed_move_refuses_pose_change_between_preflight_and_mutation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder, board, signed, execute = _fixture(monkeypatch, tmp_path)
+    read_count = 0
+
+    def read_footprints() -> list[object]:
+        nonlocal read_count
+        read_count += 1
+        if read_count == 3:
+            # Both pinned preflight checks saw the old pose. At mutation time
+            # the target is already satisfied; refuse rather than resubmit it.
+            board.footprint.position = Vector2.from_xy_mm(3.5, 4.25)
+        return [board.footprint]
+
+    monkeypatch.setattr(board, "get_footprints", read_footprints)
+    with pytest.raises(LocalWriteDeniedError, match="request denied"):
+        execute(signed())
+    assert read_count == 3
+    assert board.calls == ["begin", "drop"]
+    assert board.contents == START
+    assert (folder / "disposable.kicad_pcb").read_bytes() == START.encode()
+
+
 def test_signed_fractional_nanometer_move_matches_verified_coordinate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
