@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryDirectory
+
+from .output_safety import safe_export_file
 
 type GetPcbFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str | None], Path]
@@ -24,64 +27,65 @@ class ExportBoardStatsService:
 
     def get_board_stats(self) -> str:
         """Export board statistics and return a readable preview."""
-        pcb_file = self.get_pcb_file()
         out_file = self.ensure_output_dir(None) / "board_stats.txt"
-        code, stdout, stderr = self.run_cli_variants(
-            [
-                ["pcb", "export", "stats", "--output", str(out_file), str(pcb_file)],
-                [
-                    "pcb",
-                    "export",
-                    "stats",
-                    "--input",
-                    str(pcb_file),
-                    "--output",
-                    str(out_file),
-                ],
-            ]
-        )
-        if out_file.exists():
-            return self.read_preview(out_file)
-        if code != 0:
-            return f"Board stats export failed: {stderr or 'unknown error'}"
-        return stdout or "Board statistics were generated without a text report."
+        return self._export(out_file, json_output=False)
 
     def export_board_stats(self, output_name: str | None = None) -> str:
         """Export board statistics to JSON-compatible output when available."""
-        pcb_file = self.get_pcb_file()
-        out_dir = self.ensure_output_dir("stats")
-        out_file = out_dir / (output_name.strip() if output_name else "board_stats.json")
-        if "/" in str(out_file.relative_to(out_dir)) or "\\" in str(out_file.relative_to(out_dir)):
+        name = output_name.strip() if output_name else "board_stats.json"
+        if name in {"", ".", ".."} or "/" in name or "\\" in name or PureWindowsPath(name).drive:
             raise ValueError("Output name must be a single file name, not a path.")
+        return self._export(self.ensure_output_dir("stats") / name, json_output=True)
 
-        code, _stdout, stderr = self.run_cli_variants(
-            [
-                [
-                    "pcb",
-                    "export",
-                    "stats",
-                    "--output",
-                    str(out_file),
-                    str(pcb_file),
-                ],
-                [
-                    "pcb",
-                    "export",
-                    "stats",
-                    "--input",
-                    str(pcb_file),
-                    "--output",
-                    str(out_file),
-                ],
-            ]
-        )
-        if code != 0:
-            return f"Board stats export failed: {stderr or 'unknown error'}"
-        if not out_file.exists():
-            return "Board stats export completed but no output file was produced."
-
+    def _export(self, out_file: Path, *, json_output: bool) -> str:
+        pcb_file = self.get_pcb_file()
         try:
-            stats = json.loads(out_file.read_text(encoding="utf-8"))
-            return json.dumps(stats, indent=2)
-        except (json.JSONDecodeError, OSError):
-            return f"Board stats exported to {out_file}."
+            if not safe_export_file(out_file):
+                return "Board stats export failed: redirected or non-regular output file."
+            # The output directory has already been validated by configuration.
+            # Run the CLI on a fresh private artifact, never on a pre-existing target.
+            with TemporaryDirectory(prefix=".board-stats-", dir=out_file.parent) as stage:
+                for attempt in ("primary", "fallback"):
+                    staged = Path(stage) / attempt / out_file.name
+                    staged.parent.mkdir()
+                    command = (
+                        ["pcb", "export", "stats", "--output", str(staged), str(pcb_file)]
+                        if attempt == "primary"
+                        else [
+                            "pcb",
+                            "export",
+                            "stats",
+                            "--input",
+                            str(pcb_file),
+                            "--output",
+                            str(staged),
+                        ]
+                    )
+                    code, stdout, stderr = self.run_cli_variants([command])
+                    if code == 0:
+                        break
+                if code != 0:
+                    return f"Board stats export failed: {stderr or 'unknown error'}"
+                if not safe_export_file(staged):
+                    return "Board stats export failed: redirected or non-regular CLI output."
+                if not staged.is_file():
+                    if json_output:
+                        return "Board stats export completed but no output file was produced."
+                    return stdout or "Board statistics were generated without a text report."
+
+                # Read only the fresh staged result; atomically replace the destination.
+                if json_output:
+                    try:
+                        result = json.dumps(
+                            json.loads(staged.read_text(encoding="utf-8")), indent=2
+                        )
+                    except json.JSONDecodeError:
+                        result = f"Board stats exported to {out_file}."
+                else:
+                    result = self.read_preview(staged)
+                if not safe_export_file(out_file):
+                    return "Board stats export failed: redirected or non-regular output file."
+                staged.replace(out_file)
+                return result
+        except OSError:
+            return "Board stats export failed: could not produce or publish the report."

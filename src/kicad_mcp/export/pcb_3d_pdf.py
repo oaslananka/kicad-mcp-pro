@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .output_safety import safe_export_file
+
 type GetPcbFile = Callable[[], Path]
 type Supports3dPdf = Callable[[], bool]
 type ResolveOutputFile = Callable[[str], Path]
@@ -34,6 +36,8 @@ class ExportPcb3dPdfService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_file(out_file):
+            return "3D PDF export failed: unsafe output destination."
         variant_args = self.active_variant_args()
         code, _stdout, stderr = self.run_cli_variants(
             [

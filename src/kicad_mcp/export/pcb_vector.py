@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .output_safety import safe_export_tree
+
 type GetPcbFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str], Path]
 type ActiveVariantArgs = Callable[[], list[str]]
@@ -45,6 +47,8 @@ class ExportPcbVectorService:
             return "SVG export is not supported by the detected KiCad CLI."
 
         out_dir = self.ensure_output_dir("svg")
+        if not safe_export_tree(out_dir):
+            return "SVG export failed: unsafe output destination."
         variant_args = self.active_variant_args()
         code, _stdout, stderr = self.run_cli_variants(
             [
@@ -74,6 +78,8 @@ class ExportPcbVectorService:
             return "DXF export is not supported by the detected KiCad CLI."
 
         out_dir = self.ensure_output_dir("dxf")
+        if not safe_export_tree(out_dir):
+            return "DXF export failed: unsafe output destination."
         variant_args = self.active_variant_args()
         code, _stdout, stderr = self.run_cli_variants(
             [

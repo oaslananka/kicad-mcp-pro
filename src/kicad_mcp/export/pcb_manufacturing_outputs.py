@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .inventory import IPC2581_DEFAULT_NAME
+from .output_safety import safe_export_file, safe_export_tree
 
 
 class PcbManufacturingCapabilities(Protocol):
@@ -77,6 +78,8 @@ class ExportPcbManufacturingOutputsService:
         position_command = self.get_capabilities().position_command
         out_dir = self.ensure_output_dir("pos")
         out_file = out_dir / _POSITION_FILE_NAMES.get(format, _DEFAULT_POSITION_FILE_NAME)
+        if not safe_export_tree(out_dir) or not safe_export_file(out_file):
+            return "Pick and place export failed: unsafe output destination."
         variant_args = self.active_variant_args(variant_name)
         code, _, stderr = self.run_cli_variants(
             [
@@ -135,6 +138,10 @@ class ExportPcbManufacturingOutputsService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_file(out_file) and not (
+            spec.command == "odb" and safe_export_tree(out_file)
+        ):
+            return f"{spec.label} export failed: unsafe output destination."
         variant_args = self.active_variant_args(variant_name)
         prefix = ["pcb", "export", spec.command, *variant_args, *spec.extra_args]
         code, _, stderr = self.run_cli_variants(

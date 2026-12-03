@@ -313,14 +313,20 @@ def test_render_failed_cli_does_not_publish_partial_artifact(tmp_path: Path) -> 
     assert not Path(calls["cli"][0][0][3]).parent.exists()
 
 
-def test_render_refuses_redirected_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_render_refuses_redirected_output(tmp_path: Path) -> None:
     service, calls = _service(tmp_path)
     target = tmp_path / "output" / "3d" / "render.png"
-    original = Path.is_symlink
-    monkeypatch.setattr(Path, "is_symlink", lambda path: path == target or original(path))
+    target.parent.mkdir(parents=True)
+    original = tmp_path / "existing.png"
+    original.write_bytes(b"preserve")
+    try:
+        target.symlink_to(original)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlinks are unavailable")
     response = _render(service)
     assert response.text == "3D render failed: redirected output file."
     assert calls["cli"] == []
+    assert original.read_bytes() == b"preserve"
 
 
 def test_render_publication_failure_preserves_existing_image(

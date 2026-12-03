@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .output_safety import safe_export_tree
+
 type GetSchFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str], Path]
 type FormatFileList = Callable[[list[Path], str], str]
@@ -59,6 +61,8 @@ class ExportSchVectorService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_tree(out_dir):
+            return f"Schematic {label} export failed: unsafe output destination."
         cmd = ["sch", "export", format_name]
         if pages:
             cmd.extend(["--pages", pages])

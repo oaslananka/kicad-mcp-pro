@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .output_safety import safe_export_file
+
 type GetSchFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[], Path]
 type ActiveVariantArgs = Callable[[], list[str]]
@@ -26,6 +28,8 @@ class ExportSchPdfService:
         sch_file = self.get_sch_file()
         out_dir = self.ensure_output_dir()
         out_file = out_dir / "schematic.pdf"
+        if not safe_export_file(out_file):
+            return "Schematic PDF export failed: unsafe output destination."
         variant_args = self.active_variant_args()
         code, stdout, stderr = self.run_cli_variants(
             [

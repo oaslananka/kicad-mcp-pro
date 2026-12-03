@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..models.export import ExportPdfInput
+from .output_safety import safe_export_file
 
 type GetPcbFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str | None], Path]
@@ -30,6 +31,8 @@ class ExportPcbPdfService:
         pcb_file = self.get_pcb_file()
         out_dir = self.ensure_output_dir(None)
         out_file = out_dir / "board.pdf"
+        if not safe_export_file(out_file):
+            return "PCB PDF export failed: unsafe output destination."
         layers_arg = ",".join(payload.layers or self.default_layers)
         variant_args = self.active_variant_args()
         code, _stdout, stderr = self.run_cli_variants(

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .output_safety import safe_export_file
+
 type GetPcbFile = Callable[[], Path]
 type IsSupported = Callable[[str], bool]
 type ActiveVariantArgs = Callable[[str | None], list[str]]
@@ -174,6 +176,8 @@ class ExportPcbFileFormatsService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_file(out_file):
+            return f"{spec.label} export failed: unsafe output destination."
         cmd = _build_export_command(spec, opts, out_file, pcb_file, self.active_variant_args)
         code, stdout, stderr = self.run_cli(*cmd)
         if code != 0:

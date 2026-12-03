@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..models.export import ExportBOMInput
+from .output_safety import safe_export_file
 
 type GetSchFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[], Path]
@@ -48,6 +49,8 @@ class ExportBomService:
         out_dir = self.ensure_output_dir()
         suffix = "csv" if payload.format == "csv" else "xml"
         out_file = out_dir / f"bom.{suffix}"
+        if not safe_export_file(out_file):
+            return "BOM export failed: unsafe output destination."
 
         variant_args = self.active_variant_args(variant_name)
         if payload.format == "csv" and not variant_args:
@@ -100,4 +103,6 @@ class ExportBomService:
         code, _stdout, stderr = self.run_cli_variants(commands)
         if code != 0:
             return f"BOM export failed: {stderr or 'unknown error'}"
+        if not safe_export_file(out_file):
+            return "BOM export failed: unsafe output artifact."
         return f"BOM exported to {out_file}\n\n{self.read_preview(out_file)}"
