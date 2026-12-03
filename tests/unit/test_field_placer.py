@@ -288,3 +288,39 @@ def test_stale_field_placement_refuses_transaction(
     with pytest.raises(SchematicWriteUnsafeError, match="changed while field placement"):
         schematic._transactional_write_fields(path, mutator)
     assert path.read_text(encoding="utf-8") == changed
+
+
+def test_repair_compiled_field_intrusions_preserves_connections(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kicad_mcp.models.visual_qa import (
+        detect_field_body_intrusion,
+        parse_placed_symbols,
+        parse_wires,
+    )
+    from kicad_mcp.tools import schematic
+
+    content = """
+(kicad_sch (paper "A4")
+  (lib_symbols
+    (symbol "Test:IC" (symbol "IC_0_1" (rectangle (start -5 -5) (end 5 5)))))
+  (symbol (lib_id "Test:IC") (at 50 50 0) (unit 1)
+    (property "Reference" "U1" (at 50 50 0) (effects (font (size 1.27 1.27))))
+    (property "Value" "LongValue" (at 55 50 0) (effects (font (size 1.27 1.27)))))
+  (wire (pts (xy 56 50) (xy 80 50)) (stroke (width 0) (type default)))
+)
+"""
+    monkeypatch.setattr(schematic, "_symbol_body_and_pins", lambda _: (Box(45, 45, 55, 55), []))
+    before = parse_placed_symbols(content)[0]
+    assert detect_field_body_intrusion([before])
+    result = schematic._repair_compiled_field_intrusions(content)
+    after = parse_placed_symbols(result)[0]
+    assert not detect_field_body_intrusion([after])
+    assert (after.reference, after.lib_id, after.body) == (
+        before.reference,
+        before.lib_id,
+        before.body,
+    )
+    assert parse_wires(result) == parse_wires(content)
+    assert [field.text for field in after.fields] == [field.text for field in before.fields]
+    assert schematic._repair_compiled_field_intrusions(result) == result
