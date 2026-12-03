@@ -60,7 +60,7 @@ def test_osv_weekly_inventory_is_pinned_and_uploads_all_findings() -> None:
     assert artifact["with"]["if-no-files-found"] == "error"
     upload = steps["Publish every finding in GitHub Code Scanning"]
     assert upload["uses"] == (
-        "github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea"
+        "github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934"
     )
     assert upload["with"]["sarif_file"] == "results.sarif"
     # Independent override must be empty, so the weekly inventory continues
