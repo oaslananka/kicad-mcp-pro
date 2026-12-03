@@ -415,6 +415,26 @@ def test_build_deduplicates_libraries_and_generates_all_element_types(tmp_path: 
     assert "project_name=demo-project" in content
 
 
+def test_wired_build_places_visible_fields_before_transaction(tmp_path: Path) -> None:
+    harness = CompilationHarness(tmp_path)
+    harness.prepared = replace(
+        harness.prepared,
+        symbols=[_symbol()],
+        wires=[AddWireInput(x1_mm=1.0, y1_mm=2.0, x2_mm=3.0, y2_mm=4.0)],
+    )
+
+    def place_fields(content: str) -> str:
+        harness.events.append("fields")
+        assert "reference=R1" in content
+        return content + ";fields"
+
+    service = replace(harness.service(), place_visible_fields=place_fields)
+    service.build(wires=[{"x1_mm": 1.0, "y1_mm": 2.0, "x2_mm": 3.0, "y2_mm": 4.0}])
+
+    assert harness.events == ["fields", "normalize", "validate", "write", "upgrade", "reload"]
+    assert harness.transaction_calls[0][2].endswith(";fields;normalized")
+
+
 def test_build_threads_label_kind_to_label_block(tmp_path: Path) -> None:
     harness = CompilationHarness(tmp_path)
     harness.prepared = PreparedCircuitInputs(

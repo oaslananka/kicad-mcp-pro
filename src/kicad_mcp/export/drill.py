@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .inventory import discover_drill_output_files
+from .output_safety import safe_export_tree
 
 type GetPcbFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str | None], Path]
@@ -34,6 +35,8 @@ class ExportDrillService:
             out_dir = self.ensure_output_dir(output_subdir)
         except ValueError as exc:
             return f"Invalid output path: {exc}"
+        if not safe_export_tree(out_dir):
+            return "Drill export failed: unsafe output destination."
         drill_command = self.get_drill_command()
         variant_args = self.active_variant_args(variant_name)
         code, _stdout, stderr = self.run_cli_variants(

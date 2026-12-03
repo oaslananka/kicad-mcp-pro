@@ -8,6 +8,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
+from .output_safety import safe_export_file
+
 
 class ResolveOutputFile(Protocol):
     def __call__(self, subdir: str, raw_name: str, *, default_name: str) -> Path: ...
@@ -136,7 +138,7 @@ class ExportPcb3dRenderService:
             return Pcb3dRenderResponse(text=f"Invalid output path: {exc}")
 
         try:
-            if out_file.is_symlink():
+            if not safe_export_file(out_file):
                 return Pcb3dRenderResponse(text="3D render failed: redirected output file.")
             with TemporaryDirectory(prefix=".render-", dir=out_file.parent) as stage:
                 staged = Path(stage) / out_file.name
@@ -146,11 +148,17 @@ class ExportPcb3dRenderService:
                 code, stdout, stderr = self.run_cli_variants([args])
                 if code != 0:
                     return _render_failure(code, stdout, stderr)
-                if not staged.is_file() or staged.is_symlink() or staged.stat().st_size == 0:
+                if (
+                    not safe_export_file(staged)
+                    or not staged.is_file()
+                    or staged.stat().st_size == 0
+                ):
                     return Pcb3dRenderResponse(
                         text="3D render failed: CLI produced no fresh nonempty image."
                     )
                 size = self.human_size(staged.stat().st_size)
+                if not safe_export_file(out_file):
+                    return Pcb3dRenderResponse(text="3D render failed: redirected output file.")
                 staged.replace(out_file)
         except OSError:
             return Pcb3dRenderResponse(text="3D render failed: could not publish image artifact.")

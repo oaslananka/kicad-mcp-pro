@@ -9,12 +9,18 @@ from kicad_mcp.export.board_stats import ExportBoardStatsService
 
 
 class FakeCli:
-    def __init__(self, result: tuple[int, str, str] = (0, "", "")) -> None:
+    def __init__(
+        self, result: tuple[int, str, str] = (0, "", ""), report: str | None = None
+    ) -> None:
         self.result = result
+        self.report = report
         self.calls: list[list[list[str]]] = []
 
     def __call__(self, variants: list[list[str]]) -> tuple[int, str, str]:
         self.calls.append(variants)
+        if self.report is not None:
+            args = variants[0]
+            Path(args[args.index("--output") + 1]).write_text(self.report, encoding="utf-8")
         return self.result
 
 
@@ -28,8 +34,8 @@ def test_get_board_stats_preserves_preview_and_cli_variants(tmp_path: Path) -> N
     board = tmp_path / "demo.kicad_pcb"
     output = tmp_path / "output"
     output.mkdir()
-    (output / "board_stats.txt").write_text("raw stats", encoding="utf-8")
-    cli = FakeCli()
+    (output / "board_stats.txt").write_text("old report", encoding="utf-8")
+    cli = FakeCli(report="raw stats")
     service = ExportBoardStatsService(
         get_pcb_file=lambda: board,
         ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
@@ -38,20 +44,12 @@ def test_get_board_stats_preserves_preview_and_cli_variants(tmp_path: Path) -> N
     )
 
     assert service.get_board_stats() == "preview:raw stats"
-    assert cli.calls == [
-        [
-            ["pcb", "export", "stats", "--output", str(output / "board_stats.txt"), str(board)],
-            [
-                "pcb",
-                "export",
-                "stats",
-                "--input",
-                str(board),
-                "--output",
-                str(output / "board_stats.txt"),
-            ],
-        ]
-    ]
+    staged = Path(cli.calls[0][0][4])
+    assert staged.parent.parent.parent == output
+    assert staged.name == "board_stats.txt"
+    assert not staged.exists()
+    assert (output / "board_stats.txt").read_text(encoding="utf-8") == "raw stats"
+    assert cli.calls == [[["pcb", "export", "stats", "--output", str(staged), str(board)]]]
 
 
 def test_export_board_stats_preserves_json_output_and_path_validation(tmp_path: Path) -> None:
@@ -59,8 +57,8 @@ def test_export_board_stats_preserves_json_output_and_path_validation(tmp_path: 
     output = tmp_path / "output"
     stats_dir = output / "stats"
     stats_dir.mkdir(parents=True)
-    (stats_dir / "board_stats.json").write_text('{"nets": 3}', encoding="utf-8")
-    cli = FakeCli()
+    (stats_dir / "board_stats.json").write_text('{"nets": 0}', encoding="utf-8")
+    cli = FakeCli(report='{"nets": 3}')
     service = ExportBoardStatsService(
         get_pcb_file=lambda: board,
         ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
@@ -69,13 +67,143 @@ def test_export_board_stats_preserves_json_output_and_path_validation(tmp_path: 
     )
 
     assert service.export_board_stats() == json.dumps({"nets": 3}, indent=2)
+    staged = Path(cli.calls[0][0][4])
+    assert staged.parent.parent.parent == stats_dir
+    assert staged.name == "board_stats.json"
+    assert not staged.exists()
+    assert json.loads((stats_dir / "board_stats.json").read_text(encoding="utf-8")) == {"nets": 3}
     assert cli.calls[0][0] == [
         "pcb",
         "export",
         "stats",
         "--output",
-        str(stats_dir / "board_stats.json"),
+        str(staged),
         str(board),
     ]
     with pytest.raises(ValueError, match="single file name"):
         service.export_board_stats("nested/stats.json")
+
+
+@pytest.mark.parametrize("json_export", [False, True])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_board_stats_rejects_redirected_output(
+    tmp_path: Path, json_export: bool, dangling: bool
+) -> None:
+    output = tmp_path / "output"
+    target_dir = _output_dir(output, "stats" if json_export else None)
+    target = target_dir / ("board_stats.json" if json_export else "board_stats.txt")
+    dummy = tmp_path / "unrelated.txt"
+    if not dangling:
+        dummy.write_text("dummy", encoding="utf-8")
+    try:
+        target.symlink_to(dummy)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is unavailable")
+    cli = FakeCli()
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=cli,
+        read_preview=lambda path: pytest.fail("Redirected output must not be read"),
+    )
+
+    result = service.export_board_stats() if json_export else service.get_board_stats()
+
+    assert "failed" in result.lower()
+    assert not cli.calls
+    if dangling:
+        assert not dummy.exists()
+    else:
+        assert dummy.read_text(encoding="utf-8") == "dummy"
+
+
+def test_get_board_stats_reports_cli_failure_without_reading_old_report(tmp_path: Path) -> None:
+    output = _output_dir(tmp_path / "output")
+    old_report = output / "board_stats.txt"
+    old_report.write_text("old report", encoding="utf-8")
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=FakeCli((1, "", "invalid PCB")),
+        read_preview=lambda path: pytest.fail("Failed export must not read an old report"),
+    )
+
+    assert service.get_board_stats() == "Board stats export failed: invalid PCB"
+    assert old_report.read_text(encoding="utf-8") == "old report"
+
+
+@pytest.mark.parametrize("json_export", [False, True])
+def test_board_stats_does_not_reuse_old_report_on_missing_output(
+    tmp_path: Path, json_export: bool
+) -> None:
+    output = tmp_path / "output"
+    target_dir = _output_dir(output, "stats" if json_export else None)
+    target = target_dir / ("board_stats.json" if json_export else "board_stats.txt")
+    target.write_text("old report", encoding="utf-8")
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=FakeCli(),
+        read_preview=lambda path: pytest.fail("Old output must not be read"),
+    )
+    result = service.export_board_stats() if json_export else service.get_board_stats()
+
+    assert "old report" not in result
+    assert target.read_text(encoding="utf-8") == "old report"
+
+
+@pytest.mark.parametrize("json_export", [False, True])
+def test_board_stats_fallback_does_not_publish_partial_failed_attempt(
+    tmp_path: Path, json_export: bool
+) -> None:
+    output = _output_dir(tmp_path / "output")
+    target_dir = _output_dir(output, "stats" if json_export else None)
+    target = target_dir / ("board_stats.json" if json_export else "board_stats.txt")
+    target.write_text("previous valid report", encoding="utf-8")
+
+    def simulated_cli(variants: list[list[str]]) -> tuple[int, str, str]:
+        for args in variants:
+            path = Path(args[args.index("--output") + 1])
+            if "--input" not in args:
+                path.write_text("incomplete synthetic report", encoding="utf-8")
+                continue
+            return 0, "success without artifact", ""
+        return 1, "", "failed first attempt"
+
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=simulated_cli,
+        read_preview=lambda path: pytest.fail("Partial output must not be read"),
+    )
+    result = service.export_board_stats() if json_export else service.get_board_stats()
+    assert result == (
+        "Board stats export completed but no output file was produced."
+        if json_export
+        else "success without artifact"
+    )
+    assert target.read_text(encoding="utf-8") == "previous valid report"
+
+
+def test_board_stats_preserves_previous_report_on_publish_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = _output_dir(tmp_path / "output")
+    target = output / "board_stats.txt"
+    target.write_text("previous report", encoding="utf-8")
+
+    def unavailable(path: Path, destination: Path) -> None:
+        raise PermissionError("synthetic publish error")
+
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=FakeCli(report="new report"),
+        read_preview=lambda path: path.read_text(encoding="utf-8"),
+    )
+    monkeypatch.setattr(Path, "replace", unavailable)
+    assert (
+        service.get_board_stats()
+        == "Board stats export failed: could not produce or publish the report."
+    )
+    assert target.read_text(encoding="utf-8") == "previous report"

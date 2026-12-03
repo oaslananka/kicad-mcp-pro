@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..models.export import ExportNetlistInput
+from .output_safety import safe_export_file
 
 type GetSchFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str | None], Path]
@@ -41,6 +42,8 @@ class ExportNetlistService:
             "orcadpcb2": "orcadpcb2",
         }
         out_file = out_dir / f"netlist.{extension_map[payload.format]}"
+        if not safe_export_file(out_file):
+            return "Netlist export failed: unsafe output destination."
         variant_args = self.active_variant_args()
         code, _stdout, stderr = self.run_cli_variants(
             [

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .output_safety import safe_export_file
+
 type GetSchFile = Callable[[], Path]
 
 
@@ -38,6 +40,8 @@ class ExportSchPythonBomService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_file(out_file):
+            return "Legacy Python BOM export failed: unsafe output destination."
         code, stdout, stderr = self.run_cli(
             "sch",
             "export",

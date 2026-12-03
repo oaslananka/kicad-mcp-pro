@@ -39,7 +39,12 @@ from ..models.schematic import (
     PowerSymbolInput,
     UpdatePropertiesInput,
 )
-from ..models.visual_qa import parse_labels, parse_paper_extent, parse_placed_symbols
+from ..models.visual_qa import (
+    detect_field_body_intrusion,
+    parse_labels,
+    parse_paper_extent,
+    parse_placed_symbols,
+)
 from ..models.visual_qa import run_visual_qa as _run_visual_qa
 from ..path_safety import resolve_under
 from ..schematic.back_annotation import SchematicBackAnnotationService
@@ -7344,6 +7349,25 @@ def _place_target_fields(
     return new_content
 
 
+def _repair_compiled_field_intrusions(content: str) -> str:
+    """Place overlapping generated fields before committing a wired sheet."""
+    targets = list(
+        dict.fromkeys(
+            finding.ref
+            for finding in detect_field_body_intrusion(parse_placed_symbols(content))
+            if finding.ref
+        )
+    )
+    if not targets:
+        return content
+    geometry = {
+        str(parsed["reference"]): _symbol_body_and_pins(parsed)
+        for _, _, _, parsed in _find_all_placed_symbol_blocks(content)
+    }
+    bodies = {ref: pair[0] for ref, pair in geometry.items()}
+    return _place_target_fields(content, targets, bodies, geometry, [])
+
+
 def _build_autoplace_fields_mutator(
     sch_file: Path,
     references: list[str] | None = None,
@@ -8141,6 +8165,7 @@ def _register_inspection_and_analysis(
         normalize_connectivity=lambda content: _normalize_schematic_wire_connectivity(content),
         validate_schematic_text=lambda content: _validate_schematic_text(content),
         transactional_write=_write_compiled_schematic,
+        place_visible_fields=_repair_compiled_field_intrusions,
         upgrade_schematic=lambda path: upgrade_generated_file(
             path, "sch", _run_cli, allowed_root=get_config().workspace
         ),

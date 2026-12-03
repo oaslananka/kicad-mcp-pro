@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..models.export import ExportGerberInput
 from .inventory import discover_gerber_output_files
+from .output_safety import safe_export_tree
 
 type GetPcbFile = Callable[[], Path]
 type EnsureOutputDir = Callable[[str | None], Path]
@@ -42,6 +43,8 @@ class ExportGerberService:
         except ValueError as exc:
             return f"Invalid output path: {exc}"
 
+        if not safe_export_tree(out_dir):
+            return "Gerber export failed: unsafe output destination."
         layer_args: list[str] = []
         if payload.layers:
             layer_args = ["--layers", ",".join(payload.layers)]
