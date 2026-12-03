@@ -146,6 +146,7 @@ class SchematicCircuitCompilationService:
     instance_path_for: InstancePathFor = no_instance_path
     #: References already used in the project; ``None`` numbers each build from 1.
     used_references: UsedReferences | None = None
+    place_visible_fields: Callable[[str], str] | None = None
 
     def analyze(
         self,
@@ -445,6 +446,8 @@ class SchematicCircuitCompilationService:
                 ")\n"
             )
         )
+        if wires and self.place_visible_fields is not None:
+            content = self.place_visible_fields(content)
         content = self.normalize_connectivity(content)
         self.validate_schematic_text(content)
         self.transactional_write(content, schematic_file, True)
