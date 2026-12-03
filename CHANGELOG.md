@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.26.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.1...mcp-server-v4.26.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **pcb:** avoid redundant native footprint moves ([#2031](https://github.com/oaslananka/kicad-mcp-pro/issues/2031)) ([d86ea8b](https://github.com/oaslananka/kicad-mcp-pro/commit/d86ea8b4567b9df2fe9e71d726b4d01f7635a4c4))
+
 ## [4.26.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.0...mcp-server-v4.26.1) (2026-12-01)
 
 
