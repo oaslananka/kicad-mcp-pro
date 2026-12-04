@@ -993,10 +993,13 @@ def run_wizard() -> str:
         "",
     ]
 
-    # 1. Choose agent
+    # 1. Choose agent (prefer first detected installed local agent)
     local_agents = [(k, v) for k, v in AGENTS.items() if v.kind == "local"]
     agent_choices = [f"{info.display} ({key})" for key, info in local_agents]
-    default_agent_key = "claude-code"
+    detected_local = [
+        k for k in detect_installed_agents() if k in AGENTS and AGENTS[k].kind == "local"
+    ]
+    default_agent_key = detected_local[0] if detected_local else "claude-code"
     default_info = AGENTS[default_agent_key]
     default_choice = f"{default_info.display} ({default_agent_key})"
     chosen = _choose("Which agent do you want to configure?", agent_choices, default=default_choice)
@@ -1010,12 +1013,20 @@ def run_wizard() -> str:
     lines.append(f"Project directory: {project_dir}")
 
     # 3. Mode
-    mode = _choose("Operating mode?", ["readonly", "write", "manufacturing"], "readonly")
+    mode = _choose(
+        "Operating mode? (readonly=safe inspection, write=controlled edits, manufacturing=exports)",
+        ["readonly", "write", "manufacturing"],
+        "readonly",
+    )
     lines.append(f"Mode: {mode}")
 
     # 4. Scope
     if len(info.supports_scope) > 1:
-        scope = _choose("Config scope?", list(info.supports_scope), "project")
+        scope = _choose(
+            "Config scope? (project=this folder only, user=global default)",
+            list(info.supports_scope),
+            "project",
+        )
     elif info.supports_scope:
         scope = info.supports_scope[0]
     else:
@@ -1037,7 +1048,9 @@ def run_wizard() -> str:
 
     write_choice = _ask("Write this config to disk?", "yes")
     if write_choice.lower().startswith("y"):
-        path_str, ok = write_config(agent_key, config_str, scope, backup=do_backup)
+        path_str, ok = write_config(
+            agent_key, config_str, scope, backup=do_backup, project_dir=project_dir
+        )
         if ok:
             lines.append(f"✓ Config written: {path_str}")
             # Run smoke test
@@ -1174,7 +1187,7 @@ def setup_wizard() -> str:
             "Run: kicad-mcp-pro setup <agent-name>",
             "Example: kicad-mcp-pro setup claude-code",
             "",
-            "For interactive mode: kicad-mcp-pro setup --wizard",
+            "For guided local setup: kicad-mcp-pro quickstart",
         ]
     )
     return "\n".join(lines)

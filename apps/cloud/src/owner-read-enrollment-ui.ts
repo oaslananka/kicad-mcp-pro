@@ -31,20 +31,20 @@ export function renderOwnerPasskeyEnrollment(ownerSub:string,csrf:string):string
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Register owner passkey · KiCad Cloud</title>
 <style>
-:root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color-scheme:dark}
-body{margin:0;background:#0b0f17;color:#f1f5f9;padding:24px}
-main{max-width:620px;margin:6vh auto;background:#131926;border:1px solid rgba(255,255,255,0.08);
-padding:32px;border-radius:14px;line-height:1.6;box-shadow:0 10px 25px -5px rgba(0,0,0,0.5)}
+:root{font-family:'IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color-scheme:dark light;--bg:#0b1117;--surface:#111923;--line:#243242;--text:#f0f6fc;--muted:#8498ad;--accent:#18b8d8;--accent-hover:#3ccce8;--on-accent:#061520}
+@media(prefers-color-scheme:light){:root{--bg:#f6f8fa;--surface:#ffffff;--line:#d8e1eb;--text:#0f1722;--muted:#526477;--accent:#0369a1;--accent-hover:#075985;--on-accent:#ffffff}}
+body{margin:0;background:var(--bg);color:var(--text);padding:24px}
+main{max-width:620px;margin:6vh auto;background:var(--surface);border:1px solid var(--line);
+padding:32px;border-radius:14px;line-height:1.6}
 h1{font-size:1.7rem;line-height:1.3;margin:4px 0 15px;letter-spacing:-0.03em;font-weight:700}
-.hint{color:#94a3b8}
-#owner{font-family:'JetBrains Mono','Fira Code',ui-monospace,monospace;color:#38bdf8}
-button{background:#0284c7;color:#ffffff;padding:12px 20px;border:0;border-radius:8px;
-font:inherit;font-weight:650;cursor:pointer;font-size:13px;transition:background .15s,box-shadow .15s;
-box-shadow:0 2px 8px rgba(2,132,199,0.3)}
-button:hover:not(:disabled){background:#0369a1}
+.hint{color:var(--muted)}
+#owner{font-family:'JetBrains Mono','Cascadia Code',ui-monospace,monospace;color:var(--accent)}
+button{background:var(--accent);color:var(--on-accent);min-height:44px;padding:10px 20px;border:0;border-radius:8px;
+font:inherit;font-weight:700;cursor:pointer;font-size:13px;transition:background .15s}
+button:hover:not(:disabled){background:var(--accent-hover)}
 button:disabled{opacity:.55;cursor:not-allowed}
-button:focus-visible{outline:2px solid #38bdf8;outline-offset:2px;box-shadow:0 0 0 2px #0b0f17,0 0 0 4px #38bdf8}
-#status{min-height:2em;margin-top:22px;color:#94a3b8;font-size:13px}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+#status{min-height:2em;margin-top:22px;color:var(--muted);font-size:13px}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 </style></head><body><main>
 <p class="hint">KiCad Cloud · Owner security</p>

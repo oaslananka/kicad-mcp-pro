@@ -10,6 +10,23 @@ export type UsagePageMetrics={
 const statusLabels:Record<UsageEvent["status"],string>={
   success:"Success",denied:"Denied",error:"Error"};
 
+function clientDisplayName(clientId:string):string{
+  try{
+    const host=new URL(clientId).hostname.toLowerCase();
+    if(host==="chatgpt.com")return "ChatGPT";
+    if(host==="claude.ai")return "Claude";
+    return host;
+  }catch{
+    return clientId;
+  }
+}
+
+function statusPillClass(status:UsageEvent["status"]):string{
+  if(status==="success")return "ready";
+  if(status==="error")return "danger";
+  return "pending";
+}
+
 function formatDate(iso:string|null):string{
   if(!iso)return "—";
   return iso.slice(0,16).replace("T"," ")+" UTC";
@@ -171,7 +188,7 @@ export function renderUsagePage(
               {summary.byClient.map(item=>(
                 <li className="breakdown-item" key={item.clientId}>
                   <div className="breakdown-row">
-                    <code>{item.clientId}</code>
+                    <span title={item.clientId}>{clientDisplayName(item.clientId)}</span>
                     <span className="breakdown-count">{item.count} calls</span>
                   </div>
                   <div className="breakdown-bar">
@@ -195,12 +212,12 @@ export function renderUsagePage(
             {recent.map(act=>(
               <li className="activity-item" key={act.id}>
                 <div className="activity-meta">
-                  <span className="activity-client"><Icon name="connections" size={14}/> {act.clientId}</span>
+                  <span className="activity-client" title={act.clientId}><Icon name="connections" size={14}/> {clientDisplayName(act.clientId)}</span>
                   <span className="activity-time">{act.at.slice(0,19).replace("T"," ")} UTC</span>
                 </div>
                 <div className="activity-tool">
                   <code>{act.tool}</code>
-                  <span className={"status-pill "+(act.status==="success"?"ready":"pending")}>
+                  <span className={"status-pill "+statusPillClass(act.status)}>
                     {act.status==="success"?<Icon name="check" size={12}/>:<Icon name="warning" size={12}/>}
                     {" "}{statusLabels[act.status]}
                   </span>

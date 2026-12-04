@@ -33,7 +33,7 @@ KICAD_MCP_PROFILE=default
 KICAD_MCP_OPERATING_MODE=readonly
 ```
 
-The default `default` profile is a bounded 24-tool review surface. Use `review` for the
+The default `default` profile is a bounded 25-tool review surface. Use `review` for the
 same explicit read-only contract, `build` with `KICAD_MCP_OPERATING_MODE=write` for
 plan/preview/apply/verify/rollback workflows, and `release` with
 `KICAD_MCP_OPERATING_MODE=manufacturing` for human-gated manufacturing handoff. Use
@@ -361,7 +361,7 @@ Gemini CLI HTTP example:
 
 ## References
 
-- Agent onboarding and examples: ../../../docs/agents/client-configs.md
+- Agent onboarding and examples: [AI Agent Setup](agents/index.md)
 - VS Code MCP configuration: https://code.vscode.dev/docs/copilot/customization/mcp-servers
 - Codex MCP configuration: https://developers.openai.com/codex/config-reference
 - Claude Code MCP configuration: https://docs.anthropic.com/en/docs/claude-code/mcp

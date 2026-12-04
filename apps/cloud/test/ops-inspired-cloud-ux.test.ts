@@ -20,13 +20,14 @@ test("signed-in workspace prioritizes Devices without removing old project deep 
   assert.match(html,/href="\/devices" aria-current="page"/);
 });
 
-test("Ops-inspired warm-neutral palette uses lavender only for primary interactions",()=>{
-  assert.match(uiCss,/--bg:#0f0e0d/);
-  assert.match(uiCss,/--surface:#171513/);
-  assert.match(uiCss,/--accent:#a99bff/);
-  assert.match(uiCss,/--green:#65dca0/);
-  assert.match(uiCss,/--amber:#f4c15d/);
-  assert.match(uiCss,/--danger:#ff8d88/);
+test("Unified PCB Slate + Copper-Cyan palette uses calibrated semantic tokens across dark and light modes",()=>{
+  assert.match(uiCss,/--bg:#0b1117/);
+  assert.match(uiCss,/--surface:#111923/);
+  assert.match(uiCss,/--accent:#18b8d8/);
+  assert.match(uiCss,/--green:#34d399/);
+  assert.match(uiCss,/--amber:#f5b942/);
+  assert.match(uiCss,/--danger:#f87171/);
+  assert.match(uiCss,/@media\(prefers-color-scheme:light\)/);
 });
 
 test("device project card spans the content width instead of the status-dot track",()=>{

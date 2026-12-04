@@ -3,23 +3,55 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
 <title>Manufacturing Readiness</title>
 <style>
   :root {
-    --bg: #0b0f17;
-    --card: #131926;
-    --card-hover: #1a2336;
-    --border: #232d3f;
-    --border-strong: #334155;
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-dim: #64748b;
-    --accent: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --error: #ef4444;
-    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+    color-scheme: dark light;
+    --bg: #0b1117;
+    --surface: #111923;
+    --surface-elevated: #182330;
+    --border: #243242;
+    --border-control: #3b4f66;
+    --text: #f0f6fc;
+    --text-secondary: #b7c6d6;
+    --text-muted: #8498ad;
+    --accent: #18b8d8;
+    --ok: #34d399;
+    --ok-bg: rgba(52, 211, 153, 0.14);
+    --ok-border: rgba(52, 211, 153, 0.34);
+    --warn: #f5b942;
+    --warn-bg: rgba(245, 185, 66, 0.14);
+    --warn-border: rgba(245, 185, 66, 0.34);
+    --error: #f87171;
+    --error-bg: rgba(248, 113, 113, 0.14);
+    --error-border: rgba(248, 113, 113, 0.34);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-elevated: #eef2f6;
+      --border: #d8e1eb;
+      --border-control: #6e8196;
+      --text: #0f1722;
+      --text-secondary: #334457;
+      --text-muted: #526477;
+      --accent: #0369a1;
+      --ok: #0f766e;
+      --ok-bg: rgba(15, 118, 110, 0.1);
+      --ok-border: rgba(15, 118, 110, 0.3);
+      --warn: #b45309;
+      --warn-bg: rgba(180, 83, 9, 0.1);
+      --warn-border: rgba(180, 83, 9, 0.3);
+      --error: #b91c1c;
+      --error-bg: rgba(185, 28, 28, 0.1);
+      --error-border: rgba(185, 28, 28, 0.3);
+    }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -32,12 +64,27 @@
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .container { max-width: 820px; margin: 0 auto; }
-  h1 { font-size: 1.25rem; font-weight: 700; margin-bottom: 16px; color: #fff; display: flex; align-items: center; gap: 8px; }
-  .card {
-    background: var(--card); border-radius: 10px; padding: 18px; margin-bottom: 14px;
-    border: 1px solid var(--border); transition: border-color 0.15s ease;
+  .header-row {
+    display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
   }
-  .card:hover { border-color: var(--border-strong); }
+  h1 {
+    font-size: 1.2rem; font-weight: 700; color: var(--text);
+    display: flex; align-items: center; gap: 10px; letter-spacing: -0.02em;
+  }
+  .btn {
+    min-height: 36px; padding: 6px 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border-control); background: var(--surface);
+    color: var(--text); font: 600 0.8rem var(--font-sans); cursor: pointer;
+    transition: border-color 150ms ease, background 150ms ease;
+  }
+  .btn:hover { background: var(--surface-elevated); border-color: var(--accent); }
+
+  .card {
+    background: var(--surface); border-radius: var(--radius-md); padding: 18px; margin-bottom: 14px;
+    border: 1px solid var(--border); transition: border-color 150ms ease;
+  }
+  .card:hover { border-color: var(--border-control); }
   .card h2 {
     font-size: 0.95rem; font-weight: 700; margin-bottom: 14px;
     display: flex; align-items: center; gap: 8px; color: var(--text);
@@ -45,126 +92,149 @@
   .checklist { list-style: none; }
   .checklist li {
     padding: 9px 0; display: flex; align-items: center; gap: 10px;
-    border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 0.88rem;
+    border-bottom: 1px solid var(--border); font-size: 0.88rem;
   }
   .checklist li:last-child { border-bottom: none; }
   .checklist .icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
   .checklist .icon svg { width: 16px; height: 16px; }
   .checklist .status-label {
-    font-size: 0.72rem; font-weight: 700; padding: 2px 7px; border-radius: 4px;
+    font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: var(--radius-sm);
     margin-left: auto; font-family: var(--font-mono); letter-spacing: 0.02em;
   }
-  .pass { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
-  .fail { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
-  .pending { background: rgba(148, 163, 184, 0.1); color: var(--text-muted); border: 1px solid rgba(148, 163, 184, 0.2); }
+  .pass { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border); }
+  .fail { background: var(--error-bg); color: var(--error); border: 1px solid var(--error-border); }
+  .pending { background: var(--surface-elevated); color: var(--text-secondary); border: 1px solid var(--border-control); }
 
   .progress-container { margin: 6px 0; }
-  .progress-bar { height: 8px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; }
-  .progress-fill { height: 100%; background: var(--ok); border-radius: 4px; transition: width 0.4s ease; }
+  .progress-bar { height: 8px; background: var(--surface-elevated); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-fill { height: 100%; background: var(--accent); border-radius: 4px; width: 0%; transition: width 320ms ease; }
+  .progress-fill.complete { background: var(--ok); }
   .progress-label {
     display: flex; justify-content: space-between; font-size: 0.85rem; margin-top: 8px;
-    color: var(--text-muted); font-family: var(--font-mono);
+    color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
   }
-  .verdict { text-align: center; padding: 24px; }
-  .verdict h2 { font-size: 1.5rem; justify-content: center; border: none; margin-bottom: 6px; }
-  .verdict .sub { color: var(--text-muted); font-size: 0.9rem; }
+  .progress-count { color: var(--text); }
+  .verdict { text-align: center; padding: 22px; }
+  .verdict h2 { font-size: 1.35rem; justify-content: center; border: none; margin-bottom: 6px; }
+  .verdict-ok { color: var(--ok) !important; }
+  .verdict-warn { color: var(--warn) !important; }
+  .verdict-error { color: var(--error) !important; }
+  .verdict .sub { color: var(--text-secondary); font-size: 0.88rem; }
+
+  @media (max-width: 560px) {
+    body { padding: 14px; }
+    .btn { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
 </style>
 </head>
 <body>
 <main class="container">
-  <h1>
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
-    Manufacturing Readiness
-  </h1>
+  <div class="header-row">
+    <h1>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+      Manufacturing Readiness
+    </h1>
+    <button type="button" class="btn" id="refreshBtn">Refresh</button>
+  </div>
 
   <div class="card">
     <div class="progress-container">
       <div class="progress-bar" role="progressbar" id="progressBar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="10" aria-label="Manufacturing checks completion">
-        <div class="progress-fill" id="progressFill" style="width:0%"></div>
+        <div class="progress-fill" id="progressFill"></div>
       </div>
       <div class="progress-label">
         <span>Completion</span>
-        <span><strong id="completedCount" style="color:#fff;">0</strong> / <span id="totalCount">10</span> checks</span>
+        <span><strong id="completedCount" class="progress-count">0</strong> / <span id="totalCount">10</span> checks</span>
       </div>
     </div>
   </div>
 
   <section class="card" aria-labelledby="qg-heading">
     <h2 id="qg-heading">Quality Gates</h2>
-    <ul class="checklist" id="qualityGateList">
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> ERC <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> DRC <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> DFM Check <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> Manufacturing Gate <span class="status-label pending">Pending</span></li>
+    <ul class="checklist" id="qualityGateList" aria-live="polite">
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>ERC</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>DRC</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>DFM Check</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>Manufacturing Gate</span><span class="status-label pending">Pending</span></li>
     </ul>
   </section>
 
   <section class="card" aria-labelledby="export-heading">
     <h2 id="export-heading">Export Artifacts</h2>
-    <ul class="checklist" id="exportList">
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> Gerber Files <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> NC Drill Files <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> BOM (CSV) <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> Pick &amp; Place <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> 3D STEP <span class="status-label pending">Pending</span></li>
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span> PDF Documentation <span class="status-label pending">Pending</span></li>
+    <ul class="checklist" id="exportList" aria-live="polite">
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>Gerber Files</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>NC Drill Files</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>BOM (CSV)</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>Pick &amp; Place</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>3D STEP</span><span class="status-label pending">Pending</span></li>
+      <li><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span><span>PDF Documentation</span><span class="status-label pending">Pending</span></li>
     </ul>
   </section>
 
-  <div class="card verdict" id="verdict">
+  <div class="card verdict" id="verdict" role="status" aria-live="polite">
     <h2 id="verdictHeading">Evaluation Pending</h2>
-    <div class="sub" id="verdictText">Run quality checks to get manufacturing readiness verdict.</div>
+    <div class="sub" id="verdictText">Run quality checks in chat to get a manufacturing readiness verdict.</div>
   </div>
 </main>
 
 <script>
-const SVG_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-const SVG_CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--error)" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-const SVG_PENDING = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
+const SVG_CHECK = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+const SVG_CROSS = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--error)" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+const SVG_PENDING = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
 
 window.addEventListener('message', (event) => {
+  if (window.parent !== window && event.source !== window.parent) return;
   if (event.data?.type === 'mcp-tool-result') {
-    const text = event.data.result?.content?.[0]?.text;
-    if (text) updateReport(text);
+    const payload = event.data.result?.structuredContent ?? event.data.result?.content?.[0]?.text;
+    if (payload != null) updateReport(payload);
   }
 });
 
 function updateReport(data) {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+    if (!parsed || typeof parsed !== 'object') {
+      throw new Error('non-object');
+    }
     const checks = {
-      'erc': parsed.erc_ok || parsed.ercPassed,
-      'drc': parsed.drc_ok || parsed.drcPassed,
-      'dfm': parsed.dfm_ok || parsed.dfmPassed,
-      'mfg': parsed.mfg_ok || parsed.mfgGatePassed,
-      'gerbers': parsed.gerbers_ok || parsed.gerberExported,
-      'drill': parsed.drill_ok || parsed.drillExported,
-      'bom': parsed.bom_ok || parsed.bomExported,
-      'pnplace': parsed.place_ok || parsed.placeExported,
-      'step': parsed.step_ok || parsed.stepExported,
-      'pdf': parsed.pdf_ok || parsed.pdfExported,
+      'erc': parsed.erc_ok ?? parsed.ercPassed,
+      'drc': parsed.drc_ok ?? parsed.drcPassed,
+      'dfm': parsed.dfm_ok ?? parsed.dfmPassed,
+      'mfg': parsed.mfg_ok ?? parsed.mfgGatePassed,
+      'gerbers': parsed.gerbers_ok ?? parsed.gerberExported,
+      'drill': parsed.drill_ok ?? parsed.drillExported,
+      'bom': parsed.bom_ok ?? parsed.bomExported,
+      'pnplace': parsed.place_ok ?? parsed.placeExported,
+      'step': parsed.step_ok ?? parsed.stepExported,
+      'pdf': parsed.pdf_ok ?? parsed.pdfExported,
     };
 
     const all = Object.values(checks);
     const completed = all.filter(v => v === true).length;
+    const failed = all.filter(v => v === false).length;
     const total = all.length;
 
     const pct = (completed / total) * 100;
-    document.getElementById('progressFill').style.width = `${pct}%`;
+    const fill = document.getElementById('progressFill');
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('complete', completed === total);
     const bar = document.getElementById('progressBar');
-    if (bar) bar.setAttribute('aria-valuenow', completed);
-    document.getElementById('completedCount').textContent = completed;
-    document.getElementById('totalCount').textContent = total;
+    if (bar) bar.setAttribute('aria-valuenow', String(completed));
+    document.getElementById('completedCount').textContent = String(completed);
+    document.getElementById('totalCount').textContent = String(total);
 
     const gates = ['erc', 'drc', 'dfm', 'mfg'];
     const gateLabels = ['ERC', 'DRC', 'DFM Check', 'Manufacturing Gate'];
     const gateList = document.getElementById('qualityGateList');
     gateList.innerHTML = gates.map((key, i) => {
       const v = checks[key];
-      const icon = v === undefined ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
-      const label = v === undefined ? 'Pending' : (v ? 'Pass' : 'Fail');
-      const cls = v === undefined ? 'pending' : (v ? 'pass' : 'fail');
-      return `<li><span class="icon">${icon}</span> <span>${gateLabels[i]}</span> <span class="status-label ${cls}">${label}</span></li>`;
+      const icon = v == null ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
+      const label = v == null ? 'Pending' : (v ? 'Pass' : 'Fail');
+      const cls = v == null ? 'pending' : (v ? 'pass' : 'fail');
+      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${gateLabels[i]}</span><span class="status-label ${cls}">${label}</span></li>`;
     }).join('');
 
     const exports = ['gerbers', 'drill', 'bom', 'pnplace', 'step', 'pdf'];
@@ -172,30 +242,54 @@ function updateReport(data) {
     const exportList = document.getElementById('exportList');
     exportList.innerHTML = exports.map((key, i) => {
       const v = checks[key];
-      const icon = v === undefined ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
-      const label = v === undefined ? 'Pending' : (v ? 'Done' : 'Missing');
-      const cls = v === undefined ? 'pending' : (v ? 'pass' : 'fail');
-      return `<li><span class="icon">${icon}</span> <span>${exportLabels[i]}</span> <span class="status-label ${cls}">${label}</span></li>`;
+      const icon = v == null ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
+      const label = v == null ? 'Pending' : (v ? 'Done' : 'Missing');
+      const cls = v == null ? 'pending' : (v ? 'pass' : 'fail');
+      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${exportLabels[i]}</span><span class="status-label ${cls}">${label}</span></li>`;
     }).join('');
 
     const allPassed = completed === total;
     const vHeading = document.getElementById('verdictHeading');
-    vHeading.textContent = allPassed ? 'Manufacturing Ready' : (completed > 0 ? 'Checks Incomplete' : 'Evaluation Pending');
-    vHeading.style.color = allPassed ? 'var(--ok)' : (completed > 0 ? 'var(--warn)' : 'var(--text)');
-    document.getElementById('verdictText').textContent = allPassed
-      ? 'Board is manufacturing-ready! All 10 checks passed.'
-      : `${total - completed} check(s) remaining before manufacturing release.`;
-  } catch (e) {
-    // ignore parse errors
+    vHeading.className = '';
+    if (allPassed) {
+      vHeading.textContent = 'Manufacturing Ready';
+      vHeading.classList.add('verdict-ok');
+      document.getElementById('verdictText').textContent = 'All 10 quality gates and export artifacts verified.';
+    } else if (failed > 0) {
+      vHeading.textContent = 'Action Required';
+      vHeading.classList.add('verdict-error');
+      document.getElementById('verdictText').textContent = `${failed} check(s) failed or missing; ${total - completed} remaining before release.`;
+    } else if (completed > 0) {
+      vHeading.textContent = 'Checks Incomplete';
+      vHeading.classList.add('verdict-warn');
+      document.getElementById('verdictText').textContent = `${total - completed} check(s) remaining before manufacturing release.`;
+    } else {
+      vHeading.textContent = 'Evaluation Pending';
+      document.getElementById('verdictText').textContent = 'Run quality checks in chat to get a manufacturing readiness verdict.';
+    }
+  } catch {
+    const vHeading = document.getElementById('verdictHeading');
+    vHeading.textContent = 'Unable to Read Report';
+    vHeading.className = 'verdict-warn';
+    document.getElementById('verdictText').textContent = 'Run generate_manufacturing_readiness_report in chat to populate this checklist.';
   }
 }
 
-// Trigger project quality gate
-window.parent.postMessage({
-  type: 'call-tool',
-  tool: 'kicad_run_drc',
-  arguments: { format: 'json' }
-}, '*');
+function requestReadiness() {
+  if (window.parent === window) {
+    document.getElementById('verdictText').textContent = 'Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect readiness.';
+    return;
+  }
+  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
+  window.parent.postMessage({
+    type: 'call-tool',
+    tool: 'generate_manufacturing_readiness_report',
+    arguments: {}
+  }, targetOrigin);
+}
+
+document.getElementById('refreshBtn').addEventListener('click', requestReadiness);
+requestReadiness();
 </script>
 </body>
 </html>

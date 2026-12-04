@@ -56,10 +56,10 @@ _HAS_TRAY = _HAS_PIL and _importlib_util.find_spec("pystray") is not None
 # ---------------------------------------------------------------------------
 
 _STATUS_COLORS: dict[str, tuple[int, int, int]] = {
-    "running": (34, 197, 94),
-    "stopped": (156, 163, 175),
-    "error": (234, 179, 8),
-    "starting": (59, 130, 246),
+    "running": (52, 211, 153),
+    "stopped": (132, 152, 173),
+    "error": (239, 68, 68),
+    "starting": (24, 184, 216),
 }
 
 
@@ -133,6 +133,29 @@ class KiCadTrayApp:
         if self._icon:
             self._icon.stop()
 
+    def _is_server_running(self) -> bool:
+        """Return True when the managed server subprocess is alive."""
+        return self._server_proc is not None and self._server_proc.poll() is None
+
+    def _run_in_background(self, fn: Any) -> None:  # noqa: ANN401
+        """Run a slow tray action off the pystray UI thread."""
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _watch_server_process(self, proc: subprocess.Popen[bytes]) -> None:
+        """Monitor the managed server process and update the tray icon if it exits unexpectedly."""
+        try:
+            rc = proc.wait()
+        except Exception:
+            return
+        if self._server_proc is proc and self._running:
+            self._server_proc = None
+            status = "stopped" if rc == 0 else "error"
+            self._update_icon(status)
+            if rc != 0:
+                self._show_notification(
+                    f"Server exited unexpectedly (code {rc}). Open Logs to inspect."
+                )
+
     # -- Menu construction -------------------------------------------------
 
     def _build_menu(self) -> Any:  # noqa: ANN401
@@ -142,16 +165,32 @@ class KiCadTrayApp:
         return _pst.Menu(
             _pst.MenuItem("Open Dashboard", self._action_open_dashboard, default=True),
             _pst.Menu.SEPARATOR,
-            _pst.MenuItem("Start Server", self._action_start_server),
-            _pst.MenuItem("Stop Server", self._action_stop_server),
-            _pst.MenuItem("Restart Server", self._action_restart_server),
+            _pst.MenuItem(
+                "Start Server",
+                self._action_start_server,
+                enabled=lambda *_: not self._is_server_running(),
+            ),
+            _pst.MenuItem(
+                "Stop Server",
+                self._action_stop_server,
+                enabled=lambda *_: self._is_server_running(),
+            ),
+            _pst.MenuItem(
+                "Restart Server",
+                self._action_restart_server,
+                enabled=lambda *_: self._is_server_running(),
+            ),
             _pst.Menu.SEPARATOR,
             _pst.MenuItem("Settings", lambda *_: self._open_dashboard_route("settings")),
             _pst.MenuItem("Logs", lambda *_: self._open_dashboard_route("logs")),
             _pst.Menu.SEPARATOR,
-            _pst.MenuItem("Run DRC", self._action_run_drc),
-            _pst.MenuItem("Export Gerber", self._action_export_gerber),
-            _pst.MenuItem("Show Status", self._action_show_status),
+            _pst.MenuItem("Run DRC", lambda *_: self._run_in_background(self._action_run_drc)),
+            _pst.MenuItem(
+                "Export Gerber", lambda *_: self._run_in_background(self._action_export_gerber)
+            ),
+            _pst.MenuItem(
+                "Show Status", lambda *_: self._run_in_background(self._action_show_status)
+            ),
             _pst.Menu.SEPARATOR,
             _pst.MenuItem("Quit", self._action_quit),
         )
@@ -160,7 +199,7 @@ class KiCadTrayApp:
 
     def _action_start_server(self) -> None:
         """Start the MCP server process."""
-        if self._server_proc and self._server_proc.poll() is None:
+        if self._is_server_running():
             logger.info("tray_server_already_running")
             return
 
@@ -171,7 +210,7 @@ class KiCadTrayApp:
 
         try:
             self._update_icon("starting")
-            self._server_proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 [
                     sys.executable,
                     "-m",
@@ -186,8 +225,14 @@ class KiCadTrayApp:
                 stdout=subprocess.DEVNULL,
                 stderr=None,
             )
+            self._server_proc = proc
             self._update_icon("running")
-            logger.info("tray_server_started", pid=self._server_proc.pid, port=self._server_port)
+            if self._running and proc.poll() is None:
+                self._thread = threading.Thread(
+                    target=self._watch_server_process, args=(proc,), daemon=True
+                )
+                self._thread.start()
+            logger.info("tray_server_started", pid=proc.pid, port=self._server_port)
             self._show_notification(f"Server started on port {self._server_port}")
         except Exception as exc:
             self._update_icon("error")
@@ -196,6 +241,10 @@ class KiCadTrayApp:
 
     def _action_stop_server(self) -> None:
         """Stop the MCP server process."""
+        if not self._is_server_running():
+            self._stop_server()
+            self._show_notification("Server is already stopped")
+            return
         self._stop_server()
         self._show_notification("Server stopped")
 
@@ -210,8 +259,7 @@ class KiCadTrayApp:
 
         logger.info("tray_opening_dashboard", url=self._dashboard_url)
         try:
-            # Start server if not running
-            if not (self._server_proc and self._server_proc.poll() is None):
+            if not self._is_server_running():
                 self._action_start_server()
                 time.sleep(1)  # brief wait for startup
             webbrowser.open(self._dashboard_url)
@@ -219,10 +267,16 @@ class KiCadTrayApp:
             logger.error("tray_dashboard_failed", error=str(exc))
 
     def _open_dashboard_route(self, route: str) -> None:
-        """Open a hash-routed dashboard view."""
+        """Open a hash-routed dashboard view, starting the server first if needed."""
         import webbrowser
 
-        webbrowser.open(f"{self._dashboard_url}#/{route}")
+        try:
+            if not self._is_server_running():
+                self._action_start_server()
+                time.sleep(1)
+            webbrowser.open(f"{self._dashboard_url}#/{route}")
+        except Exception as exc:
+            logger.error("tray_dashboard_route_failed", route=route, error=str(exc))
 
     def _action_run_drc(self) -> None:
         """Run DRC through the canonical typed validation runner."""

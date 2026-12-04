@@ -572,9 +572,11 @@ export async function cliApproveResponse(request:Request,
           <form method="post" action={"/api/owner/cli/approve?request_id="+
             encodeURIComponent(requestId)}>
             <input type="hidden" name="csrf" value={csrf}/>
-            <button className="button primary" type="submit">Approve this computer</button>
+            <div className="form-actions">
+              <a className="button secondary" href="/devices">Cancel</a>
+              <button className="button primary" type="submit">Approve this computer</button>
+            </div>
           </form>
-          <p><a href="/devices">Cancel and return to devices</a></p>
         </section>
       )
     }),{status:200,headers:{...htmlHeaders,
@@ -605,8 +607,10 @@ export async function cliApproveResponse(request:Request,
         <section className="card detail-card" aria-label="Approval complete">
           <h2>Approved</h2>
           <p>Return to the terminal on <strong>{state.label}</strong>; it will
-            finish pairing automatically. You can revoke command-line access at
-            any time from Settings.</p>
+            finish pairing automatically. You can review paired computers and access controls from Devices or Settings.</p>
+          <div className="action-row">
+            <a className="button primary" href="/devices">Open Devices</a>
+          </div>
         </section>
       ):(
         <section className="card detail-card" aria-label="Request state">

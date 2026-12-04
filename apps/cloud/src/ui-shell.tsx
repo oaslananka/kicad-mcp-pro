@@ -73,7 +73,8 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
   return "<!doctype html>"+renderToStaticMarkup(
     <html lang="en"><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-      <meta name="theme-color" content="#0f0e0d"/>
+      <meta name="color-scheme" content="dark light"/>
+      <meta name="theme-color" content="#0b1117"/>
       <meta name="description" content={kind==="home"?publicDescription:"Manage KiCad MCP Cloud connections and access."}/>
       <meta name="robots" content={kind==="home"?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
       {kind==="home"?<>
@@ -216,7 +217,13 @@ export function Landing({identityEnabled}:{readonly identityEnabled:boolean}){
           <h2 id="http-start-title">Start in your terminal</h2>
           <p>Use the existing Python HTTP server on your machine. Run the Python service directly.</p></div>
       </div>
-      <code className="http-command">{localHttpCommand}</code>
+      <div className="copy-value">
+        <div className="copy-value-row"><code className="http-command">{localHttpCommand}</code>
+          <button type="button" className="button secondary" hidden={true} aria-label="Copy local HTTP command">Copy</button>
+        </div>
+        <output className="copy-value-status" aria-live="polite"/>
+      </div>
+      <script src="/assets/copy-value.js" defer={true}/>
       <div className="http-setup-footer"><span>Local endpoint: <code>http://127.0.0.1:3334/mcp</code></span>
         <a className="text-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide <Icon name="arrow" size={15}/></a></div>
     </section>
@@ -269,7 +276,7 @@ export function SignIn({query,providers,pairing=false}:{
       </div>
       <div className="providers">{providers.includes("google")&&<form action="/auth/start/google" method="post">
         <input type="hidden" name="oauth_query" value={query}/><button className="button provider" type="submit">
-          <span className="provider-logo">G</span> Continue with Google <Icon name="arrow" size={17} className="provider-arrow"/></button>
+          <span className="provider-logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76Z"/></svg></span> Continue with Google <Icon name="arrow" size={17} className="provider-arrow"/></button>
       </form>}{providers.includes("github")&&<form action="/auth/start/github" method="post">
         <input type="hidden" name="oauth_query" value={query}/><button className="button provider" type="submit">
           <span className="provider-logo github"><Icon name="github" size={21}/></span> Continue with GitHub <Icon name="arrow" size={17} className="provider-arrow"/></button>
@@ -382,7 +389,7 @@ export function Account({name,providers=["google","github"],linked=[],snapshot,o
         </ol></details>
       </section>
       <aside className="account-side">
-        <section className="card account-security" aria-labelledby="sign-in-methods">
+        <section className="card account-security" id="security" aria-labelledby="sign-in-methods">
           <div className="section-head"><div><div className="card-kicker">ACCOUNT SECURITY</div>
             <h2 id="sign-in-methods">Sign-in methods</h2></div></div>
           <p>Only link providers after signing in. Matching email addresses do not automatically merge accounts.</p>

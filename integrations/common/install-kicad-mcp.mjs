@@ -16,7 +16,7 @@ import { createInterface } from "node:readline";
 const SCOPES = Object.freeze({
   "claude-code": ["project", "user"],
   codex: ["user"],
-  gemini: ["user"],
+  gemini: ["project", "user"],
   opencode: ["project", "user"],
   "claude-desktop": ["user"],
   cursor: ["project", "user"],
@@ -79,7 +79,11 @@ async function promptAgent() {
   if (!process.stdin.isTTY) throw new Error("Specify an agent in noninteractive mode");
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return (await new Promise((resolve) => rl.question("Which agent? ", resolve))).trim();
+    return (
+      await new Promise((resolve) =>
+        rl.question(`Which agent (${Object.keys(SCOPES).join(", ")})? `, resolve),
+      )
+    ).trim();
   } finally {
     rl.close();
   }
@@ -107,7 +111,12 @@ async function main() {
       maxBuffer: 1024 * 1024,
     });
     if (result.error || result.signal || result.status !== 0) {
-      throw new Error("Python setup CLI failed. Check kicad-mcp-pro setup --help and verify its installation.");
+      const detail =
+        result.error?.code === "ENOENT"
+          ? "kicad-mcp-pro not found on PATH. Install with: uv tool install kicad-mcp-pro"
+          : (result.stderr || result.stdout || "").trim().slice(0, 300) ||
+            "Check kicad-mcp-pro setup --help and verify its installation.";
+      throw new Error(`Python setup CLI failed: ${detail}`);
     }
     // Some older Python setup versions return exit 0 even for write errors.
     // Never report success without the positive, owned config write result.

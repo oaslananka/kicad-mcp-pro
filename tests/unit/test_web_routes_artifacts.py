@@ -108,6 +108,8 @@ class TestArtifactsFile:
         response = client.get("/api/artifacts/file", params={"path": str(svg_path)})
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("image/svg+xml")
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert "sandbox" in response.headers["content-security-policy"]
 
     def test_rejects_missing_path(self) -> None:
         from starlette.applications import Starlette

@@ -35,14 +35,14 @@ from companion_core import (
 )
 from companion_tiling import TileResult, restore_editor, tile_editor
 
-BACKGROUND = "#111923"
-SURFACE = "#1B2634"
-FOREGROUND = "#F0F4FA"
-SECONDARY = "#AFBECD"
-ACCENT = "#9CC6FB"
-CONNECTED = "#78DDB8"
-WARNING = "#F0C980"
-PRIMARY = "#3177BB"
+BACKGROUND = "#0B1117"
+SURFACE = "#111923"
+FOREGROUND = "#F0F6FC"
+SECONDARY = "#B7C6D6"
+ACCENT = "#18B8D8"
+CONNECTED = "#34D399"
+WARNING = "#F5B942"
+PRIMARY = "#0369A1"
 
 
 def _text(
@@ -480,12 +480,10 @@ class CompanionFrame(wx.Frame):
         self.Fit()
 
     def close_companion(self, _event: wx.CommandEvent) -> None:
-        """An explicit, verifiable exit path; never abandon an un-restored layout."""
+        """Close the companion cleanly, attempting layout restore without trapping the user."""
         if self._tile_result is not None:
             self.restore_kicad_layout(None)
-            if self._tile_result is not None:
-                # Keep the user in control when KiCad refuses restoration.
-                return
+            self._tile_result = None
         self.Destroy()
         app = wx.GetApp()
         if app is not None:
@@ -628,10 +626,10 @@ class CompanionFrame(wx.Frame):
                 result = run_saved_board_drc(current)
                 selected_rows = inspect_live_drc_selectability(result)
                 result = replace(result, live_selectable_indices=selected_rows)
-            except Exception:
-                wx.CallAfter(self._drc_done, None, None)
+            except Exception as exc:
+                wx.CallAfter(self._drc_done, None, None, str(exc))
             else:
-                wx.CallAfter(self._drc_done, result, (current.name, current.project_path))
+                wx.CallAfter(self._drc_done, result, (current.name, current.project_path), None)
 
         threading.Thread(target=worker, daemon=True, name="kicad-mcp-saved-drc").start()
 
@@ -660,10 +658,21 @@ class CompanionFrame(wx.Frame):
         has_findings = result.errors or result.warnings or result.unconnected
         self.drc_label.SetForegroundColour(wx.Colour(WARNING if has_findings else CONNECTED))
 
-    def _drc_done(self, result: SavedDrcResult | None, identity: tuple[str, str] | None) -> None:
+    def _drc_done(
+        self,
+        result: SavedDrcResult | None,
+        identity: tuple[str, str] | None,
+        error: str | None = None,
+    ) -> None:
         self._drc_busy = False
         if result is None or identity is None:
-            self._reset_drc_snapshot("DRC unavailable · saved file not checked")
+            reason = error.strip() if error else ""
+            message = (
+                f"DRC unavailable · {reason[:120]}"
+                if reason
+                else "DRC unavailable · saved file not checked"
+            )
+            self._reset_drc_snapshot(message)
         elif self.board is None or (self.board.name, self.board.project_path) != identity:
             self._reset_drc_snapshot("Board changed · discard old DRC result")
         else:
@@ -792,14 +801,19 @@ class CompanionFrame(wx.Frame):
         self.refresh_board()
         self.ready, status = backend_status()
         self.service_label.SetLabel(status)
-        self.service_label.Wrap(330)
+        self.service_label.Wrap(290)
         online = self.ready and self.board is not None
         if self.last_synced_board is None or self.board == self.last_synced_board:
-            self.feedback_label.SetLabel(
-                "Ready to sync when you are."
-                if online
-                else "Open a board and check the connection."
-            )
+            if online:
+                prompt = "Ready to sync when you are."
+            elif self.board is None:
+                prompt = (
+                    "Open a board in PCB Editor "
+                    "(enable IPC API Server in KiCad Preferences → Plugins)."
+                )
+            else:
+                prompt = "Local MCP backend stopped. Start it with: kicad-mcp-pro dashboard"
+            self.feedback_label.SetLabel(prompt)
             self.feedback_label.SetForegroundColour(wx.Colour(SECONDARY))
         self._update_connection_indicator()
         self.service_label.SetForegroundColour(wx.Colour(SECONDARY))

@@ -7,30 +7,30 @@
 <title>KiCad Project Review</title>
 <style>
 :root{
-  color-scheme:dark;
-  --background:var(--color-background-primary,#111317);
-  --surface:var(--color-background-secondary,#1b1d22);
-  --line:var(--color-border-default,rgba(177,190,207,.22));
-  --foreground:var(--color-text-primary,#f4f7fb);
-  --muted:var(--color-text-secondary,#aab4c4);
-  --blue:#329fff;
-  font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark light;
+  --background:var(--color-background-primary,#0b1117);
+  --surface:var(--color-background-secondary,#111923);
+  --line:var(--color-border-default,#243242);
+  --foreground:var(--color-text-primary,#f0f6fc);
+  --muted:var(--color-text-secondary,#8498ad);
+  --blue:#18b8d8;
+  font:14px/1.45 'IBM Plex Sans',system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 *{box-sizing:border-box}
 body{background:var(--background);color:var(--foreground);margin:0;padding:12px}
 main{border:1px solid var(--line);background:var(--surface);
   border-radius:15px;padding:20px;max-width:640px;margin:0 auto}
 .header{display:flex;align-items:center;gap:12px}
-.mark{width:39px;height:39px;flex:none;border-radius:11px;
-  display:grid;place-items:center;background:rgba(50,159,255,.12);
-  color:var(--blue);border:1px solid rgba(50,159,255,.22);font-weight:750}
+.mark{width:39px;height:39px;flex:none;border-radius:10px;
+  display:grid;place-items:center;background:rgba(24,184,216,.12);
+  color:var(--blue);border:1px solid rgba(24,184,216,.34);font-weight:750}
 .heading{flex:1;min-width:0}
 .eyebrow{margin:0 0 3px;font-size:10px;font-weight:750;letter-spacing:.12em;
   text-transform:uppercase;color:var(--muted)}
 h1{font-size:17px;line-height:1.25;letter-spacing:-.02em;margin:0;font-weight:720}
 .pill{font-size:10px;font-weight:730;letter-spacing:.06em;white-space:nowrap;
-  padding:6px 9px;border:1px solid rgba(50,159,255,.26);
-  border-radius:99px;color:var(--blue);background:rgba(50,159,255,.08)}
+  padding:6px 9px;border:1px solid rgba(24,184,216,.34);
+  border-radius:6px;color:var(--blue);background:rgba(24,184,216,.10)}
 #status{color:var(--muted);margin:18px 0 12px;font-size:13px}
 #editor-status{color:var(--muted);margin:12px 0 0;font-size:13px}
 #details{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:14px 0 16px}
@@ -39,11 +39,11 @@ h1{font-size:17px;line-height:1.25;letter-spacing:-.02em;margin:0;font-weight:72
 .detail-row+.detail-row{border-top:1px solid var(--line)}
 .label{color:var(--muted);font-size:12px;flex:none}
 .value{text-align:right;font-weight:600;overflow-wrap:anywhere}
-.value.connected{color:#47d4a0}.value.disconnected{color:var(--muted)}
+.value.connected{color:#34d399}.value.disconnected{color:var(--muted)}
 #project-id{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;font-weight:500}
 .actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
-button{border:1px solid rgba(50,159,255,.32);border-radius:9px;
-  background:var(--blue);color:#06172a;font-weight:750;
+button{border:1px solid rgba(24,184,216,.34);border-radius:8px;
+  background:var(--blue);color:#061520;font-weight:750;
   min-height:44px;padding:10px 17px;cursor:pointer}
 button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 button:hover:not(:disabled){filter:brightness(1.08)}
@@ -51,11 +51,12 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .note{color:var(--muted);font-size:11px;line-height:1.5}
 [hidden]{display:none!important}
 @media (prefers-color-scheme: light){
-  :root{color-scheme:light;--background:var(--color-background-primary,#f7f8fb);
+  :root{color-scheme:light;--background:var(--color-background-primary,#f6f8fa);
     --surface:var(--color-background-secondary,#fff);
-    --line:var(--color-border-default,#dce2ec);
-    --foreground:var(--color-text-primary,#16202e);
-    --muted:var(--color-text-secondary,#4f5c6d);--blue:#096ec6}
+    --line:var(--color-border-default,#d8e1eb);
+    --foreground:var(--color-text-primary,#0f1722);
+    --muted:var(--color-text-secondary,#526477);--blue:#0369a1}
+  .value.connected{color:#0f766e}
   button{color:#fff}
 }
 @media(max-width:420px){
@@ -77,7 +78,7 @@ button:disabled{opacity:.48;cursor:not-allowed}
     </div>
     <span class="pill">PROJECT STATUS</span>
   </div>
-  <p id="status" role="status" aria-live="polite">Waiting for authorized project data?</p>
+  <p id="status" role="status" aria-live="polite">Waiting for authorized project data…</p>
   <section id="details" hidden aria-label="Approved project">
     <div class="detail-row"><span class="label">Project</span>
       <strong class="value" id="project-name"></strong></div>

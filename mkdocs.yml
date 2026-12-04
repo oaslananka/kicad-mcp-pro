@@ -8,6 +8,9 @@ copyright: >
   <a href="https://www.buymeacoffee.com/oaslananka">Buy me a coffee</a>
 theme:
   name: material
+  logo: assets/icon.svg
+  favicon: assets/icon-32.png
+  font: false
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -25,8 +28,12 @@ theme:
         name: Switch to light mode
   features:
     - navigation.instant
+    - navigation.tabs
     - navigation.top
+    - navigation.footer
     - toc.follow
+    - search.suggest
+    - search.highlight
     - content.code.copy
 extra_css:
   - assets/site.css
@@ -43,7 +50,11 @@ plugins:
             - src
 markdown_extensions:
   - admonition
-  - codehilite
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - toc:
       permalink: true
 nav:

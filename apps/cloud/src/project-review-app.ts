@@ -132,7 +132,7 @@ refresh.addEventListener("click",async()=>{
   refresh.disabled=true;
   checkEditor.disabled=true;
   editorStatus.hidden=true;
-  status.textContent="Checking current project access?";
+  status.textContent="Checking current project access…";
   try{show(await app.callServerTool({name:"list_projects",arguments:{}}));}
   catch{
     projectId=undefined;

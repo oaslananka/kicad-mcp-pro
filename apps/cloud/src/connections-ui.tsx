@@ -25,7 +25,7 @@ function ConnectionSetup({endpoint}:Readonly<{endpoint:string|null}>){
           <p>Start the connection in your AI app. Sign in to KiCad MCP Cloud and review the requested account permissions.</p></li>
         <li><h3>Choose project access</h3>
           <p>Return here after authorizing. Choose a project and approve the AI app in its access settings.</p>
-          <a className="button secondary" href="/projects">Choose projects <Icon name="arrow" size={15}/></a></li>
+          <a className="button secondary" href="/devices#registered-projects">Choose projects <Icon name="arrow" size={15}/></a></li>
       </ol>
       <p className="endpoint-subtext">The endpoint alone does not grant project access. Review permissions on the <a href="/devices" className="text-link">Devices</a> page. A connected Cloud account does not imply a running KiCad engine.</p>
       <details className="mcp-client-help"><summary>Setup guides by app</summary>
@@ -73,7 +73,7 @@ export function renderConnectionsPage(
         <div className="card-kicker">AUTHORIZED APPLICATIONS</div>
         <h2 id="connected-clients">{connections.length===1?"1 connected app":`${connections.length} connected apps`}</h2>
         <p className="section-description">
-          Connected applications can identify your Cloud account and query explicitly granted projects. Choose what to share from your <a href="/projects" className="text-link">Projects</a> page.
+          Connected applications can identify your Cloud account and query explicitly granted projects. Choose what to share from your <a href="/devices#registered-projects" className="text-link">Devices &amp; projects</a> page.
         </p>
 
         {connections.length===0?<div className="empty-state">
