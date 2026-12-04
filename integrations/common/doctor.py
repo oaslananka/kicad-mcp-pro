@@ -49,14 +49,14 @@ def _find_kicad_cli_fallback() -> str | None:
 def check_kicad_cli() -> tuple[bool, str]:
     """Check if kicad-cli is available on PATH or standard OS install locations."""
     path = shutil.which("kicad-cli") or _find_kicad_cli_fallback()
-    if not path:
-        return False, "kicad-cli not found — install KiCad 9+ (https://www.kicad.org/download/)"
-    try:
-        result = subprocess.run([path, "version"], capture_output=True, text=True, timeout=10)
-        version = result.stdout.strip() or result.stderr.strip()
-        return True, f"kicad-cli found: {version} ({path})"
-    except (subprocess.TimeoutExpired, OSError):
-        return True, f"kicad-cli found at {path} (version check failed)"
+    if path:
+        try:
+            result = subprocess.run([path, "version"], capture_output=True, text=True, timeout=10)
+            version = result.stdout.strip() or result.stderr.strip()
+            return True, f"kicad-cli found: {version} ({path})"
+        except (subprocess.TimeoutExpired, OSError):
+            return True, f"kicad-cli found at {path} (version check failed)"
+    return False, "kicad-cli not found — install KiCad 9+ (https://www.kicad.org/download/)"
 
 
 def check_kicad_mcp_server() -> tuple[bool, str, dict | None]:
