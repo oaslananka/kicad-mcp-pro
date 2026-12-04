@@ -103,16 +103,16 @@ Use the GitHub issue templates for bugs, feature requests, and documentation rep
 4. Confirm all required GitHub Actions checks pass.
 5. Merge it yourself — comment `@mergifyio queue`, use GitHub's native "Merge when ready" / `gh pr merge --auto`, or merge directly once checks pass.
 
-Mergify (`.mergify.yml`) automatically queues only grouped Dependabot
-minor/patch updates (the `safe-dependencies` queue rule). Every other pull
-request can enter the `maintainer` queue rule, but only when someone with
-write access comments `@mergifyio queue`; no rule queues it automatically.
-Both queue rules require the same checks as the `main` ruleset, a non-draft
-pull request, and no unresolved review threads, and both squash-merge one
-pull request at a time. Until the command is issued, or while those
-conditions are still pending, Mergify's "Merge Queue Status: Waiting for
-queue conditions" comment is informational and does not block a direct
-merge.
+Mergify (`.mergify.yml`) automatically queues grouped safe Dependabot
+updates (`safe-dependencies`) and narrowly identified standalone Debian/Python
+Docker digest refreshes (`safe-docker-digests`). The latter must match the
+Dependabot digest branch and title, modify only the root Dockerfile, and
+must not report a minor or major version update. Other dependency updates
+are not automatically queued. Renovate's pilot requires explicit approval.
+Non-dependency-bot PRs enter the `maintainer` queue only when someone with
+write access comments `@mergifyio queue`. All queues preserve the required
+CI checks, review-thread resolution, non-draft status and serial squash
+merging.
 
 Report vulnerabilities privately through the process in
 [`SECURITY.md`](SECURITY.md).

@@ -49,6 +49,65 @@ queue_rules:
       - check-success = SonarCloud Scan
       - check-success = dependency-review
 
+  # Standalone pinned Docker digest refreshes can lack semver metadata.
+  - name: safe-docker-digests
+    batch_size: 1
+    merge_method: squash
+    branch_protection_injection_mode: queue
+    max_checks_retries: 0
+    merge_conditions:
+      - base = main
+      - author = dependabot[bot]
+      - -draft
+      - dependabot-update-type != version-update:semver-major
+      - "#review-threads-unresolved = 0"
+      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
+      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
+      - '#dependabot-dependency-name = 1'
+      - 'dependabot-dependency-name ~= ^(debian|python)$'
+      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
+      - '#files = 1'
+      - 'modified-files = Dockerfile'
+      - check-success = mcp-server (ubuntu-24.04)
+      - check-success = mcp-server (windows-2025)
+      - check-success = mcp-server (macos-15)
+      - check-success = mcp-npm (ubuntu-24.04)
+      - check-success = mcp-npm (windows-2025)
+      - check-success = mcp-npm (macos-15)
+      - check-success = protocol-schemas
+      - check-success = scan
+      - check-success = analyze (python)
+      - check-success = analyze (javascript-typescript)
+      - check-success = Required PR Gate
+      - check-success = SonarCloud Scan
+      - check-success = dependency-review
+    queue_conditions:
+      - base = main
+      - author = dependabot[bot]
+      - -draft
+      - dependabot-update-type != version-update:semver-major
+      - "#review-threads-unresolved = 0"
+      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
+      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
+      - '#dependabot-dependency-name = 1'
+      - 'dependabot-dependency-name ~= ^(debian|python)$'
+      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
+      - '#files = 1'
+      - 'modified-files = Dockerfile'
+      - check-success = mcp-server (ubuntu-24.04)
+      - check-success = mcp-server (windows-2025)
+      - check-success = mcp-server (macos-15)
+      - check-success = mcp-npm (ubuntu-24.04)
+      - check-success = mcp-npm (windows-2025)
+      - check-success = mcp-npm (macos-15)
+      - check-success = protocol-schemas
+      - check-success = scan
+      - check-success = analyze (python)
+      - check-success = analyze (javascript-typescript)
+      - check-success = Required PR Gate
+      - check-success = SonarCloud Scan
+      - check-success = dependency-review
+
   # Manual label is a mandatory pilot gate; no Renovate patch enters automatically.
   - name: renovate-pilot-safe
     batch_size: 1
@@ -157,6 +216,23 @@ pull_request_rules:
       queue:
         name: safe-dependencies
 
+  - name: Queue standalone Docker digest refreshes
+    conditions:
+      - base = main
+      - author = dependabot[bot]
+      - -draft
+      - dependabot-update-type != version-update:semver-major
+      - "#review-threads-unresolved = 0"
+      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
+      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
+      - '#dependabot-dependency-name = 1'
+      - 'dependabot-dependency-name ~= ^(debian|python)$'
+      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
+      - '#files = 1'
+      - 'modified-files = Dockerfile'
+    actions:
+      queue:
+        name: safe-docker-digests
   - name: Queue explicitly approved Renovate patch pilot PRs
     conditions:
       - base = main
