@@ -23,7 +23,9 @@ def _verify(launcher: Path, python: Path, version: str, root: Path, env: dict[st
     if result.stdout.strip() != version or result.stderr:
         raise RuntimeError(f"Unexpected launcher version output: {result.stdout} {result.stderr}")
     _run([str(launcher), "--help"], root, env)
-    _run([str(python), "-c", "from cryptography.exceptions import InvalidTag; import mcp"], root, env)
+    _run(
+        [str(python), "-c", "from cryptography.exceptions import InvalidTag; import mcp"], root, env
+    )
     _run(["uv", "pip", "check", "--python", str(python)], root, env)
 
 

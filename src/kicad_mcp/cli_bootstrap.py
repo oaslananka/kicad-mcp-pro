@@ -59,7 +59,9 @@ def main() -> None:
         from .server import main as server_main
     except ImportError as exc:
         module = exc.name or "unknown"
-        print(f"KiCad MCP Pro {__version__}: cannot import runtime module {module}.", file=sys.stderr)
+        print(
+            f"KiCad MCP Pro {__version__}: cannot import runtime module {module}.", file=sys.stderr
+        )
         print("Close running KiCad MCP clients before repairing the installation.", file=sys.stderr)
         print(_recovery_hint(install_manager()), file=sys.stderr)
         raise SystemExit(1) from None

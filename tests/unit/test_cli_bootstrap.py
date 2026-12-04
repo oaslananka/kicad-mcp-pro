@@ -15,10 +15,16 @@ from kicad_mcp import __version__, cli_bootstrap
 def _block_server_import(monkeypatch, error: ImportError) -> None:
     original_import = builtins.__import__
 
-    def blocked(name: str, *args, **kwargs):
+    def blocked(
+        name: str,
+        globals: dict[str, object] | None = None,
+        locals: dict[str, object] | None = None,
+        fromlist: tuple[str, ...] = (),
+        level: int = 0,
+    ) -> ModuleType:
         if name == "server" or name == "kicad_mcp.server":
             raise error
-        return original_import(name, *args, **kwargs)
+        return original_import(name, globals, locals, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", blocked)
 
