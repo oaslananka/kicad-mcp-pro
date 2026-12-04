@@ -25,16 +25,14 @@ def install_manager(executable: str | Path | None = None) -> str:
     tool_root = os.environ.get("UV_TOOL_DIR")
     if tool_root:
         try:
-            # POSIX uv virtual environments typically use a Python symlink
-            # into an external managed interpreter. Resolving that symlink
-            # erases the actual tool installation directory, so compare
-            # lexical absolute paths (with '..' normalized) instead.
+            # Resolve directory aliases (macOS /var -> /private/var), not
+            # the interpreter symlink, which can point outside the tool venv.
             candidate = Path(os.path.abspath(os.path.expanduser(path)))
             managed = Path(os.path.abspath(os.path.expanduser(tool_root))) / _PACKAGE
-            if candidate.is_relative_to(managed) and candidate.parent.name.casefold() in {
-                "scripts",
-                "bin",
-            }:
+            if (
+                candidate.parent.name.casefold() in {"scripts", "bin"}
+                and candidate.parent.parent.resolve() == managed.resolve()
+            ):
                 return "uv"
         except (OSError, RuntimeError, ValueError):
             pass

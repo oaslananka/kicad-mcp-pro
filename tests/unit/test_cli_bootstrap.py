@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import os
 import sys
 from types import ModuleType
 from unittest.mock import Mock
@@ -17,14 +18,14 @@ def _block_server_import(monkeypatch, error: ImportError) -> None:
 
     def blocked(
         name: str,
-        globals: dict[str, object] | None = None,
-        locals: dict[str, object] | None = None,
+        global_ns: dict[str, object] | None = None,
+        local_ns: dict[str, object] | None = None,
         fromlist: tuple[str, ...] = (),
         level: int = 0,
     ) -> ModuleType:
         if name == "server" or name == "kicad_mcp.server":
             raise error
-        return original_import(name, globals, locals, fromlist, level)
+        return original_import(name, global_ns, local_ns, fromlist, level)
 
     monkeypatch.setattr(builtins, "__import__", blocked)
 
@@ -80,3 +81,19 @@ def test_healthy_commands_delegate_unchanged(monkeypatch, capsys, arguments) -> 
     assert sys.argv == argv
     captured = capsys.readouterr()
     assert captured.out == captured.err == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory alias and interpreter symlinks")
+def test_uv_directory_alias_keeps_interpreter_identity(monkeypatch, tmp_path) -> None:
+    real_root = tmp_path / "real"
+    real_bin = real_root / "kicad-mcp-pro" / "bin"
+    real_bin.mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(real_root, target_is_directory=True)
+    interpreter = real_bin / "python"
+    interpreter.symlink_to(sys.executable)
+    monkeypatch.setenv("UV_TOOL_DIR", str(alias))
+    assert cli_bootstrap.install_manager(interpreter) == "uv"
+    monkeypatch.setenv("UV_TOOL_DIR", str(real_root))
+    assert cli_bootstrap.install_manager(alias / "kicad-mcp-pro/bin/python") == "uv"
+    assert cli_bootstrap.install_manager(sys.executable) == "unknown"
