@@ -506,3 +506,32 @@ def test_wizard_preserves_complex_toml_on_failure(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         _write_kicad_mcp_config(tmp_path / "cli", "streamable-http", 4444, output=target)
     assert target.read_text(encoding="utf8") == original
+
+
+def test_run_wizard_switches_claude_desktop_from_http_to_stdio(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import kicad_mcp.cli_init as cli_init
+
+    kicad_path = Path("/usr/bin/kicad-cli")  # noqa: S108
+    client_path = tmp_path / "claude_desktop_config.json"
+    output = tmp_path / "config.toml"
+
+    monkeypatch.setattr(cli_init, "_detect_kicad_interactive", lambda console, yes: kicad_path)
+    monkeypatch.setattr(
+        cli_init,
+        "_select_transport_interactive",
+        lambda console, yes: (cli_init.TRANSPORT_STREAMABLE_HTTP, 4444),
+    )
+    monkeypatch.setattr(
+        cli_init,
+        "_select_client_interactive",
+        lambda console, yes: (cli_init.CLIENT_CLAUDE_DESKTOP, "Claude Desktop"),
+    )
+    monkeypatch.setattr(cli_init, "_write_mcp_config", lambda client, snippet: client_path)
+
+    cli_init.run_wizard(yes=True, output=output)
+
+    payload = tomllib.loads(output.read_text(encoding="utf-8"))
+    assert payload["transport"] == cli_init.TRANSPORT_STDIO
