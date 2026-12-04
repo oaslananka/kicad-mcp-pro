@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -284,6 +285,7 @@ def test_mergify_only_autoqueues_safe_grouped_dependabot_updates() -> None:
 
     assert [rule["name"] for rule in config["queue_rules"]] == [
         "safe-dependencies",
+        "safe-docker-digests",
         "renovate-pilot-safe",
         "maintainer",
     ]
@@ -305,7 +307,7 @@ def test_mergify_only_autoqueues_safe_grouped_dependabot_updates() -> None:
     }
     assert required_conditions <= queue_strings
 
-    assert len(config["pull_request_rules"]) == 2
+    assert len(config["pull_request_rules"]) == 3
     rule = config["pull_request_rules"][0]
     assert rule["actions"] == {"queue": {"name": "safe-dependencies"}}
     assert required_conditions <= set(rule["conditions"])
@@ -347,6 +349,56 @@ def test_mergify_only_autoqueues_safe_grouped_dependabot_updates() -> None:
         assert manual_group not in head_condition
 
 
+def test_mergify_standalone_docker_digest_queue_is_narrow_and_protected() -> None:
+    config = yaml.safe_load((ROOT / ".mergify.yml").read_text(encoding="utf-8"))
+    queues = {rule["name"]: rule for rule in config["queue_rules"]}
+    queue = queues["safe-docker-digests"]
+    rule = next(
+        rule
+        for rule in config["pull_request_rules"]
+        if rule["actions"]["queue"]["name"] == "safe-docker-digests"
+    )
+    guards = set(rule["conditions"])
+    assert {
+        "author = dependabot[bot]",
+        "base = main",
+        "-draft",
+        "#review-threads-unresolved = 0",
+        "dependabot-update-type != version-update:semver-major",
+        "-dependabot-update-type ~= ^version-update:semver-(minor|major)$",
+        "#dependabot-dependency-name = 1",
+        "dependabot-dependency-name ~= ^(debian|python)$",
+        "#files = 1",
+        "modified-files = Dockerfile",
+    } <= guards
+    assert guards <= set(queue["queue_conditions"])
+    assert guards <= set(queue["merge_conditions"])
+    assert queue["merge_method"] == "squash"
+    assert queue["branch_protection_injection_mode"] == "queue"
+    assert queue["max_checks_retries"] == 0
+    head = next(c.removeprefix("head ~= ") for c in guards if c.startswith("head ~= "))
+    title = next(c.removeprefix("title ~= ") for c in guards if c.startswith("title ~= "))
+    assert re.fullmatch(head, "dependabot/docker/debian-e67eeea")
+    assert re.fullmatch(head, "dependabot/docker/python-f6a7dec")
+    assert re.fullmatch(title, "chore(deps): bump debian from `734a72b` to `e67eeea`")
+    assert re.fullmatch(title, "chore(deps): bump python from `f6a7dec` to `f6a7dec`")
+    for branch in (
+        "dependabot/docker/python-3.15.0",
+        "dependabot/docker/debian-trixie",
+        "dependabot/docker/containers-manual-abc1234",
+        "dependabot/docker/nginx-abcdef0",
+        "dependabot/npm_and_yarn/python-f6a7dec",
+        "renovate/python-f6a7dec",
+    ):
+        assert not re.fullmatch(head, branch)
+    for subject in (
+        "chore(deps): bump python from 3.14.10 to 3.15.0",
+        "chore(deps): bump debian from bookworm-slim to trixie-slim",
+        "chore(deps): bump nginx from `734a72b` to `e67eeea`",
+    ):
+        assert not re.fullmatch(title, subject)
+
+
 def test_mergify_merge_conditions_mirror_repository_ruleset_required_checks() -> None:
     ruleset = json.loads((ROOT / ".github" / "rulesets" / "main.json").read_text(encoding="utf-8"))
     required_contexts = {
@@ -358,7 +410,7 @@ def test_mergify_merge_conditions_mirror_repository_ruleset_required_checks() ->
     assert required_contexts
 
     mergify = yaml.safe_load((ROOT / ".mergify.yml").read_text(encoding="utf-8"))
-    for name in ("safe-dependencies", "renovate-pilot-safe", "maintainer"):
+    for name in ("safe-dependencies", "safe-docker-digests", "renovate-pilot-safe", "maintainer"):
         queue = next(rule for rule in mergify["queue_rules"] if rule["name"] == name)
         explicit_check_conditions = {
             condition.removeprefix("check-success = ")
