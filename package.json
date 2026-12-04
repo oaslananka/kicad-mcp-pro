@@ -64,7 +64,7 @@
     "test:advanced:load": "uv run --all-extras python scripts/advanced_testing/run_load_test.py --vus 10 --requests 100",
     "test:advanced:report": "uv run --all-extras python scripts/advanced_testing/report_collector.py",
     "build": "uv build",
-    "package:check": "uv build && uv run --all-extras python scripts/check_package_metadata.py",
+    "package:check": "uv build && uv run --all-extras python scripts/check_package_metadata.py && uv run --all-extras python scripts/check_installed_launcher.py",
     "workflows:policy": "uv run --all-extras python scripts/check_github_actions_policy.py",
     "workflows:lint": "uv run --all-extras python scripts/check_workflows.py --actionlint",
     "workflows:security": "pnpm run workflows:policy && uv run --all-extras python scripts/workflow_security.py --min-severity high",

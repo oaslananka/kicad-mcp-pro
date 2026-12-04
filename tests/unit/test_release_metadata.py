@@ -179,11 +179,12 @@ def test_built_distributions_include_runtime_entrypoint(tmp_path: Path) -> None:
         entry_points = archive.read(f"kicad_mcp_pro-{version}.dist-info/entry_points.txt").decode()
 
     assert "kicad_mcp/server.py" in names
+    assert "kicad_mcp/cli_bootstrap.py" in names
     assert "kicad_mcp/tools/export.py" in names
     assert "kicad_mcp/models/export.py" in names
     assert "kicad_mcp/utils/sexpr.py" in names
     assert "kicad_mcp/dfm_profiles/jlcpcb_standard.json" in names
-    assert "kicad-mcp-pro = kicad_mcp.server:main" in entry_points
+    assert "kicad-mcp-pro = kicad_mcp.cli_bootstrap:main" in entry_points
 
     with tarfile.open(sdist) as archive:
         sdist_names = set(archive.getnames())

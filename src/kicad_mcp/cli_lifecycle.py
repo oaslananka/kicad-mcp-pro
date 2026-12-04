@@ -19,6 +19,7 @@ import urllib3
 from packaging.version import InvalidVersion, Version
 
 from kicad_mcp import __version__
+from kicad_mcp.cli_bootstrap import install_manager as _install_manager
 
 _PACKAGE = "kicad-mcp-pro"
 _PYPI_HOST = "pypi.org"
@@ -32,36 +33,6 @@ update_app = typer.Typer(
 
 class ReleaseLookupError(ValueError):
     """The public release index could not be verified."""
-
-
-def _install_manager(executable: str | Path | None = None) -> str:
-    """Infer only recognizable tool-managed virtual environments."""
-    path = str(executable if executable is not None else sys.executable)
-    normalized = path.replace(chr(92), "/").casefold()
-    if "/uv/tools/kicad-mcp-pro/" in normalized:
-        return "uv"
-    if "/pipx/venvs/kicad-mcp-pro/" in normalized:
-        return "pipx"
-    # uv supports an explicit UV_TOOL_DIR, including company-managed and
-    # portable installations outside the default uv home. Do not classify
-    # an unrelated interpreter just because the variable is present.
-    tool_root = os.environ.get("UV_TOOL_DIR")
-    if tool_root:
-        try:
-            # POSIX uv virtual environments typically use a Python symlink
-            # into an external managed interpreter. Resolving that symlink
-            # erases the actual tool installation directory, so compare
-            # lexical absolute paths (with '..' normalized) instead.
-            candidate = Path(os.path.abspath(os.path.expanduser(path)))
-            managed = Path(os.path.abspath(os.path.expanduser(tool_root))) / _PACKAGE
-            if candidate.is_relative_to(managed) and candidate.parent.name.casefold() in {
-                "scripts",
-                "bin",
-            }:
-                return "uv"
-        except (OSError, RuntimeError, ValueError):
-            pass
-    return "unknown"
 
 
 def _matching_launcher(root: str, suffix: str, *, windows: bool, seen: set[str]) -> str | None:

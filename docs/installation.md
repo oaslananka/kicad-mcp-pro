@@ -46,6 +46,26 @@ or remove the wrong installation. Package removal is separate from revoking
 Cloud devices or removing KiCad MCP entries from independently owned AI-client
 configuration files; it does not delete `.kicad_pro`/`.kicad_pcb` projects.
 
+### Recover a damaged terminal installation
+
+If the launcher exits with an import error (for example, missing
+`cryptography.exceptions`), check that the selected launcher belongs to the
+expected package manager (`Get-Command kicad-mcp-pro -All` on PowerShell,
+`command -v kicad-mcp-pro` on POSIX). Close active KiCad MCP clients first.
+For a uv-managed tool, use:
+
+~~~powershell
+uv tool upgrade --reinstall --no-cache kicad-mcp-pro
+kicad-mcp-pro --version
+kicad-mcp-pro doctor
+~~~
+
+This uses the existing tool's version constraints. A metadata dependency
+check alone does not establish that installed files are present. The version
+command can report the package version even when its server runtime is
+unavailable; use `doctor` and a real MCP connection to confirm recovery.
+Do not run the repair against another package manager's environment.
+
 ### One-command Cloud setup, update and repair
 
 Choose the setup command for your computer on the
