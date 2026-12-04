@@ -5,98 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark light">
 <title>Manufacturing Readiness</title>
+<link rel="stylesheet" href="./widget-theme.css">
 <style>
-  :root {
-    color-scheme: dark light;
-    --bg: #0b1117;
-    --surface: #111923;
-    --surface-elevated: #182330;
-    --border: #243242;
-    --border-control: #3b4f66;
-    --text: #f0f6fc;
-    --text-secondary: #b7c6d6;
-    --text-muted: #8498ad;
-    --accent: #18b8d8;
-    --ok: #34d399;
-    --ok-bg: rgba(52, 211, 153, 0.14);
-    --ok-border: rgba(52, 211, 153, 0.34);
-    --warn: #f5b942;
-    --warn-bg: rgba(245, 185, 66, 0.14);
-    --warn-border: rgba(245, 185, 66, 0.34);
-    --error: #f87171;
-    --error-bg: rgba(248, 113, 113, 0.14);
-    --error-border: rgba(248, 113, 113, 0.34);
-    --radius-sm: 6px;
-    --radius-md: 10px;
-    --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #f6f8fa;
-      --surface: #ffffff;
-      --surface-elevated: #eef2f6;
-      --border: #d8e1eb;
-      --border-control: #6e8196;
-      --text: #0f1722;
-      --text-secondary: #334457;
-      --text-muted: #526477;
-      --accent: #0369a1;
-      --ok: #0f766e;
-      --ok-bg: rgba(15, 118, 110, 0.1);
-      --ok-border: rgba(15, 118, 110, 0.3);
-      --warn: #b45309;
-      --warn-bg: rgba(180, 83, 9, 0.1);
-      --warn-border: rgba(180, 83, 9, 0.3);
-      --error: #b91c1c;
-      --error-bg: rgba(185, 28, 28, 0.1);
-      --error-border: rgba(185, 28, 28, 0.3);
-    }
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: var(--font-sans);
-    background: var(--bg);
-    color: var(--text);
-    padding: 20px;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .container { max-width: 820px; margin: 0 auto; }
-  .header-row {
-    display: flex; justify-content: space-between; align-items: center;
-    flex-wrap: wrap; gap: 12px; margin-bottom: 16px;
-  }
-  h1 {
-    font-size: 1.2rem; font-weight: 700; color: var(--text);
-    display: flex; align-items: center; gap: 10px; letter-spacing: -0.02em;
-  }
-  .btn {
-    min-height: 36px; padding: 6px 12px; border-radius: var(--radius-sm);
-    border: 1px solid var(--border-control); background: var(--surface);
-    color: var(--text); font: 600 0.8rem var(--font-sans); cursor: pointer;
-    transition: border-color 150ms ease, background 150ms ease;
-  }
-  .btn:hover { background: var(--surface-elevated); border-color: var(--accent); }
-
-  .card {
-    background: var(--surface); border-radius: var(--radius-md); padding: 18px; margin-bottom: 14px;
-    border: 1px solid var(--border); transition: border-color 150ms ease;
-  }
-  .card:hover { border-color: var(--border-control); }
+  .card { margin-bottom: 14px; }
   .card h2 {
     font-size: 0.95rem; font-weight: 700; margin-bottom: 14px;
     display: flex; align-items: center; gap: 8px; color: var(--text);
   }
-  .checklist { list-style: none; }
-  .checklist li {
-    padding: 9px 0; display: flex; align-items: center; gap: 10px;
-    border-bottom: 1px solid var(--border); font-size: 0.88rem;
-  }
-  .checklist li:last-child { border-bottom: none; }
-  .checklist .icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .checklist .icon svg { width: 16px; height: 16px; }
   .checklist .status-label {
     font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: var(--radius-sm);
     margin-left: auto; font-family: var(--font-mono); letter-spacing: 0.02em;
@@ -104,7 +19,6 @@
   .pass { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border); }
   .fail { background: var(--error-bg); color: var(--error); border: 1px solid var(--error-border); }
   .pending { background: var(--surface-elevated); color: var(--text-secondary); border: 1px solid var(--border-control); }
-
   .progress-container { margin: 6px 0; }
   .progress-bar { height: 8px; background: var(--surface-elevated); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
   .progress-fill { height: 100%; background: var(--accent); border-radius: 4px; width: 0%; transition: width 320ms ease; }
@@ -114,20 +28,12 @@
     color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
   }
   .progress-count { color: var(--text); }
-  .verdict { text-align: center; padding: 22px; }
+  .verdict { display: block; text-align: center; padding: 22px; }
   .verdict h2 { font-size: 1.35rem; justify-content: center; border: none; margin-bottom: 6px; }
   .verdict-ok { color: var(--ok) !important; }
   .verdict-warn { color: var(--warn) !important; }
   .verdict-error { color: var(--error) !important; }
   .verdict .sub { color: var(--text-secondary); font-size: 0.88rem; }
-
-  @media (max-width: 560px) {
-    body { padding: 14px; }
-    .btn { min-height: 44px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; animation: none !important; }
-  }
 </style>
 </head>
 <body>
@@ -174,10 +80,10 @@
     </ul>
   </section>
 
-  <div class="card verdict" id="verdict" role="status" aria-live="polite">
+  <output class="card verdict" id="verdict" aria-live="polite">
     <h2 id="verdictHeading">Evaluation Pending</h2>
     <div class="sub" id="verdictText">Run quality checks in chat to get a manufacturing readiness verdict.</div>
-  </div>
+  </output>
 </main>
 
 <script>
@@ -226,27 +132,31 @@ function updateReport(data) {
     document.getElementById('completedCount').textContent = String(completed);
     document.getElementById('totalCount').textContent = String(total);
 
+    function formatCheckRow(title, value, passLabel, failLabel) {
+      let icon = SVG_PENDING;
+      let label = 'Pending';
+      let cls = 'pending';
+      if (value === true) {
+        icon = SVG_CHECK;
+        label = passLabel;
+        cls = 'pass';
+      } else if (value === false) {
+        icon = SVG_CROSS;
+        label = failLabel;
+        cls = 'fail';
+      }
+      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${title}</span><span class="status-label ${cls}">${label}</span></li>`;
+    }
+
     const gates = ['erc', 'drc', 'dfm', 'mfg'];
     const gateLabels = ['ERC', 'DRC', 'DFM Check', 'Manufacturing Gate'];
     const gateList = document.getElementById('qualityGateList');
-    gateList.innerHTML = gates.map((key, i) => {
-      const v = checks[key];
-      const icon = v == null ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
-      const label = v == null ? 'Pending' : (v ? 'Pass' : 'Fail');
-      const cls = v == null ? 'pending' : (v ? 'pass' : 'fail');
-      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${gateLabels[i]}</span><span class="status-label ${cls}">${label}</span></li>`;
-    }).join('');
+    gateList.innerHTML = gates.map((key, i) => formatCheckRow(gateLabels[i], checks[key], 'Pass', 'Fail')).join('');
 
     const exports = ['gerbers', 'drill', 'bom', 'pnplace', 'step', 'pdf'];
     const exportLabels = ['Gerber Files', 'NC Drill Files', 'BOM (CSV)', 'Pick & Place', '3D STEP', 'PDF Documentation'];
     const exportList = document.getElementById('exportList');
-    exportList.innerHTML = exports.map((key, i) => {
-      const v = checks[key];
-      const icon = v == null ? SVG_PENDING : (v ? SVG_CHECK : SVG_CROSS);
-      const label = v == null ? 'Pending' : (v ? 'Done' : 'Missing');
-      const cls = v == null ? 'pending' : (v ? 'pass' : 'fail');
-      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${exportLabels[i]}</span><span class="status-label ${cls}">${label}</span></li>`;
-    }).join('');
+    exportList.innerHTML = exports.map((key, i) => formatCheckRow(exportLabels[i], checks[key], 'Done', 'Missing')).join('');
 
     const allPassed = completed === total;
     const vHeading = document.getElementById('verdictHeading');

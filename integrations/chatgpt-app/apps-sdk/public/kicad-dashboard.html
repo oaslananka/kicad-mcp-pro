@@ -5,107 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark light">
 <title>KiCad Project Dashboard</title>
+<link rel="stylesheet" href="./widget-theme.css">
 <style>
-  :root {
-    color-scheme: dark light;
-    --bg: #0b1117;
-    --surface: #111923;
-    --surface-elevated: #182330;
-    --border: #243242;
-    --border-control: #3b4f66;
-    --text: #f0f6fc;
-    --text-secondary: #b7c6d6;
-    --text-muted: #8498ad;
-    --accent: #18b8d8;
-    --accent-hover: #3ccce8;
-    --on-accent: #061520;
-    --ok: #34d399;
-    --ok-bg: rgba(52, 211, 153, 0.14);
-    --ok-border: rgba(52, 211, 153, 0.34);
-    --warn: #f5b942;
-    --warn-bg: rgba(245, 185, 66, 0.14);
-    --warn-border: rgba(245, 185, 66, 0.34);
-    --error: #f87171;
-    --error-bg: rgba(248, 113, 113, 0.14);
-    --error-border: rgba(248, 113, 113, 0.34);
-    --radius-sm: 6px;
-    --radius-md: 10px;
-    --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #f6f8fa;
-      --surface: #ffffff;
-      --surface-elevated: #eef2f6;
-      --border: #d8e1eb;
-      --border-control: #6e8196;
-      --text: #0f1722;
-      --text-secondary: #334457;
-      --text-muted: #526477;
-      --accent: #0369a1;
-      --accent-hover: #075985;
-      --on-accent: #ffffff;
-      --ok: #0f766e;
-      --ok-bg: rgba(15, 118, 110, 0.1);
-      --ok-border: rgba(15, 118, 110, 0.3);
-      --warn: #b45309;
-      --warn-bg: rgba(180, 83, 9, 0.1);
-      --warn-border: rgba(180, 83, 9, 0.3);
-      --error: #b91c1c;
-      --error-bg: rgba(185, 28, 28, 0.1);
-      --error-border: rgba(185, 28, 28, 0.3);
-    }
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: var(--font-sans);
-    background: var(--bg);
-    color: var(--text);
-    padding: 20px;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .container { max-width: 820px; margin: 0 auto; }
-  .header-row {
-    display: flex; justify-content: space-between; align-items: center;
-    flex-wrap: wrap; gap: 12px; margin-bottom: 20px;
-  }
+  .header-row { margin-bottom: 20px; }
   .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  h1 {
-    font-size: 1.2rem; font-weight: 700; color: var(--text);
-    display: flex; align-items: center; gap: 10px; letter-spacing: -0.02em;
-  }
   .brand-badge {
     width: 30px; height: 30px; border-radius: var(--radius-sm);
     background: var(--surface-elevated); border: 1px solid var(--border);
     display: inline-grid; place-items: center; flex: none;
   }
-  .badge {
-    padding: 4px 10px; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 700;
-    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
-    letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 6px;
-  }
-  .badge-neutral { background: var(--surface-elevated); color: var(--text-secondary); border: 1px solid var(--border-control); }
-  .badge-ok { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-border); }
-  .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
-  .badge-error { background: var(--error-bg); color: var(--error); border: 1px solid var(--error-border); }
-
-  .btn {
-    min-height: 36px; padding: 6px 12px; border-radius: var(--radius-sm);
-    border: 1px solid var(--border-control); background: var(--surface);
-    color: var(--text); font: 600 0.8rem var(--font-sans); cursor: pointer;
-    transition: border-color 150ms ease, background 150ms ease;
-  }
-  .btn:hover { background: var(--surface-elevated); border-color: var(--accent); }
-
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
-  .card {
-    background: var(--surface); border-radius: var(--radius-md); padding: 16px;
-    border: 1px solid var(--border); transition: border-color 150ms ease; min-width: 0;
-  }
-  .card:hover { border-color: var(--border-control); }
+  .grid .card { padding: 16px; }
   .metric-label {
     display: block; font-size: 0.75rem; color: var(--text-muted);
     text-transform: uppercase; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 6px;
@@ -119,7 +29,6 @@
   .status-ok { color: var(--ok) !important; }
   .status-warn { color: var(--warn) !important; }
   .status-error { color: var(--error) !important; }
-
   .section {
     margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--radius-md); padding: 18px;
@@ -128,29 +37,15 @@
     font-size: 0.95rem; font-weight: 700; margin-bottom: 12px;
     display: flex; align-items: center; gap: 8px; color: var(--text);
   }
-  .checklist { list-style: none; }
-  .checklist li {
-    padding: 9px 0; display: flex; align-items: center; gap: 10px; font-size: 0.88rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .checklist li:last-child { border-bottom: none; }
-  .checklist .icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .checklist .icon svg { width: 16px; height: 16px; }
   .item-status {
     margin-left: auto; font-size: 0.72rem; font-weight: 700;
     padding: 2px 8px; border-radius: var(--radius-sm);
     font-family: var(--font-mono); letter-spacing: 0.02em; flex-shrink: 0;
   }
-  .status-note { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; }
-
+  .status-note { display: block; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; }
   @media (max-width: 560px) {
-    body { padding: 14px; }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .card .value { font-size: 1.25rem; }
-    .btn { min-height: 44px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition: none !important; animation: none !important; }
   }
 </style>
 </head>
@@ -164,12 +59,12 @@
       KiCad Project Dashboard
     </h1>
     <div class="header-actions">
-      <span id="healthBadge" class="badge badge-neutral" role="status" aria-live="polite">Waiting for project…</span>
+      <output id="healthBadge" class="badge badge-neutral" aria-live="polite">Waiting for project…</output>
       <button type="button" class="btn" id="refreshBtn">Refresh</button>
     </div>
   </div>
 
-  <p class="status-note" id="bridgeNote" role="status" aria-live="polite">Connect a KiCad project in chat or click Refresh to load board telemetry.</p>
+  <output class="status-note" id="bridgeNote" aria-live="polite">Connect a KiCad project in chat or click Refresh to load board telemetry.</output>
 
   <div class="grid" aria-label="Board summary metrics">
     <div class="card">
@@ -329,14 +224,19 @@ function updateDashboard(data) {
       { ok: parsed.place, text: 'Pick & Place' },
       { ok: parsed.step, text: '3D STEP' },
     ];
+    function mfgItemState(okValue) {
+      if (okValue === true) {
+        return { icon: ICON_CHECK, text: 'Ready', cls: 'badge-ok' };
+      }
+      if (okValue === false) {
+        return { icon: ICON_ERROR, text: 'Missing', cls: 'badge-error' };
+      }
+      return { icon: ICON_PENDING, text: 'Pending', cls: 'badge-neutral' };
+    }
     for (const item of mfgItems) {
-      const ready = item.ok === true;
-      const missing = item.ok === false;
-      const icon = ready ? ICON_CHECK : (missing ? ICON_ERROR : ICON_PENDING);
-      const statusText = ready ? 'Ready' : (missing ? 'Missing' : 'Pending');
-      const statusClass = ready ? 'badge-ok' : (missing ? 'badge-error' : 'badge-neutral');
+      const state = mfgItemState(item.ok);
       const li = document.createElement('li');
-      li.innerHTML = `<span class="icon" aria-hidden="true">${icon}</span><span>${esc(item.text)}</span><span class="item-status ${statusClass}">${statusText}</span>`;
+      li.innerHTML = `<span class="icon" aria-hidden="true">${state.icon}</span><span>${esc(item.text)}</span><span class="item-status ${state.cls}">${state.text}</span>`;
       mfgList.appendChild(li);
     }
   } catch {
