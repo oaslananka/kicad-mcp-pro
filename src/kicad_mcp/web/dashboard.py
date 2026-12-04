@@ -587,33 +587,33 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <span class="status-dot ok" id="navStatusDot" aria-hidden="true"></span>
     <span id="navStatusText">Checking...</span>
   </div>
-  <div class="nav-items-container" aria-label="Dashboard views">
+  <div class="nav-items-container" role="tablist" aria-label="Dashboard views">
     <div class="nav-label nav-label-strong">GET STARTED</div>
-    <button type="button" class="nav-item" data-view="setup-wizard" aria-controls="view-setup-wizard" aria-label="Connect an AI client setup wizard">
+    <button type="button" class="nav-item" data-view="setup-wizard" role="tab" aria-selected="false" aria-controls="view-setup-wizard" aria-label="Connect an AI client setup wizard">
       <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       <span>Connect an AI</span>
     </button>
     <div class="nav-sep"></div>
     <div class="nav-label">MY WORKSPACE</div>
-    <button type="button" class="nav-item active" data-view="dashboard" aria-current="page" aria-controls="view-dashboard" aria-label="Workspace overview dashboard">
+    <button type="button" class="nav-item active" data-view="dashboard" role="tab" aria-selected="true" aria-controls="view-dashboard" aria-label="Workspace overview dashboard">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
       <span>Overview</span>
     </button>
-    <button type="button" class="nav-item" data-view="tools-catalog" aria-controls="view-tools-catalog" aria-label="MCP tools catalog and schemas">
+    <button type="button" class="nav-item" data-view="tools-catalog" role="tab" aria-selected="false" aria-controls="view-tools-catalog" aria-label="MCP tools catalog and schemas">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
       <span>Tools</span>
     </button>
-    <button type="button" class="nav-item" data-view="preview" aria-controls="view-preview" aria-label="Schematic live preview gallery">
+    <button type="button" class="nav-item" data-view="preview" role="tab" aria-selected="false" aria-controls="view-preview" aria-label="Schematic live preview gallery">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>Preview</span>
     </button>
     <div class="nav-sep"></div>
     <div class="nav-label">DIAGNOSTICS</div>
-    <button type="button" class="nav-item" data-view="log-viewer" aria-controls="view-log-viewer" aria-label="Activity and diagnostic log viewer">
+    <button type="button" class="nav-item" data-view="log-viewer" role="tab" aria-selected="false" aria-controls="view-log-viewer" aria-label="Activity and diagnostic log viewer">
       <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       <span>Activity log</span>
     </button>
-    <button type="button" class="nav-item" data-view="settings" aria-controls="view-settings" aria-label="Configuration settings and maintenance">
+    <button type="button" class="nav-item" data-view="settings" role="tab" aria-selected="false" aria-controls="view-settings" aria-label="Configuration settings and maintenance">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>Settings &amp; repair</span>
     </button>
@@ -1026,14 +1026,14 @@ function navigate(view) {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.nav-item[data-view]').forEach(v => {
     v.classList.remove('active');
-    v.removeAttribute('aria-current');
+    v.setAttribute('aria-selected', 'false');
   });
   const targetView = document.getElementById('view-' + hash);
   const targetNav = document.querySelector('[data-view="' + hash + '"]');
   if (targetView) targetView.classList.add('active');
   if (targetNav) {
     targetNav.classList.add('active');
-    targetNav.setAttribute('aria-current', 'page');
+    targetNav.setAttribute('aria-selected', 'true');
   }
   if (hash === 'tools-catalog' && !document.getElementById('toolGrid').children.length) {
     loadTools();

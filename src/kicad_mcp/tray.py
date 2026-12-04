@@ -210,7 +210,7 @@ class KiCadTrayApp:
 
         try:
             self._update_icon("starting")
-            proc = subprocess.Popen(
+            self._server_proc = subprocess.Popen(
                 [
                     sys.executable,
                     "-m",
@@ -225,7 +225,7 @@ class KiCadTrayApp:
                 stdout=subprocess.DEVNULL,
                 stderr=None,
             )
-            self._server_proc = proc
+            proc = self._server_proc
             self._update_icon("running")
             if self._running and proc.poll() is None:
                 self._thread = threading.Thread(

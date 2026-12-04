@@ -480,10 +480,12 @@ class CompanionFrame(wx.Frame):
         self.Fit()
 
     def close_companion(self, _event: wx.CommandEvent) -> None:
-        """Close the companion cleanly, attempting layout restore without trapping the user."""
+        """An explicit, verifiable exit path; never abandon an un-restored layout."""
         if self._tile_result is not None:
             self.restore_kicad_layout(None)
-            self._tile_result = None
+            if self._tile_result is not None:
+                # Keep the user in control when KiCad refuses restoration.
+                return
         self.Destroy()
         app = wx.GetApp()
         if app is not None:
@@ -626,10 +628,10 @@ class CompanionFrame(wx.Frame):
                 result = run_saved_board_drc(current)
                 selected_rows = inspect_live_drc_selectability(result)
                 result = replace(result, live_selectable_indices=selected_rows)
-            except Exception as exc:
-                wx.CallAfter(self._drc_done, None, None, str(exc))
+            except Exception:
+                wx.CallAfter(self._drc_done, None, None)
             else:
-                wx.CallAfter(self._drc_done, result, (current.name, current.project_path), None)
+                wx.CallAfter(self._drc_done, result, (current.name, current.project_path))
 
         threading.Thread(target=worker, daemon=True, name="kicad-mcp-saved-drc").start()
 
@@ -658,21 +660,10 @@ class CompanionFrame(wx.Frame):
         has_findings = result.errors or result.warnings or result.unconnected
         self.drc_label.SetForegroundColour(wx.Colour(WARNING if has_findings else CONNECTED))
 
-    def _drc_done(
-        self,
-        result: SavedDrcResult | None,
-        identity: tuple[str, str] | None,
-        error: str | None = None,
-    ) -> None:
+    def _drc_done(self, result: SavedDrcResult | None, identity: tuple[str, str] | None) -> None:
         self._drc_busy = False
         if result is None or identity is None:
-            reason = error.strip() if error else ""
-            message = (
-                f"DRC unavailable · {reason[:120]}"
-                if reason
-                else "DRC unavailable · saved file not checked"
-            )
-            self._reset_drc_snapshot(message)
+            self._reset_drc_snapshot("DRC unavailable · saved file not checked")
         elif self.board is None or (self.board.name, self.board.project_path) != identity:
             self._reset_drc_snapshot("Board changed · discard old DRC result")
         else:

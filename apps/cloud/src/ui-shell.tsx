@@ -217,13 +217,7 @@ export function Landing({identityEnabled}:{readonly identityEnabled:boolean}){
           <h2 id="http-start-title">Start in your terminal</h2>
           <p>Use the existing Python HTTP server on your machine. Run the Python service directly.</p></div>
       </div>
-      <div className="copy-value">
-        <div className="copy-value-row"><code className="http-command">{localHttpCommand}</code>
-          <button type="button" className="button secondary" hidden={true} aria-label="Copy local HTTP command">Copy</button>
-        </div>
-        <output className="copy-value-status" aria-live="polite"/>
-      </div>
-      <script src="/assets/copy-value.js" defer={true}/>
+      <code className="http-command">{localHttpCommand}</code>
       <div className="http-setup-footer"><span>Local endpoint: <code>http://127.0.0.1:3334/mcp</code></span>
         <a className="text-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide <Icon name="arrow" size={15}/></a></div>
     </section>

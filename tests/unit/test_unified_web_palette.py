@@ -8,17 +8,18 @@ CLOUD = ROOT / "apps/cloud/src/ui-styles.ts"
 LOCAL = ROOT / "src/kicad_mcp/web/dashboard.py"
 
 
-def test_cloud_lavender_and_local_blue_preserve_accessible_focus() -> None:
+def test_cloud_and_local_pcb_slate_palette_preserve_accessible_focus() -> None:
     cloud = CLOUD.read_text(encoding="utf-8")
     local = LOCAL.read_text(encoding="utf-8")
-    assert re.search(r"--accent:\s*#a99bff\s*;", cloud, flags=re.I)
-    assert re.search(r"--bg:\s*#0f0e0d\s*;", cloud, flags=re.I)
-    assert re.search(r"--accent:\s*#279fff\s*;", local, flags=re.I)
-    assert re.search(r"--bg:\s*#090a0d\s*;", local, flags=re.I)
+    assert re.search(r"--accent:\s*#18b8d8\s*;", cloud, flags=re.I)
+    assert re.search(r"--bg:\s*#0b1117\s*;", cloud, flags=re.I)
+    assert re.search(r"--accent:\s*#18b8d8\s*;", local, flags=re.I)
+    assert re.search(r"--bg:\s*#0b1117\s*;", local, flags=re.I)
     for source in (cloud, local):
         assert "#00daf3" not in source.lower()
         assert "#00d8f5" not in source.lower()
         assert "rgba(0,218,243" not in source.replace(" ", "").lower()
+        assert "prefers-color-scheme: light" in source or "prefers-color-scheme:light" in source
         assert "focus-visible" in source
 
 
