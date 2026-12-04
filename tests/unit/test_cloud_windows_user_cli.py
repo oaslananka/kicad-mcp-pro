@@ -625,7 +625,7 @@ def test_windows_project_selector_limits_directory_and_rejects_invalid_picker(
     (crowded / "demo.kicad_pro").touch()
     for i in range(129):
         (crowded / f"unrelated-{i}.txt").touch()
-    with pytest.raises(Exception, match="unsafe link") as caught:
+    with pytest.raises(Exception, match="too many entries") as caught:
         cloud_windows_user_cli._choose_project(
             crowded, browse=False, picker=lambda: pytest.fail("unexpected picker")
         )

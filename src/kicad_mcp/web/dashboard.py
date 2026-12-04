@@ -16,39 +16,78 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
 <title>KiCad MCP Pro Dashboard</title>
 <style>
   :root {
-    --bg-canvas: #090a0d;
-    --bg: #090a0d;
-    --surface: #191b20;
-    --surface-2: #24272e;
-    --surface-hover: #2b313a;
-    --surface-active: #353d47;
-    --border: rgba(180, 195, 208, 0.13);
-    --border-strong: rgba(180, 195, 208, 0.28);
-    --text: #f4f7fa;
-    --text-muted: #a5afbf;
-    --text-dim: #8794a8;
-    --accent: #279fff;
-    --accent-hover: #73c0ff;
-    --accent-subtle: rgba(39, 159, 255, 0.12);
-    --success: #22c55e;
-    --success-subtle: rgba(34, 197, 94, 0.12);
-    --warning: #f59e0b;
-    --warning-subtle: rgba(245, 158, 11, 0.12);
-    --error: #ef4444;
-    --error-subtle: rgba(239, 68, 68, 0.12);
-    --info: #279fff;
+    color-scheme: dark light;
+    --bg-canvas: #0b1117;
+    --bg: #0b1117;
+    --surface: #111923;
+    --surface-2: #182330;
+    --surface-hover: #1e2c3d;
+    --surface-active: #243549;
+    --border: #243242;
+    --border-strong: #3b4f66;
+    --text: #f0f6fc;
+    --text-muted: #b7c6d6;
+    --text-dim: #8498ad;
+    --accent: #18b8d8;
+    --accent-hover: #3ccce8;
+    --accent-subtle: rgba(24, 184, 216, 0.12);
+    --accent-border: rgba(24, 184, 216, 0.34);
+    --on-accent: #061520;
+    --success: #34d399;
+    --success-subtle: rgba(52, 211, 153, 0.14);
+    --warning: #f5b942;
+    --warning-subtle: rgba(245, 185, 66, 0.14);
+    --error: #f87171;
+    --error-subtle: rgba(248, 113, 113, 0.14);
+    --error-strong: #b91c1c;
+    --info: #18b8d8;
     --sidebar-w: 232px;
     --radius-sm: 6px;
     --radius-md: 10px;
     --radius-lg: 14px;
-    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Inter', sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Consolas, monospace;
+    --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg-canvas: #f6f8fa;
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-2: #eef2f6;
+      --surface-hover: #e2e8f0;
+      --surface-active: #d8e1eb;
+      --border: #d8e1eb;
+      --border-strong: #6e8196;
+      --text: #0f1722;
+      --text-muted: #334457;
+      --text-dim: #526477;
+      --accent: #0369a1;
+      --accent-hover: #075985;
+      --accent-subtle: rgba(3, 105, 161, 0.10);
+      --accent-border: rgba(3, 105, 161, 0.32);
+      --on-accent: #ffffff;
+      --success: #0f766e;
+      --success-subtle: rgba(15, 118, 110, 0.10);
+      --warning: #b45309;
+      --warning-subtle: rgba(180, 83, 9, 0.10);
+      --error: #b91c1c;
+      --error-subtle: rgba(185, 28, 28, 0.10);
+      --error-strong: #991b1b;
+      --info: #0369a1;
+    }
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  ::selection { background: rgba(56, 189, 248, 0.32); color: #ffffff; }
+  ::selection { background: var(--accent-subtle); color: var(--text); }
+  .skip-link {
+    position: fixed; left: 16px; top: -80px; z-index: 1000;
+    background: var(--accent); color: var(--on-accent); font-weight: 700;
+    padding: 10px 16px; border-radius: var(--radius-sm); transition: top 0.15s ease;
+  }
+  .skip-link:focus { top: 12px; text-decoration: none; }
   body {
     font-family: var(--font-sans);
     background: var(--bg-canvas); color: var(--text); min-height: 100vh;
@@ -98,9 +137,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0;
     box-shadow: 0 0 0 2px var(--surface);
   }
-  .status-dot.ok { background: var(--success); box-shadow: 0 0 8px rgba(34, 197, 94, 0.4); }
-  .status-dot.degraded { background: var(--warning); box-shadow: 0 0 8px rgba(245, 158, 11, 0.4); }
-  .status-dot.error { background: var(--error); box-shadow: 0 0 8px rgba(239, 68, 68, 0.4); }
+  .status-dot.ok { background: var(--success); }
+  .status-dot.degraded, .status-dot.warn { background: var(--warning); }
+  .status-dot.error { background: var(--error); }
 
   .nav-items-container { display: flex; flex-direction: column; width: 100%; }
   .nav-item {
@@ -163,7 +202,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .advanced-controls{border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
   .advanced-controls summary{cursor:pointer;padding:12px 15px;font-size:12px;font-weight:650;color:var(--text);list-style:none}
   .advanced-controls summary::after{content:'+';float:right;color:var(--accent);font-size:17px;font-weight:700}
-  .advanced-controls[open] summary::after{content:'?'}
+  .advanced-controls[open] summary::after{content:'\2212'}
   .advanced-controls .actions{padding:0 14px 14px}
   @media(max-width:1100px){.local-get-started{grid-template-columns:1fr}}
   @media(max-width:768px){.local-choice{padding:14px 15px}.nav-label-strong{display:none}}
@@ -226,21 +265,21 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .btn:hover { background: var(--surface-hover); border-color: var(--accent); color: var(--text); }
   .btn:active { transform: translateY(1px); }
   .btn-primary {
-    background: var(--accent); border-color: var(--accent); color: #0b1828; font-weight: 600;
+    background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600;
   }
-  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #0b1828; }
-  .btn-danger { background: var(--error-subtle); border-color: var(--error); color: #fca5a5; }
-  .btn-danger:hover { background: var(--error); color: #fff; }
-  .btn-success { background: var(--success); border-color: var(--success); color: #0b1828; font-weight: 600; }
-  .btn-success:hover { background: #4ade80; border-color: #4ade80; color: #0b1828; }
-  .btn-sm { padding: 5px 12px; font-size: 12px; min-height: 32px; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+  .btn-danger { background: var(--error-subtle); border-color: var(--error); color: var(--error); }
+  .btn-danger:hover { background: var(--error-strong); border-color: var(--error-strong); color: #ffffff; }
+  .btn-success { background: var(--success); border-color: var(--success); color: var(--on-accent); font-weight: 600; }
+  .btn-success:hover { filter: brightness(1.06); color: var(--on-accent); }
+  .btn-sm { padding: 6px 12px; font-size: 12px; min-height: 36px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
   /* Forms */
   label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
   input, textarea, select {
     width: 100%; padding: 8px 12px; background: var(--bg-canvas);
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
     color: var(--text); font-size: 13px; font-family: inherit;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }
@@ -376,8 +415,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     font-size: 12px; white-space: pre-wrap; max-height: 240px; overflow-y: auto;
     font-family: var(--font-mono); line-height: 1.55;
   }
-  .wizard-result.success { border-color: var(--success); color: var(--success); background: var(--success-subtle); }
-  .wizard-result.error { border-color: var(--error); color: var(--error); background: var(--error-subtle); }
+  .wizard-result.success { border-color: var(--success); color: var(--text); background: var(--success-subtle); }
+  .wizard-result.warn { border-color: var(--warning); color: var(--text); background: var(--warning-subtle); }
+  .wizard-result.error { border-color: var(--error); color: var(--text); background: var(--error-subtle); }
+  .live-badge.warn { background: var(--warning-subtle); border-color: var(--warning); color: var(--warning); }
+  .live-badge.warn::before { background: var(--warning); box-shadow: none; }
 
   /* Messages */
   .msg {
@@ -478,48 +520,61 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   @media(max-width:900px) { .gp-steps { grid-template-columns:minmax(0,1fr); } }
   @media(max-width:560px) { .gp-card { padding:14px; } .gp-field .btn { flex:1 1 auto; } }
 
-  /* Compact, actionable local HTTP workspace using the Cloud color contract. */
-  .sidebar{background:#0f1723;border-right-color:var(--border)}
+  /* Compact, actionable local HTTP workspace using the unified PCB Slate + Cyan contract. */
+  .sidebar{background:var(--surface);border-right-color:var(--border)}
   .sidebar .brand{padding-bottom:12px}
-  .nav-item{min-height:40px;padding:9px 14px;border-left:0;border-radius:9px;margin:1px 8px;width:calc(100% - 16px)}
+  .nav-item{min-height:40px;padding:9px 14px;border-left:0;border-radius:var(--radius-sm);margin:1px 8px;width:calc(100% - 16px)}
   .nav-item.active{background:var(--accent-subtle);color:var(--accent);border-left:0}
   .main{padding:28px clamp(18px,3vw,42px)}
-  .card{padding:18px;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+  .card{padding:18px;border-radius:var(--radius-md);box-shadow:0 2px 8px rgba(0,0,0,.08)}
   .card:hover{border-color:var(--border-strong)}
-  .local-workspace-intro{padding:20px 22px;margin-bottom:18px;border-color:var(--border-strong);background:linear-gradient(110deg,rgba(121,169,241,.075),transparent 66%),var(--surface)}
+  .local-workspace-intro{padding:20px 22px;margin-bottom:18px;border-color:var(--accent-border);background:var(--surface)}
   .gp-steps{gap:12px;margin:12px 0 22px}
-  .gp-card{padding:17px 18px;border:1px solid var(--border);border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08)}
-  .gp-card.gp-project{background:linear-gradient(110deg,rgba(121,169,241,.045),transparent 65%),var(--surface)}
+  .gp-card{padding:17px 18px;border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+  .gp-card.gp-project{background:var(--surface)}
   .gp-heading{margin-bottom:11px}
   .gp-heading h3{font-size:14px;line-height:1.3}
   .gp-heading p{font-size:12px}
   .gp-field{margin-bottom:8px}
   .gp-review{padding:9px 11px}
   .gp-hint{font-size:11px}
-  .gp-number{width:26px;height:26px;border-radius:8px}
+  .gp-number{width:26px;height:26px;border-radius:var(--radius-sm)}
   .gp-field .btn{min-height:40px}
-  .btn-primary,.btn-primary:hover{color:#0b1828}
-  .nav-support.github{background:rgba(201,184,233,.09);border-color:rgba(201,184,233,.22)}
-  .nav-support.coffee{background:rgba(225,198,120,.17);border-color:rgba(225,198,120,.35);color:#e9d295}
-  .nav-support.coffee:hover{background:rgba(225,198,120,.24)}
+  .btn-primary,.btn-primary:hover{color:var(--on-accent)}
+  .nav-support.github{background:var(--surface-2);border-color:var(--border-strong);color:var(--text-muted)}
+  .nav-support.github:hover{background:var(--surface-hover);color:var(--text);border-color:var(--accent-border)}
+  .nav-support.coffee{background:var(--warning-subtle);border-color:var(--warning);color:var(--text)}
+  .nav-support.coffee:hover{filter:brightness(1.06)}
+  .recent-call{min-width:0}
+  .recent-call>span{min-width:0;overflow-wrap:anywhere}
+  .tool-card h3{font-size:13px;font-weight:700;text-transform:none;letter-spacing:0;color:var(--accent);font-family:var(--font-mono);margin-bottom:6px}
+  .gp-cloud-devices{display:inline-flex;align-items:center;min-height:36px;padding:4px 0}
   @media(max-width:1100px){.gp-steps{grid-template-columns:minmax(0,1fr)}}
-  @media(max-width:768px){.main{padding:18px 16px 36px}.local-workspace-intro{padding:18px}}
+  @media(max-width:768px){
+    .sidebar{background:var(--surface)}
+    .nav-item{width:auto;margin:0;padding:8px 12px;min-height:44px}
+    .main{padding:18px 16px 36px}
+    .local-workspace-intro{padding:18px}
+  }
+  @media(max-width:560px){
+    .recent-call{grid-template-columns:1fr auto;gap:4px 8px}
+  }
   @media(prefers-reduced-motion:reduce){.gp-card,.nav-item,.card{transition:none}}
 
 </style>
 </head>
 <body>
+<a href="#mainContent" class="skip-link">Skip to main content</a>
 
 <!-- Sidebar -->
 <nav class="sidebar" aria-label="Main Navigation">
   <div class="brand">
     <div style="display:flex;align-items:center;gap:10px;">
       <div class="brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2">
-          <rect x="3" y="3" width="18" height="18" rx="3" stroke="var(--border-strong)"/>
-          <circle cx="8" cy="8" r="2" fill="var(--accent)"/>
-          <circle cx="16" cy="16" r="2" fill="var(--success)"/>
-          <path d="M8 10v4a2 2 0 0 0 2 2h4"/>
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 5h5l4 4h5M5 19h5l4-4h5M5 5v14"/>
+          <circle cx="19" cy="9" r="1.5"/>
+          <circle cx="19" cy="15" r="1.5"/>
         </svg>
       </div>
       <div class="brand-title">
@@ -707,9 +762,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <button type="button" class="btn btn-sm btn-danger" aria-label="Stop local server" onclick="serverAction('stop')">Stop</button>
         <button type="button" class="btn btn-sm" aria-label="Restart local server" onclick="serverAction('restart')">Restart</button>
         <button type="button" class="btn btn-sm" aria-label="Refresh server status" onclick="refreshStatus()">Refresh Status</button>
-        <button type="button" class="btn btn-sm" aria-label="View server status JSON" onclick="window.open('/api/status','_blank')">Status JSON</button>
-        <button type="button" class="btn btn-sm" aria-label="View server metrics JSON" onclick="window.open('/api/metrics','_blank')">Metrics JSON</button>
-        <button type="button" class="btn btn-sm" aria-label="View server health JSON" onclick="window.open('/api/health','_blank')">Health JSON</button>
+        <button type="button" class="btn btn-sm" aria-label="View server status JSON" onclick="window.open('/api/status','_blank','noopener,noreferrer')">Status JSON</button>
+        <button type="button" class="btn btn-sm" aria-label="View server metrics JSON" onclick="window.open('/api/metrics','_blank','noopener,noreferrer')">Metrics JSON</button>
+        <button type="button" class="btn btn-sm" aria-label="View server health JSON" onclick="window.open('/api/health','_blank','noopener,noreferrer')">Health JSON</button>
         <button type="button" class="btn btn-sm" aria-label="Open full log viewer" onclick="window.location.hash='#/logs'">All Logs</button>
       </div></details>
       <div id="action-msg" role="status" aria-live="polite" style="margin-top:10px;font-size:13px;"></div>
@@ -762,7 +817,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
   <!-- Preview -->
   <div class="view" id="view-preview">
-    <h2>Preview</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
+      <h2 style="margin-bottom:0;">Preview</h2>
+      <button type="button" class="btn btn-sm" aria-label="Refresh schematic previews" onclick="loadPreview()">Refresh</button>
+    </div>
     <div id="preview-loading" class="loading"><div class="spinner"></div> Loading previews...</div>
     <div id="preview-empty" class="msg info" style="display:none;">
       No schematic renders yet — run <code>sch_live_preview</code> to generate one.
@@ -779,8 +837,9 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <h3>KiCad &amp; Server Runtime</h3>
         <div class="form-row">
           <div class="form-group">
-            <label for="cfg-kicad_path">KiCad Path</label>
-            <input type="text" id="cfg-kicad_path" name="kicad_path" placeholder="auto-detect">
+            <label for="cfg-kicad_path">KiCad CLI Path (detected)</label>
+            <input type="text" id="cfg-kicad_path" name="kicad_path" placeholder="auto-detected from system" readonly aria-describedby="cfg-kicad-help">
+            <div id="cfg-kicad-help" style="font-size:11px;color:var(--text-dim);margin-top:4px;">Detected automatically; override with KICAD_CLI_PATH environment variable if needed.</div>
           </div>
           <div class="form-group">
             <label for="cfg-transport">Transport</label>
@@ -798,7 +857,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           </div>
           <div class="form-group">
             <label for="cfg-port">Port</label>
-            <input type="number" id="cfg-port" name="port" placeholder="9090" min="1" max="65535">
+            <input type="number" id="cfg-port" name="port" placeholder="3334" min="1" max="65535">
           </div>
         </div>
       </div>
@@ -845,6 +904,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
         <button type="button" class="btn btn-sm" aria-label="Export VS Code configuration" onclick="exportClientConfig('vscode')">VS Code</button>
         <button type="button" class="btn btn-sm" aria-label="Export Windsurf configuration" onclick="exportClientConfig('windsurf')">Windsurf</button>
         <button type="button" class="btn btn-sm" aria-label="Export Zed configuration" onclick="exportClientConfig('zed')">Zed</button>
+        <button type="button" class="btn btn-sm" aria-label="Export Codex configuration" onclick="exportClientConfig('codex')">Codex</button>
+      </div>
+      <div id="export-actions" class="actions" style="display:none;margin-top:0;margin-bottom:8px;">
+        <button type="button" class="btn btn-sm" id="exportCopyBtn" onclick="copyExportedConfig()">Copy snippet</button>
+        <span id="export-copy-status" role="status" aria-live="polite" style="font-size:12px;color:var(--text-muted);align-self:center;"></span>
       </div>
       <pre id="export-result" style="display:none;margin-top:10px;background:var(--bg-canvas);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;font-size:12px;font-family:var(--font-mono);overflow-x:auto;"></pre>
     </div>
@@ -862,13 +926,13 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   <!-- Setup Wizard -->
   <div class="view" id="view-setup-wizard">
     <h2>Setup Wizard</h2>
-    <div class="wizard-steps" id="wizardSteps" role="tablist" aria-label="Setup steps">
-      <div class="wizard-step active" data-step="0"><div class="step-num">1</div><span>KiCad Detection</span></div>
-      <div class="wizard-step" data-step="1"><div class="step-num">2</div><span>Project</span></div>
-      <div class="wizard-step" data-step="2"><div class="step-num">3</div><span>Transport</span></div>
-      <div class="wizard-step" data-step="3"><div class="step-num">4</div><span>Client Config</span></div>
-      <div class="wizard-step" data-step="4"><div class="step-num">5</div><span>Test &amp; Finish</span></div>
-    </div>
+    <ol class="wizard-steps" id="wizardSteps" aria-label="Setup steps" style="list-style:none;">
+      <li class="wizard-step active" data-step="0" aria-current="step"><div class="step-num">1</div><span>KiCad Detection</span></li>
+      <li class="wizard-step" data-step="1"><div class="step-num">2</div><span>Project</span></li>
+      <li class="wizard-step" data-step="2"><div class="step-num">3</div><span>Transport</span></li>
+      <li class="wizard-step" data-step="3"><div class="step-num">4</div><span>Client Config</span></li>
+      <li class="wizard-step" data-step="4"><div class="step-num">5</div><span>Test &amp; Finish</span></li>
+    </ol>
     <div id="wizardMsg" role="status" aria-live="polite"></div>
     <div class="wizard-body" id="wizardBody"></div>
     <div class="wizard-nav" id="wizardNav"></div>
@@ -960,7 +1024,7 @@ function navigate(view) {
   const rawHash = view || window.location.hash.replace('#','') || 'dashboard';
   const hash = aliases[rawHash] || aliases[rawHash.replace(/^\/+/, '')] || 'dashboard';
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach(v => {
+  document.querySelectorAll('.nav-item[data-view]').forEach(v => {
     v.classList.remove('active');
     v.setAttribute('aria-selected', 'false');
   });
@@ -1021,10 +1085,25 @@ function refreshStatus() {
       return fetch('/api/experience').then(exp => exp.ok ? exp.json() : null);
     }).then(exp => {
       if (!exp) return;
-      setText('exp-readiness', exp.readiness || '-');
+      const readinessMap = {
+        ready: ['Ready', 'ok'],
+        project_selection_required: ['Project folder required', 'warn'],
+        kicad_not_detected: ['KiCad CLI not detected', 'warn'],
+        engine_capability_unavailable: ['Engine capability unavailable', 'warn'],
+        degraded: ['Degraded', 'warn'],
+      };
+      const rawReadiness = String(exp.readiness || '');
+      const [label, cls] = readinessMap[rawReadiness] || [rawReadiness ? rawReadiness.replace(/_/g, ' ') : '-', rawReadiness === 'ready' ? 'ok' : 'warn'];
+      const readinessEl = byId('exp-readiness');
+      if (readinessEl) {
+        readinessEl.textContent = label;
+        readinessEl.className = 'badge-status ' + cls;
+      }
       setText('exp-mode', exp.mode || 'local');
       if (exp.next_action && exp.next_action.description) {
         setText('exp-next-desc', exp.next_action.description);
+      } else {
+        setText('exp-next-desc', 'Local workspace active. No account required.');
       }
     }).catch(() => {});
 
@@ -1088,12 +1167,24 @@ function addLogLine(data) {
     const line = doc('div', 'line ' + level);
     line.dataset.level = level;
     line.dataset.search = JSON.stringify(entry).toLowerCase();
+    line.setAttribute('tabindex', '0');
+    line.setAttribute('role', 'button');
+    line.setAttribute('aria-expanded', 'false');
     const ts = (entry.timestamp || '').slice(11,19) || new Date().toTimeString().slice(0,8);
     line.innerHTML =
       '<span>[' + esc(ts) + '] [' + esc(level.toUpperCase()) + '] ' +
       esc(entry.event || entry.message || '') + '</span>' +
       '<div class="detail">' + esc(JSON.stringify(entry, null, 2)) + '</div>';
-    line.addEventListener('click', () => line.classList.toggle('expanded'));
+    const toggleLine = () => {
+      const expanded = line.classList.toggle('expanded');
+      line.setAttribute('aria-expanded', String(expanded));
+    };
+    line.addEventListener('click', toggleLine);
+    line.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleLine(); }
+    });
+    const placeholder = logEl.querySelector('.line:not([data-level])');
+    if (placeholder) placeholder.remove();
     logEl.appendChild(line);
     while (logEl.children.length > 500) logEl.removeChild(logEl.firstElementChild);
     applyLogFilters();
@@ -1111,14 +1202,16 @@ function connectSSE() {
     sseReconnectMs = 1000;
     const badge = byId('live-badge');
     badge.textContent = 'Live';
-    badge.style.color = 'var(--success)';
+    badge.className = 'live-badge';
+    badge.style.color = '';
   };
   eventSource.onmessage = function(e) { addLogLine(e.data); };
   eventSource.addEventListener('log', function(e) { addLogLine(e.data); });
   eventSource.onerror = function() {
     const badge = byId('live-badge');
     badge.textContent = 'Retrying in ' + Math.round(sseReconnectMs / 1000) + 's';
-    badge.style.color = 'var(--warning)';
+    badge.className = 'live-badge warn';
+    badge.style.color = '';
     if (eventSource) {
       eventSource.close();
       eventSource = null;
@@ -1216,11 +1309,14 @@ function renderTools(tools) {
   }
   tools.forEach(t => {
     const card = doc('div', 'tool-card');
+    card.dataset.toolName = t.name;
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('role', 'button');
     if (selectedTool && selectedTool.name === t.name) card.classList.add('selected');
     const params = t.inputSchema && t.inputSchema.properties ? t.inputSchema.properties : {};
     const paramKeys = Object.keys(params);
     card.innerHTML =
-      '<h4>' + esc(t.name) + '</h4>' +
+      '<h3>' + esc(t.name) + '</h3>' +
       '<div class="tool-desc">' + esc(t.description || 'No description') + '</div>' +
       '<div class="tool-meta">' +
         '<span class="tool-badge">' + esc(t.category || toolCategory(t)) + '</span>' +
@@ -1231,6 +1327,9 @@ function renderTools(tools) {
         paramKeys.map(k => '<code>' + esc(k) + '</code>' + (params[k].description ? ': ' + esc(params[k].description) : '')).join(', ') +
       '</div>' : '');
     card.addEventListener('click', () => selectTool(t));
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectTool(t); }
+    });
     grid.appendChild(card);
   });
   if (!selectedTool && tools.length) selectTool(tools[0]);
@@ -1279,19 +1378,18 @@ function selectTool(tool) {
     '<div class="actions" style="margin-top:12px;"><button type="button" class="btn btn-sm btn-primary" aria-label="Dry-run test selected tool" onclick="testSelectedTool()">Test</button>' +
     '<button type="button" class="btn btn-sm" aria-label="Copy input schema to clipboard" onclick="copySelectedSchema()">Copy Schema</button></div>' +
     '<div id="tool-test-result" style="margin-top:12px;"></div>';
-  renderTools((window._allTools || []).filter(t => {
-    const q = byId('toolSearch').value.toLowerCase();
-    const category = byId('toolCategory').value;
-    return (!q || t.name.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q)) &&
-      (category === 'all' || t.category === category);
-  }));
+  document.querySelectorAll('#toolGrid .tool-card').forEach(el => {
+    el.classList.toggle('selected', el.dataset.toolName === tool.name);
+  });
 }
 
 function copySelectedSchema() {
   if (!selectedTool) return;
+  const res = byId('tool-test-result');
   navigator.clipboard.writeText(JSON.stringify(selectedTool.inputSchema || {}, null, 2)).then(() => {
-    const res = byId('tool-test-result');
     if (res) res.innerHTML = '<div class="msg success">Schema copied to clipboard!</div>';
+  }).catch(() => {
+    if (res) res.innerHTML = '<div class="msg warn">Could not access clipboard. Select and copy the JSON above.</div>';
   });
 }
 
@@ -1378,12 +1476,27 @@ function exportClientConfig(client) {
   fetch('/api/config/export/' + encodeURIComponent(client))
     .then(r => r.json()).then(d => {
       const el = byId('export-result');
+      const actions = byId('export-actions');
       el.textContent = d.config || d.error || 'No config returned';
       el.style.display = 'block';
+      if (actions) actions.style.display = d.config ? 'flex' : 'none';
+      const status = byId('export-copy-status');
+      if (status) status.textContent = '';
     }).catch(() => {
       byId('export-result').textContent = 'Error fetching config.';
       byId('export-result').style.display = 'block';
     });
+}
+
+function copyExportedConfig() {
+  const el = byId('export-result');
+  const status = byId('export-copy-status');
+  if (!el || !el.textContent) return;
+  navigator.clipboard.writeText(el.textContent).then(() => {
+    if (status) status.textContent = 'Copied to clipboard.';
+  }).catch(() => {
+    if (status) status.textContent = 'Could not copy automatically. Select the text below.';
+  });
 }
 
 async function runMaintenanceRepair() {
@@ -1528,10 +1641,27 @@ function renderWizardStep(step) {
         '<div class="form-group"><label for="wizTransport">Transport Mode</label>' +
         '<select id="wizTransport"><option value="streamable-http" selected>streamable-http (recommended)</option><option value="stdio">stdio (stdin/stdout)</option></select></div>' +
         '<div class="form-group" id="wizPortGroup"><label for="wizPort">Port (HTTP only)</label><input type="number" id="wizPort" value="3334" min="1" max="65535"></div>' +
-        '<div class="form-group"><label for="wizHost">Host (HTTP only)</label><input type="text" id="wizHost" value="127.0.0.1"></div>';
+        '<div class="form-group" id="wizHostGroup"><label for="wizHost">Host (HTTP only)</label><input type="text" id="wizHost" value="127.0.0.1"></div>';
+      const toggleHttpFields = (mode) => {
+        const display = mode !== 'stdio' ? 'block' : 'none';
+        document.getElementById('wizPortGroup').style.display = display;
+        document.getElementById('wizHostGroup').style.display = display;
+      };
       document.getElementById('wizTransport').addEventListener('change', function() {
-        document.getElementById('wizPortGroup').style.display = this.value !== 'stdio' ? 'block' : 'none';
+        toggleHttpFields(this.value);
       });
+      fetch('/api/config').then(r => r.json()).then(d => {
+        const cfg = d.config || d;
+        const tr = document.getElementById('wizTransport');
+        if (tr && cfg.transport && (cfg.transport === 'streamable-http' || cfg.transport === 'stdio')) {
+          tr.value = cfg.transport;
+          toggleHttpFields(cfg.transport);
+        }
+        const pt = document.getElementById('wizPort');
+        if (pt && cfg.port) pt.value = String(cfg.port);
+        const hs = document.getElementById('wizHost');
+        if (hs && cfg.host) hs.value = String(cfg.host);
+      }).catch(() => {});
       nav.innerHTML = '<button type="button" class="btn" aria-label="Go to previous setup step" onclick="wizardPrev()">Back</button><button type="button" class="btn btn-primary" aria-label="Go to next setup step" onclick="wizardNext()">Next</button>';
       break;
 
@@ -1560,27 +1690,37 @@ function renderWizardStep(step) {
   }
 }
 
+let lastExportedClientConfig = '';
+
 function previewClientConfig() {
   const client = document.getElementById('wizClient').value;
-  fetch('/api/config/export/' + encodeURIComponent(client))
+  return fetch('/api/config/export/' + encodeURIComponent(client))
     .then(r => r.json()).then(d => {
       const el = document.getElementById('wizConfigPreview');
+      lastExportedClientConfig = d.config || '';
       el.textContent = d.config || d.error || 'No config';
       el.style.display = 'block';
       el.className = 'wizard-result ' + (d.config ? 'success' : 'error');
+      return lastExportedClientConfig;
     })
     .catch(() => {
       const el = document.getElementById('wizConfigPreview');
+      lastExportedClientConfig = '';
       el.textContent = 'Error fetching config';
       el.style.display = 'block';
       el.className = 'wizard-result error';
+      return '';
     });
 }
 
-function copyClientConfig() {
-  const el = document.getElementById('wizConfigPreview');
-  if (!el.textContent) { previewClientConfig(); return; }
-  navigator.clipboard.writeText(el.textContent).then(() => {
+async function copyClientConfig() {
+  let text = lastExportedClientConfig;
+  if (!text) text = await previewClientConfig();
+  if (!text) {
+    showMsg('wizardMsg', 'No configuration snippet available to copy.', 'warn');
+    return;
+  }
+  navigator.clipboard.writeText(text).then(() => {
     showMsg('wizardMsg', 'Config copied to clipboard!', 'success');
   }).catch(() => {
     showMsg('wizardMsg', 'Could not copy. Select text manually.', 'warn');
@@ -1596,6 +1736,7 @@ async function previewClientInstall() {
   }
   const preview = document.getElementById('wizConfigPreview');
   preview.replaceChildren();
+  preview.className = 'wizard-result';
   preview.style.display = 'block';
   preview.textContent = 'Inspecting client settings...';
   try {
@@ -1748,40 +1889,61 @@ function wizardAdvance() {
   const steps = document.querySelectorAll('.wizard-step');
   if (wizardStep < steps.length - 1) {
     steps[wizardStep].classList.remove('active');
+    steps[wizardStep].removeAttribute('aria-current');
     steps[wizardStep].classList.add('completed');
     wizardStep++;
     steps[wizardStep].classList.add('active');
+    steps[wizardStep].setAttribute('aria-current', 'step');
     renderWizardStep(wizardStep);
   }
 }
 
 function wizardNext() {
-  if (wizardStep !== 1) { wizardAdvance(); return; }
-  const field = document.getElementById('wizProjectDir');
-  const project = field ? field.value.trim() : '';
-  if (!project) { wizardAdvance(); return; }
-
-  // Explicitly save before exporting client configuration. Previously Next
-  // discarded the typed folder, silently connecting the MCP host elsewhere.
-  gpPostOwner('/api/config', {project_dir: project}).then(result => {
-    if (!Array.isArray(result.applied) ||
-        !result.applied.includes('project_dir')) {
-      throw new Error(result.error || 'Cannot select this project folder.');
+  if (wizardStep === 1) {
+    const field = document.getElementById('wizProjectDir');
+    const project = field ? field.value.trim() : '';
+    if (!project) { wizardAdvance(); return; }
+    // Explicitly save before exporting client configuration.
+    gpPostOwner('/api/config', {project_dir: project}).then(result => {
+      if (!Array.isArray(result.applied) ||
+          !result.applied.includes('project_dir')) {
+        throw new Error(result.error || 'Cannot select this project folder.');
+      }
+      wizardAdvance();
+    }).catch(error => {
+      showMsg('wizardMsg', error.message || 'Cannot select this project folder.', 'error');
+    });
+    return;
+  }
+  if (wizardStep === 2) {
+    const transport = document.getElementById('wizTransport')?.value || 'streamable-http';
+    const payload = {transport};
+    if (transport !== 'stdio') {
+      const port = parseInt(document.getElementById('wizPort')?.value || '3334', 10);
+      const host = (document.getElementById('wizHost')?.value || '127.0.0.1').trim();
+      if (Number.isInteger(port) && port >= 1 && port <= 65535) payload.port = port;
+      if (host) payload.host = host;
     }
-    wizardAdvance();
-  }).catch(error => {
-    showMsg('wizardMsg', error.message || 'Cannot select this project folder.', 'error');
-  });
+    gpPostOwner('/api/config', payload).then(() => {
+      wizardAdvance();
+    }).catch(error => {
+      showMsg('wizardMsg', error.message || 'Could not save transport settings.', 'error');
+    });
+    return;
+  }
+  wizardAdvance();
 }
 
 function wizardPrev() {
   const steps = document.querySelectorAll('.wizard-step');
   if (wizardStep > 0) {
     steps[wizardStep].classList.remove('active');
+    steps[wizardStep].removeAttribute('aria-current');
     steps[wizardStep - 1].classList.remove('completed');
     wizardStep--;
     steps[wizardStep].classList.remove('completed');
     steps[wizardStep].classList.add('active');
+    steps[wizardStep].setAttribute('aria-current', 'step');
     renderWizardStep(wizardStep);
   }
 }
@@ -2122,7 +2284,8 @@ async function gpChangeConnector(action) {
 }
 async function gpEnableConnector() { await gpChangeConnector('enable'); }
 byId('gpFocusProject').addEventListener('click', () => {
-  byId('gpProjectPath').scrollIntoView({block: 'center', behavior: 'smooth'});
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  byId('gpProjectPath').scrollIntoView({block: 'center', behavior: reduced ? 'auto' : 'smooth'});
   byId('gpProjectPath').focus();
 });
 byId('gpBrowse').addEventListener('click', gpChooseProject);
@@ -2187,7 +2350,8 @@ function showMsg(containerId, text, type) {
 
 /* ── Init ── */
 refreshStatus();
-statusInterval = setInterval(refreshStatus, 5000);
+statusInterval = setInterval(() => { if (!document.hidden) refreshStatus(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
 connectSSE();
 </script>
 </body>

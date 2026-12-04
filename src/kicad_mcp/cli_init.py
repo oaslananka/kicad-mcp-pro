@@ -230,6 +230,38 @@ def _write_kicad_mcp_config(
 # ---------------------------------------------------------------------------
 
 
+def _resolve_client_transport(console: Console, client: str, transport: str) -> str:
+    """Enforce stdio transport when Claude Desktop local setup is selected."""
+    if client == CLIENT_CLAUDE_DESKTOP and transport != TRANSPORT_STDIO:
+        console.print(
+            "  [yellow]Claude Desktop local setup requires stdio; "
+            "switching transport to stdio.[/yellow]"
+        )
+        return TRANSPORT_STDIO
+    return transport
+
+
+def _maybe_write_client_config(
+    console: Console,
+    client: str,
+    client_display: str,
+    snippet: dict[str, Any],
+    yes: bool,
+) -> None:
+    """Prompt (unless --yes) and write generated MCP snippet to the chosen client."""
+    if not client or client == CLIENT_NONE:
+        return
+    if yes or typer.confirm(
+        f"\n  Write {client_display} config file automatically?",
+        default=True,
+    ):
+        written = _write_mcp_config(client, snippet)
+        if written:
+            console.print(f"  [green]Written:[/green] {written}")
+        else:
+            console.print("  [yellow]Config file not found, please copy manually.[/yellow]")
+
+
 def run_wizard(
     yes: bool = False,
     output: Path | None = None,
@@ -244,22 +276,23 @@ def run_wizard(
         )
     )
 
-    # ── 1. KiCad tespit ──────────────────────────────────────────
+    # ── 1. Detect KiCad ──────────────────────────────────────────
     console.print("\n[bold]1/4 — KiCad Path[/bold]")
     kicad_path = _detect_kicad_interactive(console, yes)
     if kicad_path is None:
         console.print("  [red]KiCad path is required. Setup canceled.[/red]")
         raise typer.Exit(1)
 
-    # ── 2. Transport modu ────────────────────────────────────────
+    # ── 2. Transport mode ────────────────────────────────────────
     console.print("\n[bold]2/4 — Transport Mode[/bold]")
     transport, port = _select_transport_interactive(console, yes)
 
-    # ── 3. MCP istemci ───────────────────────────────────────────
+    # ── 3. MCP client ────────────────────────────────────────────
     console.print("\n[bold]3/4 — MCP Client[/bold]")
     client, client_display = _select_client_interactive(console, yes)
+    transport = _resolve_client_transport(console, client, transport)
 
-    # ── 4. Config uret ve yaz ────────────────────────────────────
+    # ── 4. Generate and write config ─────────────────────────────
     console.print("\n[bold]4/4 — Config File[/bold]")
     try:
         snippet = _generate_mcp_config(transport, port, client=client)
@@ -275,17 +308,7 @@ def run_wizard(
     )
     console.print(json_syntax)
 
-    # Write to client config
-    if client and client != CLIENT_NONE:
-        if yes or typer.confirm(
-            f"\n  {client_display} config file automatically?",
-            default=True,
-        ):
-            written = _write_mcp_config(client, snippet)
-            if written:
-                console.print(f"  [green]Written:[/green] {written}")
-            else:
-                console.print("  [yellow]Config file not found, please copy manually.[/yellow]")
+    _maybe_write_client_config(console, client, client_display, snippet, yes)
 
     console.print(f"  [green]kicad-mcp-pro config:[/green] {kicad_config_path}")
 

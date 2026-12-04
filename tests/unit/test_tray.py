@@ -460,3 +460,98 @@ def test_tray_gerber_preserves_mode_gate_and_debug_notice(tmp_path: Path, mode: 
     else:
         service.export.assert_called_once_with()
         assert notify.call_args.args[0].startswith("Debug export only:")
+
+
+def test_tray_background_runner_and_watcher_handle_lifecycle() -> None:
+    import threading
+
+    from kicad_mcp.tray import KiCadTrayApp
+
+    app = KiCadTrayApp()
+    done = threading.Event()
+    app._run_in_background(done.set)
+    assert done.wait(timeout=2.0)
+
+    # Clean exit -> stopped icon, no crash notification
+    clean_proc = MagicMock()
+    clean_proc.wait.return_value = 0
+    app._running = True
+    app._server_proc = clean_proc
+    with (
+        patch.object(app, "_update_icon") as update_icon,
+        patch.object(app, "_show_notification") as notify,
+    ):
+        app._watch_server_process(clean_proc)
+    assert app._server_proc is None
+    update_icon.assert_called_once_with("stopped")
+    notify.assert_not_called()
+
+    # Non-zero exit -> error icon + notification
+    crash_proc = MagicMock()
+    crash_proc.wait.return_value = 2
+    app._server_proc = crash_proc
+    with (
+        patch.object(app, "_update_icon") as update_icon,
+        patch.object(app, "_show_notification") as notify,
+    ):
+        app._watch_server_process(crash_proc)
+    assert app._server_proc is None
+    update_icon.assert_called_once_with("error")
+    assert "code 2" in notify.call_args.args[0]
+
+    # Exception in wait -> returns silently
+    broken_proc = MagicMock()
+    broken_proc.wait.side_effect = OSError("wait failed")
+    app._watch_server_process(broken_proc)
+
+
+def test_tray_start_spawns_watcher_and_stop_when_already_stopped() -> None:
+    from kicad_mcp.tray import KiCadTrayApp
+
+    app = KiCadTrayApp()
+    app._running = True
+    mock_proc = MagicMock()
+    mock_proc.poll.return_value = None
+    mock_proc.pid = 4321
+    mock_thread = MagicMock()
+
+    with (
+        patch("kicad_mcp.tray.subprocess.Popen", return_value=mock_proc),
+        patch("kicad_mcp.tray.threading.Thread", return_value=mock_thread) as thread_cls,
+        patch.object(app, "_show_notification"),
+    ):
+        app._action_start_server()
+
+    thread_cls.assert_called_once_with(
+        target=app._watch_server_process, args=(mock_proc,), daemon=True
+    )
+    mock_thread.start.assert_called_once_with()
+
+    app._server_proc = None
+    with patch.object(app, "_show_notification") as notify:
+        app._action_stop_server()
+    notify.assert_called_once_with("Server is already stopped")
+
+
+def test_tray_open_dashboard_route_starts_server_and_logs_error() -> None:
+    from kicad_mcp.tray import KiCadTrayApp
+
+    app = KiCadTrayApp()
+    app._server_proc = None
+
+    with (
+        patch.object(app, "_action_start_server") as start_srv,
+        patch("kicad_mcp.tray.time.sleep") as sleep_fn,
+        patch("webbrowser.open") as wb_open,
+    ):
+        app._open_dashboard_route("settings")
+
+    start_srv.assert_called_once_with()
+    sleep_fn.assert_called_once_with(1)
+    wb_open.assert_called_once_with("http://127.0.0.1:3334/ui#/settings")
+
+    with (
+        patch.object(app, "_is_server_running", return_value=True),
+        patch("webbrowser.open", side_effect=RuntimeError("no browser")),
+    ):
+        app._open_dashboard_route("logs")

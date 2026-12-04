@@ -49,7 +49,7 @@ export const deviceProjectsClient=`"use strict";
   // screen open for five minutes must not strand the next Browse in a
   // misleading "Device management not enabled" error page.
   const managedForms=document.querySelectorAll(
-    '.device-native-browse-form, .project-action-dialog form, .project-access-choice'
+    '.device-native-browse-form, .project-action-dialog form, .project-access-choice, .device-confirm form'
   );
   for(const form of managedForms){
     form.addEventListener("submit",async event=>{

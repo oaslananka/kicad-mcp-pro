@@ -763,8 +763,13 @@ async def api_artifacts_file(request: Request) -> JSONResponse | FileResponse:  
         return JSONResponse({"error": str(exc)}, status_code=403)
     if not resolved.is_file():
         return JSONResponse({"error": "Artifact not found"}, status_code=404)
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if suffix == ".svg":
+        headers["Content-Security-Policy"] = (
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+        )
     # nosemgrep: tainted-path-traversal-fastapi
-    return FileResponse(resolved, media_type=media_type)
+    return FileResponse(resolved, media_type=media_type, headers=headers)
 
 
 def api_experience(request: Request) -> JSONResponse:

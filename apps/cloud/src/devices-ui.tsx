@@ -164,24 +164,36 @@ function DeviceActions({device:d,enrollmentAvailable,state,sandboxMode}:Readonly
                   <button className="button secondary" type="submit">Enable my device</button>
                 </form>:null}
               {d.revoked&&d.deleteCsrf?
-                <form action="/devices/delete" method="post">
-                  <input type="hidden" name="device_id" value={d.id}/>
-                  <input type="hidden" name="csrf" value={d.deleteCsrf}/>
-                  <button className="button device-remove-button" type="submit"
+                <details className="device-confirm">
+                  <summary className="button danger device-remove-button"
                     title="Permanently remove this revoked device and its Cloud project records">
                     Remove device permanently
-                  </button>
-                </form>:null}
+                  </summary>
+                  <div className="device-confirm-popover">
+                    <p>Permanently remove <strong>{d.alias}</strong> and its Cloud project records? Local KiCad files stay untouched.</p>
+                    <form action="/devices/delete" method="post">
+                      <input type="hidden" name="device_id" value={d.id}/>
+                      <input type="hidden" name="csrf" value={d.deleteCsrf}/>
+                      <button className="button danger" type="submit">Confirm permanent removal</button>
+                    </form>
+                  </div>
+                </details>:null}
               {!d.revoked&&d.enabled&&d.connectionState==="disconnected"?
                 <a className="button device-reconnect-button" href={sandboxMode?"#connect-computer":"#reconnect-computer"}
                   title="View instructions to reconnect this computer">Reconnect</a>:null}
               {!d.revoked?
-                <form action="/devices/revoke" method="post">
-                  <input type="hidden" name="device_id" value={d.id}/>
-                  <input type="hidden" name="csrf" value={d.csrf}/>
-                  <button className="button device-revoke-button" type="submit"
-                    title="Revoke this device and disable its project access">Revoke</button>
-                </form>:null}
+                <details className="device-confirm">
+                  <summary className="button danger device-revoke-button"
+                    title="Revoke this device and disable its project access">Revoke</summary>
+                  <div className="device-confirm-popover">
+                    <p>Disconnect <strong>{d.alias}</strong> and disable AI access to its projects? Local KiCad files are unaffected.</p>
+                    <form action="/devices/revoke" method="post">
+                      <input type="hidden" name="device_id" value={d.id}/>
+                      <input type="hidden" name="csrf" value={d.csrf}/>
+                      <button className="button danger" type="submit">Confirm revoke</button>
+                    </form>
+                  </div>
+                </details>:null}
   </div>;
 }
 

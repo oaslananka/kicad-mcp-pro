@@ -3,97 +3,82 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
 <title>Project Review</title>
+<link rel="stylesheet" href="./widget-theme.css">
 <style>
-  :root {
-    --bg: #0b0f17;
-    --card: #131926;
-    --border: #232d3f;
-    --border-strong: #334155;
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-dim: #64748b;
-    --accent: #38bdf8;
-    --error: #ef4444;
-    --warn: #f59e0b;
-    --ok: #22c55e;
-    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: var(--font-sans);
-    background: var(--bg);
-    color: var(--text);
-    padding: 20px;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
-  }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .container { max-width: 820px; margin: 0 auto; }
-  .card {
-    background: var(--card); border-radius: 10px; padding: 18px; margin-bottom: 16px;
-    border: 1px solid var(--border); transition: border-color 0.15s ease;
-  }
-  .card:hover { border-color: var(--border-strong); }
+  .card { margin-bottom: 16px; }
   h2 { font-size: 0.95rem; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
   .summary-bar { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
-  .summary-item { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: var(--text-muted); }
-  .badge {
-    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px;
-    font-size: 0.72rem; font-weight: 700; font-family: var(--font-mono); letter-spacing: 0.02em;
-  }
-  .badge-error { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); }
-  .badge-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
-  .badge-ok { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
-
+  .summary-item { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; color: var(--text-secondary); }
   .table-responsive { width: 100%; overflow-x: auto; margin-top: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th {
-    color: var(--text-dim); font-weight: 700; text-transform: uppercase;
-    font-size: 0.72rem; letter-spacing: 0.06em; background: rgba(0,0,0,0.2);
+    color: var(--text-secondary); font-weight: 700; text-transform: uppercase;
+    font-size: 0.72rem; letter-spacing: 0.06em; background: var(--surface-elevated);
   }
-  tr:hover td { background: rgba(255,255,255,0.02); }
-  .empty { text-align: center; color: var(--text-muted); padding: 36px 16px; font-size: 0.9rem; }
+  .col-sev { width: 96px; }
+  .col-rule { width: 148px; }
+  .col-loc { width: 160px; }
+  .mono { font-family: var(--font-mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+  .muted { color: var(--text-secondary); }
+  tr:hover td { background: var(--surface-elevated); }
+  .empty { text-align: center; color: var(--text-secondary); padding: 32px 16px; font-size: 0.9rem; }
+  .empty-pass { color: var(--ok); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+  @media (max-width: 560px) {
+    .col-sev, .col-rule, .col-loc { width: auto; }
+    th, td { padding: 8px; font-size: 0.82rem; }
+  }
 </style>
 </head>
 <body>
 <main class="container">
-  <div class="card">
-    <h2>Issue Summary</h2>
-    <div class="summary-bar" id="summaryBar">
+  <div class="header-row">
+    <h1>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      KiCad Project Review
+    </h1>
+    <button type="button" class="btn" id="refreshBtn">Refresh</button>
+  </div>
+
+  <section class="card" aria-labelledby="summary-heading">
+    <h2 id="summary-heading">Issue Summary</h2>
+    <output class="summary-bar" id="summaryBar" aria-live="polite">
       <div class="summary-item"><span class="badge badge-error" id="errorCount">0</span> Errors</div>
       <div class="summary-item"><span class="badge badge-warn" id="warnCount">0</span> Warnings</div>
       <div class="summary-item"><span class="badge badge-ok" id="okCount">0</span> Passed</div>
-    </div>
-  </div>
+    </output>
+  </section>
 
-  <div class="card">
-    <h2>Issues Details</h2>
+  <section class="card" aria-labelledby="details-heading">
+    <h2 id="details-heading">Issue Details</h2>
     <div class="table-responsive">
       <table>
         <thead>
           <tr>
-            <th scope="col" style="width:90px;">Severity</th>
-            <th scope="col" style="width:140px;">Rule</th>
-            <th scope="col" style="width:140px;">Location</th>
+            <th scope="col" class="col-sev">Severity</th>
+            <th scope="col" class="col-rule">Rule</th>
+            <th scope="col" class="col-loc">Location</th>
             <th scope="col">Description</th>
           </tr>
         </thead>
-        <tbody id="issueTable">
-          <tr><td colspan="4" class="empty">No diagnostic data — run ERC/DRC to inspect issues.</td></tr>
+        <tbody id="issueTable" aria-live="polite">
+          <tr><td colspan="4" class="empty">No diagnostic data yet — run ERC/DRC in chat to inspect issues.</td></tr>
         </tbody>
       </table>
     </div>
-  </div>
+  </section>
 </main>
 
 <script>
+const SVG_CHECK = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+
 window.addEventListener('message', (event) => {
+  if (window.parent !== window && event.source !== window.parent) return;
   if (event.data?.type === 'mcp-tool-result') {
-    const text = event.data.result?.content?.[0]?.text;
-    if (text) renderIssues(text);
+    const payload = event.data.result?.structuredContent ?? event.data.result?.content?.[0]?.text;
+    if (payload != null) renderIssues(payload);
   }
 });
 
@@ -106,46 +91,71 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function severityBadgeClass(sev) {
+  if (sev === 'error') return 'badge-error';
+  if (sev === 'warning') return 'badge-warn';
+  return 'badge-info';
+}
+
 function renderIssues(data) {
-  let issues = [];
-  try { issues = JSON.parse(data); } catch { return; }
+  let issues;
+  try {
+    issues = typeof data === 'string' ? JSON.parse(data) : data;
+  } catch {
+    const tbody = document.getElementById('issueTable');
+    tbody.innerHTML = '<tr><td colspan="4" class="empty">Received non-JSON report. Run explain_drc_report in chat for structured findings.</td></tr>';
+    return;
+  }
 
-  if (!Array.isArray(issues) || issues.length === 0) return;
+  if (issues && typeof issues === 'object' && Array.isArray(issues.issues)) {
+    issues = issues.issues;
+  }
+  if (!Array.isArray(issues)) return;
 
-  const errors = issues.filter(i => (i.severity || '').toLowerCase() === 'error').length;
-  const warnings = issues.filter(i => (i.severity || '').toLowerCase() === 'warning').length;
-  const passed = issues.filter(i => (i.severity || '').toLowerCase() === 'ok' || i.status === 'pass').length;
+  const errors = issues.filter(i => (i?.severity || '').toLowerCase() === 'error').length;
+  const warnings = issues.filter(i => (i?.severity || '').toLowerCase() === 'warning').length;
+  const passed = issues.filter(i => (i?.severity || '').toLowerCase() === 'ok' || i?.status === 'pass').length;
 
-  document.getElementById('errorCount').textContent = errors;
-  document.getElementById('warnCount').textContent = warnings;
-  document.getElementById('okCount').textContent = passed || '—';
+  document.getElementById('errorCount').textContent = String(errors);
+  document.getElementById('warnCount').textContent = String(warnings);
+  document.getElementById('okCount').textContent = String(passed);
 
   const tbody = document.getElementById('issueTable');
   tbody.innerHTML = '';
-  const filtered = issues.filter(i => i.severity !== 'ok');
+  const filtered = issues.filter(i => (i?.severity || '').toLowerCase() !== 'ok' && i?.status !== 'pass');
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty" style="color:var(--ok);">✓ No issues found. Board passed all rules.</td></tr>';
+    tbody.innerHTML = `<tr><td colspan="4" class="empty"><span class="empty-pass">${SVG_CHECK} No issues found. Board passed all checked rules.</span></td></tr>`;
     return;
   }
   for (const issue of filtered) {
-    const sev = (issue.severity || '').toLowerCase();
-    const isError = sev === 'error';
+    const sev = (issue?.severity || 'info').toLowerCase();
+    const badgeClass = severityBadgeClass(sev);
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><span class="badge badge-${isError ? 'error' : 'warn'}">${esc(sev.toUpperCase())}</span></td>
-      <td style="font-family:var(--font-mono);font-size:0.8rem;">${esc(issue.rule || issue.name || '\u2014')}</td>
-      <td style="font-family:var(--font-mono);font-size:0.8rem;color:var(--text-muted);">${esc(issue.location || issue.path || '\u2014')}</td>
-      <td>${esc(issue.message || issue.description || '\u2014')}</td>`;
+      <td><span class="badge ${badgeClass}">${esc(sev.toUpperCase())}</span></td>
+      <td class="mono">${esc(issue?.rule || issue?.name || '\u2014')}</td>
+      <td class="mono muted">${esc(issue?.location || issue?.path || '\u2014')}</td>
+      <td>${esc(issue?.message || issue?.description || '\u2014')}</td>`;
     tbody.appendChild(tr);
   }
 }
 
-// Request DRC report
-window.parent.postMessage({
-  type: 'call-tool',
-  tool: 'kicad_run_drc',
-  arguments: { format: 'json' }
-}, '*');
+function requestDrcReport() {
+  if (window.parent === window) {
+    document.getElementById('issueTable').innerHTML =
+      '<tr><td colspan="4" class="empty">Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect live DRC/ERC findings.</td></tr>';
+    return;
+  }
+  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
+  window.parent.postMessage({
+    type: 'call-tool',
+    tool: 'explain_drc_report',
+    arguments: {}
+  }, targetOrigin);
+}
+
+document.getElementById('refreshBtn').addEventListener('click', requestDrcReport);
+requestDrcReport();
 </script>
 </body>
 </html>

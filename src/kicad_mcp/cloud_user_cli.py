@@ -1702,7 +1702,7 @@ def _try_reconnect_existing(root: Path, origin: str, selected: tuple[Path, str] 
 def _perform_approval(page: str, challenge: str, code: str, no_browser: bool) -> None:
     review_url = f"{page}#challenge={challenge}&code={code}"
     typer.echo("\n" + "=" * 60)
-    typer.echo("KiCad MCP Pro Cloud â€” Device Authorization")
+    typer.echo("KiCad MCP Pro Cloud - Device Authorization")
     typer.echo(f"Pairing verification code: {code}")
     typer.echo("=" * 60)
     if not no_browser:

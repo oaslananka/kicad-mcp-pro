@@ -73,7 +73,7 @@ export function renderConnectionsPage(
         <div className="card-kicker">AUTHORIZED APPLICATIONS</div>
         <h2 id="connected-clients">{connections.length===1?"1 connected app":`${connections.length} connected apps`}</h2>
         <p className="section-description">
-          Connected applications can identify your Cloud account and query explicitly granted projects. Choose what to share from your <a href="/projects" className="text-link">Projects</a> page.
+          Connected applications can identify your Cloud account and query explicitly granted projects. Choose what to share from your <a href="/devices#registered-projects" className="text-link">Devices &amp; projects</a> page.
         </p>
 
         {connections.length===0?<div className="empty-state">

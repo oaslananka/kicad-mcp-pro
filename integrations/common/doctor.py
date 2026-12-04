@@ -16,6 +16,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 
@@ -27,24 +28,42 @@ def check_uvx() -> tuple[bool, str]:
     return False, "uvx not found — install uv (https://docs.astral.sh/uv/)"
 
 
+def _find_kicad_cli_fallback() -> str | None:
+    """Locate kicad-cli in standard OS install directories when not on PATH."""
+    candidates: list[Path] = []
+    system = platform.system()
+    if system == "Windows":
+        for env_var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+            root = os.environ.get(env_var)
+            if root:
+                candidates.extend(Path(root).glob("KiCad/*/bin/kicad-cli.exe"))
+                candidates.append(Path(root) / "KiCad" / "bin" / "kicad-cli.exe")
+    elif system == "Darwin":
+        candidates.append(Path("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"))
+    for candidate in sorted(candidates, reverse=True):
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def check_kicad_cli() -> tuple[bool, str]:
-    """Check if kicad-cli is available."""
-    path = shutil.which("kicad-cli")
+    """Check if kicad-cli is available on PATH or standard OS install locations."""
+    path = shutil.which("kicad-cli") or _find_kicad_cli_fallback()
     if path:
         try:
             result = subprocess.run([path, "version"], capture_output=True, text=True, timeout=10)
             version = result.stdout.strip() or result.stderr.strip()
-            return True, f"kicad-cli found: {version}"
+            return True, f"kicad-cli found: {version} ({path})"
         except (subprocess.TimeoutExpired, OSError):
             return True, f"kicad-cli found at {path} (version check failed)"
-    return False, "kicad-cli not found — install KiCad"
+    return False, "kicad-cli not found — install KiCad 9+ (https://www.kicad.org/download/)"
 
 
 def check_kicad_mcp_server() -> tuple[bool, str, dict | None]:
     """Check if kicad-mcp-pro starts and returns tools."""
     executable = shutil.which("kicad-mcp-pro")
     if executable is None:
-        return False, "kicad-mcp-pro not found — install with: pipx install kicad-mcp-pro", None
+        return False, "kicad-mcp-pro not found — install with: uv tool install kicad-mcp-pro", None
     try:
         result = subprocess.run(
             [executable, "doctor", "--json"],
@@ -119,62 +138,90 @@ def check_config_exists(agent: str | None = None) -> list[tuple[str, bool, str]]
 def check_python_version() -> tuple[bool, str]:
     """Check Python version meets requirements."""
     v = sys.version_info
-    ok = v.major >= 3 and v.minor >= 10
-    return ok, f"Python {v.major}.{v.minor}.{v.micro} ({'OK' if ok else 'need 3.10+'})"
+    ok = (v.major, v.minor) >= (3, 13)
+    return ok, f"Python {v.major}.{v.minor}.{v.micro} ({'OK' if ok else 'need 3.13+'})"
 
 
-def run(agent: str | None = None, json_output: bool = False) -> int:
+def _agent_check_status(exists: bool, agent: str | None) -> str:
+    if exists:
+        return "ok"
+    if agent:
+        return "error"
+    return "info"
+
+
+def _write_bundle(bundle_path: str, output: dict) -> None:
+    dest = Path(bundle_path).expanduser().resolve()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("doctor-report.json", json.dumps(output, indent=2) + "\n")
+
+
+def _print_text_report(
+    checks: list[tuple[str, str, str]],
+    passed: int,
+    failed: int,
+    bundle_path: str | None,
+) -> None:
+    print(f"\nKiCad MCP Doctor - {platform.node()}")
+    print("=" * 50)
+    glyphs = {"ok": "OK", "info": "INFO", "error": "FAIL"}
+    for name, status, msg in checks:
+        print(f"  [{glyphs[status]:4s}] {name}: {msg}")
+    print(f"\n{passed}/{len(checks)} checks passed ({failed} failed)")
+    if bundle_path:
+        print(f"Diagnostic bundle written to: {bundle_path}")
+
+
+def run(
+    agent: str | None = None,
+    json_output: bool = False,
+    bundle_path: str | None = None,
+) -> int:
     """Run all checks and return exit code."""
-    checks = []
+    checks: list[tuple[str, str, str]] = []
 
-    # Python
-    ok, msg = check_python_version()
-    checks.append(("python_version", ok, msg))
+    # Core checks (required)
+    for name, fn in (
+        ("python_version", check_python_version),
+        ("uvx", check_uvx),
+        ("kicad_cli", check_kicad_cli),
+    ):
+        ok, msg = fn()
+        checks.append((name, "ok" if ok else "error", msg))
 
-    # uvx
-    ok, msg = check_uvx()
-    checks.append(("uvx", ok, msg))
+    ok, msg, _data = check_kicad_mcp_server()
+    checks.append(("kicad_mcp_server", "ok" if ok else "error", msg))
 
-    # kicad-cli
-    ok, msg = check_kicad_cli()
-    checks.append(("kicad_cli", ok, msg))
-
-    # kicad-mcp-pro server
-    ok, msg, data = check_kicad_mcp_server()
-    checks.append(("kicad_mcp_server", ok, msg))
-
-    # Project directory
+    # Project directory (optional in shell env because agent configs often set it)
     ok, msg = check_project_dir()
-    checks.append(("project_dir", ok, msg))
+    checks.append(("project_dir", "ok" if ok else "info", msg))
 
-    # Agent configs
-    config_checks = check_config_exists(agent)
-    checks.extend((name, ok, msg) for name, ok, msg in config_checks)
+    # Agent configs: only fail when a specific agent was requested
+    for name, exists, msg in check_config_exists(agent):
+        checks.append((name, _agent_check_status(exists, agent), msg))
 
-    # Results
-    passed = sum(1 for _, ok, _ in checks if ok)
-    failed = sum(1 for _, ok, _ in checks if not ok)
+    passed = sum(1 for _, status, _ in checks if status == "ok")
+    failed = sum(1 for _, status, _ in checks if status == "error")
+
+    output = {
+        "schemaVersion": "1.0.0",
+        "timestamp": None,
+        "ok": failed == 0,
+        "status": "ok" if failed == 0 else "error",
+        "checks": [
+            {"name": name, "status": status, "message": msg} for name, status, msg in checks
+        ],
+    }
+
+    if bundle_path:
+        _write_bundle(bundle_path, output)
 
     if json_output:
-        output = {
-            "schemaVersion": "1.0.0",
-            "timestamp": None,  # caller can fill
-            "ok": failed == 0,
-            "status": "ok" if failed == 0 else "error",
-            "checks": [
-                {"name": name, "status": "ok" if ok else "error", "message": msg}
-                for name, ok, msg in checks
-            ],
-        }
         json.dump(output, sys.stdout, indent=2)
         print()
     else:
-        print(f"\nKiCad MCP Doctor — {platform.node()}")
-        print("=" * 50)
-        for name, ok, msg in checks:
-            status = "✓" if ok else "✗"
-            print(f"  {status} {name}: {msg}")
-        print(f"\n{passed}/{len(checks)} checks passed")
+        _print_text_report(checks, passed, failed, bundle_path)
 
     return 0 if failed == 0 else 1
 
@@ -186,4 +233,4 @@ if __name__ == "__main__":
     parser.add_argument("--bundle", help="Write diagnostic bundle zip")
     args = parser.parse_args()
 
-    sys.exit(run(agent=args.agent, json_output=args.json))
+    sys.exit(run(agent=args.agent, json_output=args.json, bundle_path=args.bundle))

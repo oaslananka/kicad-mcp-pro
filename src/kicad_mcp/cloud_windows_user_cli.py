@@ -98,6 +98,8 @@ def _choose_project(
             if not any(present.values()):
                 raise LocalApprovalDeniedError("No valid KiCad project files found.")
             return folder, stem
+    except LocalApprovalDeniedError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
             "Selected Windows project folder is unavailable or contains an unsafe link."

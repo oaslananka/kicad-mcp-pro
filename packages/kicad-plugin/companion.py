@@ -35,14 +35,14 @@ from companion_core import (
 )
 from companion_tiling import TileResult, restore_editor, tile_editor
 
-BACKGROUND = "#111923"
-SURFACE = "#1B2634"
-FOREGROUND = "#F0F4FA"
-SECONDARY = "#AFBECD"
-ACCENT = "#9CC6FB"
-CONNECTED = "#78DDB8"
-WARNING = "#F0C980"
-PRIMARY = "#3177BB"
+BACKGROUND = "#0B1117"
+SURFACE = "#111923"
+FOREGROUND = "#F0F6FC"
+SECONDARY = "#B7C6D6"
+ACCENT = "#18B8D8"
+CONNECTED = "#34D399"
+WARNING = "#F5B942"
+PRIMARY = "#0369A1"
 
 
 def _text(
@@ -792,14 +792,19 @@ class CompanionFrame(wx.Frame):
         self.refresh_board()
         self.ready, status = backend_status()
         self.service_label.SetLabel(status)
-        self.service_label.Wrap(330)
+        self.service_label.Wrap(290)
         online = self.ready and self.board is not None
         if self.last_synced_board is None or self.board == self.last_synced_board:
-            self.feedback_label.SetLabel(
-                "Ready to sync when you are."
-                if online
-                else "Open a board and check the connection."
-            )
+            if online:
+                prompt = "Ready to sync when you are."
+            elif self.board is None:
+                prompt = (
+                    "Open a board in PCB Editor "
+                    "(enable IPC API Server in KiCad Preferences → Plugins)."
+                )
+            else:
+                prompt = "Local MCP backend stopped. Start it with: kicad-mcp-pro dashboard"
+            self.feedback_label.SetLabel(prompt)
             self.feedback_label.SetForegroundColour(wx.Colour(SECONDARY))
         self._update_connection_indicator()
         self.service_label.SetForegroundColour(wx.Colour(SECONDARY))

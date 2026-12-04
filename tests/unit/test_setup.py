@@ -659,3 +659,55 @@ def test_claude_smoke_test_decodes_cli_output_as_utf8(
     assert observed["encoding"] == "utf-8"
     assert observed["errors"] == "replace"
     assert "shows kicad" in result
+
+
+def test_run_wizard_prefers_detected_agent_and_forwards_project_dir(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import kicad_mcp.setup as setup_module
+
+    project_dir = str(tmp_path / "board-project")
+    written: dict[str, object] = {}
+
+    monkeypatch.setattr(setup_module, "detect_installed_agents", lambda: ["claude-code"])
+    monkeypatch.setattr(
+        setup_module,
+        "_choose",
+        lambda prompt, choices, default=None: default or choices[0],
+    )
+    answers = iter([project_dir, "yes", "yes", "yes"])
+    monkeypatch.setattr(
+        setup_module,
+        "_ask",
+        lambda prompt, default="": next(answers),
+    )
+
+    def fake_write(
+        agent_key: str,
+        config_str: str,
+        scope: str,
+        *,
+        backup: bool = True,
+        project_dir: str | None = None,
+    ) -> tuple[str, bool]:
+        written.update(
+            agent_key=agent_key,
+            scope=scope,
+            backup=backup,
+            project_dir=project_dir,
+        )
+        return str(tmp_path / ".mcp.json"), True
+
+    monkeypatch.setattr(setup_module, "write_config", fake_write)
+    monkeypatch.setattr(setup_module, "_run_smoke_test", lambda _agent: "ok")
+
+    output = setup_module.run_wizard()
+
+    assert written == {
+        "agent_key": "claude-code",
+        "scope": "project",
+        "backup": True,
+        "project_dir": project_dir,
+    }
+    assert "Config written" in output

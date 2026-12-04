@@ -3,120 +3,117 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark light">
 <title>KiCad Project Dashboard</title>
+<link rel="stylesheet" href="./widget-theme.css">
 <style>
-  :root {
-    --bg: #0b0f17;
-    --card: #131926;
-    --card-hover: #1a2336;
-    --border: #232d3f;
-    --border-strong: #334155;
-    --text: #f1f5f9;
-    --text-muted: #94a3b8;
-    --text-dim: #64748b;
-    --accent: #38bdf8;
-    --success: #22c55e;
-    --warn: #f59e0b;
-    --error: #ef4444;
-    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  .header-row { margin-bottom: 20px; }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand-badge {
+    width: 30px; height: 30px; border-radius: var(--radius-sm);
+    background: var(--surface-elevated); border: 1px solid var(--border);
+    display: inline-grid; place-items: center; flex: none;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: var(--font-sans);
-    background: var(--bg);
-    color: var(--text);
-    padding: 20px;
-    line-height: 1.5;
-    -webkit-font-smoothing: antialiased;
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .grid .card { padding: 16px; }
+  .metric-label {
+    display: block; font-size: 0.75rem; color: var(--text-muted);
+    text-transform: uppercase; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 6px;
   }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .container { max-width: 820px; margin: 0 auto; }
-  .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-  h1 { font-size: 1.25rem; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 8px; }
-  .badge {
-    padding: 3px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;
-    font-family: var(--font-mono); letter-spacing: 0.02em; display: inline-flex; align-items: center; gap: 6px;
+  .card .value {
+    font-size: 1.5rem; font-weight: 700; color: var(--text);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    line-height: 1.25; overflow-wrap: anywhere;
   }
-  .badge-ok { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
-  .badge-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-  .badge-error { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
-
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .card {
-    background: var(--card); border-radius: 10px; padding: 16px; border: 1px solid var(--border);
-    transition: border-color 0.15s ease;
-  }
-  .card:hover { border-color: var(--border-strong); }
-  .card h3 { font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 6px; }
-  .card .value { font-size: 1.6rem; font-weight: 700; color: #fff; font-family: var(--font-mono); line-height: 1.2; }
-  .card .sub { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
-  .status-ok { color: var(--success) !important; }
+  .card .sub { font-size: 0.8rem; color: var(--text-secondary); margin-top: 4px; overflow-wrap: anywhere; }
+  .status-ok { color: var(--ok) !important; }
   .status-warn { color: var(--warn) !important; }
   .status-error { color: var(--error) !important; }
-
-  .section { margin-bottom: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-  .section h2 { font-size: 0.95rem; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; color: var(--text); }
-  .checklist { list-style: none; }
-  .checklist li {
-    padding: 8px 0; display: flex; align-items: center; gap: 10px; font-size: 0.88rem;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
+  .section {
+    margin-bottom: 16px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 18px;
   }
-  .checklist li:last-child { border-bottom: none; }
-  .checklist .icon { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .checklist .icon svg { width: 16px; height: 16px; }
+  .section h2 {
+    font-size: 0.95rem; font-weight: 700; margin-bottom: 12px;
+    display: flex; align-items: center; gap: 8px; color: var(--text);
+  }
+  .item-status {
+    margin-left: auto; font-size: 0.72rem; font-weight: 700;
+    padding: 2px 8px; border-radius: var(--radius-sm);
+    font-family: var(--font-mono); letter-spacing: 0.02em; flex-shrink: 0;
+  }
+  .status-note { display: block; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card .value { font-size: 1.25rem; }
+  }
 </style>
 </head>
 <body>
 <main class="container">
   <div class="header-row">
     <h1>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" stroke="var(--border-strong)"/><circle cx="8" cy="8" r="2" fill="var(--accent)"/><circle cx="16" cy="16" r="2" fill="var(--success)"/><path d="M8 10v4a2 2 0 0 0 2 2h4"/></svg>
+      <span class="brand-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h5l4 4h5M5 19h5l4-4h5M5 5v14"/><circle cx="19" cy="9" r="1.5"/><circle cx="19" cy="15" r="1.5"/></svg>
+      </span>
       KiCad Project Dashboard
     </h1>
-    <span id="healthBadge" class="badge badge-ok">Checking...</span>
+    <div class="header-actions">
+      <output id="healthBadge" class="badge badge-neutral" aria-live="polite">Waiting for project…</output>
+      <button type="button" class="btn" id="refreshBtn">Refresh</button>
+    </div>
   </div>
 
-  <div class="grid">
+  <output class="status-note" id="bridgeNote" aria-live="polite">Connect a KiCad project in chat or click Refresh to load board telemetry.</output>
+
+  <div class="grid" aria-label="Board summary metrics">
     <div class="card">
-      <h3>Board</h3>
+      <span class="metric-label">Board</span>
       <div class="value" id="boardName">—</div>
       <div class="sub" id="boardLayers">—</div>
     </div>
     <div class="card">
-      <h3>Components</h3>
+      <span class="metric-label">Components</span>
       <div class="value" id="componentCount">—</div>
       <div class="sub">placed on board</div>
     </div>
     <div class="card">
-      <h3>Nets</h3>
+      <span class="metric-label">Nets</span>
       <div class="value" id="netCount">—</div>
       <div class="sub" id="trackCount">—</div>
     </div>
     <div class="card">
-      <h3>Quality</h3>
+      <span class="metric-label">Quality</span>
       <div class="value" id="qualityScore">—</div>
-      <div class="sub" id="qualityStatus">—</div>
+      <div class="sub" id="qualityStatus">Not evaluated</div>
     </div>
   </div>
 
   <section class="section" aria-labelledby="erc-drc-heading">
     <h2 id="erc-drc-heading">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       ERC / DRC Status
     </h2>
-    <ul class="checklist" id="issueList">
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span> Loading...</li>
+    <ul class="checklist" id="issueList" aria-live="polite">
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></span>
+        <span>Awaiting ERC/DRC check results.</span>
+        <span class="item-status badge-neutral">Pending</span>
+      </li>
     </ul>
   </section>
 
   <section class="section" aria-labelledby="mfg-heading">
     <h2 id="mfg-heading">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
       Manufacturing Readiness
     </h2>
-    <ul class="checklist" id="manufacturingList">
-      <li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span> Loading...</li>
+    <ul class="checklist" id="manufacturingList" aria-live="polite">
+      <li>
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span>
+        <span>Awaiting artifact check results.</span>
+        <span class="item-status badge-neutral">Pending</span>
+      </li>
     </ul>
   </section>
 </main>
@@ -131,40 +128,81 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
-const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
-const ICON_ERROR = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--error)" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-const ICON_PENDING = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
-const ICON_BOLT = '<svg viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+const ICON_CHECK = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICON_WARN = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2.2"><path d="m12 3 9 17H3z"/><line x1="12" y1="9" x2="12" y2="14"/><circle cx="12" cy="17.5" r="0.6" fill="var(--warn)"/></svg>';
+const ICON_ERROR = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--error)" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+const ICON_PENDING = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
+const ICON_BOLT = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
 
-// MCP Apps Bridge: listen for tool results
+function safeInt(value) {
+  const n = Number.parseInt(String(value ?? 0), 10);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
 window.addEventListener('message', (event) => {
+  if (window.parent !== window && event.source !== window.parent) return;
   if (event.data?.type === 'mcp-tool-result') {
-    const data = event.data.result?.content?.[0]?.text;
-    if (data) updateDashboard(data);
+    const payload = event.data.result?.structuredContent ?? event.data.result?.content?.[0]?.text;
+    if (payload != null) updateDashboard(payload);
   }
 });
+
+function renderErrorState(message) {
+  const badgeEl = document.getElementById('healthBadge');
+  badgeEl.textContent = 'Unavailable';
+  badgeEl.className = 'badge badge-warn';
+  document.getElementById('bridgeNote').textContent = message;
+  document.getElementById('qualityScore').textContent = '—';
+  document.getElementById('qualityScore').className = 'value';
+  document.getElementById('qualityStatus').textContent = 'Unable to parse payload';
+  document.getElementById('issueList').innerHTML =
+    `<li><span class="icon" aria-hidden="true">${ICON_WARN}</span><span>${esc(message)}</span><span class="item-status badge-warn">Notice</span></li>`;
+}
+
+function mfgItemState(okValue) {
+  if (okValue === true) {
+    return { icon: ICON_CHECK, text: 'Ready', cls: 'badge-ok' };
+  }
+  if (okValue === false) {
+    return { icon: ICON_ERROR, text: 'Missing', cls: 'badge-error' };
+  }
+  return { icon: ICON_PENDING, text: 'Pending', cls: 'badge-neutral' };
+}
 
 function updateDashboard(data) {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
+    if (!parsed || typeof parsed !== 'object') {
+      renderErrorState('Received non-JSON project summary. Ask the assistant to run analyze_uploaded_kicad_project.');
+      return;
+    }
+
+    document.getElementById('bridgeNote').textContent = 'Live project telemetry loaded.';
     document.getElementById('boardName').textContent = parsed.board || parsed.project || 'KiCad Board';
-    document.getElementById('boardLayers').textContent = parsed.layers ? `${parsed.layers} layers` : '\u2014';
+    document.getElementById('boardLayers').textContent = parsed.layers != null ? `${parsed.layers} layers` : '\u2014';
     document.getElementById('componentCount').textContent = parsed.components ?? parsed.component_count ?? '\u2014';
     document.getElementById('netCount').textContent = parsed.nets ?? parsed.net_count ?? '\u2014';
-    document.getElementById('trackCount').textContent = parsed.tracks ? `${parsed.tracks} tracks` : '\u2014';
+    document.getElementById('trackCount').textContent = parsed.tracks != null ? `${parsed.tracks} tracks` : '\u2014';
 
-    const ercErrors = parseInt(parsed.erc_errors ?? parsed.ercErrors ?? 0, 10);
-    const drcErrors = parseInt(parsed.drc_errors ?? parsed.drcErrors ?? 0, 10);
+    const ercErrors = safeInt(parsed.erc_errors ?? parsed.ercErrors);
+    const drcErrors = safeInt(parsed.drc_errors ?? parsed.drcErrors);
+    const unrouted = safeInt(parsed.unrouted);
     const totalErrors = ercErrors + drcErrors;
     const qualityEl = document.getElementById('qualityScore');
     const badgeEl = document.getElementById('healthBadge');
 
-    if (totalErrors === 0) {
+    if (totalErrors === 0 && unrouted === 0) {
       qualityEl.textContent = 'PASS';
       qualityEl.className = 'value status-ok';
       document.getElementById('qualityStatus').textContent = 'No issues found';
       badgeEl.textContent = 'PASS';
       badgeEl.className = 'badge badge-ok';
+    } else if (totalErrors === 0 && unrouted > 0) {
+      qualityEl.textContent = `${unrouted}`;
+      qualityEl.className = 'value status-warn';
+      document.getElementById('qualityStatus').textContent = `${unrouted} unrouted net(s)`;
+      badgeEl.textContent = `${unrouted} UNROUTED`;
+      badgeEl.className = 'badge badge-warn';
     } else {
       qualityEl.textContent = `${totalErrors}`;
       qualityEl.className = 'value status-error';
@@ -175,17 +213,17 @@ function updateDashboard(data) {
 
     const issueList = document.getElementById('issueList');
     issueList.innerHTML = '';
-    if (ercErrors > 0 || drcErrors > 0 || parsed.unrouted) {
-      const appendItem = (icon, text) => {
+    if (ercErrors > 0 || drcErrors > 0 || unrouted > 0) {
+      const appendItem = (icon, text, statusText, statusClass) => {
         const li = document.createElement('li');
-        li.innerHTML = `<span class="icon">${icon}</span> <span>${esc(text)}</span>`;
+        li.innerHTML = `<span class="icon" aria-hidden="true">${icon}</span><span>${esc(text)}</span><span class="item-status ${statusClass}">${esc(statusText)}</span>`;
         issueList.appendChild(li);
       };
-      if (ercErrors > 0) appendItem(ICON_BOLT, `${ercErrors} ERC error(s) \u2014 check schematic connectivity`);
-      if (drcErrors > 0) appendItem(ICON_ERROR, `${drcErrors} DRC error(s) \u2014 check layout rules`);
-      if (parsed.unrouted) appendItem(ICON_WARN, `${parsed.unrouted} unrouted net(s)`);
+      if (ercErrors > 0) appendItem(ICON_BOLT, `${ercErrors} ERC error(s) — check schematic connectivity`, 'ERC', 'badge-error');
+      if (drcErrors > 0) appendItem(ICON_ERROR, `${drcErrors} DRC error(s) — check layout rules`, 'DRC', 'badge-error');
+      if (unrouted > 0) appendItem(ICON_WARN, `${unrouted} unrouted net(s) remaining`, 'Unrouted', 'badge-warn');
     } else {
-      issueList.innerHTML = `<li><span class="icon">${ICON_CHECK}</span> <span style="color:var(--success);">No issues found</span></li>`;
+      issueList.innerHTML = `<li><span class="icon" aria-hidden="true">${ICON_CHECK}</span><span class="status-ok">No ERC/DRC issues found</span><span class="item-status badge-ok">Pass</span></li>`;
     }
 
     const mfgList = document.getElementById('manufacturingList');
@@ -197,21 +235,31 @@ function updateDashboard(data) {
       { ok: parsed.step, text: '3D STEP' },
     ];
     for (const item of mfgItems) {
+      const state = mfgItemState(item.ok);
       const li = document.createElement('li');
-      li.innerHTML = `<span class="icon">${item.ok ? ICON_CHECK : ICON_PENDING}</span> <span>${esc(item.text)}</span>`;
+      li.innerHTML = `<span class="icon" aria-hidden="true">${state.icon}</span><span>${esc(item.text)}</span><span class="item-status ${state.cls}">${state.text}</span>`;
       mfgList.appendChild(li);
     }
-  } catch (e) {
-    document.getElementById('boardName').textContent = String(data).substring(0, 80);
+  } catch {
+    renderErrorState('Could not parse project payload. Run analyze_uploaded_kicad_project in chat to populate this dashboard.');
   }
 }
 
-// Request project info
-window.parent.postMessage({
-  type: 'call-tool',
-  tool: 'kicad_get_project_info',
-  arguments: {}
-}, '*');
+function requestProjectInfo() {
+  if (window.parent === window) {
+    document.getElementById('bridgeNote').textContent = 'Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect live project data.';
+    return;
+  }
+  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
+  window.parent.postMessage({
+    type: 'call-tool',
+    tool: 'analyze_uploaded_kicad_project',
+    arguments: {}
+  }, targetOrigin);
+}
+
+document.getElementById('refreshBtn').addEventListener('click', requestProjectInfo);
+requestProjectInfo();
 </script>
 </body>
 </html>
