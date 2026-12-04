@@ -159,6 +159,16 @@ function renderErrorState(message) {
     `<li><span class="icon" aria-hidden="true">${ICON_WARN}</span><span>${esc(message)}</span><span class="item-status badge-warn">Notice</span></li>`;
 }
 
+function mfgItemState(okValue) {
+  if (okValue === true) {
+    return { icon: ICON_CHECK, text: 'Ready', cls: 'badge-ok' };
+  }
+  if (okValue === false) {
+    return { icon: ICON_ERROR, text: 'Missing', cls: 'badge-error' };
+  }
+  return { icon: ICON_PENDING, text: 'Pending', cls: 'badge-neutral' };
+}
+
 function updateDashboard(data) {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
@@ -224,15 +234,6 @@ function updateDashboard(data) {
       { ok: parsed.place, text: 'Pick & Place' },
       { ok: parsed.step, text: '3D STEP' },
     ];
-    function mfgItemState(okValue) {
-      if (okValue === true) {
-        return { icon: ICON_CHECK, text: 'Ready', cls: 'badge-ok' };
-      }
-      if (okValue === false) {
-        return { icon: ICON_ERROR, text: 'Missing', cls: 'badge-error' };
-      }
-      return { icon: ICON_PENDING, text: 'Pending', cls: 'badge-neutral' };
-    }
     for (const item of mfgItems) {
       const state = mfgItemState(item.ok);
       const li = document.createElement('li');

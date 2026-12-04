@@ -91,6 +91,12 @@ function esc(str) {
     .replace(/'/g, '&#39;');
 }
 
+function severityBadgeClass(sev) {
+  if (sev === 'error') return 'badge-error';
+  if (sev === 'warning') return 'badge-warn';
+  return 'badge-info';
+}
+
 function renderIssues(data) {
   let issues;
   try {
@@ -120,11 +126,6 @@ function renderIssues(data) {
   if (filtered.length === 0) {
     tbody.innerHTML = `<tr><td colspan="4" class="empty"><span class="empty-pass">${SVG_CHECK} No issues found. Board passed all checked rules.</span></td></tr>`;
     return;
-  }
-  function severityBadgeClass(sev) {
-    if (sev === 'error') return 'badge-error';
-    if (sev === 'warning') return 'badge-warn';
-    return 'badge-info';
   }
   for (const issue of filtered) {
     const sev = (issue?.severity || 'info').toLowerCase();

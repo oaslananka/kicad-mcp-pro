@@ -99,6 +99,22 @@ window.addEventListener('message', (event) => {
   }
 });
 
+function formatCheckRow(title, value, passLabel, failLabel) {
+  let icon = SVG_PENDING;
+  let label = 'Pending';
+  let cls = 'pending';
+  if (value === true) {
+    icon = SVG_CHECK;
+    label = passLabel;
+    cls = 'pass';
+  } else if (value === false) {
+    icon = SVG_CROSS;
+    label = failLabel;
+    cls = 'fail';
+  }
+  return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${title}</span><span class="status-label ${cls}">${label}</span></li>`;
+}
+
 function updateReport(data) {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
@@ -131,22 +147,6 @@ function updateReport(data) {
     if (bar) bar.setAttribute('aria-valuenow', String(completed));
     document.getElementById('completedCount').textContent = String(completed);
     document.getElementById('totalCount').textContent = String(total);
-
-    function formatCheckRow(title, value, passLabel, failLabel) {
-      let icon = SVG_PENDING;
-      let label = 'Pending';
-      let cls = 'pending';
-      if (value === true) {
-        icon = SVG_CHECK;
-        label = passLabel;
-        cls = 'pass';
-      } else if (value === false) {
-        icon = SVG_CROSS;
-        label = failLabel;
-        cls = 'fail';
-      }
-      return `<li><span class="icon" aria-hidden="true">${icon}</span><span>${title}</span><span class="status-label ${cls}">${label}</span></li>`;
-    }
 
     const gates = ['erc', 'drc', 'dfm', 'mfg'];
     const gateLabels = ['ERC', 'DRC', 'DFM Check', 'Manufacturing Gate'];
