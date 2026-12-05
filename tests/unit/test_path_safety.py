@@ -8,7 +8,7 @@ import pytest
 
 from kicad_mcp.config import KiCadMCPConfig
 from kicad_mcp.errors import KiCadNotRunningError, UnsafePathError, error_payload
-from kicad_mcp.path_safety import resolve_repo_or_temp
+from kicad_mcp.path_safety import resolve_child_sheet, resolve_repo_or_temp
 from kicad_mcp.utils.paths import relative_subpath, resolve_under
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -392,3 +392,19 @@ def test_path_safety_runtime_error_branches(tmp_path: Path) -> None:
 
         with pytest.raises(UnsafePathError, match="Invalid path user expansion"):
             resolve_repo_or_temp("foo", repo_root=tmp_path)
+
+
+def test_child_sheet_links_preserve_portable_project_paths(tmp_path: Path) -> None:
+    project = tmp_path / "Project with spaces"
+    nested = project / "sub sheets"
+    shared = project / "shared"
+    nested.mkdir(parents=True)
+    shared.mkdir()
+    child = shared / "Güç kaynağı.kicad_sch"
+    child.write_text("(kicad_sch)", encoding="utf-8")
+    top = project / "top.kicad_sch"
+    parent = nested / "controller.kicad_sch"
+    assert resolve_child_sheet(project, top, "shared/Güç kaynağı.kicad_sch") == child.resolve()
+    assert (
+        resolve_child_sheet(project, parent, "../shared/Güç kaynağı.kicad_sch") == child.resolve()
+    )

@@ -68,6 +68,16 @@ Some KiCad IPC and CLI operations can fail while the GUI is modal, saving, or ac
 
 Imported Eagle projects often contain several top-level `.kicad_sch` files without hierarchical sheet links. `export_bom()` and `validate_footprints_vs_schematic()` consolidate non-duplicate schematic siblings in the project directory so they do not compare only the active sheet against the whole PCB.
 
+## Hierarchical Sheet Link Is Blocked
+
+Keep linked child schematics inside the project directory and use relative sheet
+filenames in KiCad. Nested sheets may reference other sheets within the same
+project, including shared subdirectories. If pin import or hierarchy validation
+reports a blocked child sheet, correct its sheet filename in KiCad, save the
+schematic, and retry. When moving a project, copy its linked sheets together so
+that relative references remain valid. Do not widen the workspace to resolve a
+broken sheet link.
+
 ## Live LCSC/JLCPCB Lookups
 
 `lib_get_bom_with_pricing()` resolves only explicit LCSC fields. It does not infer purchasable parts from a generic value such as `10k` or `20kB`, because value-only matches can return the wrong category. Add an `LCSC` or `LCSC Part` property before using pricing output for manufacturing review.
