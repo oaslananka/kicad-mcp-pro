@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.27.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.0...mcp-server-v4.27.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **schematic:** document portable project sheet links ([#2045](https://github.com/oaslananka/kicad-mcp-pro/issues/2045)) ([6e7522a](https://github.com/oaslananka/kicad-mcp-pro/commit/6e7522a78b18a47647533693b0eb3b1a40ccc8a3))
+
 ## [4.27.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.2...mcp-server-v4.27.0) (2026-12-05)
 
 
