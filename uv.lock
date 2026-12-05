@@ -1144,7 +1144,7 @@ wheels = [
 
 [[package]]
 name = "kicad-mcp-pro"
-version = "4.26.2"
+version = "4.27.0"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
