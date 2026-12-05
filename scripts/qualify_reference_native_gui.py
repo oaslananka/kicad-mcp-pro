@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Opt-in Linux disposable native GUI qualification; never grants edit authority."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+
+# Fixed reviewed binaries, no shell.
+import subprocess  # nosec B404
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from scripts.check_reference_live_gui_readiness import probe_live_gui
+
+_SCHEMA = "reference-native-gui-qualification.v1"
+_FIXTURE = Path(
+    "packages/kicad-fixtures/fixtures/empty-project-kicad10/empty-project-kicad10.kicad_pcb"
+)
+# Keep the sandbox mount destination and its environment consistent.
+_REPO_MOUNT = "/repo"
+_SYSTEM_PATH = "/usr/bin:/bin"
+_SYSTEM_LANG = "C.UTF-8"
+_CHILD_BLOCKERS = frozenset(
+    {
+        "native_mount_boundary_invalid",
+        "native_wrong_board_not_rejected",
+        "native_fixture_or_source_changed",
+        "native_gui_not_ready",
+        "native_launcher_failed",
+        "native_kicad_version_unsupported",
+    }
+)
+_TIMEOUT = 75
+_REQUIRED = (
+    "/usr/bin/bwrap",
+    "/usr/bin/Xvfb",
+    "/usr/bin/pcbnew",
+    "/usr/bin/kicad-cli",
+    "/usr/bin/git",
+)
+
+
+def blocked(reason: str) -> dict[str, object]:
+    return {
+        "schema_version": _SCHEMA,
+        "status": "blocked",
+        "blocking_reasons": [reason],
+        "approved_for_editing": False,
+        "attempt_reserved": False,
+        "executes_agent": False,
+        "counts_as_task_success": False,
+    }
+
+
+def qualified(version: str) -> dict[str, object]:
+    return {
+        **blocked(""),
+        "status": "qualified",
+        "blocking_reasons": [],
+        "gui_ready": True,
+        "wrong_board_rejected": True,
+        "private_mounts_verified": True,
+        "fixture_unchanged": True,
+        "kicad_cli_version": version,
+    }
+
+
+def _system_temp_root() -> Path:
+    """Resolve the platform temp root, refusing redirects from KiCad's Linux IPC convention."""
+    candidate = Path(tempfile.gettempdir())
+    root = candidate.resolve(strict=True)
+    if candidate != root or root.parent != Path("/") or root.name != "tmp":
+        raise ValueError("native qualification requires the standard Linux temporary root")
+    return root
+
+
+def sandbox_command(root: Path, runtime: Path, scratch: Path, temp_root: Path) -> list[str]:
+    return [
+        "/usr/bin/bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--new-session",
+        "--ro-bind",
+        "/usr",
+        "/usr",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--symlink",
+        "usr/lib",
+        "/lib",
+        "--symlink",
+        "usr/lib64",
+        "/lib64",
+        "--ro-bind",
+        "/etc/fonts",
+        "/etc/fonts",
+        "--ro-bind",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.cache",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        str(temp_root),
+        "--ro-bind",
+        str(root),
+        _REPO_MOUNT,
+        "--ro-bind",
+        str(runtime),
+        str(runtime),
+        "--bind",
+        str(scratch),
+        "/work",
+        "--chdir",
+        _REPO_MOUNT,
+        "--clearenv",
+        "--setenv",
+        "PATH",
+        _SYSTEM_PATH,
+        "--setenv",
+        "LANG",
+        _SYSTEM_LANG,
+        "--setenv",
+        "HOME",
+        "/work/home",
+        "--setenv",
+        "XDG_CONFIG_HOME",
+        "/work/config",
+        "--setenv",
+        "XDG_CACHE_HOME",
+        "/work/home/cache",
+        "--setenv",
+        "XDG_RUNTIME_DIR",
+        "/work/runtime",
+        "--setenv",
+        "KICAD_CONFIG_HOME",
+        "/work/config",
+        "--setenv",
+        "KICAD_DOCUMENTS_HOME",
+        "/work/docs",
+        "--setenv",
+        "PYTHONPATH",
+        "/repo/src:/repo",
+        "--setenv",
+        "PYTHONDONTWRITEBYTECODE",
+        "1",
+        "--setenv",
+        "KICAD_REFERENCE_NATIVE_CHILD",
+        "1",
+        "/repo/.venv/bin/python",
+        "-m",
+        "scripts.qualify_reference_native_gui",
+    ]
+
+
+def parse_result(payload: str, code: int) -> dict[str, object]:
+    if code not in (0, 2):
+        return blocked("native_launcher_failed")
+    try:
+        value = json.loads(payload)
+    except ValueError:
+        return blocked("native_result_invalid")
+    if code == 2:
+        for reason in _CHILD_BLOCKERS:
+            if json.dumps(value, sort_keys=True) == json.dumps(blocked(reason), sort_keys=True):
+                return blocked(reason)
+        return blocked("native_result_invalid")
+    # Exact closed schema, including false booleans (not numeric substitutes).
+    version = value.get("kicad_cli_version") if isinstance(value, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r"10\.\d+\.\d+", version):
+        return blocked("native_result_invalid")
+    if json.dumps(value, sort_keys=True) != json.dumps(qualified(version), sort_keys=True):
+        return blocked("native_result_invalid")
+    return qualified(version)
+
+
+def run_sandbox(command: list[str], scratch: Path) -> dict[str, object]:
+    try:
+        # Only fixed argv assembled from verified local paths; no shell or inherited credentials.
+        result = subprocess.run(  # nosec B603  # nosemgrep
+            command,
+            cwd=scratch,
+            env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return blocked("native_launcher_timeout")
+    except OSError:
+        return blocked("native_launcher_failed")
+    return parse_result(result.stdout, result.returncode)
+
+
+def _digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _source_clean(root: Path, revision: str) -> bool:
+    def git(*args: str) -> str:
+        return subprocess.run(  # nosec B603  # nosemgrep
+            ["/usr/bin/git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+            env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG, "GIT_OPTIONAL_LOCKS": "0"},
+        ).stdout.strip()
+
+    return git("rev-parse", "HEAD") == revision and not git(
+        "status", "--porcelain", "--untracked-files=all"
+    )
+
+
+def _prepare(root: Path, scratch: Path) -> None:
+    for name in ("config/10.0", "home", "runtime", "docs", "project"):
+        (scratch / name).mkdir(parents=True, mode=0o700)
+    profile = scratch / "config/10.0"
+    (profile / "kicad_common.json").write_text(
+        json.dumps(
+            {
+                "api": {"enable_server": True},
+                "graphics": {"canvas_type": 2},
+                "do_not_show_again": {"update_check_prompt": True, "data_collection_prompt": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    for name in ("sym-lib-table", "fp-lib-table"):
+        shutil.copyfile(Path("/usr/share/kicad/template") / name, profile / name)
+    (profile / "design-block-lib-table").write_text(
+        "(design_block_lib_table (version 7))\n", encoding="utf-8"
+    )
+    shutil.copyfile(root / _FIXTURE, scratch / "project/fixture.kicad_pcb")
+    (scratch / "project/fixture.kicad_pro").write_text("{}\n", encoding="utf-8")
+
+
+def qualify(root: Path, revision: str) -> dict[str, object]:
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        return blocked("reviewed_source_revision_required")
+    if sys.platform != "linux" or any(not Path(name).is_file() for name in _REQUIRED):
+        return blocked("native_linux_tooling_unavailable")
+    try:
+        root = root.resolve(strict=True)
+        runtime = Path(sys.base_prefix).resolve(strict=True)
+        # Mount only the Python runtime subtree, not an arbitrary home or system root.
+        if (
+            Path(sys.executable).absolute() != root / ".venv/bin/python"
+            or (root / ".venv").is_symlink()
+            or runtime.parent != Path.home() / ".local/share/uv/python"
+            or not re.fullmatch(r"cpython-3\.\d+\.\d+-linux-[a-z0-9_]+-gnu", runtime.name)
+            or (root / ".dev-tools/reference-agent-runs").exists()
+            or root.is_relative_to(runtime)
+            or not _source_clean(root, revision)
+        ):
+            return blocked("reviewed_source_or_runtime_mismatch")
+        fixture = root / _FIXTURE
+        if fixture.resolve(strict=True) != fixture or not fixture.is_file():
+            return blocked("reviewed_fixture_unavailable")
+        expected = _digest(fixture)
+        temp_root = _system_temp_root()
+        with tempfile.TemporaryDirectory(prefix="kicad-reference-native-", dir=temp_root) as folder:
+            scratch = Path(folder)
+            _prepare(root, scratch)
+            result = run_sandbox(sandbox_command(root, runtime, scratch, temp_root), scratch)
+            if (
+                _digest(scratch / "project/fixture.kicad_pcb") != expected
+                or _digest(fixture) != expected
+                or not _source_clean(root, revision)
+            ):
+                return blocked("native_fixture_or_source_changed")
+            if result["status"] == "qualified":
+                result.update(source_revision=revision, fixture_sha256=expected)
+            return result
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return blocked("native_preflight_unavailable")
+
+
+def _private_mounts() -> bool:
+    # This child is never a general editor launcher. Check the actual mount and
+    # network boundaries before starting either native process.
+    temp_root = _system_temp_root()
+    mounts = Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
+    private_tmp = any(
+        row.split(" - ", 1)[0].split()[4] == str(temp_root)
+        and row.split(" - ", 1)[1].startswith("tmpfs ")
+        for row in mounts
+    )
+    interfaces = Path("/proc/net/dev").read_text(encoding="utf-8").splitlines()[2:]
+    endpoint = temp_root / "kicad/api.sock"
+    return (
+        private_tmp
+        and bool(os.statvfs(_REPO_MOUNT).f_flag & os.ST_RDONLY)
+        and not os.statvfs("/work").f_flag & os.ST_RDONLY
+        and os.getpid() > 1
+        and os.environ.get("HOME") == "/work/home"
+        and {row.split(":", 1)[0].strip() for row in interfaces} <= {"lo"}
+        and not endpoint.exists()
+        and not endpoint.is_symlink()
+    )
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+
+def _child() -> dict[str, object]:
+    try:
+        if not _private_mounts():
+            return blocked("native_mount_boundary_invalid")
+        endpoint = "ipc://" + str(_system_temp_root() / "kicad/api.sock")
+        # KiCad requires HOME; measure the CLI only inside the private environment.
+        version = subprocess.run(  # nosec B603
+            ["/usr/bin/kicad-cli", "version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+        if not re.fullmatch(r"10\.\d+\.\d+", version):
+            return blocked("native_kicad_version_unsupported")
+        board = Path("/work/project/fixture.kicad_pcb")
+        before = _digest(board)
+        display = subprocess.Popen(  # nosec B603
+            ["/usr/bin/Xvfb", ":1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            time.sleep(1)
+            editor = subprocess.Popen(  # nosec B603
+                ["/usr/bin/pcbnew", str(board)],
+                env={**os.environ, "DISPLAY": ":1"},
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            try:
+                for _ in range(10):
+                    if editor.poll() is not None:
+                        break
+                    result = probe_live_gui(ipc_socket=endpoint, expected_board_name=board.name)
+                    if result["gui_ready"] is True:
+                        wrong = probe_live_gui(
+                            ipc_socket=endpoint, expected_board_name="wrong.kicad_pcb"
+                        )
+                        if wrong["blocking_reasons"] != ["live_board_identity_mismatch"]:
+                            return blocked("native_wrong_board_not_rejected")
+                        if _digest(board) != before:
+                            return blocked("native_fixture_or_source_changed")
+                        return qualified(version)
+                    time.sleep(1)
+                return blocked("native_gui_not_ready")
+            finally:
+                _stop(editor)
+        finally:
+            _stop(display)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return blocked("native_launcher_failed")
+
+
+def main() -> int:
+    if os.environ.get("KICAD_REFERENCE_NATIVE_CHILD") == "1":
+        result = _child()
+    else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--approved-source-revision", required=True)
+        args = parser.parse_args()
+        result = qualify(Path(__file__).resolve().parents[1], args.approved_source_revision)
+    print(json.dumps(result, sort_keys=True))
+    return 0 if result["status"] == "qualified" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
