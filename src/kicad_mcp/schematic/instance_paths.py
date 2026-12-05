@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
 
+from ..errors import UnsafePathError
+from ..path_safety import resolve_child_sheet
 from ..utils.sexpr import _extract_block
 from .sheet_pins import parse_sheet_blocks, schematic_uuid
 
@@ -36,7 +38,7 @@ def _read(path: Path) -> str | None:
 
 
 def _find_in_sheet_hierarchy(
-    file: Path, text: str, prefix: str, seen: frozenset[Path], wanted: Path
+    file: Path, text: str, prefix: str, seen: frozenset[Path], wanted: Path, root_dir: Path
 ) -> str | None:
     """Traverse reachable sheets by UUID without revisiting cyclic references."""
     if file == wanted:
@@ -44,14 +46,17 @@ def _find_in_sheet_hierarchy(
     for block in parse_sheet_blocks(text):
         if not block.uuid or not block.filename:
             continue
-        child = (file.parent / block.filename).resolve()
+        try:
+            child = resolve_child_sheet(root_dir, file, block.filename)
+        except UnsafePathError:
+            continue
         if child in seen:
             continue
         child_text = _read(child)
         if child_text is None:
             continue
         found = _find_in_sheet_hierarchy(
-            child, child_text, f"{prefix}/{block.uuid}", seen | {child}, wanted
+            child, child_text, f"{prefix}/{block.uuid}", seen | {child}, wanted, root_dir
         )
         if found is not None:
             return found
@@ -69,6 +74,8 @@ def find_instance_path(root_file: Path, target: Path) -> str | None:
     """
     root = root_file.resolve()
     wanted = target.resolve()
+    if not wanted.is_relative_to(root.parent):
+        return None
     root_text = _read(root)
     if root_text is None:
         return None
@@ -76,7 +83,9 @@ def find_instance_path(root_file: Path, target: Path) -> str | None:
     if not root_uuid:
         return None
 
-    return _find_in_sheet_hierarchy(root, root_text, f"/{root_uuid}", frozenset({root}), wanted)
+    return _find_in_sheet_hierarchy(
+        root, root_text, f"/{root_uuid}", frozenset({root}), wanted, root.parent
+    )
 
 
 class InstancePathKwargs(TypedDict, total=False):
@@ -109,8 +118,11 @@ def project_instance_paths(root_file: Path) -> set[str] | None:
         for sheet in parse_sheet_blocks(text):
             if not sheet.filename or not sheet.uuid:
                 continue
-            child = (file.parent / sheet.filename).resolve()
-            if not child.is_relative_to(root.parent) or child in seen:
+            try:
+                child = resolve_child_sheet(root.parent, file, sheet.filename)
+            except UnsafePathError:
+                continue
+            if child in seen:
                 continue
             child_text = _read(child)
             if child_text is None:

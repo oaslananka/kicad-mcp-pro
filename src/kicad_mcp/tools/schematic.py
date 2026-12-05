@@ -29,7 +29,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_kicad
 from ..discovery import is_numbered_duplicate_kicad_file
-from ..errors import SchematicWriteUnsafeError
+from ..errors import SchematicWriteUnsafeError, UnsafePathError
 from ..file_formats import upgrade_generated_file
 from ..models.schematic import (
     STANDARD_SYMBOL_FIELDS,
@@ -46,7 +46,7 @@ from ..models.visual_qa import (
     parse_placed_symbols,
 )
 from ..models.visual_qa import run_visual_qa as _run_visual_qa
-from ..path_safety import resolve_under
+from ..path_safety import resolve_child_sheet, resolve_under
 from ..schematic.back_annotation import SchematicBackAnnotationService
 from ..schematic.basic_authoring import SchematicBasicAuthoringService
 from ..schematic.circuit_compilation import (
@@ -6535,6 +6535,8 @@ def _project_name() -> str:
 
 
 def _iter_child_sheet_paths(sch_file: Path) -> list[tuple[str, Path]]:
+    sch_file = sch_file.resolve()
+    root_dir = sch_file.parent
     try:
         schematic = _load_kicad_schematic(sch_file)
     except Exception as exc:
@@ -6551,17 +6553,31 @@ def _iter_child_sheet_paths(sch_file: Path) -> list[tuple[str, Path]]:
         current_name: str,
         current_path: Path,
         current_schematic: _LoadedSchematicLike,
+        seen: frozenset[Path],
     ) -> None:
         hierarchy = current_schematic.sheets.get_sheet_hierarchy()
         children = hierarchy.get("root", {}).get("children", [])
         for child in children:
             child_name = str(child.get("name", "Sheet"))
-            child_file = current_path.parent / str(child.get("filename", ""))
+            filename = child.get("filename")
+            if not filename:
+                continue
+            try:
+                child_file = resolve_child_sheet(root_dir, current_path, str(filename))
+            except UnsafePathError:
+                continue
+            if child_file in seen:
+                continue
             display_name = f"{current_name}/{child_name}" if current_name else child_name
             discovered.append((display_name, child_file))
             if child_file.exists():
                 try:
-                    visit(display_name, child_file, _load_kicad_schematic(child_file))
+                    visit(
+                        display_name,
+                        child_file,
+                        _load_kicad_schematic(child_file),
+                        seen | {child_file},
+                    )
                 except Exception as exc:
                     logger.debug(
                         "schematic_child_sheet_load_failed",
@@ -6570,7 +6586,7 @@ def _iter_child_sheet_paths(sch_file: Path) -> list[tuple[str, Path]]:
                         error=str(exc),
                     )
 
-    visit("", sch_file, schematic)
+    visit("", sch_file, schematic, frozenset({sch_file}))
     return discovered
 
 

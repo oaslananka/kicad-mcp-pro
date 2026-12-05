@@ -6,6 +6,10 @@ import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from ..errors import UnsafePathError
+from ..path_safety import resolve_child_sheet
+from ..utils.sexpr import _unescape_sexpr_string
+
 UsedReferences = Callable[[Path, bool], set[str]]
 """Return the references used in the project.
 
@@ -81,7 +85,13 @@ def hierarchy_files(root_file: Path) -> list[Path]:
         if text is None:
             continue
         ordered.append(current)
-        pending.extend((current.parent / name).resolve() for name in _SHEETFILE_RE.findall(text))
+        for name in _SHEETFILE_RE.findall(text):
+            try:
+                pending.append(
+                    resolve_child_sheet(root.parent, current, _unescape_sexpr_string(name))
+                )
+            except UnsafePathError:
+                continue
     return ordered
 
 

@@ -23,9 +23,10 @@ from pydantic import BaseModel, Field
 from .. import __version__
 from ..config import get_config
 from ..discovery import get_cli_capabilities, is_numbered_duplicate_kicad_file
+from ..errors import UnsafePathError
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
-from ..path_safety import resolve_under
+from ..path_safety import resolve_child_sheet, resolve_under
 from ..project.connector_mating_review import evaluate_connector_mating
 from ..project.release_evidence_store import (
     ProjectReleaseEvidenceResolution,
@@ -1291,7 +1292,10 @@ def _empty_child_sheet_ids(top_file: Path) -> set[str]:
         filename = str(contract.get("filename", ""))
         if not filename:
             continue
-        child_path = top_file.parent / filename
+        try:
+            child_path = resolve_child_sheet(top_file.parent, top_file, filename)
+        except UnsafePathError:
+            continue
         if not child_path.exists():
             continue
         try:
@@ -1378,7 +1382,13 @@ def _process_sheet_contracts(
     failures: list[str],
 ) -> None:
     for contract in contracts:
-        child_path = top_file.parent / str(contract["filename"])
+        try:
+            child_path = resolve_child_sheet(top_file.parent, top_file, str(contract["filename"]))
+        except UnsafePathError:
+            blocked.append(
+                f"Child sheet '{contract['name']}' has an unsafe path. Fix the link in KiCad."
+            )
+            continue
         sheet_keys = _sheet_contract_keys(contract)
         sheet_keys_by_path[child_path] = sheet_keys
         available_sheet_keys.update(sheet_keys)

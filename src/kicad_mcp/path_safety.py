@@ -51,6 +51,25 @@ def resolve_under(root: Path, raw_path: str | Path, *, allow_absolute: bool = Tr
     return resolved
 
 
+def resolve_child_sheet(root: Path, parent: Path, filename: str) -> Path:
+    """Resolve an untrusted, serialized sheet link inside the original project root.
+
+    Relative links are interpreted from the containing sheet, not the root. A
+    nested sheet may link to a sibling through ``..`` if the resolved target
+    stays inside the project. Drive-qualified and rooted paths are rejected on
+    every OS, including Windows drive-relative paths. Do not expose resolved
+    outside paths or filesystem exceptions in a user-facing blocked response.
+    """
+    try:
+        candidate = Path(filename)
+        if not candidate.parts or candidate.anchor or PureWindowsPath(filename).anchor:
+            raise UnsafePathError("Child sheet links must be relative paths.")
+        parent_dir = parent.parent.resolve()
+        return resolve_under(root, parent_dir / candidate)
+    except (OSError, RuntimeError, ValueError):
+        raise UnsafePathError("Child sheet path is invalid or outside the project.") from None
+
+
 def resolve_repo_or_temp(raw_path: str | Path, *, repo_root: Path) -> Path:
     """Resolve a runtime path under the repository or system temp directory.
 

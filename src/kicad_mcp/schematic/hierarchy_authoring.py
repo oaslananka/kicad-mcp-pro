@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
 
-from ..errors import SchematicWriteUnsafeError
-from ..path_safety import resolve_under
+from ..errors import SchematicWriteUnsafeError, UnsafePathError
+from ..path_safety import resolve_child_sheet, resolve_under
 from .guarded_api_save import guarded_kicad_api_save
 from .sheet_pins import (
     EDGES,
@@ -582,7 +582,12 @@ class SchematicHierarchyAuthoringService:
         list[str],
         tuple[str, SheetPinPlan, tuple[float, float], tuple[float, float]] | None,
     ]:
-        child_path = root_path.parent / block.filename
+        try:
+            child_path = resolve_child_sheet(root_path.parent, root_path, block.filename)
+        except UnsafePathError:
+            return [
+                f"- {block.name}: blocked, unsafe child sheet path. Fix the link in KiCad."
+            ], None
         try:
             child_text = self.read_text(child_path)
         except OSError as exc:
