@@ -58,3 +58,18 @@ has `approved_for_editing=false`, `executes_agent=false`,
 Ops PCB preflight remains blocked. Do not pass a provider credential or loosen
 namespace restrictions to make this qualification pass. A separately reviewed
 bounded agent execution path and complete evidence remain required by #1214.
+
+### Fixed native write and save proof
+
+Add `--verify-write` to the same command to test a single fixed track and save
+on the disposable empty fixture. It verifies the Unix IPC peer PID/UID and
+full native project identity before both reviewed MCP calls. Only
+`pcb_add_track` and `pcb_save` are admitted for this proof. A separate native
+KiCad Python reader loads the saved board and checks the exact track geometry;
+the parent checks the saved digest and the original fixture/source integrity.
+The Linux system Python must provide the native `pcbnew` module. No model or
+external MCP session is launched, and general edit authority remains false.
+The saved copy is discarded on exit. `fixture_unchanged=false` in this mode
+refers to the disposable copy; the tracked source fixture must remain intact.
+This is a fixed transport write proof, not a reviewed arbitrary agent-write
+session or a reference-board attempt.
