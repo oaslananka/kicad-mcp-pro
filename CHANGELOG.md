@@ -10,6 +10,19 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.27.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.2...mcp-server-v4.27.0) (2026-12-05)
+
+
+### Features
+
+* **ui:** unify PCB Slate + Cyan design system and fix UX bugs across all surfaces ([#2041](https://github.com/oaslananka/kicad-mcp-pro/issues/2041)) ([5e70267](https://github.com/oaslananka/kicad-mcp-pro/commit/5e70267cc595bd3f89fcd17f95dbecdd8e86a54b))
+
+
+### Bug Fixes
+
+* **ci:** queue standalone Docker digest updates ([#2039](https://github.com/oaslananka/kicad-mcp-pro/issues/2039)) ([#2040](https://github.com/oaslananka/kicad-mcp-pro/issues/2040)) ([704cce5](https://github.com/oaslananka/kicad-mcp-pro/commit/704cce5c910ce5fb3db6568981648cd721300a84))
+* **cli:** isolate launcher startup and exercise installed wheel recovery ([#2043](https://github.com/oaslananka/kicad-mcp-pro/issues/2043)) ([62f2399](https://github.com/oaslananka/kicad-mcp-pro/commit/62f23991e9ec5a38bb56ae93c28eb4943c1beaaf))
+
 ## [4.26.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.26.1...mcp-server-v4.26.2) (2026-12-03)
 
 
