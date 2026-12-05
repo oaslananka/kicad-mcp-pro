@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in Linux disposable native GUI qualification; never grants edit authority."""
+"""Opt-in Linux disposable native GUI qualification; never grants general edit authority."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ _CHILD_BLOCKERS = frozenset(
         "native_gui_not_ready",
         "native_launcher_failed",
         "native_kicad_version_unsupported",
+        "native_write_verification_failed",
     }
 )
 _TIMEOUT = 75
@@ -72,6 +73,16 @@ def qualified(version: str) -> dict[str, object]:
     }
 
 
+def write_qualified(version: str, digest: str) -> dict[str, object]:
+    return {
+        **qualified(version),
+        "fixture_unchanged": False,
+        "native_saved_track_verified": True,
+        "private_peer_verified": True,
+        "saved_board_sha256": digest,
+    }
+
+
 def _system_temp_root() -> Path:
     """Resolve the platform temp root, refusing redirects from KiCad's Linux IPC convention."""
     candidate = Path(tempfile.gettempdir())
@@ -81,7 +92,9 @@ def _system_temp_root() -> Path:
     return root
 
 
-def sandbox_command(root: Path, runtime: Path, scratch: Path, temp_root: Path) -> list[str]:
+def sandbox_command(
+    root: Path, runtime: Path, scratch: Path, temp_root: Path, *, verify_write: bool = False
+) -> list[str]:
     return [
         "/usr/bin/bwrap",
         "--unshare-all",
@@ -156,13 +169,16 @@ def sandbox_command(root: Path, runtime: Path, scratch: Path, temp_root: Path) -
         "--setenv",
         "KICAD_REFERENCE_NATIVE_CHILD",
         "1",
+        "--setenv",
+        "KICAD_REFERENCE_NATIVE_WRITE_PROOF",
+        "1" if verify_write else "0",
         "/repo/.venv/bin/python",
         "-m",
         "scripts.qualify_reference_native_gui",
     ]
 
 
-def parse_result(payload: str, code: int) -> dict[str, object]:
+def parse_result(payload: str, code: int, *, verify_write: bool = False) -> dict[str, object]:
     if code not in (0, 2):
         return blocked("native_launcher_failed")
     try:
@@ -178,12 +194,20 @@ def parse_result(payload: str, code: int) -> dict[str, object]:
     version = value.get("kicad_cli_version") if isinstance(value, dict) else None
     if not isinstance(version, str) or not re.fullmatch(r"10\.\d+\.\d+", version):
         return blocked("native_result_invalid")
-    if json.dumps(value, sort_keys=True) != json.dumps(qualified(version), sort_keys=True):
+    expected = qualified(version)
+    if verify_write:
+        digest = value.get("saved_board_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            return blocked("native_result_invalid")
+        expected = write_qualified(version, digest)
+    if json.dumps(value, sort_keys=True) != json.dumps(expected, sort_keys=True):
         return blocked("native_result_invalid")
-    return qualified(version)
+    return expected
 
 
-def run_sandbox(command: list[str], scratch: Path) -> dict[str, object]:
+def run_sandbox(
+    command: list[str], scratch: Path, *, verify_write: bool = False
+) -> dict[str, object]:
     try:
         # Only fixed argv assembled from verified local paths; no shell or inherited credentials.
         result = subprocess.run(  # nosec B603  # nosemgrep
@@ -200,7 +224,7 @@ def run_sandbox(command: list[str], scratch: Path) -> dict[str, object]:
         return blocked("native_launcher_timeout")
     except OSError:
         return blocked("native_launcher_failed")
-    return parse_result(result.stdout, result.returncode)
+    return parse_result(result.stdout, result.returncode, verify_write=verify_write)
 
 
 def _digest(path: Path) -> str:
@@ -247,7 +271,7 @@ def _prepare(root: Path, scratch: Path) -> None:
     (scratch / "project/fixture.kicad_pro").write_text("{}\n", encoding="utf-8")
 
 
-def qualify(root: Path, revision: str) -> dict[str, object]:
+def qualify(root: Path, revision: str, *, verify_write: bool = False) -> dict[str, object]:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         return blocked("reviewed_source_revision_required")
     if sys.platform != "linux" or any(not Path(name).is_file() for name in _REQUIRED):
@@ -274,21 +298,27 @@ def qualify(root: Path, revision: str) -> dict[str, object]:
         with tempfile.TemporaryDirectory(prefix="kicad-reference-native-", dir=temp_root) as folder:
             scratch = Path(folder)
             _prepare(root, scratch)
-            result = run_sandbox(sandbox_command(root, runtime, scratch, temp_root), scratch)
-            if (
-                _digest(scratch / "project/fixture.kicad_pcb") != expected
-                or _digest(fixture) != expected
-                or not _source_clean(root, revision)
-            ):
+            result = run_sandbox(
+                sandbox_command(root, runtime, scratch, temp_root, verify_write=verify_write),
+                scratch,
+                verify_write=verify_write,
+            )
+            saved_digest = _digest(scratch / "project/fixture.kicad_pcb")
+            if _digest(fixture) != expected or not _source_clean(root, revision):
+                return blocked("native_fixture_or_source_changed")
+            if not verify_write and saved_digest != expected:
                 return blocked("native_fixture_or_source_changed")
             if result["status"] == "qualified":
+                if verify_write:
+                    if saved_digest == expected or saved_digest != result.get("saved_board_sha256"):
+                        return blocked("native_write_verification_failed")
                 result.update(source_revision=revision, fixture_sha256=expected)
             return result
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_preflight_unavailable")
 
 
-def _private_mounts() -> bool:
+def _private_mounts(*, require_empty_socket: bool = True) -> bool:
     # This child is never a general editor launcher. Check the actual mount and
     # network boundaries before starting either native process.
     temp_root = _system_temp_root()
@@ -307,8 +337,8 @@ def _private_mounts() -> bool:
         and os.getpid() > 1
         and os.environ.get("HOME") == "/work/home"
         and {row.split(":", 1)[0].strip() for row in interfaces} <= {"lo"}
-        and not endpoint.exists()
         and not endpoint.is_symlink()
+        and (not require_empty_socket or not endpoint.exists())
     )
 
 
@@ -322,7 +352,7 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
             process.wait(timeout=3)
 
 
-def _child() -> dict[str, object]:
+def _child(*, verify_write: bool = False) -> dict[str, object]:
     try:
         if not _private_mounts():
             return blocked("native_mount_boundary_invalid")
@@ -365,6 +395,18 @@ def _child() -> dict[str, object]:
                             return blocked("native_wrong_board_not_rejected")
                         if _digest(board) != before:
                             return blocked("native_fixture_or_source_changed")
+                        if verify_write:
+                            from scripts.reference_native_pcb_write import (
+                                verify_write as prove_write,
+                            )
+
+                            try:
+                                digest = prove_write(
+                                    Path(endpoint.removeprefix("ipc://")), editor.pid, board
+                                )
+                            except Exception:  # noqa: BLE001 -- private errors are never published.
+                                return blocked("native_write_verification_failed")
+                            return write_qualified(version, digest)
                         return qualified(version)
                     time.sleep(1)
                 return blocked("native_gui_not_ready")
@@ -378,12 +420,21 @@ def _child() -> dict[str, object]:
 
 def main() -> int:
     if os.environ.get("KICAD_REFERENCE_NATIVE_CHILD") == "1":
-        result = _child()
+        result = _child(verify_write=os.environ.get("KICAD_REFERENCE_NATIVE_WRITE_PROOF") == "1")
     else:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--approved-source-revision", required=True)
+        parser.add_argument(
+            "--verify-write",
+            action="store_true",
+            help="Test a fixed track/save on the disposable fixture only",
+        )
         args = parser.parse_args()
-        result = qualify(Path(__file__).resolve().parents[1], args.approved_source_revision)
+        result = qualify(
+            Path(__file__).resolve().parents[1],
+            args.approved_source_revision,
+            verify_write=args.verify_write,
+        )
     print(json.dumps(result, sort_keys=True))
     return 0 if result["status"] == "qualified" else 2
 

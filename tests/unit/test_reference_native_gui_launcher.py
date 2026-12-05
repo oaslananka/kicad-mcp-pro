@@ -138,3 +138,22 @@ def test_standard_temp_root_cannot_be_redirected_by_symlink(
     monkeypatch.setattr(launcher.tempfile, "gettempdir", lambda: str(link))
     with pytest.raises(ValueError, match="standard Linux temporary root"):
         launcher._system_temp_root()
+
+
+def test_write_result_requires_explicit_opt_in() -> None:
+    result = launcher.write_qualified("10.0.8", "b" * 64)
+    assert launcher.parse_result(json.dumps(result), 0) == launcher.blocked("native_result_invalid")
+    assert launcher.parse_result(json.dumps(result), 0, verify_write=True) == result
+    assert result["approved_for_editing"] is False
+    assert result["counts_as_task_success"] is False
+    assert result["native_saved_track_verified"] is True
+    assert launcher.parse_result(
+        json.dumps(launcher.qualified("10.0.8")), 0, verify_write=True
+    ) == launcher.blocked("native_result_invalid")
+
+
+def test_invalid_saved_digest_cannot_qualify() -> None:
+    result = launcher.write_qualified("10.0.8", "bad")
+    assert launcher.parse_result(json.dumps(result), 0, verify_write=True) == launcher.blocked(
+        "native_result_invalid"
+    )
