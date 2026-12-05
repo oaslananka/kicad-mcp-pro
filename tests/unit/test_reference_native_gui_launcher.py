@@ -77,7 +77,7 @@ def test_timeout_maps_to_blocker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
 
 def test_exact_child_result_is_non_scored_and_does_not_grant_editing() -> None:
-    result = launcher.qualified()
+    result = launcher.qualified("10.0.8")
     assert launcher.parse_result(json.dumps(result), 0) == result
     assert result["approved_for_editing"] is False
     assert result["counts_as_task_success"] is False
@@ -110,3 +110,10 @@ def test_cleanup_escalates_only_own_child_on_timeout() -> None:
         process.terminate.assert_called_once_with()
         process.kill.assert_called_once_with()
         assert process.wait.call_count == 2
+
+
+@pytest.mark.parametrize("version", ["9.0.8", "10.0.8 private path", "", 10])
+def test_child_result_requires_supported_measured_version(version: object) -> None:
+    report = launcher.qualified("10.0.8")
+    report["kicad_cli_version"] = version
+    assert launcher.parse_result(json.dumps(report), 0) == launcher.blocked("native_result_invalid")

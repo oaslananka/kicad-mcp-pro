@@ -33,6 +33,7 @@ _CHILD_BLOCKERS = frozenset(
         "native_fixture_or_source_changed",
         "native_gui_not_ready",
         "native_launcher_failed",
+        "native_kicad_version_unsupported",
     }
 )
 _TIMEOUT = 75
@@ -57,7 +58,7 @@ def blocked(reason: str) -> dict[str, object]:
     }
 
 
-def qualified() -> dict[str, object]:
+def qualified(version: str) -> dict[str, object]:
     return {
         **blocked(""),
         "status": "qualified",
@@ -66,6 +67,7 @@ def qualified() -> dict[str, object]:
         "wrong_board_rejected": True,
         "private_mounts_verified": True,
         "fixture_unchanged": True,
+        "kicad_cli_version": version,
     }
 
 
@@ -163,9 +165,12 @@ def parse_result(payload: str, code: int) -> dict[str, object]:
                 return blocked(reason)
         return blocked("native_result_invalid")
     # Exact closed schema, including false booleans (not numeric substitutes).
-    if json.dumps(value, sort_keys=True) != json.dumps(qualified(), sort_keys=True):
+    version = value.get("kicad_cli_version") if isinstance(value, dict) else None
+    if not isinstance(version, str) or not re.fullmatch(r"10\.\d+\.\d+", version):
         return blocked("native_result_invalid")
-    return qualified()
+    if json.dumps(value, sort_keys=True) != json.dumps(qualified(version), sort_keys=True):
+        return blocked("native_result_invalid")
+    return qualified(version)
 
 
 def run_sandbox(command: list[str], scratch: Path) -> dict[str, object]:
@@ -255,18 +260,6 @@ def qualify(root: Path, revision: str) -> dict[str, object]:
         if fixture.resolve(strict=True) != fixture or not fixture.is_file():
             return blocked("reviewed_fixture_unavailable")
         expected = _digest(fixture)
-        # Native CLI version is independently measured using a fixed command.
-        version = subprocess.run(  # nosec B603
-            ["/usr/bin/kicad-cli", "version"],
-            cwd=root,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=True,
-        ).stdout.strip()
-        if not re.fullmatch(r"10\.\d+\.\d+", version):
-            return blocked("native_kicad_version_unsupported")
         with tempfile.TemporaryDirectory(prefix="kicad-reference-native-") as folder:
             scratch = Path(folder)
             _prepare(root, scratch)
@@ -278,9 +271,7 @@ def qualify(root: Path, revision: str) -> dict[str, object]:
             ):
                 return blocked("native_fixture_or_source_changed")
             if result["status"] == "qualified":
-                result.update(
-                    source_revision=revision, fixture_sha256=expected, kicad_cli_version=version
-                )
+                result.update(source_revision=revision, fixture_sha256=expected)
             return result
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_preflight_unavailable")
@@ -323,6 +314,16 @@ def _child() -> dict[str, object]:
     try:
         if not _private_mounts():
             return blocked("native_mount_boundary_invalid")
+        # KiCad requires HOME; measure the CLI only inside the private environment.
+        version = subprocess.run(  # nosec B603
+            ["/usr/bin/kicad-cli", "version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        ).stdout.strip()
+        if not re.fullmatch(r"10\.\d+\.\d+", version):
+            return blocked("native_kicad_version_unsupported")
         board = Path("/work/project/fixture.kicad_pcb")
         before = _digest(board)
         display = subprocess.Popen(  # nosec B603
@@ -351,7 +352,7 @@ def _child() -> dict[str, object]:
                             return blocked("native_wrong_board_not_rejected")
                         if _digest(board) != before:
                             return blocked("native_fixture_or_source_changed")
-                        return qualified()
+                        return qualified(version)
                     time.sleep(1)
                 return blocked("native_gui_not_ready")
             finally:
