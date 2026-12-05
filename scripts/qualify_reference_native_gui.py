@@ -186,10 +186,18 @@ def parse_result(payload: str, code: int, *, verify_write: bool = False) -> dict
     except ValueError:
         return blocked("native_result_invalid")
     if code == 2:
-        for reason in _CHILD_BLOCKERS:
-            if json.dumps(value, sort_keys=True) == json.dumps(blocked(reason), sort_keys=True):
-                return blocked(reason)
-        return blocked("native_result_invalid")
+        return _parse_blocked_result(value)
+    return _parse_qualified_result(value, verify_write=verify_write)
+
+
+def _parse_blocked_result(value: object) -> dict[str, object]:
+    for reason in _CHILD_BLOCKERS:
+        if json.dumps(value, sort_keys=True) == json.dumps(blocked(reason), sort_keys=True):
+            return blocked(reason)
+    return blocked("native_result_invalid")
+
+
+def _parse_qualified_result(value: object, *, verify_write: bool) -> dict[str, object]:
     # Exact closed schema, including false booleans (not numeric substitutes).
     version = value.get("kicad_cli_version") if isinstance(value, dict) else None
     if not isinstance(version, str) or not re.fullmatch(r"10\.\d+\.\d+", version):
@@ -306,16 +314,23 @@ def qualify(root: Path, revision: str, *, verify_write: bool = False) -> dict[st
             saved_digest = _digest(scratch / "project/fixture.kicad_pcb")
             if _digest(fixture) != expected or not _source_clean(root, revision):
                 return blocked("native_fixture_or_source_changed")
-            if not verify_write and saved_digest != expected:
-                return blocked("native_fixture_or_source_changed")
-            if result["status"] == "qualified":
-                if verify_write:
-                    if saved_digest == expected or saved_digest != result.get("saved_board_sha256"):
-                        return blocked("native_write_verification_failed")
-                result.update(source_revision=revision, fixture_sha256=expected)
-            return result
+            return _validate_saved_result(
+                result, expected, saved_digest, revision, verify_write=verify_write
+            )
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_preflight_unavailable")
+
+
+def _validate_saved_result(
+    result: dict[str, object], original: str, saved: str, revision: str, *, verify_write: bool
+) -> dict[str, object]:
+    if not verify_write and saved != original:
+        return blocked("native_fixture_or_source_changed")
+    if result["status"] != "qualified":
+        return result
+    if verify_write and (saved == original or saved != result.get("saved_board_sha256")):
+        return blocked("native_write_verification_failed")
+    return {**result, "source_revision": revision, "fixture_sha256": original}
 
 
 def _private_mounts(*, require_empty_socket: bool = True) -> bool:
@@ -383,39 +398,61 @@ def _child(*, verify_write: bool = False) -> dict[str, object]:
                 stderr=subprocess.DEVNULL,
             )
             try:
-                for _ in range(10):
-                    if editor.poll() is not None:
-                        break
-                    result = probe_live_gui(ipc_socket=endpoint, expected_board_name=board.name)
-                    if result["gui_ready"] is True:
-                        wrong = probe_live_gui(
-                            ipc_socket=endpoint, expected_board_name="wrong.kicad_pcb"
-                        )
-                        if wrong["blocking_reasons"] != ["live_board_identity_mismatch"]:
-                            return blocked("native_wrong_board_not_rejected")
-                        if _digest(board) != before:
-                            return blocked("native_fixture_or_source_changed")
-                        if verify_write:
-                            from scripts.reference_native_pcb_write import (
-                                verify_write as prove_write,
-                            )
-
-                            try:
-                                digest = prove_write(
-                                    Path(endpoint.removeprefix("ipc://")), editor.pid, board
-                                )
-                            except Exception:  # noqa: BLE001 -- private errors are never published.
-                                return blocked("native_write_verification_failed")
-                            return write_qualified(version, digest)
-                        return qualified(version)
-                    time.sleep(1)
-                return blocked("native_gui_not_ready")
+                return _wait_for_editor(
+                    editor, endpoint, board, before, version, verify_write=verify_write
+                )
             finally:
                 _stop(editor)
         finally:
             _stop(display)
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_launcher_failed")
+
+
+def _wait_for_editor(
+    editor: subprocess.Popen[bytes],
+    endpoint: str,
+    board: Path,
+    before: str,
+    version: str,
+    *,
+    verify_write: bool,
+) -> dict[str, object]:
+    for _ in range(10):
+        if editor.poll() is not None:
+            break
+        result = probe_live_gui(ipc_socket=endpoint, expected_board_name=board.name)
+        if result["gui_ready"] is True:
+            return _check_ready_editor(
+                editor, endpoint, board, before, version, verify_write=verify_write
+            )
+        time.sleep(1)
+    return blocked("native_gui_not_ready")
+
+
+def _check_ready_editor(
+    editor: subprocess.Popen[bytes],
+    endpoint: str,
+    board: Path,
+    before: str,
+    version: str,
+    *,
+    verify_write: bool,
+) -> dict[str, object]:
+    wrong = probe_live_gui(ipc_socket=endpoint, expected_board_name="wrong.kicad_pcb")
+    if wrong["blocking_reasons"] != ["live_board_identity_mismatch"]:
+        return blocked("native_wrong_board_not_rejected")
+    if _digest(board) != before:
+        return blocked("native_fixture_or_source_changed")
+    if not verify_write:
+        return qualified(version)
+    from scripts.reference_native_pcb_write import verify_write as prove_write
+
+    try:
+        digest = prove_write(Path(endpoint.removeprefix("ipc://")), editor.pid, board)
+    except Exception:  # noqa: BLE001 -- private errors are never published.
+        return blocked("native_write_verification_failed")
+    return write_qualified(version, digest)
 
 
 def main() -> int:
