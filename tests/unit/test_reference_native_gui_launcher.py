@@ -1,7 +1,6 @@
 """The disposable native qualification must never claim a benchmark attempt."""
 
 import json
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -67,8 +66,8 @@ def test_nonzero_process_cannot_qualify() -> None:
 
 
 def test_timeout_maps_to_blocker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    def timeout(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired("private", 1)
+    def timeout(*args: object, **kwargs: object) -> launcher.subprocess.CompletedProcess[str]:
+        raise launcher.subprocess.TimeoutExpired("private", 1)
 
     monkeypatch.setattr(launcher.subprocess, "run", timeout)
     assert launcher.run_sandbox(["/usr/bin/bwrap"], tmp_path) == launcher.blocked(
@@ -105,7 +104,7 @@ def test_cleanup_escalates_only_own_child_on_timeout() -> None:
     with patch.object(launcher.subprocess, "Popen") as popen:
         process = popen.return_value
         process.poll.return_value = None
-        process.wait.side_effect = [subprocess.TimeoutExpired("child", 3), 0]
+        process.wait.side_effect = [launcher.subprocess.TimeoutExpired("child", 3), 0]
         launcher._stop(process)
         process.terminate.assert_called_once_with()
         process.kill.assert_called_once_with()
