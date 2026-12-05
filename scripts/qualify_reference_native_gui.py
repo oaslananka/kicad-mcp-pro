@@ -23,9 +23,10 @@ _SCHEMA = "reference-native-gui-qualification.v1"
 _FIXTURE = Path(
     "packages/kicad-fixtures/fixtures/empty-project-kicad10/empty-project-kicad10.kicad_pcb"
 )
-# KiCad chooses this endpoint; the child requires a fresh private tmpfs mount.
-_PRIVATE_TMP = "/tmp"  # noqa: S108  # nosec B108
-_SOCKET = "ipc://" + _PRIVATE_TMP + "/kicad/api.sock"
+# Keep the sandbox mount destination and its environment consistent.
+_REPO_MOUNT = "/repo"
+_SYSTEM_PATH = "/usr/bin:/bin"
+_SYSTEM_LANG = "C.UTF-8"
 _CHILD_BLOCKERS = frozenset(
     {
         "native_mount_boundary_invalid",
@@ -71,7 +72,16 @@ def qualified(version: str) -> dict[str, object]:
     }
 
 
-def sandbox_command(root: Path, runtime: Path, scratch: Path) -> list[str]:
+def _system_temp_root() -> Path:
+    """Resolve the platform temp root, refusing redirects from KiCad's Linux IPC convention."""
+    candidate = Path(tempfile.gettempdir())
+    root = candidate.resolve(strict=True)
+    if candidate != root or root.parent != Path("/") or root.name != "tmp":
+        raise ValueError("native qualification requires the standard Linux temporary root")
+    return root
+
+
+def sandbox_command(root: Path, runtime: Path, scratch: Path, temp_root: Path) -> list[str]:
     return [
         "/usr/bin/bwrap",
         "--unshare-all",
@@ -100,10 +110,10 @@ def sandbox_command(root: Path, runtime: Path, scratch: Path) -> list[str]:
         "--dev",
         "/dev",
         "--tmpfs",
-        _PRIVATE_TMP,
+        str(temp_root),
         "--ro-bind",
         str(root),
-        "/repo",
+        _REPO_MOUNT,
         "--ro-bind",
         str(runtime),
         str(runtime),
@@ -111,14 +121,14 @@ def sandbox_command(root: Path, runtime: Path, scratch: Path) -> list[str]:
         str(scratch),
         "/work",
         "--chdir",
-        "/repo",
+        _REPO_MOUNT,
         "--clearenv",
         "--setenv",
         "PATH",
-        "/usr/bin:/bin",
+        _SYSTEM_PATH,
         "--setenv",
         "LANG",
-        "C.UTF-8",
+        _SYSTEM_LANG,
         "--setenv",
         "HOME",
         "/work/home",
@@ -179,7 +189,7 @@ def run_sandbox(command: list[str], scratch: Path) -> dict[str, object]:
         result = subprocess.run(  # nosec B603  # nosemgrep
             command,
             cwd=scratch,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+            env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG},
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,
@@ -206,7 +216,7 @@ def _source_clean(root: Path, revision: str) -> bool:
             text=True,
             timeout=10,
             check=True,
-            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "GIT_OPTIONAL_LOCKS": "0"},
+            env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG, "GIT_OPTIONAL_LOCKS": "0"},
         ).stdout.strip()
 
     return git("rev-parse", "HEAD") == revision and not git(
@@ -260,10 +270,11 @@ def qualify(root: Path, revision: str) -> dict[str, object]:
         if fixture.resolve(strict=True) != fixture or not fixture.is_file():
             return blocked("reviewed_fixture_unavailable")
         expected = _digest(fixture)
-        with tempfile.TemporaryDirectory(prefix="kicad-reference-native-") as folder:
+        temp_root = _system_temp_root()
+        with tempfile.TemporaryDirectory(prefix="kicad-reference-native-", dir=temp_root) as folder:
             scratch = Path(folder)
             _prepare(root, scratch)
-            result = run_sandbox(sandbox_command(root, runtime, scratch), scratch)
+            result = run_sandbox(sandbox_command(root, runtime, scratch, temp_root), scratch)
             if (
                 _digest(scratch / "project/fixture.kicad_pcb") != expected
                 or _digest(fixture) != expected
@@ -280,21 +291,22 @@ def qualify(root: Path, revision: str) -> dict[str, object]:
 def _private_mounts() -> bool:
     # This child is never a general editor launcher. Check the actual mount and
     # network boundaries before starting either native process.
+    temp_root = _system_temp_root()
     mounts = Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines()
     private_tmp = any(
-        row.split(" - ", 1)[0].split()[4] == _PRIVATE_TMP
+        row.split(" - ", 1)[0].split()[4] == str(temp_root)
         and row.split(" - ", 1)[1].startswith("tmpfs ")
         for row in mounts
     )
     interfaces = Path("/proc/net/dev").read_text(encoding="utf-8").splitlines()[2:]
-    endpoint = Path(_SOCKET.removeprefix("ipc://"))
+    endpoint = temp_root / "kicad/api.sock"
     return (
         private_tmp
-        and bool(os.statvfs("/repo").f_flag & os.ST_RDONLY)
+        and bool(os.statvfs(_REPO_MOUNT).f_flag & os.ST_RDONLY)
         and not os.statvfs("/work").f_flag & os.ST_RDONLY
         and os.getpid() > 1
         and os.environ.get("HOME") == "/work/home"
-        and set(row.split(":", 1)[0].strip() for row in interfaces) <= {"lo"}
+        and {row.split(":", 1)[0].strip() for row in interfaces} <= {"lo"}
         and not endpoint.exists()
         and not endpoint.is_symlink()
     )
@@ -314,6 +326,7 @@ def _child() -> dict[str, object]:
     try:
         if not _private_mounts():
             return blocked("native_mount_boundary_invalid")
+        endpoint = "ipc://" + str(_system_temp_root() / "kicad/api.sock")
         # KiCad requires HOME; measure the CLI only inside the private environment.
         version = subprocess.run(  # nosec B603
             ["/usr/bin/kicad-cli", "version"],
@@ -343,10 +356,10 @@ def _child() -> dict[str, object]:
                 for _ in range(10):
                     if editor.poll() is not None:
                         break
-                    result = probe_live_gui(ipc_socket=_SOCKET, expected_board_name=board.name)
+                    result = probe_live_gui(ipc_socket=endpoint, expected_board_name=board.name)
                     if result["gui_ready"] is True:
                         wrong = probe_live_gui(
-                            ipc_socket=_SOCKET, expected_board_name="wrong.kicad_pcb"
+                            ipc_socket=endpoint, expected_board_name="wrong.kicad_pcb"
                         )
                         if wrong["blocking_reasons"] != ["live_board_identity_mismatch"]:
                             return blocked("native_wrong_board_not_rejected")

@@ -13,7 +13,8 @@ def test_command_has_only_reviewed_mounts(tmp_path: Path) -> None:
     root = tmp_path / "checkout"
     runtime = tmp_path / "runtime"
     scratch = tmp_path / "scratch"
-    command = launcher.sandbox_command(root, runtime, scratch)
+    temp_root = tmp_path / "native-temp"
+    command = launcher.sandbox_command(root, runtime, scratch, temp_root)
     assert command[:5] == [
         "/usr/bin/bwrap",
         "--unshare-all",
@@ -25,7 +26,7 @@ def test_command_has_only_reviewed_mounts(tmp_path: Path) -> None:
         command.index("--bind") : command.index("--bind") + 3
     ]
     assert command.count("--bind") == 1
-    assert ["--tmpfs", launcher._PRIVATE_TMP] == command[
+    assert ["--tmpfs", str(temp_root)] == command[
         command.index("--tmpfs") : command.index("--tmpfs") + 2
     ]
     assert "--clearenv" in command
@@ -116,3 +117,24 @@ def test_child_result_requires_supported_measured_version(version: object) -> No
     report = launcher.qualified("10.0.8")
     report["kicad_cli_version"] = version
     assert launcher.parse_result(json.dumps(report), 0) == launcher.blocked("native_result_invalid")
+
+
+def test_unreviewed_temp_root_is_rejected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(launcher.tempfile, "gettempdir", lambda: str(tmp_path))
+    with pytest.raises(ValueError, match="standard Linux temporary root"):
+        launcher._system_temp_root()
+
+
+def test_standard_temp_root_cannot_be_redirected_by_symlink(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "tmp"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlink creation unavailable")
+    monkeypatch.setattr(launcher.tempfile, "gettempdir", lambda: str(link))
+    with pytest.raises(ValueError, match="standard Linux temporary root"):
+        launcher._system_temp_root()
