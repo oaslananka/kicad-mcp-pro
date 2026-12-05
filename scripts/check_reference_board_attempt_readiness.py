@@ -215,7 +215,9 @@ def _runtime_blockers(
         if shutil.which("claude") is None:
             blocking.add("reviewed_agent_cli_unavailable")
     elif agent_runtime == "chatgpt-ops":
-        if not _reviewed_ops_server_available(
+        if phase_name == "pcb":
+            blocking.add("reviewed_ops_pcb_isolation_unavailable")
+        elif not _reviewed_ops_server_available(
             root=root,
             phase_name=phase_name,
             server_name=ops_server_name,
@@ -319,13 +321,15 @@ def preflight(
     # Optional stage-two gate, only for an already-launched isolated PCB GUI.
     # It must not run in the default offline preflight: schematic clean starts
     # and ChatGPT–Ops inventory attestation intentionally have no GUI yet.
-    live_gui_attested, gui_blockers = _live_gui_gate(
-        required=require_live_gui,
-        phase_name=phase.name,
-        socket=live_gui_socket,
-        expected_board=expected_live_board_name,
-    )
-    blocking.update(gui_blockers)
+    live_gui_attested = False
+    if "reviewed_ops_pcb_isolation_unavailable" not in blocking:
+        live_gui_attested, gui_blockers = _live_gui_gate(
+            required=require_live_gui,
+            phase_name=phase.name,
+            socket=live_gui_socket,
+            expected_board=expected_live_board_name,
+        )
+        blocking.update(gui_blockers)
     if blocking:
         status = "blocked"
     elif agent_runtime == "claude":

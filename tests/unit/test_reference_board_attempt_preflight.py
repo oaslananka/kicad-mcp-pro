@@ -517,3 +517,36 @@ def test_live_gui_gate_not_permitted_for_schematic(monkeypatch: pytest.MonkeyPat
     assert result["status"] == "blocked"
     assert result["blocking_reasons"] == ["live_gui_gate_requires_pcb_phase"]
     assert result["live_gui_attested"] is False
+
+
+@pytest.mark.parametrize("require_gui", [False, True])
+def test_ops_pcb_preflight_blocks_before_any_live_probe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, require_gui: bool
+) -> None:
+    _safe_checks(monkeypatch)
+    config = _write_ops_server_config(tmp_path, profile="pcb_layout", mode="write")
+    data = json.loads(config.read_text())
+    entry = data["mcpServers"]["kicad-msi-schematic-review"]
+    entry["args"][-1] = "pcb"
+    config.write_text(json.dumps(data))
+
+    def unexpected_probe(**_: object) -> object:
+        pytest.fail("An unsupported Ops PCB phase must not probe an editor")
+
+    monkeypatch.setattr(cli, "probe_live_gui", unexpected_probe)
+    outcome = cli.preflight(
+        root=ROOT,
+        board_id="stm32f072-usbc",
+        attempt_number=812,
+        phase_name="pcb",
+        agent_runtime="chatgpt-ops",
+        ops_server_name="kicad-msi-schematic-review",
+        ops_config_path=config,
+        approved_source_revision="a" * 40,
+        require_live_gui=require_gui,
+    )
+    assert outcome["status"] == "blocked"
+    assert outcome["blocking_reasons"] == ["reviewed_ops_pcb_isolation_unavailable"]
+    assert outcome["live_gui_attested"] is False
+    assert outcome["executes_agent"] is False
+    assert outcome["counts_as_task_success"] is False

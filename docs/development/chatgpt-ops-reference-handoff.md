@@ -71,6 +71,12 @@ this expanded 37-tool reviewed revision.
 The underlying general purpose schematic_authoring server exposes more tools
 and is NOT a valid benchmark server. It must not inherit a preexisting PCB Editor IPC socket.
 A shared review/build server is not an isolated schematic run.
+The reviewed Ops PCB phase remains unavailable until an independently attested
+isolated IPC transport is supported. Even a matching PCB launcher descriptor
+or a requested live GUI check returns `status=blocked` with
+`reviewed_ops_pcb_isolation_unavailable` (exit 2), without probing an editor.
+Use the separate read-only GUI diagnostic to assess a future isolated transport;
+do not interpret a reachable GUI as permission to start a benchmark.
 Manufacturing is never unlocked by this path.
 
 The successful handoff result is ONLY configuration and source/input
