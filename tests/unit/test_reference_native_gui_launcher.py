@@ -1,0 +1,112 @@
+"""The disposable native qualification must never claim a benchmark attempt."""
+
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from scripts import qualify_reference_native_gui as launcher
+
+
+def test_command_has_only_reviewed_mounts(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    runtime = tmp_path / "runtime"
+    scratch = tmp_path / "scratch"
+    command = launcher.sandbox_command(root, runtime, scratch)
+    assert command[:5] == [
+        "/usr/bin/bwrap",
+        "--unshare-all",
+        "--die-with-parent",
+        "--new-session",
+        "--ro-bind",
+    ]
+    assert ["--bind", str(scratch), "/work"] == command[
+        command.index("--bind") : command.index("--bind") + 3
+    ]
+    assert command.count("--bind") == 1
+    assert ["--tmpfs", launcher._PRIVATE_TMP] == command[
+        command.index("--tmpfs") : command.index("--tmpfs") + 2
+    ]
+    assert "--clearenv" in command
+    assert command[-3:] == ["/repo/.venv/bin/python", "-m", "scripts.qualify_reference_native_gui"]
+    assert "--share-net" not in command
+
+
+@pytest.mark.parametrize(
+    "reason", ["native_launcher_timeout", "native_launcher_failed", "native_result_invalid"]
+)
+def test_failure_is_never_an_attempt(reason: str) -> None:
+    result = launcher.blocked(reason)
+    assert result["status"] == "blocked"
+    assert result["blocking_reasons"] == [reason]
+    assert not result["counts_as_task_success"]
+    assert not result["attempt_reserved"]
+    assert not result["approved_for_editing"]
+    assert not result["executes_agent"]
+
+
+def test_invalid_revision_never_starts_process(tmp_path: Path) -> None:
+    with patch.object(launcher.subprocess, "run") as run:
+        report = launcher.qualify(tmp_path, "bad")
+    run.assert_not_called()
+    assert report == launcher.blocked("reviewed_source_revision_required")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["{}", "not json", '{"status":"ready"}', '{"status":"qualified","approved_for_editing":true}'],
+)
+def test_untrusted_child_output_cannot_qualify(payload: str) -> None:
+    assert launcher.parse_result(payload, 0) == launcher.blocked("native_result_invalid")
+
+
+def test_nonzero_process_cannot_qualify() -> None:
+    assert launcher.parse_result("{}", 1) == launcher.blocked("native_launcher_failed")
+
+
+def test_timeout_maps_to_blocker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def timeout(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired("private", 1)
+
+    monkeypatch.setattr(launcher.subprocess, "run", timeout)
+    assert launcher.run_sandbox(["/usr/bin/bwrap"], tmp_path) == launcher.blocked(
+        "native_launcher_timeout"
+    )
+
+
+def test_exact_child_result_is_non_scored_and_does_not_grant_editing() -> None:
+    result = launcher.qualified()
+    assert launcher.parse_result(json.dumps(result), 0) == result
+    assert result["approved_for_editing"] is False
+    assert result["counts_as_task_success"] is False
+    assert launcher.parse_result(json.dumps(result), 2) == launcher.blocked("native_result_invalid")
+    result["attempt_reserved"] = True
+    assert launcher.parse_result(json.dumps(result), 0) == launcher.blocked("native_result_invalid")
+
+
+def test_known_child_failure_is_reported_but_unreviewed_reason_is_not() -> None:
+    report = launcher.blocked("native_gui_not_ready")
+    assert launcher.parse_result(json.dumps(report), 2) == report
+    assert launcher.parse_result(
+        json.dumps(launcher.blocked("private path")), 2
+    ) == launcher.blocked("native_result_invalid")
+
+
+def test_child_does_not_launch_outside_private_mounts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(launcher, "_private_mounts", lambda: False)
+    with patch.object(launcher.subprocess, "Popen") as popen:
+        assert launcher._child() == launcher.blocked("native_mount_boundary_invalid")
+    popen.assert_not_called()
+
+
+def test_cleanup_escalates_only_own_child_on_timeout() -> None:
+    with patch.object(launcher.subprocess, "Popen") as popen:
+        process = popen.return_value
+        process.poll.return_value = None
+        process.wait.side_effect = [subprocess.TimeoutExpired("child", 3), 0]
+        launcher._stop(process)
+        process.terminate.assert_called_once_with()
+        process.kill.assert_called_once_with()
+        assert process.wait.call_count == 2
