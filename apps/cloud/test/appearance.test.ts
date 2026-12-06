@@ -12,13 +12,16 @@ test("dark default, explicit light and opt-in system use the shared palette",()=
   for(const mode of ["dark","light","system"] as const){
     appearanceContext.run(mode,()=>{
       const html=renderLanding(true);
-      assert.match(html,new RegExp('data-theme="'+mode+'"'));
+      assert.ok(html.includes('data-theme="'+mode+'"'));
       assert.match(html,/aria-label="Appearance"/);
-      assert.match(html,new RegExp('<button(?=[^>]*name="theme")(?=[^>]*value="'+mode+'")(?=[^>]*aria-pressed="true")[^>]*>'));
+      assert.ok([...html.matchAll(/<button\b[^>]*>/g)].some(([button])=>
+        button.includes('name="theme"')&&
+        button.includes('value="'+mode+'"')&&
+        button.includes('aria-pressed="true"')));
       assert.match(renderSettings(),/name="return_to" value="\/settings"/);
-      assert.match(renderSignIn(""),new RegExp('data-theme="'+mode+'"'));
+      assert.ok(renderSignIn("").includes('data-theme="'+mode+'"'));
       const consent=renderConsentPage({kind:"notice",message:"Try again"});
-      assert.match(consent,new RegExp('data-theme="'+mode+'"'));
+      assert.ok(consent.includes('data-theme="'+mode+'"'));
       assert.doesNotMatch(consent,/<script/i);
       assert.doesNotMatch(consent,/action="\/appearance"/);
     });

@@ -1720,11 +1720,11 @@ test("Cloud appearance is dark-first and changes only via a same-origin bounded 
     assert.equal(reply.status,303);
     assert.equal(reply.headers.get("location"),"/");
     const cookie=reply.headers.get("set-cookie")??"";
-    assert.match(cookie,new RegExp("^kicad-appearance="+theme+";"));
+    assert.ok(cookie.startsWith("kicad-appearance="+theme+";"));
     assert.match(cookie,/HttpOnly/);
     assert.match(cookie,/SameSite=Lax/);
     const page=await fetch(endpoint+"/",{headers:{Cookie:cookie.split(";")[0]}});
-    assert.match(await page.text(),new RegExp('data-theme="'+theme+'"'));
+    assert.ok((await page.text()).includes('data-theme="'+theme+'"'));
   }
   const settings=await form("theme=light&return_to=%2Fsettings");
   assert.equal(settings.headers.get("location"),"/settings");
