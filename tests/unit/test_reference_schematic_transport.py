@@ -56,6 +56,7 @@ def test_existing_reference_tree_is_masked(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.skipif(transport.sys.platform != "linux", reason="Linux owner and mode contract")
 def test_reservation_requires_exact_unused_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -78,3 +79,13 @@ def test_reservation_requires_exact_unused_marker(
     transport.reserve_transport(workspace.scratch_dir, workspace.attempt_id)
     with pytest.raises(ValueError, match="unused"):
         transport._validate_reservation(workspace, "a" * 40)
+
+
+@pytest.mark.parametrize("platform", ["win32", "darwin"])
+def test_reservation_rejects_unsupported_platform_before_uid_lookup(
+    monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    monkeypatch.setattr(transport.sys, "platform", platform)
+    monkeypatch.delattr(transport.os, "getuid", raising=False)
+    with pytest.raises(ValueError, match="Linux"):
+        transport._validate_reservation(None, "a" * 40)

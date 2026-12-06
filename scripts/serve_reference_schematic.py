@@ -134,6 +134,8 @@ def prepare_reserved_attempt(workspace: ReferenceAgentWorkspace, revision: str) 
 
 
 def _validate_reservation(workspace: ReferenceAgentWorkspace, revision: str) -> None:
+    if sys.platform != "linux":
+        raise ValueError("reviewed schematic reservation requires Linux")
     scratch = workspace.scratch_dir
     if (
         not _safe_scratch_path(workspace.checkout_dir, workspace)
