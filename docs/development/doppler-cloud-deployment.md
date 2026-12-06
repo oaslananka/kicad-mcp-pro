@@ -86,6 +86,6 @@ host uses the official Doppler CLI with a directory-scoped read-only service
 token and the target hostname/machine digest in Doppler. `pnpm deploy:check`
 and `pnpm deploy` run on that selected device. GitHub's manual Cloud preflight
 verifies source eligibility only and does not receive runtime credentials.
-See [portable deployment](../../apps/cloud/infra/PORTABLE-DEPLOY.md) for host
+See [portable deployment](https://github.com/oaslananka/kicad-mcp-pro/blob/main/apps/cloud/infra/PORTABLE-DEPLOY.md) for host
 setup, unchanged-domain moves, database recovery and first installation.
 Keep existing quality, release and other secret consumers unchanged.

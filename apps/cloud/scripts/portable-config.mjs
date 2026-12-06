@@ -98,9 +98,14 @@ else if(kind==="target"){
        allowed.username||allowed.password)
       throw new Error("INVALID_ALLOWED_ORIGINS");
   }
-  const deviceKeys=["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED", "CONNECTOR_OPERATOR_ONESHOT_ENABLED","CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED"];
-  for(const key of deviceKeys){
-    const value=process.env[key]??"false";
+  const deviceFlags=[
+    ["PAIRING_DEVICE_API_ENABLED",process.env.PAIRING_DEVICE_API_ENABLED??null],
+    ["CONNECTOR_WS_ENABLED",process.env.CONNECTOR_WS_ENABLED??null],
+    ["CONNECTOR_OPERATOR_ONESHOT_ENABLED",process.env.CONNECTOR_OPERATOR_ONESHOT_ENABLED??null],
+    ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null]
+  ];
+  for(const [,configured] of deviceFlags){
+    const value=configured??"false";
     if(!["true","false"].includes(value))throw new Error("INVALID_DEVICE_FLAG");
     if(kind!=="runtime-fingerprint"&&value==="true")throw new Error("DEVICE_ROLLOUT_REQUIRES_SEPARATE_SECURITY_ACCEPTANCE");
   }
@@ -126,7 +131,7 @@ else if(kind==="target"){
       ["KICAD_DEPLOY_TARGET_HOST",process.env.KICAD_DEPLOY_TARGET_HOST??null],
       ["KICAD_DEPLOY_TARGET_ID",process.env.KICAD_DEPLOY_TARGET_ID??null],
       ["KICAD_CLOUDFLARE_TUNNEL_TOKEN",process.env.KICAD_CLOUDFLARE_TUNNEL_TOKEN??null],
-      ...deviceKeys.map(key=>[key,process.env[key]??null]),
+      ...deviceFlags,
       ["CONNECTOR_INGRESS_MODE",process.env.CONNECTOR_INGRESS_MODE??null],
       ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null]
     ];
