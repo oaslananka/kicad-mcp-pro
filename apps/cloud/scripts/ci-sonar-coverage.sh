@@ -32,9 +32,11 @@ npm run build
 # The separate Cloud CI also exercises the supported Node 24 lane.
 node --import tsx --test --test-concurrency=1 --experimental-test-coverage \
   --test-coverage-include='src/**' \
+  --test-coverage-include='scripts/*.mjs' \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
-  test/*.test.ts test/public-health-revision.test.mjs
+  test/*.test.ts test/public-health-revision.test.mjs \
+  test/portable-deployment.test.mjs scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs
 # Prefix only real source paths; never alter recorded line/branch counts.
 if ! grep -qE '^DA:[0-9]+,[1-9][0-9]*' coverage/lcov.info; then
   echo "Missing executed Cloud source coverage" >&2
@@ -45,7 +47,7 @@ sources="$(grep '^SF:' coverage/lcov.info)"
 while IFS= read -r record; do
   source_file="${record#SF:}"
   case "$source_file" in
-    src/*) ;;
+    src/*|scripts/*.mjs) ;;
     *) echo "Unexpected Cloud coverage source path" >&2; exit 1 ;;
   esac
   if [[ "$source_file" == *"/../"* || "$source_file" == *"/./"* || ! -f "$source_file" ]]; then
@@ -54,5 +56,14 @@ while IFS= read -r record; do
   fi
 done <<< "$sources"
 [[ -z "$(printf '%s\n' "$sources" | sort | uniq -d)" ]]
-sed 's|^SF:src/|SF:apps/cloud/src/|' coverage/lcov.info > coverage/lcov-sonar.info
+# The deployment CLI runs in child processes; the Node runner collects those
+# executions along with the direct Compose contract checks. Require actual
+# records for each operational script, not just a nonempty application report.
+for covered in portable-config deployment-address-fixture check-production-compose check-ingress-candidate; do
+  grep -Fxq "SF:scripts/$covered.mjs" coverage/lcov.info || {
+    echo "Missing deployment coverage record: $covered" >&2; exit 1
+  }
+done
+sed 's|^SF:src/|SF:apps/cloud/src/|' coverage/lcov.info |
+  sed 's|^SF:scripts/|SF:apps/cloud/scripts/|' > coverage/lcov-sonar.info
 [[ -s coverage/lcov-sonar.info ]]

@@ -6,7 +6,7 @@ import {dirname,resolve} from "node:path";
 import {hostname} from "node:os";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
-import {deploymentAddressFixture} from "./deployment-address-fixture.mjs";
+import {deploymentAddressFixture} from "../scripts/deployment-address-fixture.mjs";
 const addresses=deploymentAddressFixture();
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const base={

@@ -64,7 +64,7 @@ jobs:
         run: bash tests/shell/cloud-posix-installer.test.sh
       - name: Validate host-selected deployment without production credentials
         run: |
-          node --test scripts/test-portable-deployment.mjs
+          node --test test/portable-deployment.test.mjs
           bash scripts/test-portable-bootstrap.sh
           bash scripts/test-release-watcher-guards.sh
           node scripts/check-production-compose.mjs
