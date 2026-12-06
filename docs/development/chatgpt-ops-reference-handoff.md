@@ -385,3 +385,40 @@ not the external agent itself: client-side resource helpers and user-input
 tools can still be offered by a host and are not implicitly authorized for
 benchmark execution. The existing provider-cost and PCB isolation gates
 remain unchanged.
+
+## Isolated external schematic stdio session (Linux)
+
+The separate `scripts.serve_reference_schematic` launcher is for the initial
+schematic phase only. Use a fresh disposable checkout of an independently
+reviewed revision and its locked, default uv-managed Python environment.
+It starts no model, uses no provider credential, and does not claim a score.
+It requires a working native KiCad 10 CLI, Bubblewrap and at least 1 GiB free.
+The child has a cleared environment, read-only source/runtime mounts, private
+temporary filesystem and network/PID namespaces; only the session scratch is
+writable. Other reference-run directories are hidden. The existing ambient
+IPC guard still applies. The same reviewed 37-tool schematic allowlist is
+used for discovery and execution. Calls are serialized, with native metadata
+trace, and the process has a 20-minute outer lifetime.
+
+Use `--diagnostic` with the arguments below as a disposable external MCP
+server command. It creates no official attempt or retained artifact. After
+independent provider readiness and execution authorization, an operator may
+instead explicitly reserve a new identity using `--prepare`:
+
+```sh
+.venv/bin/python -m scripts.serve_reference_schematic \
+  --approved-source-revision <reviewed-Git-SHA> \
+  --board-id stm32f072-usbc --attempt-number 4 --prepare
+```
+
+Use the same command as the external client's stdio MCP launcher, replacing
+`--prepare` with `--serve`. Only the exact unused private reservation is
+accepted; starting it creates an exclusive transport receipt. The server
+uses `/work/project` as the writable project root, persists that project
+and `ops-mcp-trace.jsonl` in the reserved scratch directory, and refuses
+reconnect/reuse. A stopped or failed session is retained for review, not
+retried automatically. The receipt is a transport reservation, not proof of
+a started model turn. This does not yet implement the Codex model executor,
+client lifecycle collector or independent score acceptance, and does not
+unlock the PCB or manufacturing phases. Never infer a valid scored attempt
+from a connected client or from the existence of these files.
