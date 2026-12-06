@@ -13,15 +13,7 @@ case "$1" in
     [[ "$MOCK_DISCOVERY_FAIL" != 1 ]] || exit 1
     printf '%s\n' "$MOCK_MATCHES"
     ;;
-  container) [[ "$MOCK_LEGACY" != 0 ]] ;;
-  inspect)
-    if [[ "$2" == kicad-cloud-db-1 && "$3" == --format &&
-      "$4" == '{{.State.Running}}' ]]; then
-      if [[ "$MOCK_LEGACY" == stopped ]]; then printf 'false\n'; else printf 'true\n'; fi
-    else
-      printf '%s\n' "$MOCK_HEALTH"
-    fi
-    ;;
+  inspect) printf '%s\n' "$MOCK_HEALTH" ;;
   exec) printf '%s\n' "$MOCK_DATABASE" ;;
   *) exit 2 ;;
 esac
@@ -33,22 +25,19 @@ test("KiCad Cloud backup target chooses only one healthy verified database",
     try{
       await writeFile(join(dir,"docker"),stub,{mode:0o700});
       const cases=[
-        {name:"Coolify production database",matches:"coolify-postgres",legacy:"0",health:"healthy",database:"kicad_cloud",ok:true,expected:"coolify-postgres"},
-        {name:"legacy Compose fallback",matches:"",legacy:"1",health:"healthy",database:"kicad_cloud",ok:true,expected:"kicad-cloud-db-1"},
-        {name:"stopped legacy ignored",matches:"coolify-postgres",legacy:"stopped",health:"healthy",database:"kicad_cloud",ok:true,expected:"coolify-postgres"},
-        {name:"no matching database",matches:"",legacy:"0",health:"healthy",database:"kicad_cloud",ok:false},
-        {name:"two Coolify databases",matches:"db-one\ndb-two",legacy:"0",health:"healthy",database:"kicad_cloud",ok:false},
-        {name:"legacy plus Coolify ambiguous",matches:"coolify-postgres",legacy:"1",health:"healthy",database:"kicad_cloud",ok:false},
-        {name:"unhealthy database",matches:"coolify-postgres",legacy:"0",health:"unhealthy",database:"kicad_cloud",ok:false},
-        {name:"wrong database identity",matches:"coolify-postgres",legacy:"0",health:"healthy",database:"unrelated",ok:false},
-        {name:"Docker discovery failure",matches:"coolify-postgres",legacy:"0",health:"healthy",database:"kicad_cloud",ok:false}
+        {name:"Compose production database",matches:"kicad-cloud-db-1",health:"healthy",database:"kicad_cloud",ok:true,expected:"kicad-cloud-db-1"},
+        {name:"no matching database",matches:"",health:"healthy",database:"kicad_cloud",ok:false},
+        {name:"two matching databases",matches:"db-one\ndb-two",health:"healthy",database:"kicad_cloud",ok:false},
+        {name:"unhealthy database",matches:"kicad-cloud-db-1",health:"unhealthy",database:"kicad_cloud",ok:false},
+        {name:"wrong database identity",matches:"kicad-cloud-db-1",health:"healthy",database:"unrelated",ok:false},
+        {name:"Docker discovery failure",matches:"kicad-cloud-db-1",health:"healthy",database:"kicad_cloud",ok:false}
       ] as const;
       for(const item of cases){
         await t.test(item.name,()=>{
           const args=["-c",'source "'+helper+'" && kicad_cloud_database_container'];
           const result=spawnSync("bash",args,{encoding:"utf8",
             env:{...process.env,PATH:dir+delimiter+process.env.PATH,
-              MOCK_MATCHES:item.matches,MOCK_LEGACY:item.legacy,
+              MOCK_MATCHES:item.matches,
               MOCK_HEALTH:item.health,MOCK_DATABASE:item.database,
               MOCK_DISCOVERY_FAIL:item.name==="Docker discovery failure"?"1":"0"}});
           if(item.ok){

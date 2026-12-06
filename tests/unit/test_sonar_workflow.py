@@ -120,6 +120,11 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "--experimental-test-coverage" in script
     assert "--test-reporter=lcov" in script
     assert "test/*.test.ts" in script
+    assert "--test-coverage-include='scripts/*.mjs'" in script
+    assert "test/portable-deployment.test.mjs" in script
+    assert "scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs" in script
+    assert "Missing deployment coverage record:" in script
+    assert "sed 's|^SF:scripts/|SF:apps/cloud/scripts/|'" in script
     assert "127.0.0.1::5432" in script
     assert "read -r POSTGRES_PASSWORD < <(openssl rand -hex 16)" in script
     assert "-e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD " in script

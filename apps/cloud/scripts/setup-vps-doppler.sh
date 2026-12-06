@@ -29,5 +29,6 @@ printf '\n'
 DOPPLER_TOKEN="$token" doppler setup --no-interactive --project "$1" --config "$2" --scope "$root"
 unset token
 # The real runtime wrapper ignores ambient config selectors in scoped mode.
+KICAD_DOPPLER_SCOPED=true scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 KICAD_DOPPLER_SCOPED=true scripts/doppler-runtime.sh node scripts/portable-config.mjs validate
 printf 'Scoped Doppler setup and runtime configuration verified (values redacted).\n'

@@ -1,6 +1,6 @@
 # Portable, Doppler-first Cloud deployment
 
-**Scope:** one fresh, owner-controlled Linux VPS and one configured HTTPS
+**Scope:** one owner-controlled Linux device or VPS and one configured HTTPS
 hostname; existing production remains intact. A green test/CI run means this
 installer is source-validated, **not** that an arbitrary new VPS, provider
 registration or DNS cutover has been independently accepted.
@@ -11,24 +11,20 @@ registration or DNS cutover has been independently accepted.
   No `.env`, extra GitHub Actions secrets, GitHub Variables or secret-containing
   OCI build arguments are needed. User sessions, OAuth grants and dynamic
   signing keys/metadata still live in encrypted/controlled PostgreSQL state.
-- The only user-created GitHub repository secret is `DOPPLER_TOKEN`: a **read-only,
-  production-config-scoped service token**. `Production Deployment` now uses it
-  to resolve `PUBLIC_ORIGIN` for live acceptance; manual config validation also
-  uses it. Never authorize it on PR code or print its contents.
+- GitHub deployment eligibility uses CI metadata only. No Cloud runtime token is required by the hosted preflight. Existing unrelated CI secret consumers are not changed.
 - Every VPS requires its **own** read-only Doppler service token as a bootstrap
   credential, registered via the official CLI at the deployment worktree's
   filesystem scope. The VPS cannot obtain a token merely because GitHub has
   one; GitHub Actions has no VPS admin/SSH access. A scoped token is itself a
   bootstrap credential stored by the Doppler CLI, not inside the app's Doppler
-  secrets or in Git. Prefer separate, independently revocable GitHub/VPS tokens
-  to the same production config. In directory-scoped mode, an inherited
+  secrets or in Git. Use a separate, independently revocable token for each deployment host. In directory-scoped mode, an inherited
   `DOPPLER_TOKEN`, `DOPPLER_PROJECT` or `DOPPLER_CONFIG` could override the
   directory selection: the wrapper explicitly refuses these combinations. See official Doppler
   service-token docs.
 - Domain, OAuth issuer/JWKS/audience, PostgreSQL password, GitHub/Google OAuth
   client credentials, Better Auth root secret, management identity, allowed
   origins and dedicated Docker ingress network name are set in Doppler.
-- The **source GitHub repository and deploy workflow logic** remain fixed by
+- The **source GitHub repository and deploy eligibility logic** remain fixed by
   design: deployments from other repos or untested pull requests are rejected.
 
 ### Required Doppler keys (new VPS, GitHub-only login)
@@ -43,16 +39,21 @@ registration or DNS cutover has been independently accepted.
 | `AUTH_MODE` | Exactly `builtin` for new VPS first launch (not `external`) |
 | `BETTER_AUTH_SECRET` | Independent cryptographically random auth root secret, at least 32 characters |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | New domain's GitHub OAuth app credentials |
+| `KICAD_TUNNEL_SUBNET` | Unused private IPv4 /29 for dedicated ingress |
+| `KICAD_TUNNEL_APP_IP` | Fixed usable app IPv4 in that subnet (not gateway or peer) |
+| `TRUSTED_CLOUDFLARED_PEERS` | Exact Cloudflare container IPv4 in that subnet |
+| `KICAD_DEPLOY_TARGET_HOST` | Exact Linux hostname of the selected device |
+| `KICAD_DEPLOY_TARGET_ID` | SHA-256 of trimmed `/etc/machine-id` on the selected device |
 | `KICAD_TUNNEL_NETWORK` | Dedicated Docker bridge name for this VPS, e.g. `kicad_private_ingress` |
-| `CLOUDFLARE_TUNNEL_TOKEN` | Token for a **dedicated, remotely managed** Cloudflare Tunnel |
+| `KICAD_CLOUDFLARE_TUNNEL_TOKEN` | Token for a **dedicated, remotely managed** Cloudflare Tunnel |
 
 Optional when explicitly configured: `GOOGLE_CLIENT_ID`,
 `GOOGLE_CLIENT_SECRET`, `MANAGEMENT_CLIENT_ID`, `ALLOWED_ORIGINS`
 (comma-separated exact HTTPS origins; invalid entries fail preflight) and backup
 age keys. When both Google credentials are present, production smoke checks
 that the Google login option is displayed; no credential value is logged. Provider pairs must be complete; OAuth providers need their own
-registered callback URLs for the **new** domain. `PAIRING_DEVICE_API_ENABLED`
-and `CONNECTOR_WS_ENABLED` must stay **false** until separate device-ingress
+registered callback URLs for the **new** domain. `PAIRING_DEVICE_API_ENABLED`, `CONNECTOR_WS_ENABLED`,
+`CONNECTOR_OPERATOR_ONESHOT_ENABLED` and `CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED` must stay **false** until separate device-ingress
 security acceptance. The portability bootstrap rejects them if enabled.
 
 `DATABASE_URL` is intentionally composed inside Compose from the dedicated
@@ -61,16 +62,33 @@ container's fixed service hostname and database name, using the Doppler-provided
 in a connection URL. Static internal Docker service names need not match your
 public hostname.
 
+## Select the deployment device in Doppler
+
+Use the dedicated Cloud runtime config (`kicad-mcp-pro/prd_cloud`) for the
+production host, or a separately scoped config for an independent installation.
+On the new device obtain its nonsecret selectors:
+
+```bash
+hostname
+printf '%s' "$(cat /etc/machine-id)" | sha256sum
+```
+
+Set the first value as `KICAD_DEPLOY_TARGET_HOST`, the digest as
+`KICAD_DEPLOY_TARGET_ID`, and an unused dedicated bridge name as
+`KICAD_TUNNEL_NETWORK`. Do not put an SSH private key or server password in
+GitHub Actions. Run the deployment command on the selected device (directly
+or through an already authorized device manager). IP changes do not require
+DNS changes when using the same dedicated Tunnel. A mismatched device or
+shared ingress is rejected before Docker mutation. Never reuse the old
+host's bootstrap token; provision a separately revocable read-only token.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
    Doppler CLI and outbound HTTPS). Install and harden them using trusted official
    distribution instructions. The installer does not run unattended sudo,
    cloud provisioning, package-manager bootstrap or provider API writes.
-2. Create a fresh Doppler project/config for this deployment and fill the keys
-   above. Register the same **config's separate scoped token** as GitHub's sole
-   user-created secret, `DOPPLER_TOKEN`. Protect the `production` GitHub
-   environment; validate token/config alignment before merging changes to main.
+2. Select a dedicated Cloud runtime config and fill the keys above. Keep the runtime token on the selected host only; the GitHub preflight checks reviewed source without production secrets.
 3. Create a dedicated Cloudflare Tunnel and set its public hostname to the new
    domain, pointing to `http://kicad-cloud-app-1:8787` on the dedicated Docker
    ingress network. Configure the hostname's DNS mapping in Cloudflare and
@@ -123,7 +141,8 @@ bash scripts/setup-vps-doppler.sh YOUR_DOPPLER_PROJECT YOUR_DOPPLER_CONFIG
 export KICAD_DOPPLER_SCOPED=true
 bash scripts/bootstrap-production-vps.sh preflight-pr 63 "$reviewed_sha"
 # Explicit first-install acceptance; requires live DNS/Tunnel/OAuth configuration:
-bash scripts/bootstrap-production-vps.sh install-pr 63 "$reviewed_sha"
+KICAD_CLOUD_EMPTY_DB_CONFIRMED=empty-database-authorized \
+  bash scripts/bootstrap-production-vps.sh install-pr 63 "$reviewed_sha"
 ```
 
 The `reviewed_sha` variable is captured **once**, printed for independent
@@ -165,8 +184,16 @@ worktree with the scoped Doppler credential:
 export KICAD_DOPPLER_SCOPED=true
 bash scripts/bootstrap-production-vps.sh preflight
 # Only after the owner has prepared DNS, provider callback and a fresh VPS:
-bash scripts/bootstrap-production-vps.sh install
+KICAD_CLOUD_EMPTY_DB_CONFIRMED=empty-database-authorized \
+  bash scripts/deploy-host.sh install
 ```
+
+From the repository root, `pnpm deploy:check` runs a local preflight and
+`pnpm deploy` performs a reviewed application-only update. First installation
+is a separate explicit action; never set the empty-database acknowledgement
+for a relocation with unrecovered user data. Restore and verify the old
+archive before enabling the public route, or obtain the owner's explicit
+new-database decision. No installer silently replaces an existing volume.
 
 Both `preflight` and `preflight-pr` make no deployment/network/database changes. It validates the
 source identity, clean checked-out `origin/main`, Docker/Compose access,
@@ -276,3 +303,5 @@ never invoke the fresh-VPS installer against existing production data.
 Official documentation: https://docs.doppler.com/docs/service-tokens ;
 https://developers.cloudflare.com/tunnel/get-started/ ;
 https://docs.docker.com/reference/compose-file/networks/ .
+
+For a host move, preserve the accepted private /29 subnet and app/Cloudflare peer addresses if unused on the destination; the remotely managed Tunnel origin may then remain unchanged. Verify the host routes and Docker networks before allocation. The gateway and duplicate app/peer addresses are rejected. Never attach unrelated containers to this network.

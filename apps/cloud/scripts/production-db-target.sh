@@ -4,9 +4,8 @@
 kicad_cloud_database_container() {
   local listing candidate status database
   local -a matches=()
-  listing="$(docker ps --filter 'label=coolify.type=database' \
-    --filter 'label=coolify.projectName=kicad-mcp-cloud' \
-    --filter 'label=coolify.resourceName=kicad-cloud-postgres' \
+  listing="$(docker ps --filter 'label=com.docker.compose.project=kicad-cloud' \
+    --filter 'label=com.docker.compose.service=db' \
     --format '{{.Names}}')" || {
     echo 'Could not discover the Cloud production database' >&2
     return 1
@@ -14,10 +13,6 @@ kicad_cloud_database_container() {
   while IFS= read -r candidate; do
     [[ -z "$candidate" ]] || matches+=("$candidate")
   done <<< "$listing"
-  if docker container inspect kicad-cloud-db-1 >/dev/null 2>&1 &&
-    [[ "$(docker inspect kicad-cloud-db-1 --format '{{.State.Running}}')" == true ]]; then
-    matches+=(kicad-cloud-db-1)
-  fi
   if [[ ${#matches[@]} -ne 1 ]]; then
     echo 'Expected exactly one KiCad Cloud production database' >&2
     return 1

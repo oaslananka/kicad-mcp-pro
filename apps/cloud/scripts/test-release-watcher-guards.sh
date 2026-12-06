@@ -6,7 +6,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
 # Regression: releases must come from the unified repo and its scoped Cloud CI.
 grep -Fq 'https://github.com/oaslananka/kicad-mcp-pro.git' scripts/production-deploy-if-ready.sh
-grep -Fq 'kicad-mcp-pro/actions/workflows/cloud-ci.yml/runs' scripts/production-deploy-if-ready.sh
+grep -Fq 'scripts/cloud_deploy.py --verify-only' scripts/production-deploy-if-ready.sh
+grep -Fq 'cloud-ci.yml' ../../scripts/cloud_deploy.py
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/kicad-watcher-fixture.XXXXXXXX")
 chmod 700 "$sandbox"
 trap 'rm -rf -- "$sandbox"' EXIT
@@ -38,6 +39,12 @@ case "$*" in
   '--user daemon-reload'|'--user enable --now kicad-cloud-production.timer'|'--user list-timers kicad-cloud-production.timer --no-pager') ;;
   *) exit 97;;
 esac
+MOCK
+cat > "$sandbox/bin/doppler" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+[[ "$*" == 'run --no-read-env -- node scripts/portable-config.mjs target' ]]
+[[ "${MOCK_TARGET_OK:-yes}" == yes ]]
 MOCK
 chmod 700 "$sandbox/bin/"*
 export PATH="$sandbox/bin:$PATH" HOME="$sandbox/home" MOCK_LOG="$sandbox/calls.log"
@@ -72,6 +79,8 @@ export MOCK_LINGER=yes
 check_blocked 'Existing release timer is still active'
 echo 'PASS: watcher refuses to overwrite a running legacy timer'
 export MOCK_TIMER_ACTIVE=inactive
+MOCK_TARGET_OK=no check_blocked ""
+echo 'PASS: target mismatch refuses timer setup'
 : > "$MOCK_LOG"
 bash scripts/install-production-deploy-timer.sh >/dev/null
 [[ -f "$HOME/.config/systemd/user/kicad-cloud-production.timer" ]]

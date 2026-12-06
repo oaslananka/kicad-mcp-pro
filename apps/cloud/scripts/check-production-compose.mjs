@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {randomBytes} from "node:crypto";
+import {deploymentAddressFixture} from "./deployment-address-fixture.mjs";
+const addresses=deploymentAddressFixture();
 
 // This is a fixture-only check. No production Doppler credentials are read.
 const fixturePassword=randomBytes(20).toString("hex");
 const env={...process.env,
   PATH:"/usr/bin:/bin",
+  KICAD_TUNNEL_NETWORK:"fixture_ingress",
+  KICAD_TUNNEL_APP_IP:addresses.app,
   KICAD_DB_PASSWORD:fixturePassword,
   PUBLIC_ORIGIN:"https://cloud.example.invalid",
   OAUTH_ISSUER:"https://cloud.example.invalid/api/auth",
@@ -78,7 +82,7 @@ for(const service of Object.values(config.services)) {
 }
 assert.equal(config.networks.database.internal,true);
 assert.equal(config.networks.tunnel.external,true);
-assert.equal(config.networks.tunnel.name,"ops_internal");
+assert.equal(config.networks.tunnel.name,"fixture_ingress");
 const health=config.services.app.healthcheck.test;
 assert.deepEqual(health.slice(0,3),["CMD","node","-e"]);
 // --check parses standard input without executing the healthcheck.

@@ -32,6 +32,6 @@ RUN rm -rf /usr/local/lib/node_modules/npm \
 USER node
 EXPOSE 8787
 # Run the readiness check inside the container without downloading extra tools.
-# Coolify uses the Dockerfile HEALTHCHECK in preference to its HTTP probe.
+# Compose also checks the runtime readiness endpoint.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 CMD ["node", "healthcheck.mjs"]
 CMD ["node","dist/main.js"]

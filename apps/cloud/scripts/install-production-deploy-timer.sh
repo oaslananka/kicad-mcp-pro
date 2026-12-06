@@ -31,7 +31,7 @@ case "${KICAD_DOPPLER_SCOPED:-false}" in
       echo 'systemd user manager is unavailable' >&2; exit 2
     }
     ;;
-  false) ;;
+  false) echo 'Scoped Doppler service token required for production' >&2; exit 2 ;;
   *) echo 'KICAD_DOPPLER_SCOPED must be true or false' >&2; exit 2 ;;
 esac
 # Never rewrite user units while an existing release timer is running.
@@ -41,6 +41,9 @@ case "$(systemctl --user is-active kicad-cloud-production.timer 2>/dev/null || t
     exit 2
     ;;
 esac
+cd "$root"
+command -v node >/dev/null || { echo 'Node required for deployment timer' >&2; exit 2; }
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 units="$HOME/.config/systemd/user"
 mkdir -p "$units"
 cat > "$units/kicad-cloud-production.service" <<UNIT
@@ -53,6 +56,7 @@ Type=oneshot
 WorkingDirectory=$root
 ExecStart=/usr/bin/bash $root/scripts/production-deploy-if-ready.sh
 Environment=KICAD_DOPPLER_SCOPED=${KICAD_DOPPLER_SCOPED:-false}
+Environment="PATH=$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin"
 TimeoutStartSec=480
 UNIT
 cat > "$units/kicad-cloud-production.timer" <<'UNIT'

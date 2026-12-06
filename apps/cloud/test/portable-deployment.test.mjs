@@ -3,8 +3,15 @@ import assert from "node:assert/strict";
 import {execFileSync,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {dirname,resolve} from "node:path";
+import {hostname} from "node:os";
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
+import {deploymentAddressFixture} from "../scripts/deployment-address-fixture.mjs";
+const addresses=deploymentAddressFixture();
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const base={
+  KICAD_DEPLOY_TARGET_HOST:hostname(),
+  KICAD_DEPLOY_TARGET_ID:process.platform==="linux"?createHash("sha256").update(readFileSync("/etc/machine-id","utf8").trim()).digest("hex"):"",
   PUBLIC_ORIGIN:"https://pcb.example.test",
   OAUTH_ISSUER:"https://pcb.example.test/api/auth",
   OAUTH_JWKS_URL:"https://pcb.example.test/api/auth/jwks",
@@ -13,7 +20,8 @@ const base={
   AUTH_MODE:"builtin",BETTER_AUTH_SECRET:"synthetic-auth-fixture-value-at-least-32-characters",
   GITHUB_CLIENT_ID:"sample-id",GITHUB_CLIENT_SECRET:"not-a-secret-test-fixture",
   KICAD_TUNNEL_NETWORK:"pcb_dedicated_ingress",
-  CLOUDFLARE_TUNNEL_TOKEN:"not-a-secret-test-fixture"};
+  KICAD_TUNNEL_SUBNET:addresses.subnet,KICAD_TUNNEL_APP_IP:addresses.app,TRUSTED_CLOUDFLARED_PEERS:addresses.peer,
+  KICAD_CLOUDFLARE_TUNNEL_TOKEN:"not-a-secret-test-fixture"};
 const cli=(action,updates={})=>spawnSync(process.execPath,["scripts/portable-config.mjs",action],
   {cwd:root,env:{...base,...updates},encoding:"utf8"});
 test("public target and dedicated network are validated without printing secrets",()=>{
@@ -44,6 +52,7 @@ test("fail closed on unsafe or inconsistent deployment config",()=>{
     {GITHUB_CLIENT_SECRET:""},
     {GOOGLE_CLIENT_ID:"partial-google"},
     {KICAD_TUNNEL_NETWORK:"bad network/name"},
+    {KICAD_TUNNEL_SUBNET:addresses.nonPrivateSubnet},{KICAD_TUNNEL_APP_IP:addresses.peer},{TRUSTED_CLOUDFLARED_PEERS:addresses.gateway},{TRUSTED_CLOUDFLARED_PEERS:""},
     {CONNECTOR_WS_ENABLED:"true"},
     {PAIRING_DEVICE_API_ENABLED:"true"}
   ]) {
@@ -61,7 +70,7 @@ test("Doppler configuration fingerprint changes on credential or routing drift w
     {KICAD_DB_PASSWORD:"different-secret-test-fixture"},
     {BETTER_AUTH_SECRET:"another-synthetic-auth-secret-value-that-is-long"},
     {GITHUB_CLIENT_SECRET:"different-github-client-credential"},
-    {CLOUDFLARE_TUNNEL_TOKEN:"different-tunnel-credential"},
+    {KICAD_CLOUDFLARE_TUNNEL_TOKEN:"different-tunnel-credential"},
     {PUBLIC_ORIGIN:"https://new-pcb.example.test",
      OAUTH_ISSUER:"https://new-pcb.example.test/api/auth",
      OAUTH_JWKS_URL:"https://new-pcb.example.test/api/auth/jwks",
@@ -93,6 +102,7 @@ test("production compose accepts configurable external network and forwards mana
   const config=JSON.parse(output);
   assert.equal(config.networks.tunnel.name,base.KICAD_TUNNEL_NETWORK);
   assert.equal(config.networks.tunnel.external,true);
+  assert.equal(config.services.app.networks.tunnel.ipv4_address,addresses.app);
   assert.equal(config.services.app.environment.MANAGEMENT_CLIENT_ID,"owner-ui");
   assert.equal(config.services.app.environment.ALLOWED_ORIGINS,base.PUBLIC_ORIGIN);
   assert.equal(config.services.app.ports,undefined);
@@ -103,7 +113,8 @@ test("managed Cloudflare tunnel is opt-in, bound to dedicated network and publis
   const config=JSON.parse(output);
   assert.equal(config.networks.ingress.external,true);
   assert.equal(config.networks.ingress.name,base.KICAD_TUNNEL_NETWORK);
-  assert.equal(config.services.cloudflared.environment.TUNNEL_TOKEN,base.CLOUDFLARE_TUNNEL_TOKEN);
+  assert.equal(config.services.cloudflared.environment.TUNNEL_TOKEN,base.KICAD_CLOUDFLARE_TUNNEL_TOKEN);
+  assert.equal(config.services.cloudflared.networks.ingress.ipv4_address,base.TRUSTED_CLOUDFLARED_PEERS);
   assert.equal(config.services.cloudflared.ports,undefined);
   assert.equal(config.services.cloudflared.privileged,undefined);
 });
@@ -143,4 +154,15 @@ test("protected production watcher keeps selected ingress across deploy and roll
     ["-f","infra/compose.production.yml","-f","infra/compose.isolated-ingress.candidate.yml"]);
   const invalid=validate("unreviewed");
   assert.notEqual(invalid.status,0);
+});
+
+
+test("deployment is bound to the exact Linux host before any mutation",{skip:process.platform!=="linux"},()=>{
+  const result=cli("target");
+  assert.equal(result.status,0,result.stderr);
+  for(const delta of [{KICAD_DEPLOY_TARGET_HOST:"not-this-host"},{KICAD_DEPLOY_TARGET_ID:"f".repeat(64)},{KICAD_DEPLOY_TARGET_ID:""},{KICAD_TUNNEL_NETWORK:"ops_internal"}]) {
+    const invalid=cli("target",delta);
+    assert.notEqual(invalid.status,0);
+    assert.doesNotMatch(invalid.stderr,/not-a-secret-test-fixture/);
+  }
 });

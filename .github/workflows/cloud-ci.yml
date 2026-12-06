@@ -6,12 +6,14 @@ on:
     paths:
       - "apps/cloud/**"
       - "scripts/install-cloud.sh"
+      - "scripts/cloud_deploy.py"
       - "tests/shell/cloud-posix-installer.test.sh"
       - ".github/workflows/cloud-ci.yml"
   pull_request:
     paths:
       - "apps/cloud/**"
       - "scripts/install-cloud.sh"
+      - "scripts/cloud_deploy.py"
       - "tests/shell/cloud-posix-installer.test.sh"
       - ".github/workflows/cloud-ci.yml"
   workflow_dispatch:
@@ -60,6 +62,12 @@ jobs:
       - name: Test POSIX setup in isolated owner terminals
         working-directory: .
         run: bash tests/shell/cloud-posix-installer.test.sh
+      - name: Validate host-selected deployment without production credentials
+        run: |
+          node --test test/portable-deployment.test.mjs
+          bash scripts/test-portable-bootstrap.sh
+          bash scripts/test-release-watcher-guards.sh
+          node scripts/check-production-compose.mjs
       - name: Install Cloud dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Validate Cloud types, build and tests

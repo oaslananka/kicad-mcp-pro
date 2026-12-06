@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Verify protected production access without deploying
+    name: Verify reviewed main eligibility without deploying
     if: github.repository == 'oaslananka/kicad-mcp-pro' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -22,13 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify exact main CI before loading production credentials
+      - name: Verify exact main and Cloud CI
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/cloud_deploy.py --verify-only --sha "$GITHUB_SHA"
-      - name: Read protected Doppler main and verify live Coolify
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
-          DOPPLER_CONFIG: main
-        run: python3 scripts/cloud_deploy.py --preflight-only --sha "$GITHUB_SHA"
