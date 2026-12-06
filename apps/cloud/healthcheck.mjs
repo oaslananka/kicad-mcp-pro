@@ -1,6 +1,6 @@
 import http from "node:http";
 
-// Coolify requires an in-container readiness probe. Reuse Node itself rather
+// The deployment requires an in-container readiness probe. Reuse Node itself rather
 // than adding curl/wget to the minimal runtime image. PUBLIC_ORIGIN selects
 // the expected Host; querying loopback does not traverse DNS or Cloudflare.
 try {

@@ -117,6 +117,13 @@ if [[ "$1" == scripts/read-public-health-revision.mjs ]]; then
 fi
 exec "$REAL_NODE" "$@"
 MOCK
+cat > "$bin/python3" <<'MOCK'
+#!/usr/bin/env bash
+set -eu
+printf 'python3 %s\n' "$*" >> "$MOCK_LOG"
+[[ "$1" == '../../scripts/cloud_deploy.py' && "$2" == --verify-only && "$3" == --sha && "$4" == "$MOCK_HEAD" ]] || exit 95
+[[ "$MOCK_CI_PASS" == yes ]]
+MOCK
 chmod 700 "$bin"/*
 export MOCK_HEAD="$mock_head" MOCK_BASE="$mock_head" REAL_NODE="$real_node" MOCK_LOG="$log"
 export PUBLIC_ORIGIN='https://pcb.example.test'
@@ -127,7 +134,11 @@ export KICAD_DB_PASSWORD='synthetic-test-password'
 export AUTH_MODE='builtin' BETTER_AUTH_SECRET='synthetic-auth-fixture-value-at-least-32-characters'
 export GITHUB_CLIENT_ID='test-id' GITHUB_CLIENT_SECRET='synthetic-test-client-secret'
 export KICAD_TUNNEL_NETWORK='pcb_dedicated_ingress'
-export CLOUDFLARE_TUNNEL_TOKEN='synthetic-test-tunnel-token'
+export KICAD_TUNNEL_SUBNET='10.255.242.0/29' KICAD_TUNNEL_APP_IP='10.255.242.4' TRUSTED_CLOUDFLARED_PEERS='10.255.242.2'
+export KICAD_CLOUDFLARE_TUNNEL_TOKEN='synthetic-test-tunnel-token'
+export KICAD_DEPLOY_TARGET_HOST="$(hostname)"
+export KICAD_DEPLOY_TARGET_ID="$(printf '%s' "$(cat /etc/machine-id)" | sha256sum | cut -d' ' -f1)"
+export KICAD_CLOUD_EMPTY_DB_CONFIRMED=empty-database-authorized
 export KICAD_DOPPLER_SCOPED=true
 unset DOPPLER_TOKEN DOPPLER_PROJECT DOPPLER_CONFIG || true
 # The executable override exists only for this test subprocess, scoped to a
@@ -168,9 +179,15 @@ fi
 [[ "$output" == *'CI proof unavailable'* ]]
 assert_no_mutation
 echo 'PASS: installation fails closed without exact-SHA CI proof'
+if output=$(KICAD_CLOUD_EMPTY_DB_CONFIRMED='' run_fixture install '' yes 2>&1); then
+  echo 'FAIL: empty database created without authorization' >&2; exit 1
+fi
+[[ "$output" == *'explicit owner recovery authorization'* ]]
+assert_no_mutation
+echo 'PASS: missing data recovery authorization blocks empty database creation'
 output=$(run_fixture install '' yes)
 [[ "$output" == *'Release timer NOT enabled'* ]]
-grep -q 'docker network create --driver bridge pcb_dedicated_ingress' "$log"
+grep -q 'docker network create --driver bridge --subnet 10.255.242.0/29 pcb_dedicated_ingress' "$log"
 grep -q 'migrations-cli.js --apply' "$log"
 grep -q 'docker compose -f infra/compose.cloudflare.yml up -d cloudflared' "$log"
 grep -q 'mock public smoke' "$log"

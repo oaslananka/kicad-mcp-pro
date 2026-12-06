@@ -5,6 +5,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
+[[ "${KICAD_DOPPLER_SCOPED:-}" == true ]] || { echo 'Scoped Doppler service token required' >&2; exit 2; }
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/kicad-cloud-production.lock"
 flock -n 9 || { echo 'Previous deployment still active; skipping'; exit 0; }
 
@@ -15,26 +16,16 @@ flock -n 9 || { echo 'Previous deployment still active; skipping'; exit 0; }
 
 target=$(git ls-remote origin refs/heads/main | awk '{print $1}')
 [[ $target =~ ^[a-f0-9]{40}$ ]] || { echo 'Main SHA unavailable'; exit 1; }
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 public_origin=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs origin)
 expected_google=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs google)
 current=$(node scripts/read-public-health-revision.mjs "$public_origin" || echo unavailable)
 [[ "$current" == "$target" ]] && { echo "Already deployed $target"; exit 0; }
 
-# Public metadata API, called only when main differs; cannot deploy PR runs.
-ci=$(curl --fail --silent --show-error --max-time 15 \
-  --header 'Accept: application/vnd.github+json' \
-  'https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/workflows/cloud-ci.yml/runs?branch=main&event=push&per_page=10')
-verified=$(python3 -c '
-import json,sys
-sha=sys.argv[1]
-try:
- runs=json.load(sys.stdin)["workflow_runs"]
-except (KeyError,ValueError):
- sys.exit(2)
-found=[r for r in runs if r.get("head_sha")==sha and r.get("event")=="push"]
-print("yes" if any(r.get("status")=="completed" and r.get("conclusion")=="success" for r in found) else "no")
-' "$target" <<< "$ci")
-[[ "$verified" == yes ]] || { echo "Current main $target has no successful CI yet; not deploying"; exit 0; }
+# Standard CI and path-filter-aware Cloud CI must both prove the reviewed source.
+python3 ../../scripts/cloud_deploy.py --verify-only --sha "$target" || {
+  echo 'Current main not yet eligible; not deploying'; exit 1;
+}
 
 git fetch --no-tags --quiet origin main
 [[ $(git rev-parse FETCH_HEAD) == "$target" ]] || { echo 'Main advanced during verification'; exit 0; }
@@ -44,14 +35,20 @@ git switch --detach --quiet "$target"
   echo 'Main advanced before building; let next cycle handle it'; exit 0;
 }
 
-# Preserve the accepted ingress network on every future deployment
-# and on rollback; never silently put an isolated app on ops_internal.
+# Preserve the accepted ingress network on every future deployment and rollback.
 source scripts/production-compose-files.sh
 select_production_compose_files
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
+configured_network=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs network)
 current_isolated=$(docker inspect kicad-cloud-app-1   --format '{{if index .NetworkSettings.Networks "kicad_cloud_ingress_private"}}yes{{else}}no{{end}}')
 if [[ "$current_isolated" == yes && "${KICAD_CLOUD_PRODUCTION_INGRESS:-shared}" != isolated ]]; then
   echo "Live Cloud uses isolated ingress but deploy mode is not isolated; refusing" >&2
   exit 1
+fi
+# The normal portable network cannot be changed by a routine image update.
+if [[ "${KICAD_CLOUD_PRODUCTION_INGRESS:-shared}" != isolated ]]; then
+  current_networks=$(docker inspect kicad-cloud-app-1 --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}')
+  grep -Fxq -- "$configured_network" <<< "$current_networks" || { echo 'Ingress change requires a separate cutover' >&2; exit 2; }
 fi
 # Validate before tagging or restarting any production image.
 scripts/doppler-runtime.sh docker compose "${production_compose_files[@]}" config -q
@@ -60,10 +57,15 @@ old=$(docker image inspect kicad-mcp-pro-cloud:production --format '{{.Id}}')
 running=$(docker inspect kicad-cloud-app-1 --format '{{.Image}}')
 [[ "$old" == "$running" ]] || { echo 'Production tag and active container differ'; exit 1; }
 previous_rollback=$(docker image inspect kicad-mcp-pro-cloud:rollback --format '{{.Id}}' 2>/dev/null || true)
+config_fingerprint=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint)
 docker build --pull=false --build-arg "APP_REVISION=$target" \
   -t kicad-mcp-pro-cloud:candidate .
 [[ $(git ls-remote origin refs/heads/main | awk '{print $1}') == "$target" ]] || {
   echo 'Main advanced before deployment; candidate left for safe cleanup'; exit 0;
+}
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
+[[ $(scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint) == "$config_fingerprint" ]] || {
+  echo 'Doppler configuration changed during build; refusing deployment' >&2; exit 1;
 }
 restore() {
   echo 'Deployment verification failed. Restoring previous application image.' >&2

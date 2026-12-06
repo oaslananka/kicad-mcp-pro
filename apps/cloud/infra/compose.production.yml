@@ -50,8 +50,9 @@ services:
       CONNECTOR_INGRESS_MODE: ${CONNECTOR_INGRESS_MODE:-cloudflare}
       TRUSTED_CLOUDFLARED_PEERS: ${TRUSTED_CLOUDFLARED_PEERS:-}
     networks:
-      - database
-      - tunnel
+      database: {}
+      tunnel:
+        ipv4_address: ${KICAD_TUNNEL_APP_IP:?Dedicated application IPv4 required}
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=32m
@@ -79,4 +80,4 @@ networks:
     internal: true
   tunnel:
     external: true
-    name: ${KICAD_TUNNEL_NETWORK:-ops_internal}
+    name: ${KICAD_TUNNEL_NETWORK:?Dedicated Doppler ingress network required}

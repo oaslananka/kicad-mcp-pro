@@ -12,6 +12,8 @@ const fileEnvKey=["KICAD","TUNNEL","TOKEN","FILE"].join("_");
 const env={
   ...process.env,PATH:"/usr/bin:/bin",
   KICAD_DB_PASSWORD:syntheticSecret,
+  KICAD_TUNNEL_NETWORK:"fixture_ingress",
+  KICAD_TUNNEL_APP_IP:"10.255.242.4",
   PUBLIC_ORIGIN:"https://cloud.example.invalid",
   OAUTH_ISSUER:"https://cloud.example.invalid/api/auth",
   OAUTH_JWKS_URL:"https://cloud.example.invalid/api/auth/jwks",

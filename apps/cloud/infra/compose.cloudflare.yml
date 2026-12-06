@@ -7,9 +7,10 @@ services:
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Doppler Tunnel token required}
+      TUNNEL_TOKEN: ${KICAD_CLOUDFLARE_TUNNEL_TOKEN:?Doppler Tunnel token required}
     networks:
-      - ingress
+      ingress:
+        ipv4_address: ${TRUSTED_CLOUDFLARED_PEERS:?Exact dedicated Cloudflare peer IPv4 required}
     read_only: true
     security_opt:
       - no-new-privileges:true

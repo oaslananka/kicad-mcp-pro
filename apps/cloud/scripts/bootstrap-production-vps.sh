@@ -20,7 +20,7 @@ else
 fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
-for command in docker git node doppler curl; do
+for command in docker git node doppler curl python3; do
   command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 2; }
 done
 [[ $(git remote get-url origin) == 'https://github.com/oaslananka/kicad-mcp-pro.git' ]] || { echo 'Unexpected source repository' >&2; exit 2; }
@@ -67,6 +67,7 @@ if docker container inspect kicad-cloud-edge-cloudflared-1 >/dev/null 2>&1; then
   echo 'Existing KiCad Cloudflare tunnel container detected: refusing first install' >&2; exit 1
 fi
 [[ "${KICAD_DOPPLER_SCOPED:-}" == true ]] || { echo 'Use a directory-scoped, read-only Doppler service token (KICAD_DOPPLER_SCOPED=true)' >&2; exit 2; }
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 scripts/doppler-runtime.sh node scripts/portable-config.mjs validate
 # First-install settings are fetched multiple times as isolated processes.
 # Detect changed Doppler values (including secrets) across the image build
@@ -76,9 +77,10 @@ config_fingerprint=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs
   echo 'Invalid Doppler configuration fingerprint; abort' >&2; exit 2
 }
 network=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs network)
+subnet=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs subnet)
 [[ "$network" != ops_internal ]] || { echo 'Use a dedicated KICAD_TUNNEL_NETWORK on a new VPS; do not reuse the legacy shared network' >&2; exit 2; }
 # Probe only secret presence; never emit the Tunnel token.
-scripts/doppler-runtime.sh node -e 'if(!process.env.CLOUDFLARE_TUNNEL_TOKEN)process.exit(2)'
+scripts/doppler-runtime.sh node -e 'if(!process.env.KICAD_CLOUDFLARE_TUNNEL_TOKEN)process.exit(2)'
 public_origin=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs origin)
 expected_google=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs google)
 [[ ! -e .env ]] || { echo 'Plaintext .env is forbidden for production' >&2; exit 2; }
@@ -89,26 +91,17 @@ scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml config
 scripts/doppler-runtime.sh docker compose -f infra/compose.cloudflare.yml config --quiet
 printf 'New VPS preflight passed: reviewed Git source, Doppler config, isolated ingress selector and Compose syntax.\n'
 if [[ "$mode" == preflight || "$mode" == preflight-pr ]]; then exit 0; fi
+if [[ "${KICAD_CLOUD_EMPTY_DB_CONFIRMED:-}" != empty-database-authorized ]]; then
+  echo 'An empty production database requires explicit owner recovery authorization; do not replace missing data silently' >&2; exit 2
+fi
 # All install modes are intentionally explicit. Normal installation requires
 # successful main push CI; PR acceptance already checked its security/CI
 # gates before secret access or Docker provisioning.
 revision=$(git rev-parse HEAD)
 if [[ "$acceptance" == false ]]; then
-ci_payload=$(curl --fail --silent --show-error --max-time 15 \
-  --header 'Accept: application/vnd.github+json' \
-  'https://api.github.com/repos/oaslananka/kicad-mcp-pro/actions/workflows/cloud-ci.yml/runs?branch=main&event=push&per_page=20')
-if ! printf '%s' "$ci_payload" | node -e '
-let body=""; process.stdin.on("data",part=>body+=part);
-process.stdin.on("end",()=>{
- try{
-  const runs=JSON.parse(body).workflow_runs;
-  if(!Array.isArray(runs)||!runs.some(r=>r.head_sha===process.argv[1]&&
-     r.event==="push"&&r.status==="completed"&&r.conclusion==="success"))process.exitCode=1;
- }catch{process.exitCode=1;}
-});' "$revision"; then
-  echo 'Exact-main successful CI proof unavailable; first install blocked' >&2
-  exit 1
-fi
+  python3 ../../scripts/cloud_deploy.py --verify-only --sha "$revision" || {
+    echo 'Exact-main successful CI proof unavailable; first install blocked' >&2; exit 1;
+  }
 fi
 # CI and review were checked before configuration access. The source can
 # nevertheless change while the first image builds. Refuse a superseded PR,
@@ -155,12 +148,13 @@ assert_reviewed_source_still_current
 # while building, stop without leaving a half-provisioned network or database.
 docker build --pull=false --build-arg "APP_REVISION=$revision" -t kicad-mcp-pro-cloud:production .
 assert_reviewed_source_still_current
+scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 latest_fingerprint=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs fingerprint)
 if [[ "$latest_fingerprint" != "$config_fingerprint" ]]; then
   echo 'Doppler configuration changed during image build; abort before network/database start' >&2
   exit 1
 fi
-docker network create --driver bridge "$network" >/dev/null
+docker network create --driver bridge --subnet "$subnet" "$network" >/dev/null
 scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml up -d db
 healthy=false
 for _ in $(seq 1 30); do

@@ -1,4 +1,7 @@
-import {scryptSync} from "node:crypto";
+import {createHash,scryptSync} from "node:crypto";
+import {isIPv4} from "node:net";
+import {hostname} from "node:os";
+import {readFileSync} from "node:fs";
 // Read public deployment selectors from Doppler-injected environment.
 // Never print the full environment, access tokens or credential-bearing URLs.
 const origin=process.env.PUBLIC_ORIGIN??"";
@@ -7,15 +10,43 @@ try { parsed=new URL(origin); } catch { throw new Error("PUBLIC_ORIGIN_REQUIRED"
 if(parsed.protocol!=="https:"||parsed.origin!==origin||parsed.username||parsed.password||
    parsed.search||parsed.hash||parsed.pathname!=="/")
   throw new Error("INVALID_PUBLIC_ORIGIN");
-const network=process.env.KICAD_TUNNEL_NETWORK??"ops_internal";
+const network=process.env.KICAD_TUNNEL_NETWORK??"";
 if(!/^[A-Za-z][A-Za-z0-9_.-]{0,62}$/.test(network))
   throw new Error("INVALID_TUNNEL_NETWORK");
+const subnet=process.env.KICAD_TUNNEL_SUBNET??"";
+const appIp=process.env.KICAD_TUNNEL_APP_IP??"";
+const peerIp=process.env.TRUSTED_CLOUDFLARED_PEERS??"";
+function checkIngress(){
+  const [address,prefix,...extra]=subnet.split("/");
+  if(extra.length||prefix!=="29"||!isIPv4(address)||!isIPv4(appIp)||!isIPv4(peerIp))
+    throw new Error("DEDICATED_INGRESS_ADDRESSES_REQUIRED");
+  const parts=address.split(".").map(Number);
+  const [a,b,c,d]=parts;
+  const privateSubnet=a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168);
+  if(!privateSubnet||d%8!==0)throw new Error("INVALID_PRIVATE_INGRESS_SUBNET");
+  const valid=ip=>{
+    const [x,y,z,last]=ip.split(".").map(Number);
+    return x===a&&y===b&&z===c&&last>d+1&&last<d+7;
+  };
+  if(!valid(appIp)||!valid(peerIp)||appIp===peerIp)
+    throw new Error("INVALID_PRIVATE_INGRESS_PEERS");
+}
 const githubId=process.env.GITHUB_CLIENT_ID??"";
 const githubSecret=process.env.GITHUB_CLIENT_SECRET??"";
 const googleId=process.env.GOOGLE_CLIENT_ID??"";
 const googleSecret=process.env.GOOGLE_CLIENT_SECRET??"";
 const github=Boolean(githubId&&githubSecret);
 const google=Boolean(googleId&&googleSecret);
+function checkTarget(){
+  if(process.platform!=="linux")throw new Error("LINUX_DEPLOY_TARGET_REQUIRED");
+  const host=process.env.KICAD_DEPLOY_TARGET_HOST??"";
+  const expected=process.env.KICAD_DEPLOY_TARGET_ID??"";
+  if(!host||host!==hostname()||!/^[a-f0-9]{64}$/.test(expected))throw new Error("DEPLOY_TARGET_MISMATCH");
+  const machine=readFileSync("/etc/machine-id","utf8").trim();
+  if(!/^[a-f0-9]{32}$/.test(machine)||createHash("sha256").update(machine).digest("hex")!==expected)
+    throw new Error("DEPLOY_TARGET_MISMATCH");
+  if(["ops_internal","coolify","bridge","host","none"].includes(network))throw new Error("DEDICATED_INGRESS_REQUIRED");
+}
 function checkProviderPairs(){
   if(Boolean(githubId)!==Boolean(githubSecret)||Boolean(googleId)!==Boolean(googleSecret))
     throw new Error("INCOMPLETE_OAUTH_PROVIDER_CREDENTIALS");
@@ -23,11 +54,16 @@ function checkProviderPairs(){
 const kind=process.argv[2];
 if(kind==="origin")process.stdout.write(origin+"\n");
 else if(kind==="network")process.stdout.write(network+"\n");
-else if(kind==="google"){
+else if(kind==="subnet"){checkIngress();process.stdout.write(subnet+"\n");}
+else if(kind==="target"){
+  checkTarget();
+  process.stdout.write("Configured deployment target verified\n");
+}else if(kind==="google"){
   checkProviderPairs();
   process.stdout.write(String(google)+"\n");
-}else if(kind==="validate"||kind==="fingerprint"){
+}else if(["validate","fingerprint","runtime-fingerprint"].includes(kind)){
   checkProviderPairs();
+  checkIngress();
   // The fresh-VPS contract serves a first-party OAuth login, not an
   // externally provisioned identity system. Legacy production can continue
   // using AUTH_MODE=external; only this fresh-install validator is strict.
@@ -62,9 +98,13 @@ else if(kind==="google"){
        allowed.username||allowed.password)
       throw new Error("INVALID_ALLOWED_ORIGINS");
   }
-  if(process.env.PAIRING_DEVICE_API_ENABLED==="true"||process.env.CONNECTOR_WS_ENABLED==="true")
-    throw new Error("DEVICE_ROLLOUT_REQUIRES_SEPARATE_SECURITY_ACCEPTANCE");
-  if(kind==="fingerprint"){
+  const deviceKeys=["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED", "CONNECTOR_OPERATOR_ONESHOT_ENABLED","CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED"];
+  for(const key of deviceKeys){
+    const value=process.env[key]??"false";
+    if(!["true","false"].includes(value))throw new Error("INVALID_DEVICE_FLAG");
+    if(kind!=="runtime-fingerprint"&&value==="true")throw new Error("DEVICE_ROLLOUT_REQUIRES_SEPARATE_SECURITY_ACCEPTANCE");
+  }
+  if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of
     // a password-bearing record. The production-random Better Auth root is
@@ -82,9 +122,13 @@ else if(kind==="google"){
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],
-      ["CLOUDFLARE_TUNNEL_TOKEN",process.env.CLOUDFLARE_TUNNEL_TOKEN??null],
-      ["PAIRING_DEVICE_API_ENABLED",process.env.PAIRING_DEVICE_API_ENABLED??null],
-      ["CONNECTOR_WS_ENABLED",process.env.CONNECTOR_WS_ENABLED??null]
+      ["KICAD_TUNNEL_SUBNET",subnet],["KICAD_TUNNEL_APP_IP",appIp],
+      ["KICAD_DEPLOY_TARGET_HOST",process.env.KICAD_DEPLOY_TARGET_HOST??null],
+      ["KICAD_DEPLOY_TARGET_ID",process.env.KICAD_DEPLOY_TARGET_ID??null],
+      ["KICAD_CLOUDFLARE_TUNNEL_TOKEN",process.env.KICAD_CLOUDFLARE_TUNNEL_TOKEN??null],
+      ...deviceKeys.map(key=>[key,process.env[key]??null]),
+      ["CONNECTOR_INGRESS_MODE",process.env.CONNECTOR_INGRESS_MODE??null],
+      ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null]
     ];
     const digest=scryptSync(
       JSON.stringify(values),process.env.BETTER_AUTH_SECRET,32
@@ -93,4 +137,4 @@ else if(kind==="google"){
   }else{
     process.stdout.write("Portable runtime configuration valid (secrets not printed)\n");
   }
-}else throw new Error("Usage: portable-config.mjs origin|network|google|validate|fingerprint");
+}else throw new Error("Usage: portable-config.mjs origin|network|subnet|target|google|validate|fingerprint|runtime-fingerprint");
