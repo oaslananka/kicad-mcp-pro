@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {randomBytes} from "node:crypto";
+import {deploymentAddressFixture} from "./deployment-address-fixture.mjs";
+const addresses=deploymentAddressFixture();
 
 // This is a fixture-only check. No production Doppler credentials are read.
 const fixturePassword=randomBytes(20).toString("hex");
 const env={...process.env,
   PATH:"/usr/bin:/bin",
   KICAD_TUNNEL_NETWORK:"fixture_ingress",
-  KICAD_TUNNEL_APP_IP:"10.255.242.4",
+  KICAD_TUNNEL_APP_IP:addresses.app,
   KICAD_DB_PASSWORD:fixturePassword,
   PUBLIC_ORIGIN:"https://cloud.example.invalid",
   OAUTH_ISSUER:"https://cloud.example.invalid/api/auth",

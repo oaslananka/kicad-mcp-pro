@@ -6,6 +6,8 @@ import {dirname,resolve} from "node:path";
 import {hostname} from "node:os";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
+import {deploymentAddressFixture} from "./deployment-address-fixture.mjs";
+const addresses=deploymentAddressFixture();
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const base={
   KICAD_DEPLOY_TARGET_HOST:hostname(),
@@ -18,7 +20,7 @@ const base={
   AUTH_MODE:"builtin",BETTER_AUTH_SECRET:"synthetic-auth-fixture-value-at-least-32-characters",
   GITHUB_CLIENT_ID:"sample-id",GITHUB_CLIENT_SECRET:"not-a-secret-test-fixture",
   KICAD_TUNNEL_NETWORK:"pcb_dedicated_ingress",
-  KICAD_TUNNEL_SUBNET:"10.255.242.0/29",KICAD_TUNNEL_APP_IP:"10.255.242.4",TRUSTED_CLOUDFLARED_PEERS:"10.255.242.2",
+  KICAD_TUNNEL_SUBNET:addresses.subnet,KICAD_TUNNEL_APP_IP:addresses.app,TRUSTED_CLOUDFLARED_PEERS:addresses.peer,
   KICAD_CLOUDFLARE_TUNNEL_TOKEN:"not-a-secret-test-fixture"};
 const cli=(action,updates={})=>spawnSync(process.execPath,["scripts/portable-config.mjs",action],
   {cwd:root,env:{...base,...updates},encoding:"utf8"});
@@ -50,7 +52,7 @@ test("fail closed on unsafe or inconsistent deployment config",()=>{
     {GITHUB_CLIENT_SECRET:""},
     {GOOGLE_CLIENT_ID:"partial-google"},
     {KICAD_TUNNEL_NETWORK:"bad network/name"},
-    {KICAD_TUNNEL_SUBNET:"8.8.8.0/29"},{KICAD_TUNNEL_APP_IP:"10.255.242.2"},{TRUSTED_CLOUDFLARED_PEERS:"10.255.242.1"},{TRUSTED_CLOUDFLARED_PEERS:""},
+    {KICAD_TUNNEL_SUBNET:addresses.nonPrivateSubnet},{KICAD_TUNNEL_APP_IP:addresses.peer},{TRUSTED_CLOUDFLARED_PEERS:addresses.gateway},{TRUSTED_CLOUDFLARED_PEERS:""},
     {CONNECTOR_WS_ENABLED:"true"},
     {PAIRING_DEVICE_API_ENABLED:"true"}
   ]) {
@@ -100,6 +102,7 @@ test("production compose accepts configurable external network and forwards mana
   const config=JSON.parse(output);
   assert.equal(config.networks.tunnel.name,base.KICAD_TUNNEL_NETWORK);
   assert.equal(config.networks.tunnel.external,true);
+  assert.equal(config.services.app.networks.tunnel.ipv4_address,addresses.app);
   assert.equal(config.services.app.environment.MANAGEMENT_CLIENT_ID,"owner-ui");
   assert.equal(config.services.app.environment.ALLOWED_ORIGINS,base.PUBLIC_ORIGIN);
   assert.equal(config.services.app.ports,undefined);
