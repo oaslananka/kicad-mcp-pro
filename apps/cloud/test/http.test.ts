@@ -1709,3 +1709,37 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
     await new Promise<void>(resolve=>app.close(()=>resolve()));
   }
 });
+
+test("Cloud appearance is dark-first and changes only via a same-origin bounded preference form",async()=>{
+  const landing=await fetch(endpoint+"/");
+  assert.match(await landing.text(),/<html lang="en" data-theme="dark">/);
+  const form=(body:string,origin=config.publicOrigin,contentType="application/x-www-form-urlencoded")=>
+    fetch(endpoint+"/appearance",{method:"POST",redirect:"manual",headers:{Origin:origin,"Content-Type":contentType},body});
+  for(const theme of ["dark","light","system"]){
+    const reply=await form("theme="+theme+"&return_to=%2F");
+    assert.equal(reply.status,303);
+    assert.equal(reply.headers.get("location"),"/");
+    const cookie=reply.headers.get("set-cookie")??"";
+    assert.match(cookie,new RegExp("^kicad-appearance="+theme+";"));
+    assert.match(cookie,/HttpOnly/);
+    assert.match(cookie,/SameSite=Lax/);
+    const page=await fetch(endpoint+"/",{headers:{Cookie:cookie.split(";")[0]}});
+    assert.match(await page.text(),new RegExp('data-theme="'+theme+'"'));
+  }
+  const settings=await form("theme=light&return_to=%2Fsettings");
+  assert.equal(settings.headers.get("location"),"/settings");
+  for(const body of ["theme=invalid&return_to=%2F","theme=dark&theme=light&return_to=%2F",
+    "theme=dark&return_to=https%3A%2F%2Fevil.example","theme=dark&return_to=%2F%2Fevil.example",
+    "theme=dark&return_to=%2F&extra=1","theme=dark","x".repeat(130)]){
+    const response=await form(body);
+    assert.equal(response.status,400);
+    assert.equal(response.headers.get("set-cookie"),null);
+  }
+  assert.equal((await form("theme=dark&return_to=%2F","https://foreign.example")).status,403);
+  assert.equal((await form("theme=dark&return_to=%2F",config.publicOrigin,"text/plain")).status,415);
+  assert.equal((await fetch(endpoint+"/appearance")).status,405);
+  assert.equal((await fetch(endpoint+"/appearance",{method:"POST",body:new URLSearchParams({theme:"dark",return_to:"/"})})).status,403);
+  for(const cookie of ["kicad-appearance=invalid","kicad-appearance=light; kicad-appearance=dark","other=light"]){
+    assert.match(await (await fetch(endpoint+"/",{headers:{Cookie:cookie}})).text(),/data-theme="dark"/);
+  }
+});

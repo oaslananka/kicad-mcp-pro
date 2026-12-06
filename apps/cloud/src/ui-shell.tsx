@@ -1,6 +1,7 @@
 import type {ReactNode} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {Icon} from "./ui-icons.js";
+import {appearanceContext,appearances} from "./appearance.js";
 
 export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings";
 type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string}>;
@@ -56,6 +57,16 @@ function WorkspaceNav({kind}:Readonly<{kind:PageKind}>){
     </div>
   </aside>;
 }
+function AppearancePicker({returnTo}:Readonly<{returnTo:"/"|"/settings"}>){
+  const selected=appearanceContext.getStore()??"dark";
+  return <details className="appearance-picker">
+    <summary aria-label="Appearance">Theme: {selected==="dark"?"Dark":selected==="light"?"Light":"System"}</summary>
+    <form method="post" action="/appearance" aria-label="Appearance">
+      <input type="hidden" name="return_to" value={returnTo}/>
+      {appearances.map(mode=><button key={mode} type="submit" name="theme" value={mode} aria-pressed={selected===mode}>{mode==="dark"?"Dark":mode==="light"?"Light":"System"}</button>)}
+    </form>
+  </details>;
+}
 function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
   const home=kind==="home";
   return <header className="site-header"><div className="header-inner">
@@ -65,16 +76,21 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
       <nav className="public-nav" aria-label="Primary"><NavLink href="/" current={home}>Overview</NavLink>
         <a href={home?"#http-setup":httpGuideUrl} target={home?undefined:"_blank"} rel={home?undefined:"noopener noreferrer"}>HTTP setup</a>
         {navEnabled?<NavLink href="/devices" current={false}>Workspace</NavLink>:null}</nav>
+      {home?<AppearancePicker returnTo="/"/>:null}
     </div>
   </div></header>;
 }
 export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions}:Props):string{
   const workspace=workspacePages.has(kind);
+  const appearance=appearanceContext.getStore()??"dark";
   return "<!doctype html>"+renderToStaticMarkup(
-    <html lang="en"><head>
+    <html lang="en" data-theme={appearance}><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-      <meta name="color-scheme" content="dark light"/>
-      <meta name="theme-color" content="#0b1117"/>
+      <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
+      {appearance==="system"?<>
+        <meta name="theme-color" content="#0b1117" media="(prefers-color-scheme: dark)"/>
+        <meta name="theme-color" content="#f6f8fa" media="(prefers-color-scheme: light)"/>
+      </>:<meta name="theme-color" content={appearance==="light"?"#f6f8fa":"#0b1117"}/>}
       <meta name="description" content={kind==="home"?publicDescription:"Manage KiCad MCP Cloud connections and access."}/>
       <meta name="robots" content={kind==="home"?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
       {kind==="home"?<>
@@ -116,6 +132,10 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
 }
 export function SettingsHome({identity}:{readonly identity?:string}){
   return <div className="page-stack settings-workspace">
+    <section className="card appearance-settings" aria-label="Appearance settings">
+      <div><h2>Appearance</h2><p>Choose your theme on this browser. No account setting is changed.</p></div>
+      <AppearancePicker returnTo="/settings"/>
+    </section>
     <section className="card detail-card" aria-label="Account security">
       <div className="card-kicker"><Icon name="shield" size={15}/> ACCOUNT &amp; SECURITY</div>
       <h2>You're in control of every connection.</h2>

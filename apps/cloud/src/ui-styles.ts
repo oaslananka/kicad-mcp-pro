@@ -1,7 +1,42 @@
 // Shared first-party design tokens (PCB Slate + Copper-Cyan, Dark & Light). No font, script or image CDN is required.
+const lightPalette = `
+    color-scheme:light;
+    --bg:#f6f8fa;
+    --surface:#ffffff;
+    --surface-raised:#eef2f6;
+    --surface-soft:#f1f5f9;
+    --surface-glass:rgba(246,248,250,0.92);
+    --line:#d8e1eb;
+    --line-strong:#6e8196;
+    --text:#0f1722;
+    --text-secondary:#334457;
+    --muted:#526477;
+    --muted-soft:#5b6e82;
+    --accent:#0369a1;
+    --accent-hover:#075985;
+    --accent-soft:rgba(3,105,161,0.10);
+    --accent-border:rgba(3,105,161,0.32);
+    --on-accent:#ffffff;
+    --blue:#0284c7;
+    --blue-strong:#0369a1;
+    --green:#0f766e;
+    --green-soft:rgba(15,118,110,0.10);
+    --green-border:rgba(15,118,110,0.30);
+    --amber:#b45309;
+    --amber-soft:rgba(180,83,9,0.10);
+    --amber-border:rgba(180,83,9,0.30);
+    --danger:#b91c1c;
+    --danger-soft:rgba(185,28,28,0.10);
+    --danger-border:rgba(185,28,28,0.30);
+    --positive-bg:rgba(15,118,110,0.10);
+    --warning-bg:rgba(180,83,9,0.10);
+    --danger-bg:rgba(185,28,28,0.10);
+    --shadow:0 10px 24px -8px rgba(15,23,34,0.12);
+    --shadow-sm:0 1px 4px rgba(15,23,34,0.06);
+`;
 export const uiCss = `
 :root{
-  color-scheme:dark light;
+  color-scheme:dark;
   --bg:#0b1117;
   --surface:#111923;
   --surface-raised:#182330;
@@ -43,40 +78,12 @@ export const uiCss = `
   --font-sans:'IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
   --font-mono:'JetBrains Mono','Cascadia Code','Fira Code',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
 }
+:root[data-theme="light"]{
+${lightPalette}
+}
 @media(prefers-color-scheme:light){
-  :root{
-    --bg:#f6f8fa;
-    --surface:#ffffff;
-    --surface-raised:#eef2f6;
-    --surface-soft:#f1f5f9;
-    --surface-glass:rgba(246,248,250,0.92);
-    --line:#d8e1eb;
-    --line-strong:#6e8196;
-    --text:#0f1722;
-    --text-secondary:#334457;
-    --muted:#526477;
-    --muted-soft:#5b6e82;
-    --accent:#0369a1;
-    --accent-hover:#075985;
-    --accent-soft:rgba(3,105,161,0.10);
-    --accent-border:rgba(3,105,161,0.32);
-    --on-accent:#ffffff;
-    --blue:#0284c7;
-    --blue-strong:#0369a1;
-    --green:#0f766e;
-    --green-soft:rgba(15,118,110,0.10);
-    --green-border:rgba(15,118,110,0.30);
-    --amber:#b45309;
-    --amber-soft:rgba(180,83,9,0.10);
-    --amber-border:rgba(180,83,9,0.30);
-    --danger:#b91c1c;
-    --danger-soft:rgba(185,28,28,0.10);
-    --danger-border:rgba(185,28,28,0.30);
-    --positive-bg:rgba(15,118,110,0.10);
-    --warning-bg:rgba(180,83,9,0.10);
-    --danger-bg:rgba(185,28,28,0.10);
-    --shadow:0 10px 24px -8px rgba(15,23,34,0.12);
-    --shadow-sm:0 1px 4px rgba(15,23,34,0.06);
+  :root[data-theme="system"]{
+${lightPalette}
   }
 }
 
@@ -1307,4 +1314,18 @@ body{line-height:1.5;letter-spacing:-.007em}
 .device-confirm-popover p{margin:0;font-size:12px;line-height:1.5;color:var(--text-secondary)}
 .device-confirm-popover form{margin:0}
 
+
+/* Appearance preferences: native form, no script or external assets. */
+.appearance-picker{position:relative;flex:none;color:var(--text-secondary)}
+.appearance-picker>summary{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);font-size:12px;font-weight:600;cursor:pointer;list-style:none;background:var(--surface-soft)}
+.appearance-picker>summary::-webkit-details-marker{display:none}
+.appearance-picker>summary::after{content:"▾";color:var(--muted)}
+.appearance-picker>form{position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:148px;display:grid;gap:4px;padding:6px;background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow)}
+.appearance-picker button{justify-content:flex-start;width:100%;min-height:44px;padding:8px 12px;font-size:13px}
+.appearance-picker button[aria-pressed="true"]{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
+.appearance-settings{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+@media(max-width:560px){
+  .header-inner:has(.appearance-picker){flex-wrap:wrap}
+  .header-inner:has(.appearance-picker) .header-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+}
 `;
