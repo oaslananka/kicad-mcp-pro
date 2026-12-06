@@ -18,6 +18,7 @@ import type {RequestSourceResolver} from "./trusted-ingress.js";
 import { oauthProviderResponse } from "./oauth-error.js";
 import { renderLanding } from "./browser-ui.js";
 import { uiCss } from "./ui-styles.js";
+import {appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
 import {publicAsset} from "./public-assets.js";
 import {pairingReviewClient} from "./pairing-review-client.js";
 import {deviceProjectsClient} from "./device-projects-client.js";
@@ -92,6 +93,19 @@ async function requestBody(req: IncomingMessage): Promise<Buffer> {
     chunks.push(data);
   }
   return Buffer.concat(chunks);
+}
+async function appearanceRequest(req:IncomingMessage,res:ServerResponse,origin:string):Promise<void>{
+  if(req.method!=="POST"){
+    json(res,405,{error:"method_not_allowed"},{Allow:"POST"});return;
+  }
+  if(req.headers.origin!==origin){deny(res,403,"origin_not_allowed");return;}
+  if(req.headers["content-type"]?.split(";")[0].trim()!=="application/x-www-form-urlencoded"){
+    deny(res,415,"unsupported_media_type");return;
+  }
+  const choice=appearanceSelection((await requestBody(req)).toString("utf8"));
+  if(!choice){deny(res,400,"invalid_appearance");return;}
+  res.writeHead(303,{...noCache,Location:choice.returnTo,"Set-Cookie":appearanceCookie(choice.mode,origin)});
+  res.end();
 }
 function validHost(req: IncomingMessage, publicOrigin: string): boolean {
   const expected = new URL(publicOrigin);
@@ -191,7 +205,8 @@ export function createHttpServer(
 ):Server{
   const preparations=new OwnerSummaryHttpPreparations();
   return createServer((req,res)=>{
-    void handleRequest(req,res,config,inventory,verify,services,preparations).catch(()=>{
+    void appearanceContext.run(readAppearance(req.headers.cookie),()=>
+      handleRequest(req,res,config,inventory,verify,services,preparations)).catch(()=>{
       if(!res.headersSent)deny(res,500,"internal_error");
       else res.end();
     });
@@ -214,6 +229,10 @@ async function handleRequest(
       if (!validHost(req, config.publicOrigin) ||
           (!publicLoginNavigation && !validOrigin(req, config))) {
         deny(res, 403, "origin_or_host_not_allowed");
+        return;
+      }
+      if(path==="/appearance"){
+        await appearanceRequest(req,res,config.publicOrigin);
         return;
       }
       if(pairingDevice&&await handlePairingDeviceRequest(req,res,pairingDevice,
@@ -349,7 +368,7 @@ async function handleRequest(
       if (path === "/" && req.method === "GET") {
         res.writeHead(200,{...noCache,
           "Content-Type":"text/html; charset=utf-8",
-          "Referrer-Policy":"no-referrer",
+          "Referrer-Policy":"same-origin",
           "Vary":"Accept",
           "Link":'</llms.txt>; rel="describedby", </index.md>; rel="alternate"; type="text/markdown"',
           "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'"
