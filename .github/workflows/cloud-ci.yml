@@ -80,7 +80,7 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci-db-restore-drill.sh "kicad-cloud-ci:$GITHUB_SHA"
       - name: Validate Cloudflare edge contracts
-        run: node --test scripts/test-cloudflare-edge.mjs
+        run: node --test test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
 
   # This inexpensive parallel lane protects the still-supported Node 24 LTS path.
   # Keep the primary Cloud job on Node 26 (the pinned production default).
@@ -115,7 +115,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
-          node --test scripts/test-cloudflare-edge.mjs
+          node --test test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
       - name: Verify retained Node 24 Apps SDK compatibility
         working-directory: integrations/chatgpt-app/apps-sdk
         run: |

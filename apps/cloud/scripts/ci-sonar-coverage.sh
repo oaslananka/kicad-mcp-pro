@@ -33,10 +33,12 @@ npm run build
 node --import tsx --test --test-concurrency=1 --experimental-test-coverage \
   --test-coverage-include='src/**' \
   --test-coverage-include='scripts/*.mjs' \
+  --test-coverage-include='infra/edge-worker/*.mjs' \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
   test/*.test.ts test/public-health-revision.test.mjs \
-  test/portable-deployment.test.mjs scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs
+  test/portable-deployment.test.mjs scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs \
+  test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
 # Prefix only real source paths; never alter recorded line/branch counts.
 if ! grep -qE '^DA:[0-9]+,[1-9][0-9]*' coverage/lcov.info; then
   echo "Missing executed Cloud source coverage" >&2
@@ -47,7 +49,7 @@ sources="$(grep '^SF:' coverage/lcov.info)"
 while IFS= read -r record; do
   source_file="${record#SF:}"
   case "$source_file" in
-    src/*|scripts/*.mjs) ;;
+    src/*|scripts/*.mjs|infra/edge-worker/*.mjs) ;;
     *) echo "Unexpected Cloud coverage source path" >&2; exit 1 ;;
   esac
   if [[ "$source_file" == *"/../"* || "$source_file" == *"/./"* || ! -f "$source_file" ]]; then
@@ -59,11 +61,14 @@ done <<< "$sources"
 # The deployment CLI runs in child processes; the Node runner collects those
 # executions along with the direct Compose contract checks. Require actual
 # records for each operational script, not just a nonempty application report.
-for covered in portable-config deployment-address-fixture check-production-compose check-ingress-candidate; do
+for covered in portable-config deployment-address-fixture check-production-compose check-ingress-candidate cloudflare-edge-contract; do
   grep -Fxq "SF:scripts/$covered.mjs" coverage/lcov.info || {
     echo "Missing deployment coverage record: $covered" >&2; exit 1
   }
 done
+grep -Fxq "SF:infra/edge-worker/candidate.mjs" coverage/lcov.info || {
+  echo "Missing executed edge Worker coverage" >&2; exit 1;
+}
 sed 's|^SF:src/|SF:apps/cloud/src/|' coverage/lcov.info |
-  sed 's|^SF:scripts/|SF:apps/cloud/scripts/|' > coverage/lcov-sonar.info
+  sed -e 's|^SF:scripts/|SF:apps/cloud/scripts/|' -e 's|^SF:infra/|SF:apps/cloud/infra/|' > coverage/lcov-sonar.info
 [[ -s coverage/lcov-sonar.info ]]

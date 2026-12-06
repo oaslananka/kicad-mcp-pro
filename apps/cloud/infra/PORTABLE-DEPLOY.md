@@ -82,6 +82,28 @@ DNS changes when using the same dedicated Tunnel. A mismatched device or
 shared ingress is rejected before Docker mutation. Never reuse the old
 host's bootstrap token; provision a separately revocable read-only token.
 
+## Device ingress is a separate acceptance gate
+
+The disabled-device baseline deliberately supports account sign-in without
+opening the signed device API. The offline Worker candidate and edge
+inventory checker cover all five device POST paths (challenge, status,
+redeem, project and inventory) and the exact Connector WebSocket GET path.
+Both per-source and per-location aggregate budgets are required by the
+Worker; missing or failing bindings deny forwarding. This is not an
+approved deployment configuration.
+
+Cloudflare's [Rate Limiting binding documentation](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+describes approximate limits per location, not a global hard quota.
+Keep the existing application quotas and signed-device checks.
+[Cloudflare HTTP header documentation](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
+also describes same-zone Worker subrequest source attribution; local tests
+cannot prove that a forwarded client address survives the real edge.
+Require live provenance and route-normalization tests, a passing private
+ingress topology check, separate accepted edge protection, and actual
+owner-authorized enrollment before enabling any device pilot. Do not
+replace a shared zone's existing security rule, attach a Worker route,
+or change the topology merely because an offline candidate passes.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {spawnSync} from "node:child_process";
-import {auditCloudflareEdge} from "./cloudflare-edge-contract.mjs";
+import {auditCloudflareEdge} from "../scripts/cloudflare-edge-contract.mjs";
 
 const HOST="kicad-mcp-pro.oaslananka.dev";
 const fixtureOrigin=host=>["http:","",host].join("/");
@@ -9,7 +9,10 @@ const TUNNEL="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const endpoints=[
   ["POST","/api/v1/pairing/device/challenge"],
   ["POST","/api/v1/pairing/device/redeem"],
-  ["GET","/api/v1/connector/ws"]
+  ["GET","/api/v1/connector/ws"],
+  ["POST","/api/v1/pairing/device/status"],
+  ["POST","/api/v1/pairing/device/project"],
+  ["POST","/api/v1/pairing/device/inventory"]
 ];
 function snapshot(){
   return {
@@ -77,7 +80,7 @@ blocked("no challenge rule",x=>{x.rateLimiting.rules.shift();},
   "CHALLENGE_EDGE_RULE_MISSING");
 blocked("no redeem rule",x=>{x.rateLimiting.rules.splice(1,1);},
   "REDEEM_EDGE_RULE_MISSING");
-blocked("no WebSocket rule",x=>{x.rateLimiting.rules.pop();},
+blocked("no WebSocket rule",x=>{x.rateLimiting.rules.splice(2,1);},
   "WSS_EDGE_RULE_MISSING");
 blocked("unscoped rule",x=>{x.rateLimiting.rules[0].expression="true";},
   "CHALLENGE_EDGE_RULE_MISSING");

@@ -1,6 +1,6 @@
 /**
  * OFFLINE REVIEW CANDIDATE, deliberately not deployed or routed.
- * This Worker must be bound only to the three exact device HTTP/WSS routes.
+ * This Worker must be bound only to the six exact device HTTP/WSS routes.
  * Original origin attribution and request semantics require live acceptance.
  */
 const HOSTNAME="kicad-mcp-pro.oaslananka.dev";
@@ -10,6 +10,15 @@ const PATHS=new Map([
   }],
   ["/api/v1/pairing/device/redeem",{
     method:"POST",name:"redeem",source:"REDEEM_IP",global:"REDEEM_GLOBAL"
+  }],
+  ["/api/v1/pairing/device/status",{
+    method:"POST",name:"status",source:"STATUS_IP",global:"STATUS_GLOBAL"
+  }],
+  ["/api/v1/pairing/device/project",{
+    method:"POST",name:"project",source:"PROJECT_IP",global:"PROJECT_GLOBAL"
+  }],
+  ["/api/v1/pairing/device/inventory",{
+    method:"POST",name:"inventory",source:"INVENTORY_IP",global:"INVENTORY_GLOBAL"
   }],
   ["/api/v1/connector/ws",{
     method:"GET",name:"wss",source:"WSS_IP",global:"WSS_GLOBAL"
@@ -102,6 +111,15 @@ function forwardKnownRoute(request){
     case "/api/v1/pairing/device/redeem":
       return fetch(new Request(
         "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/redeem",request));
+    case "/api/v1/pairing/device/status":
+      return fetch(new Request(
+        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/status",request));
+    case "/api/v1/pairing/device/project":
+      return fetch(new Request(
+        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/project",request));
+    case "/api/v1/pairing/device/inventory":
+      return fetch(new Request(
+        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/inventory",request));
     case "/api/v1/connector/ws":
       return fetch(new Request(
         "https://kicad-mcp-pro.oaslananka.dev/api/v1/connector/ws",request));
