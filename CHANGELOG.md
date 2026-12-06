@@ -10,6 +10,21 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.28.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.1...mcp-server-v4.28.0) (2026-12-06)
+
+
+### Features
+
+* **cloud:** portable Doppler-selected production deployment ([#2052](https://github.com/oaslananka/kicad-mcp-pro/issues/2052)) ([92c20a1](https://github.com/oaslananka/kicad-mcp-pro/commit/92c20a15e3679f90f8d780726bb326b8ae26df5f))
+* **eval:** provide isolated external schematic MCP sessions ([#2050](https://github.com/oaslananka/kicad-mcp-pro/issues/2050)) ([d202a3e](https://github.com/oaslananka/kicad-mcp-pro/commit/d202a3e016d5cfba1fc873e2a6778c79e367bfbc))
+* **eval:** qualify disposable native PCB GUI in a bounded Linux sandbox ([#2048](https://github.com/oaslananka/kicad-mcp-pro/issues/2048)) ([332a75f](https://github.com/oaslananka/kicad-mcp-pro/commit/332a75f8cb4c8552bcd42d89664f5e28a7e0efa1))
+* **eval:** verify bounded native PCB write and saved-board readback ([#2049](https://github.com/oaslananka/kicad-mcp-pro/issues/2049)) ([0cfc77a](https://github.com/oaslananka/kicad-mcp-pro/commit/0cfc77a9befd837d6fdea18d6f5dc6c1a6828f90))
+
+
+### Bug Fixes
+
+* **eval:** block unsupported Ops PCB benchmark preflight before IPC ([#2047](https://github.com/oaslananka/kicad-mcp-pro/issues/2047)) ([4a40cf8](https://github.com/oaslananka/kicad-mcp-pro/commit/4a40cf8dfeb3caf335e87813d975b4b6e7793d39))
+
 ## [4.27.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.0...mcp-server-v4.27.1) (2026-12-05)
 
 
