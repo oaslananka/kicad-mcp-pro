@@ -1,7 +1,7 @@
 import type {ReactNode} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {Icon} from "./ui-icons.js";
-import {appearanceContext,appearances} from "./appearance.js";
+import {appearanceContext,appearances,type Appearance} from "./appearance.js";
 
 export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings";
 type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string}>;
@@ -57,13 +57,20 @@ function WorkspaceNav({kind}:Readonly<{kind:PageKind}>){
     </div>
   </aside>;
 }
+function appearanceLabel(mode:Appearance):string{
+  switch(mode){
+    case "dark":return "Dark";
+    case "light":return "Light";
+    case "system":return "System";
+  }
+}
 function AppearancePicker({returnTo}:Readonly<{returnTo:"/"|"/settings"}>){
   const selected=appearanceContext.getStore()??"dark";
   return <details className="appearance-picker">
-    <summary aria-label="Appearance">Theme: {selected==="dark"?"Dark":selected==="light"?"Light":"System"}</summary>
+    <summary aria-label="Appearance">Theme: {appearanceLabel(selected)}</summary>
     <form method="post" action="/appearance" aria-label="Appearance">
       <input type="hidden" name="return_to" value={returnTo}/>
-      {appearances.map(mode=><button key={mode} type="submit" name="theme" value={mode} aria-pressed={selected===mode}>{mode==="dark"?"Dark":mode==="light"?"Light":"System"}</button>)}
+      {appearances.map(mode=><button key={mode} type="submit" name="theme" value={mode} aria-pressed={selected===mode}>{appearanceLabel(mode)}</button>)}
     </form>
   </details>;
 }
