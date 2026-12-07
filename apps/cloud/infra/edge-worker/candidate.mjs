@@ -4,26 +4,14 @@
  * Original origin attribution and request semantics require live acceptance.
  */
 const HOSTNAME="kicad-mcp-pro.oaslananka.dev";
-const PATHS=new Map([
-  ["/api/v1/pairing/device/challenge",{
-    method:"POST",name:"challenge",source:"CHALLENGE_IP",global:"CHALLENGE_GLOBAL"
-  }],
-  ["/api/v1/pairing/device/redeem",{
-    method:"POST",name:"redeem",source:"REDEEM_IP",global:"REDEEM_GLOBAL"
-  }],
-  ["/api/v1/pairing/device/status",{
-    method:"POST",name:"status",source:"STATUS_IP",global:"STATUS_GLOBAL"
-  }],
-  ["/api/v1/pairing/device/project",{
-    method:"POST",name:"project",source:"PROJECT_IP",global:"PROJECT_GLOBAL"
-  }],
-  ["/api/v1/pairing/device/inventory",{
-    method:"POST",name:"inventory",source:"INVENTORY_IP",global:"INVENTORY_GLOBAL"
-  }],
-  ["/api/v1/connector/ws",{
-    method:"GET",name:"wss",source:"WSS_IP",global:"WSS_GLOBAL"
-  }]
-]);
+const DEVICE_POSTS=["challenge","redeem","status","project","inventory"];
+function routeDefinition(name,method,path){
+  return [path,{method,name,destination:"https://"+HOSTNAME+path}];
+}
+const PATHS=new Map(DEVICE_POSTS.map(name=>
+  routeDefinition(name,"POST","/api/v1/pairing/device/"+name)));
+const wss=routeDefinition("wss","GET","/api/v1/connector/ws");
+PATHS.set(...wss);
 function canonicalIp(input){
   if(typeof input!=="string"||input.length>64||!input||
     input!==input.trim()||input.includes(",")||input.includes("%"))
@@ -76,7 +64,8 @@ export async function handleCandidate(request,env,forward){
     return deny(426);
   const ip=canonicalIp(request.headers.get("CF-Connecting-IP"));
   if(!ip)return deny(403);
-  const sourceLimiter=env?.[route.source],globalLimiter=env?.[route.global];
+  const bindingPrefix=route.name.toUpperCase();
+  const sourceLimiter=env?.[bindingPrefix+"_IP"],globalLimiter=env?.[bindingPrefix+"_GLOBAL"];
   if(typeof sourceLimiter?.limit!=="function"||
      typeof globalLimiter?.limit!=="function")return deny(503);
   try{
@@ -98,34 +87,11 @@ export async function handleCandidate(request,env,forward){
     return deny(503);
   }
 }
-// Only hardcoded, approved destination URLs ever reach fetch(). A client
-// cannot select another scheme/host/port/path through its request URL.
+// Only exact paths in the fixed allowlist may reach the approved HTTPS origin.
 function forwardKnownRoute(request){
-  // This function deliberately returns a Promise (or throws synchronously).
-  // handleCandidate owns the single await + fail-closed exception boundary.
-  const path=new URL(request.url).pathname;
-  switch(path){
-    case "/api/v1/pairing/device/challenge":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/challenge",request));
-    case "/api/v1/pairing/device/redeem":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/redeem",request));
-    case "/api/v1/pairing/device/status":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/status",request));
-    case "/api/v1/pairing/device/project":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/project",request));
-    case "/api/v1/pairing/device/inventory":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/pairing/device/inventory",request));
-    case "/api/v1/connector/ws":
-      return fetch(new Request(
-        "https://kicad-mcp-pro.oaslananka.dev/api/v1/connector/ws",request));
-    default:
-      return deny(404);
-  }
+  const route=PATHS.get(new URL(request.url).pathname);
+  if(!route)return deny(404);
+  return fetch(new Request(route.destination,request));
 }
 export default {
   async fetch(request,env){

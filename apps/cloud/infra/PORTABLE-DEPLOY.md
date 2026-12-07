@@ -104,6 +104,42 @@ owner-authorized enrollment before enabling any device pilot. Do not
 replace a shared zone's existing security rule, attach a Worker route,
 or change the topology merely because an offline candidate passes.
 
+### Isolated application egress design (not yet a production profile)
+
+The existing review-only Compose overlay shares an outbound bridge between
+the app and cloudflared. That does **not** satisfy the current topology
+checker, which requires every application network to be internal.
+Do not change the checker to accept that shared outbound bridge.
+
+A separate egress gateway is a candidate that retains the stricter boundary:
+
+- A fixed-address internal ingress bridge contains only the app and the
+  dedicated Tunnel connector. Bind the app listener to its ingress address,
+  not every interface. Adapt readiness probes to that exact address.
+- The app's database network and its separate egress-client network are both
+  internal. The egress gateway alone joins the latter and a dedicated
+  outbound bridge; the Tunnel has its own separate outbound bridge.
+- Node 24 and 26 support
+  [environment-configured HTTP(S) proxies](https://nodejs.org/api/http.html#built-in-proxy-support).
+  Use verified TLS end to end; do not intercept TLS, trust arbitrary
+  destinations or permit access to private addresses. Audit dynamic OAuth
+  client metadata, DNS rebinding, redirects, timeouts and resource limits
+  before selecting a maintained gateway implementation.
+- The topology checker must still pass. Separately verify membership of
+  every internal bridge, no direct app egress, denial from the egress side
+  to the app listener, no published ports and real OAuth round trips.
+  The gateway is a distinct trust boundary; Docker admin access remains
+  outside the container isolation guarantee.
+
+An MSI disposable network experiment confirmed the current topology checker
+passes with internal app networks, fixed ingress peers and separate
+outbound networks. The app could reach public Google OIDC discovery over
+a restricted CONNECT fixture while direct Internet access, an unapproved
+destination and access to the listener from the app egress interface were
+denied. The fixture was removed. This is a feasibility observation, not a
+test of a production gateway, actual OAuth callback, or live Cloudflare
+source-header provenance. The current production profile stays unchanged.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
