@@ -48,7 +48,7 @@ def _sanitize_cli_text(text: str) -> str:
     return sanitized
 
 
-def _run_cli(*args: str, timeout: float | None = None) -> tuple[int, str, str]:
+def _run_cli(*args: str, timeout: float | None = None, retry: bool = True) -> tuple[int, str, str]:
     """Run kicad-cli with the supplied arguments."""
     cfg = get_config()
     command = otel.safe_cli_command(args)
@@ -63,7 +63,8 @@ def _run_cli(*args: str, timeout: float | None = None) -> tuple[int, str, str]:
                     "kicad-cli is not available. Set KICAD_MCP_KICAD_CLI to a valid executable."
                 )
 
-            for attempt in range(_CLI_RETRY_ATTEMPTS):
+            attempts = _CLI_RETRY_ATTEMPTS if retry else 1
+            for attempt in range(attempts):
                 try:
                     result = subprocess.run(
                         [str(cfg.kicad_cli), *args],
@@ -92,7 +93,7 @@ def _run_cli(*args: str, timeout: float | None = None) -> tuple[int, str, str]:
                 status = {0: "ok", 124: "timeout"}.get(code, "error")
                 if code == 0:
                     return last_result
-                if attempt == _CLI_RETRY_ATTEMPTS - 1:
+                if attempt == attempts - 1:
                     return last_result
                 if not _is_transient_cli_failure(stderr):
                     return last_result
@@ -108,15 +109,27 @@ def _is_transient_cli_failure(stderr: str) -> bool:
     return any(pattern in lowered for pattern in _TRANSIENT_CLI_PATTERNS)
 
 
-def _run_cli_variants(variants: list[list[str]]) -> tuple[int, str, str]:
+def _run_cli_variants(
+    variants: list[list[str]], *, deadline: float | None = None
+) -> tuple[int, str, str]:
     """Try multiple command variants and return the first success."""
     last_result = (1, "", "No CLI variants were attempted.")
     for variant in variants:
         try:
-            result = _run_cli(*variant)
+            if deadline is None:
+                result = _run_cli(*variant)
+            else:
+                remaining = min(get_config().cli_timeout, deadline - time.monotonic())
+                if remaining <= 0:
+                    raise TimeoutError("PCB verification time budget exhausted.")
+                result = _run_cli(*variant, timeout=remaining, retry=False)
+                if result[0] == 124 or time.monotonic() >= deadline:
+                    raise TimeoutError("PCB verification time budget exhausted or CLI timed out.")
         except FileNotFoundError:
             raise
         except subprocess.TimeoutExpired:
+            if deadline is not None:
+                raise TimeoutError("PCB verification CLI timed out.") from None
             result = (124, "", "The kicad-cli command timed out.")
         if result[0] == 0:
             return result

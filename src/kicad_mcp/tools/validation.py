@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
@@ -22,11 +23,11 @@ from pydantic import BaseModel, Field
 
 from .. import __version__
 from ..config import get_config
-from ..discovery import get_cli_capabilities, is_numbered_duplicate_kicad_file
+from ..discovery import CliCapabilities, get_cli_capabilities, is_numbered_duplicate_kicad_file
 from ..errors import UnsafePathError
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
-from ..path_safety import resolve_child_sheet, resolve_under
+from ..path_safety import assert_within, resolve_child_sheet, resolve_under
 from ..project.connector_mating_review import evaluate_connector_mating
 from ..project.release_evidence_store import (
     ProjectReleaseEvidenceResolution,
@@ -54,6 +55,13 @@ from ..validation.drc_report import (
 )
 from ..validation.gates import eligible_gate_fixers
 from ..validation.policy_state import ValidationPolicyStateService
+from ..validation.repeated_drc import (
+    REPEAT_RUNS,
+    RepeatedDrcEvidence,
+    collect_repeated_drc,
+    input_fingerprints,
+    refill_policy_problems,
+)
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
 from . import validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
@@ -1834,6 +1842,8 @@ _MAX_UNFILLED_ZONE_LINES = 10
 
 def _refill_probe_report(
     pcb_file: Path,
+    *,
+    run_cli_variants: drc_runner.RunCliVariants | None = None,
 ) -> tuple[dict[str, object] | None, str | None, str | None]:
     """Refill zones on a throwaway copy of the board, save it and run DRC on it.
 
@@ -1861,9 +1871,11 @@ def _refill_probe_report(
         command = ["pcb", "drc", "--output", str(out_file), "--format", "json", "--severity-all"]
         command += ["--refill-zones", "--save-board", str(copy)]
         try:
-            code, _stdout, stderr = _run_cli_variants([command])
+            code, _stdout, stderr = (run_cli_variants or _run_cli_variants)([command])
         except (OSError, subprocess.SubprocessError) as exc:
             return None, None, str(exc)
+        if run_cli_variants is not None and code != 0:
+            return None, None, f"Refill probe failed (exit {code}): {stderr}"
         if not out_file.is_file():
             detail = stderr.strip() or f"exit code {code}"
             return None, None, f"kicad-cli produced no DRC report with --refill-zones ({detail})"
@@ -1881,14 +1893,19 @@ def _refill_probe_report(
         return cast(dict[str, object], parsed), refilled_text, None
 
 
-def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str], bool]:
+def _zone_fill_check(
+    report: dict[str, object],
+    *,
+    pcb_file: Path | None = None,
+    run_cli_variants: drc_runner.RunCliVariants | None = None,
+) -> tuple[list[str], list[str], bool]:
     """Check copper-zone fill; return blockers, info, and positive refill evidence.
 
     Read-only: the board file is only read, and staleness is judged by a refill on a scratch
     copy (see ``_refill_probe_report``). Anything that cannot be established is a blocker.
     """
     try:
-        pcb_file = _get_pcb_file()
+        pcb_file = pcb_file if pcb_file is not None else _get_pcb_file()
         board_text = pcb_file.read_text(encoding="utf-8")
     except (ValueError, OSError) as exc:
         return (
@@ -1911,7 +1928,11 @@ def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str], b
             )
         return blockers, [], True
 
-    refilled, refilled_text, error = _refill_probe_report(pcb_file)
+    refilled, refilled_text, error = (
+        _refill_probe_report(pcb_file)
+        if run_cli_variants is None
+        else _refill_probe_report(pcb_file, run_cli_variants=run_cli_variants)
+    )
     if refilled is None or refilled_text is None:
         return (
             [f"Zone fill could not be verified as current: {error or 'no refilled copy'}."],
@@ -1920,6 +1941,9 @@ def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str], b
         )
     if problems := report_completeness_problems(refilled):
         return problems, [], False
+    if run_cli_variants is not None:
+        if problems := refill_policy_problems(report, refilled):
+            return problems, [], False
     stale: list[str] = []
     changes = drc_outcome_changes(report, refilled)
     if changes:
@@ -1980,6 +2004,14 @@ def _evaluate_pcb_gate() -> GateOutcome:
             summary=f"DRC report was unavailable ({error or 'unknown error'}).",
         )
 
+    return _evaluate_pcb_report(report)
+
+
+def _evaluate_pcb_report(
+    report: dict[str, object],
+    *,
+    zone_check: Callable[[dict[str, object]], tuple[list[str], list[str], bool]] | None = None,
+) -> GateOutcome:
     all_violations = _entries(report, "violations")
     violations = [entry for entry in all_violations if entry.get("excluded") is not True]
     excluded_count = len(all_violations) - len(violations)
@@ -2005,7 +2037,7 @@ def _evaluate_pcb_gate() -> GateOutcome:
     if violations:
         details.append(f"DRC types: {_type_breakdown(violations)}")
     zone_blockers, zone_info, refill_evidence = (
-        ([], [], False) if completeness_problems else _zone_fill_check(report)
+        ([], [], False) if completeness_problems else (zone_check or _zone_fill_check)(report)
     )
     blockers = [*evidence_problems, *zone_blockers]
     refill_recommended = refill_evidence and not evidence_problems and blocking_count == 0
@@ -2038,6 +2070,181 @@ def _evaluate_pcb_gate() -> GateOutcome:
         else "PCB still has blocking physical-rule issues.",
         details=details,
     )
+
+
+_REPEATED_PCB_TIMEOUT_SECONDS = 180.0
+
+
+def _repeat_payload(
+    outcome: GateOutcome,
+    evidence: RepeatedDrcEvidence,
+    *,
+    union_artifact: dict[str, str] | None = None,
+) -> VerdictReport:
+    if evidence.problems:
+        outcome.status = "BLOCKED"
+        outcome.summary = "Repeated PCB verification could not establish reliable evidence."
+        outcome.refill_recommended = False
+        outcome.details = [
+            *(f"BLOCKED: {p}" for p in evidence.problems),
+            *[
+                line
+                for line in outcome.details
+                if not line.startswith("Refill zones (pcb_refill_zones)")
+            ],
+        ]
+    outcome.details.insert(0, f"Repeated DRC: {evidence.completed}/{REPEAT_RUNS} runs.")
+    payload = _gate_report(outcome)
+    if outcome.status != "PASS":
+        payload.next_action = payload.next_action.replace(
+            "re-run this gate", "re-run pcb_quality_gate(repeated=True)"
+        )
+        payload.remediation = payload.next_action
+    payload.metadata["repeated_drc"] = {
+        "mode": "repeated",
+        "cli_budget_seconds": _REPEATED_PCB_TIMEOUT_SECONDS,
+        "planned": REPEAT_RUNS,
+        "completed": evidence.completed,
+        "unstable": evidence.unstable,
+        "problems": evidence.problems,
+        "input_sha256": evidence.baseline,
+        "runs": evidence.runs,
+        "union_report": union_artifact,
+        "union_counts": {
+            key: len(report_entries(evidence.report or {}, key))
+            for key in ("violations", "unconnected_items", "items_not_passing_courtyard")
+        },
+    }
+    if union_artifact is not None:
+        payload.evidence.append({"repeated_drc_union": union_artifact})
+    return payload
+
+
+def _repeat_report_digest(path: Path, output: Path) -> str | None:
+    assert_within(output, path)
+    if path.is_symlink():
+        raise UnsafePathError("Repeated DRC report cannot be a symbolic link.")
+    if not path.is_file():
+        return None
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _persist_repeated_evidence(
+    evidence: RepeatedDrcEvidence,
+    output: Path,
+    workspace: Path,
+) -> dict[str, str] | None:
+    """Keep the full union on disk; return small, inspectable evidence references."""
+    try:
+        assert_within(workspace, output)
+        for row in evidence.runs:
+            path = Path(str(row["report_path"]))
+            row["sha256"] = _repeat_report_digest(path, output)
+            if row["sha256"] is None and row["status"] in {"clean", "findings"}:
+                evidence.problems.append(f"DRC run {row['run']} report is no longer available.")
+        if evidence.report is None:
+            return None
+        if evidence.problems:
+            evidence.report["list_complete"] = False
+        path = output / "union.json"
+        assert_within(output, path)
+        if path.exists() or path.is_symlink():
+            raise ValueError("Repeated DRC union path is already occupied.")
+        content = json.dumps(evidence.report, ensure_ascii=False, indent=2)
+        atomic_metadata_write(path, content)
+        return {"report_path": str(path), "sha256": hashlib.sha256(content.encode()).hexdigest()}
+    except (OSError, ValueError, UnsafePathError):
+        evidence.problems.append("Could not safely retain repeated DRC evidence.")
+        return None
+
+
+def _repeated_pcb_gate_report() -> VerdictReport:
+    """Explicit opt-in; one deadline covers capability probe, DRC and zone refill."""
+    deadline = time.monotonic() + _REPEATED_PCB_TIMEOUT_SECONDS
+    evidence = RepeatedDrcEvidence()
+    outcome = GateOutcome("PCB", "BLOCKED", "Repeated PCB verification unavailable.")
+    output: Path | None = None
+    workspace: Path | None = None
+    try:
+        cfg = get_config()
+        board = _get_pcb_file()
+        root, workspace, cli = cfg.project_root, cfg.workspace, cfg.kicad_cli
+        project = cfg.project_file
+        assert_within(workspace, root)
+        if project is not None and project.resolve() != board.with_suffix(".kicad_pro").resolve():
+            raise ValueError("The configured project does not match the PCB.")
+
+        def fingerprint() -> dict[str, str | None]:
+            current = get_config()
+            if (
+                current.pcb_file,
+                current.project_file,
+                current.project_root,
+                current.workspace,
+                current.kicad_cli,
+            ) != (board, project, root, workspace, cli):
+                raise ValueError("Active project changed.")
+            return input_fingerprints(board, root)
+
+        initial = fingerprint()
+        evidence.baseline = initial
+        output = Path(tempfile.mkdtemp(prefix="pcb-verification-", dir=_ensure_output_dir()))
+        assert_within(workspace, output)
+
+        def bounded(variants: list[list[str]]) -> tuple[int, str, str]:
+            return _run_cli_variants(variants, deadline=deadline)
+
+        code, help_text, stderr = bounded([["pcb", "drc", "--help"]])
+        if code != 0 or "--severity-all" not in help_text + stderr:
+            raise ValueError("The CLI does not attest all-severity DRC support.")
+        capabilities = CliCapabilities(
+            version=None,
+            supports_drc_severity_all=True,
+            supports_drc_exit_code_violations="--exit-code-violations" in help_text + stderr,
+        )
+
+        def run(number: int) -> drc_runner.DrcRunResult:
+            assert_within(workspace, output)
+            return drc_runner.run_drc_report(
+                f"run-{number}.json",
+                pcb_file=board,
+                output_dir=output,
+                run_cli_variants=bounded,
+                capabilities=capabilities,
+            )
+
+        if fingerprint() != initial:
+            raise ValueError("PCB or rule input changed during setup.")
+        evidence = collect_repeated_drc(run, fingerprint)
+        if fingerprint() != initial or evidence.baseline != initial:
+            evidence.problems.append("PCB or rule input changed before final zone verification.")
+            if evidence.report is not None:
+                evidence.report["list_complete"] = False
+        if evidence.report is not None:
+
+            def zone_check(report: dict[str, object]) -> tuple[list[str], list[str], bool]:
+                return _zone_fill_check(report, pcb_file=board, run_cli_variants=bounded)
+
+            outcome = _evaluate_pcb_report(evidence.report, zone_check=zone_check)
+        if fingerprint() != initial or evidence.baseline != initial:
+            evidence.problems.append("PCB or rule input changed during verification.")
+        if time.monotonic() >= deadline:
+            evidence.problems.append("Repeated PCB verification time budget exhausted.")
+    except TimeoutError:
+        evidence.problems.append(
+            "Repeated PCB verification time budget exhausted or CLI timed out."
+        )
+    except (OSError, ValueError, UnsafePathError):
+        evidence.problems.append(
+            "Repeated PCB verification could not safely complete setup or input checks."
+        )
+    union_artifact = (
+        _persist_repeated_evidence(evidence, output, workspace)
+        if output is not None and workspace is not None
+        else None
+    )
+    return _repeat_payload(outcome, evidence, union_artifact=union_artifact)
 
 
 def _nearest_edge_distance(
@@ -4823,8 +5030,13 @@ def _register_pcb_gate_tools(mcp: FastMCP) -> None:
 
     @mcp.tool()
     @headless_compatible
-    def pcb_quality_gate() -> VerdictReport:
-        """Evaluate whether the PCB is physically clean enough to proceed."""
+    def pcb_quality_gate(repeated: bool = False) -> VerdictReport:
+        """Evaluate PCB readiness; repeated=True collects three bounded DRC reports.
+
+        Both modes require current stored zone fill and preserve strict DRC policy.
+        """
+        if repeated:
+            return _repeated_pcb_gate_report()
         return _gate_report(_evaluate_pcb_gate())
 
     @mcp.tool()
