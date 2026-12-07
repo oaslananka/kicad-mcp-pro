@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from ..validation.gates import GateOutcomeLike as GateOutcomeLike
 from ..validation.gates import combined_status as _combined_status
+from ..validation.gates import eligible_gate_fixers
 
 ProjectSpecSource = Literal["project_spec", "legacy_design_intent", "none"]
 
@@ -113,7 +114,7 @@ class ProjectReportingService:
         if failing:
             lines.append(f"Failing gates ({len(failing)}):")
             for outcome in failing:
-                fixers = list(self.fixers_for_gate(outcome.name))
+                fixers = eligible_gate_fixers(outcome, self.fixers_for_gate(outcome.name))
                 hint = fixers[0].tool if fixers else "project_quality_gate"
                 lines.append(f"- [{outcome.status}] {outcome.name}: {outcome.summary}")
                 lines.append(f"  -> Suggested: {hint}()")
@@ -128,7 +129,7 @@ class ProjectReportingService:
 
         next_tool = failing[0].name if failing else "export_manufacturing_package"
         if failing:
-            fixers = list(self.fixers_for_gate(failing[0].name))
+            fixers = eligible_gate_fixers(failing[0], self.fixers_for_gate(failing[0].name))
             next_tool = fixers[0].tool if fixers else "project_quality_gate"
 
         return DesignReportPayload(

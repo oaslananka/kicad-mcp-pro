@@ -121,6 +121,42 @@ def unconnected_nets(
     return by_net, unparsed
 
 
+# Verified in the KiCad 10.0.7 and 10.0.8 drc_engine.cpp, RunTests/ReportViolation.
+# Do not extrapolate the per-code limits to an unqualified release.
+_KNOWN_REPORT_LIMIT_VERSIONS = ("10.0.7", "10.0.8")
+_EXTENDED_REPORT_TYPES = frozenset({"clearance", "unconnected_items"})
+
+
+def _known_report_limit_problems(report: Report) -> list[str]:
+    if report.get("kicad_version") not in _KNOWN_REPORT_LIMIT_VERSIONS:
+        return []
+    counts = Counter(
+        str(entry["type"])
+        for entry in report_entries(report, "violations")
+        if isinstance(entry.get("type"), str) and entry["type"]
+    )
+    counts["unconnected_items"] += len(report_entries(report, "unconnected_items"))
+    problems = []
+    for kind, count in sorted(counts.items()):
+        limit = 499 if kind in _EXTENDED_REPORT_TYPES else 199
+        if count >= limit:
+            problems.append(
+                f"DRC {kind}: {count} reported items reached KiCad's per-type "
+                f"reporting limit ({limit}); the list may be incomplete."
+            )
+    return problems
+
+
+def report_completeness_problems(report: Report) -> list[str]:
+    """Reject explicit incompleteness or known caps, not infer completeness from absence."""
+    problems = _known_report_limit_problems(report)
+    if "list_complete" in report and report["list_complete"] is not True:
+        problems.append(
+            "The DRC report explicitly indicates incomplete or invalid list completeness."
+        )
+    return problems
+
+
 def connectivity_evidence_problems(report: Report) -> list[str]:
     """List reasons the DRC JSON cannot prove the board is fully connected.
 

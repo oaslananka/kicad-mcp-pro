@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from mcp.server.mcpserver import MCPServer as FastMCP
 from pydantic import BaseModel, Field
@@ -48,9 +48,11 @@ from ..validation.drc_report import (
     connectivity_evidence_problems,
     courtyard_violations,
     normalize_report_severity,
+    report_completeness_problems,
     report_entries,
     unconnected_nets,
 )
+from ..validation.gates import eligible_gate_fixers
 from ..validation.policy_state import ValidationPolicyStateService
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
 from . import validation_policy_state
@@ -378,10 +380,10 @@ def _gate_status_verdict(status: GateStatus) -> Verdict:
     return "FAIL"
 
 
-def _fix_for_gate(gate_name: str) -> SuggestedFix | None:
+def _fix_for_gate(outcome: GateOutcome) -> SuggestedFix | None:
     from .fixers import fixers_for_gate
 
-    fixer = next(iter(fixers_for_gate(gate_name)), None)
+    fixer = next(iter(eligible_gate_fixers(outcome, fixers_for_gate(outcome.name))), None)
     if fixer is None:
         return None
     return SuggestedFix(tool=fixer.tool, args=fixer.args)
@@ -402,7 +404,7 @@ def _finding_for_gate_detail(outcome: GateOutcome, detail: str) -> Finding:
         .strip()
         or outcome.summary
     )
-    suggested_fix = _fix_for_gate(outcome.name)
+    suggested_fix = _fix_for_gate(outcome)
     remediation = (
         f"Run {suggested_fix.tool} and re-run this gate."
         if suggested_fix is not None
@@ -453,7 +455,7 @@ def _gate_report(outcome: GateOutcome) -> VerdictReport:
         verdict = _gate_status_verdict(outcome.status)
     next_action = "Proceed to the next gate."
     if outcome.status != "PASS":
-        fixer = _fix_for_gate(outcome.name)
+        fixer = _fix_for_gate(outcome)
         next_action = (
             f"Call {fixer.tool} and re-run this gate."
             if fixer is not None
@@ -495,6 +497,23 @@ def _drc_summary_text(*, verdict: str, finding_count: int, excluded_count: int) 
     if excluded_count:
         return f"{message} ({excluded_count} excluded by KiCad)."
     return f"{message}."
+
+
+def _drc_completeness_findings(path: Path, problems: list[str]) -> list[Finding]:
+    return [
+        Finding(
+            id=stable_finding_id("drc", "incomplete", problem),
+            severity="error",
+            location=str(path),
+            description=problem,
+            remediation="Address reported DRC issues and regenerate complete evidence.",
+            retryable=False,
+            failure_mode="configuration",
+            evidence=[{"report_path": str(path), "completeness_problem": problem}],
+            suggested_fix=SuggestedFix(tool="run_drc", args={"save_report": True}),
+        )
+        for problem in problems
+    ]
 
 
 def _drc_report_payload(
@@ -619,16 +638,26 @@ def _drc_report_payload(
         for entry in courtyard
         if entry not in violations
     )
+    completeness_problems = report_completeness_problems(validated_report)
+    lines.extend(f"- Incomplete evidence: {problem}" for problem in completeness_problems)
+    findings.extend(_drc_completeness_findings(path, completeness_problems))
     verdict = VerdictReport.verdict_for([finding.severity for finding in findings])
+    summary = _drc_summary_text(
+        verdict=verdict,
+        finding_count=len(findings),
+        excluded_count=len(excluded),
+    )
+    failure_mode: Literal["none", "design", "configuration"] = (
+        "none" if verdict == "PASS" else "design"
+    )
+    if completeness_problems:
+        summary = "DRC evidence is incomplete or potentially truncated; counts are not conclusive."
+        failure_mode = "configuration"
     return VerdictReport(
         text="\n".join(lines),
-        summary=_drc_summary_text(
-            verdict=verdict,
-            finding_count=len(findings),
-            excluded_count=len(excluded),
-        ),
+        summary=summary,
         verdict=verdict,
-        failure_mode="none" if verdict == "PASS" else "design",
+        failure_mode=failure_mode,
         retryable=False,
         evidence=[{"report_path": str(path), "violations": validated_report}],
         remediation=(
@@ -648,7 +677,8 @@ def _drc_report_payload(
             "excluded_violations": len(excluded),
             "unconnected_items": len(unconnected),
             "courtyard_issues": len(courtyard),
-            "report_status": report_status,
+            "report_status": "incomplete" if completeness_problems else report_status,
+            "completeness_problems": completeness_problems,
         },
     )
 
@@ -1851,24 +1881,25 @@ def _refill_probe_report(
         return cast(dict[str, object], parsed), refilled_text, None
 
 
-def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str]]:
-    """Check that copper-zone fill is present and current. Returns ``(blockers, info)``.
+def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str], bool]:
+    """Check copper-zone fill; return blockers, info, and positive refill evidence.
 
     Read-only: the board file is only read, and staleness is judged by a refill on a scratch
     copy (see ``_refill_probe_report``). Anything that cannot be established is a blocker.
     """
-    hint = (
-        "Refill zones (pcb_refill_zones) and re-run this gate; the gate never modifies the board."
-    )
     try:
         pcb_file = _get_pcb_file()
         board_text = pcb_file.read_text(encoding="utf-8")
     except (ValueError, OSError) as exc:
-        return [f"Zone fill could not be verified: the board file is unavailable ({exc})."], []
+        return (
+            [f"Zone fill could not be verified: the board file is unavailable ({exc})."],
+            [],
+            False,
+        )
 
     scan = scan_zone_fill(board_text)
     if scan.copper_zones == 0:
-        return [], ["Zone fill: no copper zones"]
+        return [], ["Zone fill: no copper zones"], False
     if scan.unfilled:
         blockers = [
             f"Copper zone fill is missing for {len(scan.unfilled)} of {scan.copper_zones} zone(s)."
@@ -1878,12 +1909,17 @@ def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str]]:
             blockers.append(
                 f"{len(scan.unfilled) - _MAX_UNFILLED_ZONE_LINES} more unfilled zone(s) not listed."
             )
-        blockers.append(hint)
-        return blockers, []
+        return blockers, [], True
 
     refilled, refilled_text, error = _refill_probe_report(pcb_file)
     if refilled is None or refilled_text is None:
-        return [f"Zone fill could not be verified as current: {error or 'no refilled copy'}."], []
+        return (
+            [f"Zone fill could not be verified as current: {error or 'no refilled copy'}."],
+            [],
+            False,
+        )
+    if problems := report_completeness_problems(refilled):
+        return problems, [], False
     stale: list[str] = []
     changes = drc_outcome_changes(report, refilled)
     if changes:
@@ -1898,11 +1934,15 @@ def _zone_fill_check(report: dict[str, object]) -> tuple[list[str], list[str]]:
             f"zone layer(s) ({shown}{suffix})"
         )
     if stale:
-        return [f"Stored zone fill is stale: {'; and '.join(stale)}.", hint], []
-    return [], [
-        f"Zone fill: {scan.copper_zones} copper zone(s) filled and current "
-        "(a fresh refill reproduces the stored fill geometry and DRC result)"
-    ]
+        return [f"Stored zone fill is stale: {'; and '.join(stale)}."], [], bool(geometry)
+    return (
+        [],
+        [
+            f"Zone fill: {scan.copper_zones} copper zone(s) filled and current "
+            "(a fresh refill reproduces the stored fill geometry and DRC result)"
+        ],
+        False,
+    )
 
 
 def _unconnected_net_details(unconnected: list[dict[str, object]]) -> list[str]:
@@ -1953,7 +1993,8 @@ def _evaluate_pcb_gate() -> GateOutcome:
     ]
     legacy_only_courtyard = [entry for entry in courtyard if entry not in violations]
     blocking_count = len(violations) + len(unconnected) + len(legacy_only_courtyard)
-    evidence_problems = connectivity_evidence_problems(report)
+    completeness_problems = report_completeness_problems(report)
+    evidence_problems = [*connectivity_evidence_problems(report), *completeness_problems]
     status: GateStatus = "PASS" if blocking_count == 0 else "FAIL"
     details = [
         f"DRC violations: {len(violations)}",
@@ -1963,8 +2004,16 @@ def _evaluate_pcb_gate() -> GateOutcome:
     ]
     if violations:
         details.append(f"DRC types: {_type_breakdown(violations)}")
-    zone_blockers, zone_info = _zone_fill_check(report)
+    zone_blockers, zone_info, refill_evidence = (
+        ([], [], False) if completeness_problems else _zone_fill_check(report)
+    )
     blockers = [*evidence_problems, *zone_blockers]
+    refill_recommended = refill_evidence and not evidence_problems and blocking_count == 0
+    if refill_recommended:
+        zone_info.append(
+            "Refill zones (pcb_refill_zones) and re-run this gate; "
+            "the gate never modifies the board."
+        )
     # Blockers come before the (possibly long) per-net list so that consumers which only
     # show the first few detail lines still see why the gate is BLOCKED.
     details.extend(f"BLOCKED: {problem}" for problem in blockers)
@@ -1979,6 +2028,7 @@ def _evaluate_pcb_gate() -> GateOutcome:
                 "the DRC result is not sufficient evidence."
             ),
             details=details,
+            refill_recommended=refill_recommended,
         )
     return GateOutcome(
         name="PCB",
@@ -3301,7 +3351,7 @@ def _project_gate_verdict_report(
             else "Proceed to export_manufacturing_package()."
         )
     else:
-        fixer = _fix_for_gate(first_blocker.name)
+        fixer = _fix_for_gate(first_blocker)
         next_action = (
             f"Call {fixer.tool} and re-run project_quality_gate()."
             if fixer is not None
