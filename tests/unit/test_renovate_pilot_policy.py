@@ -1,4 +1,4 @@
-"""Ensure the staged Renovate policy cannot silently auto-merge changes."""
+"""Keep one update producer per path and automatic merging behind protected CI."""
 
 from __future__ import annotations
 
@@ -69,33 +69,29 @@ def test_security_major_lockfile_policy() -> None:
     assert config["lockFileMaintenance"]["enabled"] is False
     assert config["lockFileMaintenance"]["automerge"] is False
     major = next(rule for rule in config["packageRules"] if "major" in rule["matchUpdateTypes"])
-    assert major["dependencyDashboardApproval"] is True
+    assert major["dependencyDashboardApproval"] is False
     assert major["automerge"] is False
 
 
-def test_renovate_queue_requires_manual_label_and_full_ci() -> None:
+def test_renovate_queue_is_automatic_for_all_update_types() -> None:
     mergify = _mergify()
     queues = {rule["name"]: rule for rule in mergify["queue_rules"]}
-    assert "safe-dependencies" in queues
-    assert "renovate-pilot-safe" in queues
-    pilot = queues["renovate-pilot-safe"]
+    queue = queues["renovate-dependencies"]
+    guards = {
+        "author = renovate[bot]",
+        "base = main",
+        "-draft",
+        "#review-threads-unresolved = 0",
+    }
     for kind in ("merge_conditions", "queue_conditions"):
-        conditions = set(pilot[kind])
-        assert {
-            "author = renovate[bot]",
-            "base = main",
-            "-draft",
-            "label = renovate-patch",
-            "label = renovate-pilot-approved",
-            "head ~= ^renovate/",
-            "#review-threads-unresolved = 0",
-        } <= conditions
-        assert {f"check-success = {name}" for name in CHECKS} <= conditions
-    rules = {rule["name"]: rule for rule in mergify["pull_request_rules"]}
-    assert "Queue safe grouped Dependabot updates" in rules
-    action = rules["Queue explicitly approved Renovate patch pilot PRs"]
-    assert "label = renovate-pilot-approved" in action["conditions"]
-    assert action["actions"]["queue"]["name"] == "renovate-pilot-safe"
+        assert set(queue[kind]) == guards | {f"check-success = {name}" for name in CHECKS}
+    rule = next(
+        rule
+        for rule in mergify["pull_request_rules"]
+        if rule["actions"]["queue"]["name"] == "renovate-dependencies"
+    )
+    assert set(rule["conditions"]) == guards
+    assert all(rule["automerge"] is False for rule in _config()["packageRules"])
 
 
 def test_maintainer_queue_excludes_bots_and_stays_manual() -> None:
