@@ -58,5 +58,5 @@ def test_advisory_before_true_failure_prioritizes_actual_blocker() -> None:
     assert report.verdict == "FAIL"
     assert report.metadata["status"] == "FAIL"
     assert "Blocking issues remain" in report.summary
-    assert "pcb_refill_zones" in report.next_action
+    assert "run_drc" in report.next_action
     assert "sch_cosmetic_score" not in report.next_action
