@@ -143,7 +143,7 @@ def _run_python_source_guard(
     gh = fake_bin / "gh"
     gh.write_text(
         '#!/bin/sh\n[ "$1" = api ] || exit 2\n'
-        '[ "$2" = "repos/oaslananka/kicad-mcp-pro/releases/42" ] || exit 2\n'
+        '[ "$2" = "repos/example/project/releases/42" ] || exit 2\n'
         '[ "$API_FAILURE" != true ] || exit 1\n'
         'printf \'{"id":%s,"tag_name":"%s","draft":%s,"published_at":%s}\\n\' '
         '"$API_ID" "$API_TAG" "$API_DRAFT" "$API_PUBLISHED"\n',
@@ -232,12 +232,16 @@ def test_bash_source_identity_accepts_only_matching_protected_identity(
         ("wrong-version", False),
         ("api-failure", False),
         ("invalid-id", False),
+        ("unconfigured-repository", False),
+        ("different-repository-id", False),
     ],
 )
 def test_published_release_guard_fails_closed(tmp_path: Path, case: str, expected: bool) -> None:
     tag = "mcp-server-v4.22.6"
     variables = {
-        "GITHUB_REPOSITORY": "oaslananka/kicad-mcp-pro",
+        "GITHUB_REPOSITORY": "example/project",
+        "GITHUB_REPOSITORY_ID": "123",
+        "CONFIGURED_REPOSITORY_ID": "123",
         "RELEASE_ID": "42",
         "RELEASE_TAG": tag,
         "EXPECTED_SHA": SHA,
@@ -260,6 +264,8 @@ def test_published_release_guard_fails_closed(tmp_path: Path, case: str, expecte
         "wrong-checkout": ("MOCK_HEAD", "b" * 40),
         "api-failure": ("API_FAILURE", "true"),
         "invalid-id": ("RELEASE_ID", "../42"),
+        "unconfigured-repository": ("CONFIGURED_REPOSITORY_ID", ""),
+        "different-repository-id": ("GITHUB_REPOSITORY_ID", "456"),
     }
     if case in variants:
         key, value = variants[case]
