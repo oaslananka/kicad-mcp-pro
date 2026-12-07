@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -276,127 +275,40 @@ def test_dependabot_groups_routine_and_major_updates_separately() -> None:
         assert group["patterns"] == ["*"]
 
 
-def test_mergify_only_autoqueues_safe_grouped_dependabot_updates() -> None:
+def test_mergify_autoqueues_every_dependabot_and_renovate_update() -> None:
     config = yaml.safe_load((ROOT / ".mergify.yml").read_text(encoding="utf-8"))
 
     assert "merge_protections" not in config
     assert "merge_protections_settings" not in config
     assert config["merge_queue"] == {"mode": "serial", "max_parallel_checks": 1}
-
-    assert [rule["name"] for rule in config["queue_rules"]] == [
-        "safe-dependencies",
-        "safe-docker-digests",
-        "renovate-pilot-safe",
-        "maintainer",
-    ]
-    queue = config["queue_rules"][0]
-    assert queue["batch_size"] == 1
-    assert queue["merge_method"] == "squash"
-    assert queue["branch_protection_injection_mode"] == "queue"
-    assert queue["max_checks_retries"] == 0
-
-    required_conditions = {
-        "base = main",
-        "author = dependabot[bot]",
-        "-draft",
-        "dependabot-update-type != version-update:semver-major",
-        "#review-threads-unresolved = 0",
-    }
-    queue_strings = {
-        condition for condition in queue["queue_conditions"] if isinstance(condition, str)
-    }
-    assert required_conditions <= queue_strings
-
-    assert len(config["pull_request_rules"]) == 3
-    rule = config["pull_request_rules"][0]
-    assert rule["actions"] == {"queue": {"name": "safe-dependencies"}}
-    assert required_conditions <= set(rule["conditions"])
-
-    head_conditions = [
-        condition for condition in rule["conditions"] if condition.startswith("head ~= ")
-    ]
-    assert len(head_conditions) == 1
-    head_condition = head_conditions[0]
-
-    auto_groups = (
-        "python-minor-patch",
-        "python-security",
-        "npm-root-minor-patch",
-        "npm-root-security",
-        "npm-chatgpt-app-minor-patch",
-        "npm-chatgpt-app-security",
-        "npm-fixtures-minor-patch",
-        "npm-fixtures-security",
-        "npm-wrapper-minor-patch",
-        "npm-wrapper-security",
-        "actions-minor-patch",
-        "containers-patch",
-        "compose-patch",
-    )
-    for group_name in auto_groups:
-        assert group_name in head_condition
-
-    for manual_group in (
-        "python-major",
-        "npm-root-major",
-        "npm-chatgpt-app-major",
-        "npm-fixtures-major",
-        "npm-wrapper-major",
-        "actions-major",
-        "containers-manual",
-        "compose-manual",
-    ):
-        assert manual_group not in head_condition
-
-
-def test_mergify_standalone_docker_digest_queue_is_narrow_and_protected() -> None:
-    config = yaml.safe_load((ROOT / ".mergify.yml").read_text(encoding="utf-8"))
     queues = {rule["name"]: rule for rule in config["queue_rules"]}
-    queue = queues["safe-docker-digests"]
-    rule = next(
-        rule
-        for rule in config["pull_request_rules"]
-        if rule["actions"]["queue"]["name"] == "safe-docker-digests"
-    )
-    guards = set(rule["conditions"])
-    assert {
-        "author = dependabot[bot]",
-        "base = main",
-        "-draft",
-        "#review-threads-unresolved = 0",
-        "dependabot-update-type != version-update:semver-major",
-        "-dependabot-update-type ~= ^version-update:semver-(minor|major)$",
-        "#dependabot-dependency-name = 1",
-        "dependabot-dependency-name ~= ^(debian|python)$",
-        "#files = 1",
-        "modified-files = Dockerfile",
-    } <= guards
-    assert guards <= set(queue["queue_conditions"])
-    assert guards <= set(queue["merge_conditions"])
-    assert queue["merge_method"] == "squash"
-    assert queue["branch_protection_injection_mode"] == "queue"
-    assert queue["max_checks_retries"] == 0
-    head = next(c.removeprefix("head ~= ") for c in guards if c.startswith("head ~= "))
-    title = next(c.removeprefix("title ~= ") for c in guards if c.startswith("title ~= "))
-    assert re.fullmatch(head, "dependabot/docker/debian-e67eeea")
-    assert re.fullmatch(head, "dependabot/docker/python-f6a7dec")
-    assert re.fullmatch(title, "chore(deps): bump debian from `734a72b` to `e67eeea`")
-    assert re.fullmatch(title, "chore(deps): bump python from `f6a7dec` to `f6a7dec`")
-    for branch in (
-        "dependabot/docker/python-3.15.0",
-        "dependabot/docker/debian-trixie",
-        "dependabot/docker/containers-manual-abc1234",
-        "dependabot/docker/nginx-abcdef0",
-        "dependabot/npm_and_yarn/python-f6a7dec",
-        "renovate/python-f6a7dec",
+    assert set(queues) == {"dependabot-dependencies", "renovate-dependencies", "maintainer"}
+    assert len(config["pull_request_rules"]) == 2
+
+    for name, author in (
+        ("dependabot-dependencies", "dependabot[bot]"),
+        ("renovate-dependencies", "renovate[bot]"),
     ):
-        assert not re.fullmatch(head, branch)
-    for subject in (
-        "chore(deps): bump python from 3.14.10 to 3.15.0",
-        "chore(deps): bump debian from bookworm-slim to trixie-slim",
-        "chore(deps): bump nginx from `734a72b` to `e67eeea`",
-    ):
-        assert not re.fullmatch(title, subject)
+        queue = queues[name]
+        guards = {"base = main", f"author = {author}", "-draft", "#review-threads-unresolved = 0"}
+        rule = next(
+            rule
+            for rule in config["pull_request_rules"]
+            if rule["actions"] == {"queue": {"name": name}}
+        )
+        # Exact eligibility: neither labels, branch naming nor update type can block a bot.
+        assert set(rule["conditions"]) == guards
+        for key in ("queue_conditions", "merge_conditions"):
+            eligibility = {
+                condition
+                for condition in queue[key]
+                if not condition.startswith("check-success = ")
+            }
+            assert eligibility == guards
+        assert queue["batch_size"] == 1
+        assert queue["merge_method"] == "squash"
+        assert queue["branch_protection_injection_mode"] == "queue"
+        assert queue["max_checks_retries"] == 0
 
 
 def test_mergify_merge_conditions_mirror_repository_ruleset_required_checks() -> None:
@@ -410,7 +322,7 @@ def test_mergify_merge_conditions_mirror_repository_ruleset_required_checks() ->
     assert required_contexts
 
     mergify = yaml.safe_load((ROOT / ".mergify.yml").read_text(encoding="utf-8"))
-    for name in ("safe-dependencies", "safe-docker-digests", "renovate-pilot-safe", "maintainer"):
+    for name in ("dependabot-dependencies", "renovate-dependencies", "maintainer"):
         queue = next(rule for rule in mergify["queue_rules"] if rule["name"] == name)
         explicit_check_conditions = {
             condition.removeprefix("check-success = ")

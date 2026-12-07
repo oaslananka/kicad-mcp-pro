@@ -13,11 +13,10 @@ KiCad MCP Pro uses reviewable dependency declarations, lockfiles, audit jobs, an
 
 ## Automated update ownership
 
-GitHub Dependabot is the single normal dependency-update source for this repository.
-`.github/dependabot.yml` covers the root `uv` project, npm/pnpm package locations,
-GitHub Actions, and Docker/Docker Compose. Renovate is not
-part of the active update path, so the repository does not keep a second bot
-configuration that could create duplicate update pull requests.
+Dependabot owns version updates for the repository except the
+`integrations/chatgpt-app/apps-sdk` npm project, where Renovate owns normal
+version updates. Dependabot remains the security-update producer for that path
+and the rest of the repository. Mergify is the single merge authority.
 
 Routine version-update checks stay weekly but are staggered across the
 Europe/Istanbul maintenance window so independent updater jobs do not create a burst of
@@ -27,46 +26,34 @@ pull requests and full CI runs at the same time:
 | --- | --- | --- |
 | uv | `/` | Monday 04:00 |
 | npm/pnpm | `/` | Monday 12:00 |
-| npm | `/integrations/chatgpt-app/apps-sdk` | Tuesday 04:00 |
+| Renovate npm (Dependabot security only) | `/integrations/chatgpt-app/apps-sdk` | Monday 03:00–07:00 |
 | npm/pnpm | `/packages/kicad-fixtures` | Tuesday 12:00 |
 | npm | `/packages/mcp-npm` | Wednesday 04:00 |
 | GitHub Actions | `/` | Thursday 04:00 |
 | Docker | `/` | Friday 04:00 |
 | Docker Compose | `/` | Friday 12:00 |
 
-Each updater limits its version-update backlog to two open pull requests and applies a
+Dependabot limits each version-update backlog to two open pull requests (zero for the Renovate-owned path); Renovate limits its backlog to one. Both apply a
 five-day cooldown before newly released versions are eligible. GitHub's cooldown and
 open-pull-request limit apply to version updates, not Dependabot security updates, so
 vulnerability remediation is not delayed by this backpressure policy.
 
 Routine version updates are grouped per ecosystem and package-manager boundary to
-reduce PR and CI churn. Minor/patch groups are eligible for automation; major updates
-are grouped separately to avoid one-PR-per-package bursts but remain manual review. The
-npm/pnpm configuration uses separate single-directory entries for the root pnpm project,
-the ChatGPT Apps npm project, the fixture pnpm package, and the npm wrapper so Dependabot
-does not mix independent lockfile/workspace scopes in one update job. Docker version
-automation is more conservative: only patch updates are eligible for automation; runtime-sensitive
-image minor/major changes are grouped separately for explicit maintainer review. Security
-updates use separate groups and are never mixed with routine version-update groups.
-Because GitHub does not apply `open-pull-requests-limit` to security updates, these
-security groups are the repository's primary control against security-update PR fan-out.
+reduce PR and CI churn. Major updates remain in separate groups for clear review and
+failure isolation, but are eligible for automatic merging after the same protected CI.
+Security groups remain separate to limit PR fan-out. The package-manager boundaries
+and update ownership above prevent duplicate update PRs.
 
 Dependabot pull requests are ordinary protected pull requests: required CI and the
 `main` ruleset still apply, and no dependency bot is allowed to bypass those gates.
-Mergify provides a serial, one-PR-at-a-time queue for routine grouped minor/patch updates
-and grouped non-major security updates. The queue explicitly mirrors every required
-status-check context from `.github/rulesets/main.json`, requires zero unresolved review
-threads, and requires each named check to report literal success. The Sonar workflow
-returns an explicit successful no-op for Dependabot, fork, and release-metadata-only pull
-requests while keeping checkout, coverage, and `SONAR_TOKEN` behind the trusted-analysis
-condition. Eligibility and required-check conditions are identical at
-queue and merge time so strict up-to-date rulesets use Mergify's in-place check model
-instead of a second draft-PR CI phase. Automatic GitHub ruleset discovery is
-defense-in-depth rather than the enforcement source. Repository regression tests prevent
-ruleset/check or queue/merge-condition drift. The queue uses squash merges and does not
-retry failed checks automatically.
-Human-authored, release, major-version, runtime-sensitive, and otherwise non-routine
-dependency pull requests remain a maintainer decision.
+Mergify provides a serial, one-PR-at-a-time protected queue for all genuine Dependabot
+and Renovate PRs. It explicitly mirrors all required status-check contexts from
+`.github/rulesets/main.json`, requires zero unresolved review threads and literal
+success for every named check. Queue and merge conditions are identical; squash
+merging, branch protection injection and no automatic failed-check retries remain
+unchanged. No label, manual command, branch group or update-type exception is needed.
+Human-authored and release PRs remain command-only. Failed checks, conflicts and
+unresolved review threads must be fixed; no bypass is permitted.
 
 Docker **Python 3.15 and later** version updates are temporarily excluded by a
 single image-specific `ignore` rule in `.github/dependabot.yml`, following the
@@ -96,12 +83,11 @@ installs and therefore rejects stale or unexpectedly regenerated lockfiles.
 
 ## Update process
 
-1. Dependabot opens a grouped routine update, grouped major/manual update, or grouped security update from the default branch.
-2. Review the dependency source, package name, version change, release notes, and license impact.
-3. Run the required CI, security checks, tests, and relevant package builds.
-4. Confirm the matching lockfile changed only as expected.
-5. Grouped minor/patch version updates and grouped non-major security updates may enter the Mergify queue only after every required check reports literal success and all review threads are resolved.
-6. Major/manual, runtime-sensitive, release, human-authored, and otherwise non-routine updates require an explicit maintainer merge decision.
+1. Dependabot or Renovate opens an update PR in its owned scope.
+2. Required CI, dependency review, security checks and relevant package builds run.
+3. Mergify automatically queues the bot PR after all protected checks succeed and review threads are resolved.
+4. Mergify merges serially under the current main ruleset; failed checks or conflicts remain blocked for remediation.
+5. Human-authored and release PRs retain the maintainer command workflow.
 
 ## Vulnerability monitoring
 

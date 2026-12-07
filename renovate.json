@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Single-directory npm cutover pilot for integrations/chatgpt-app/apps-sdk. Enable only after hosted Renovate App installation is verified; draft PR must remain unmerged until then.",
+  "description": "Single-directory npm update producer; protected Mergify queue automatically merges eligible dependency PRs.",
   "enabled": true,
   "extends": [
     "config:recommended"
@@ -36,7 +36,7 @@
   },
   "packageRules": [
     {
-      "description": "Patch updates are candidates for a separately approved protected Mergify queue, not automatic merges.",
+      "description": "Mergify automatically queues patch updates after protected checks pass.",
       "matchUpdateTypes": [
         "patch"
       ],
@@ -47,7 +47,7 @@
       "automerge": false
     },
     {
-      "description": "Minor updates need CI and explicit review during pilot.",
+      "description": "Mergify automatically queues minor updates after protected checks pass.",
       "matchUpdateTypes": [
         "minor"
       ],
@@ -58,11 +58,11 @@
       "automerge": false
     },
     {
-      "description": "Breaking upgrades need Dependency Dashboard permission before creating any PR.",
+      "description": "Mergify automatically queues major updates after protected checks pass.",
       "matchUpdateTypes": [
         "major"
       ],
-      "dependencyDashboardApproval": true,
+      "dependencyDashboardApproval": false,
       "labels": [
         "dependencies",
         "renovate-major"
