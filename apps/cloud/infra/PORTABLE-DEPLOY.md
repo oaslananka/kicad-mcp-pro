@@ -378,7 +378,8 @@ All fixture resources were removed.
 The host-local read-only `observeStartupPreflight` composition in
 `src/app-egress-preflight.ts` binds three immutable workload IDs to the
 four network roles, then observes stopped state, configured membership,
-bridge identities and route inventory. It derives the app policy
+bridge identities and route inventory, with a minimum container hardening
+check before network review. It derives the app policy
 selectors only from observed values; two successful observations must
 agree on those selectors and the proxy bridge name. It returns a
 bounded blocker stage instead of command diagnostics. The earlier real fixture
@@ -626,3 +627,16 @@ https://developers.cloudflare.com/tunnel/get-started/ ;
 https://docs.docker.com/reference/compose-file/networks/ .
 
 For a host move, preserve the accepted private /29 subnet and app/Cloudflare peer addresses if unused on the destination; the remotely managed Tunnel origin may then remain unchanged. Verify the host routes and Docker networks before allocation. The gateway and duplicate app/peer addresses are rejected. Never attach unrelated containers to this network.
+
+
+The pre-start hardening reader checks immutable IDs and projected host
+configuration only. No privileged containers, published ports, host/shared
+namespaces, additional devices or added capabilities are accepted. App
+and connector additionally require read-only rootfs and dropped ALL
+capabilities. All three require no-new-privileges (bare or explicit true
+Docker representation). Database image defaults for rootfs and capabilities
+remain allowed. This is minimum host isolation, not complete image,
+mount, or secret-source attestation. An actual four-created-container,
+four-bridge fixture verified the integrated positive preflight and
+rejected an unsafe workload at the hardening stage. All eight resources
+were removed; no fixture started.

@@ -1,9 +1,10 @@
 /** Host-local, read-only composition of the pre-start observations.
  * Select targets independently in a trusted deployment controller.
  * PRECONDITIONS_OBSERVED is NOT authorization to start, a proof of
- * exclusive ownership, runtime hardening, firewall enforcement or edge trust.
+ * exclusive ownership, complete runtime attestation, firewall enforcement or edge trust.
  */
 import {isDeepStrictEqual} from "node:util";
+import {readStartupHardening} from "./app-egress-hardening.js";
 import {readStartupWorkloadState} from "./app-egress-workload-state.js";
 import {readStartupMembership,type StartupNetwork} from "./app-egress-startup-membership.js";
 import {readStartupBridges,type BridgeTargets} from "./app-egress-bridge-state.js";
@@ -13,17 +14,18 @@ import {buildAppEgressPolicy,type AppEgressSelectors} from "./app-egress-policy.
 export type PreflightTargets={app:string;proxy:string;database:string;networks:BridgeTargets};
 export type PreflightReaders={
   workload:typeof readStartupWorkloadState;
+  hardening:typeof readStartupHardening;
   membership:typeof readStartupMembership;
   bridges:typeof readStartupBridges;
   routes:typeof readStartupRoutes;
 };
 type RouteBlocked=Extract<ReturnType<typeof readStartupRoutes>,{status:"BLOCKED"}>;
-type Blocked={status:"BLOCKED";stage:"targets"|"workload"|"membership"|"bridges"|"drift"|"inventory"}|
+type Blocked={status:"BLOCKED";stage:"targets"|"workload"|"hardening"|"membership"|"bridges"|"drift"|"inventory"}|
   {status:"BLOCKED";stage:"routes";reason:RouteBlocked["reason"]};
 type Result={status:"PRECONDITIONS_OBSERVED";selectors:AppEgressSelectors}|Blocked;
 type Observation=(Extract<Result,{status:"PRECONDITIONS_OBSERVED"}>&{proxyEgressBridge:string})|Blocked;
 const localReaders:PreflightReaders={
-  workload:readStartupWorkloadState,membership:readStartupMembership,
+  workload:readStartupWorkloadState,hardening:readStartupHardening,membership:readStartupMembership,
   bridges:readStartupBridges,routes:readStartupRoutes
 };
 function validId(id:string):boolean{return /^[a-f0-9]{64}$/.test(id);}
@@ -39,6 +41,7 @@ function observe(targets:PreflightTargets,read:PreflightReaders):Observation{
   const {app,proxy,database,networks}=targets;
   const state=read.workload([app,proxy,database]);
   if(!state.stopped||!state.restartDisabled)return {status:"BLOCKED",stage:"workload"};
+  if(read.hardening({app,proxy,database}).status!=="HARDENING_VERIFIED")return {status:"BLOCKED",stage:"hardening"};
   const membership:StartupNetwork[]=[
     {...networks.ingress,members:[app,proxy]},
     {...networks.database,members:[app,database]},

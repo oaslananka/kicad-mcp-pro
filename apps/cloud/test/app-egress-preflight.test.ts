@@ -19,6 +19,11 @@ function fixture(){
       assert.deepEqual(ids,[targets.app,targets.proxy,targets.database]);
       return {stopped:true,restartDisabled:true};
     },
+    hardening:ids=>{
+      calls.push("hardening");
+      assert.deepEqual(ids,{app:targets.app,proxy:targets.proxy,database:targets.database});
+      return {status:"HARDENING_VERIFIED"};
+    },
     membership:networks=>{
       calls.push("membership");
       assert.deepEqual(networks,[
@@ -51,7 +56,7 @@ test("all read-only observations must agree, and selectors are derived from obse
       uplink:"eth0",onLinkIpv4:["192.0.2.0/24"]
     }
   });
-  assert.deepEqual(f.calls,["workload","membership","bridges","routes","workload","membership","bridges","routes"]);
+  assert.deepEqual(f.calls,["workload","hardening","membership","bridges","routes","workload","hardening","membership","bridges","routes"]);
 });
 test("each failed observation stops before further inventory, with no startup permission",()=>{
   const f=fixture();
@@ -61,15 +66,15 @@ test("each failed observation stops before further inventory, with no startup pe
   const g=fixture();
   g.readers.membership=()=>({status:"BLOCKED"});
   assert.deepEqual(observeStartupPreflight(targets,g.readers),{status:"BLOCKED",stage:"membership"});
-  assert.deepEqual(g.calls,["workload"]);
+  assert.deepEqual(g.calls,["workload","hardening"]);
   const h=fixture();
   h.readers.bridges=()=>({status:"BLOCKED"});
   assert.deepEqual(observeStartupPreflight(targets,h.readers),{status:"BLOCKED",stage:"bridges"});
-  assert.deepEqual(h.calls,["workload","membership"]);
+  assert.deepEqual(h.calls,["workload","hardening","membership"]);
   const j=fixture();
   j.readers.routes=()=>({status:"BLOCKED",reason:"POLICY_ROUTING"});
   assert.deepEqual(observeStartupPreflight(targets,j.readers),{status:"BLOCKED",stage:"routes",reason:"POLICY_ROUTING"});
-  assert.deepEqual(j.calls,["workload","membership","bridges"]);
+  assert.deepEqual(j.calls,["workload","hardening","membership","bridges"]);
 });
 test("drift between complete observations is rejected",()=>{
   const f=fixture();
@@ -97,4 +102,11 @@ test("proxy bridge changes cannot be hidden by unchanged app firewall selectors"
   }});
   f.readers.routes=()=>({status:"ROUTES_VERIFIED",uplink:"eth0",onLinkIpv4:["192.0.2.0/24"]});
   assert.deepEqual(observeStartupPreflight(targets,f.readers),{status:"BLOCKED",stage:"drift"});
+});
+
+test("unsafe hardening prevents all subsequent network observation",()=>{
+  const f=fixture();
+  f.readers.hardening=()=>({status:"BLOCKED"});
+  assert.deepEqual(observeStartupPreflight(targets,f.readers),{status:"BLOCKED",stage:"hardening"});
+  assert.deepEqual(f.calls,["workload"]);
 });
