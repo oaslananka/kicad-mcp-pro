@@ -36,20 +36,23 @@ function validInterface(name:unknown):name is string{
 }
 function prefix(dst:unknown):string|null{
   if(typeof dst!=="string")return null;
-  const [address,rawPrefix,...rest]=dst.split("/");
+  const parts=dst.split("/");
+  const address=parts[0];
+  const rawPrefix=parts.at(1);
   const length=Number(rawPrefix??"32");
-  if(rest.length||isIP(address)!==4||!Number.isInteger(length)||length<1||length>32||
+  if(parts.length>2||isIP(address)!==4||!Number.isInteger(length)||length<1||length>32||
     (rawPrefix!==undefined&&String(length)!==rawPrefix))return null;
   const number=address.split(".").reduce((n,octet)=>n*256+Number(octet),0);
   return number%(2**(32-length))===0?address+"/"+length:null;
 }
-function plainRoute(route:Route):boolean{
-  return !!route&&typeof route==="object"&&Object.keys(route).every(key=>allowedRouteKeys.has(key))&&
+function plainRoute(value:unknown):value is Route{
+  if(typeof value!=="object"||value===null||Array.isArray(value))return false;
+  const route=value as Route;
+  return Object.keys(route).every(key=>allowedRouteKeys.has(key))&&
     (validInterface(route.dev)||route.dev==="lo")&&Array.isArray(route.flags)&&route.flags.length===0&&
     (route.gateway===undefined||(typeof route.gateway==="string"&&isIP(route.gateway)===4));
 }
 function destination(route:Route):string|null{
-  if(!plainRoute(route))return null;
   if(route.table==="local"){
     if(route.type!=="local"&&route.type!=="broadcast")return null;
   }else if((route.table!==undefined&&route.table!=="main")||

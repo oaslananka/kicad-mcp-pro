@@ -66,3 +66,26 @@ test("read-only route and rule changes between observations block",()=>{
   }).status,"BLOCKED");
   assert.equal(readStartupRoutes(bridges,()=>{throw new Error("unavailable");}).status,"BLOCKED");
 });
+
+test("bare IPv4 destinations and explicit host prefixes agree; malformed prefixes block",()=>{
+  for(const dst of ["203.0.113.1","203.0.113.1/32"]){
+    const f=fixture();
+    f.routes[3].dst=dst;
+    assert.deepEqual(reviewStartupRoutes(f,bridges),
+      {status:"ROUTES_VERIFIED",uplink:"eth0",onLinkIpv4:["192.0.2.0/24","198.51.100.0/24","203.0.113.1/32"]});
+  }
+  for(const dst of ["203.0.113.1/","203.0.113.1/032","203.0.113.1/32/1","203.0.113.1/33","203.0.113.1/24"]){
+    const f=fixture();
+    f.routes[3].dst=dst;
+    assert.deepEqual(reviewStartupRoutes(f,bridges),{status:"BLOCKED",reason:"ROUTE_INVENTORY"});
+  }
+});
+test("untrusted non-object route entries are rejected before route selection",()=>{
+  for(const entry of [null,false,42,"default",[],{}]){
+    const f=fixture();
+    assert.deepEqual(readStartupRoutes(bridges,args=>{
+      if(args.includes("rule"))return f.rules;
+      return args.includes("route")?[...f.routes,entry]:f.links;
+    }),{status:"BLOCKED",reason:"ROUTE_INVENTORY"});
+  }
+});
