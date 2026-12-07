@@ -640,3 +640,21 @@ mount, or secret-source attestation. An actual four-created-container,
 four-bridge fixture verified the integrated positive preflight and
 rejected an unsafe workload at the hardening stage. All eight resources
 were removed; no fixture started.
+
+
+The host-only `prepareHostStartupFirewall` adapter in
+`src/app-egress-host-startup.ts` connects the existing read-only preflight
+and firewall inventory to the dual-family transaction sequencer. It uses
+fixed restore executables, a five-second xtables wait, bounded input and
+process execution, and noflush; both families are dry-run before either
+commit. The trusted deployment controller must already hold an exclusive
+lease across all relevant lifecycle and firewall writers. The adapter
+checks that lease before and after every observation and restore, but
+does not acquire it, authorize a startup, or release it. No application
+endpoint or deployment script invokes the adapter. A lost lease or
+partial restore blocks without automatic removal. Tests exercise command
+arguments, blocked preconditions, drift, lost lease and idempotence using
+a simulated writer. Actual isolated kernel execution remains required
+before deployment: the unprivileged user/network namespace probe was
+denied on the test host. Do not substitute production firewall changes
+for the isolated acceptance test.
