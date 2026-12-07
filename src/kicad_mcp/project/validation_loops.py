@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..validation.gates import GateOutcomeLike as GateOutcomeLike
 from ..validation.gates import combined_status as _combined_status
+from ..validation.gates import eligible_gate_fixers
 
 
 class FixerActionLike(Protocol):
@@ -124,7 +125,7 @@ class ProjectValidationLoopService:
         for outcome in outcomes:
             if outcome.status == "PASS":
                 continue
-            fixers = list(self.fixers_for_gate(outcome.name))
+            fixers = eligible_gate_fixers(outcome, self.fixers_for_gate(outcome.name))
             self._note_blocked(outcome.name, fixers, log, f"[iter {iteration}] ")
             auto_fixer = self._auto_fixer(fixers)
             if auto_fixer is None:
@@ -155,7 +156,7 @@ class ProjectValidationLoopService:
         for outcome in outcomes:
             if outcome.status == "PASS":
                 continue
-            fixers = list(self.fixers_for_gate(outcome.name))
+            fixers = eligible_gate_fixers(outcome, self.fixers_for_gate(outcome.name))
             auto_fixer = self._auto_fixer(fixers) or next(
                 (fixer for fixer in fixers if fixer.auto_applicable), None
             )
@@ -265,7 +266,7 @@ class ProjectValidationLoopService:
     ) -> tuple[FixerActionLike, Callable[[], object]] | None:
         if fix_tier == "suggest":
             return None
-        fixers = list(self.fixers_for_gate(blocker.name))
+        fixers = eligible_gate_fixers(blocker, self.fixers_for_gate(blocker.name))
         self._note_blocked(blocker.name, fixers, log, "")
         auto_fixer = self._auto_fixer(fixers)
         if auto_fixer is None:
@@ -314,7 +315,7 @@ class ProjectValidationLoopService:
         for outcome in outcomes:
             if outcome.status == "PASS":
                 continue
-            fixers = list(self.fixers_for_gate(outcome.name))
+            fixers = eligible_gate_fixers(outcome, self.fixers_for_gate(outcome.name))
             agent_fixer = self._agent_fixer(fixers)
             # A skipped (not enabled) auto fixer is still the action to report.
             auto_fixer = self._auto_fixer(fixers) or next(

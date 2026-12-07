@@ -466,7 +466,7 @@ def test_pcb_quality_gate_exclusions_are_not_blocking(monkeypatch) -> None:
         validation, "_run_drc_report", lambda _name: (Path("drc.json"), report, None)
     )
     monkeypatch.setattr(validation, "connectivity_evidence_problems", lambda _report: [])
-    monkeypatch.setattr(validation, "_zone_fill_check", lambda _report: ([], []))
+    monkeypatch.setattr(validation, "_zone_fill_check", lambda _report: ([], [], False))
 
     gate = validation._evaluate_pcb_gate()
 
@@ -490,7 +490,7 @@ def test_pcb_quality_gate_new_violation_is_still_blocking(monkeypatch) -> None:
         validation, "_run_drc_report", lambda _name: (Path("drc.json"), report, None)
     )
     monkeypatch.setattr(validation, "connectivity_evidence_problems", lambda _report: [])
-    monkeypatch.setattr(validation, "_zone_fill_check", lambda _report: ([], []))
+    monkeypatch.setattr(validation, "_zone_fill_check", lambda _report: ([], [], False))
 
     gate = validation._evaluate_pcb_gate()
 
@@ -521,3 +521,27 @@ def test_drc_summary_preserves_clear_actionable_and_excluded_counts(
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"violations": [], "unconnected_items": [], "list_complete": False},
+        {
+            "violations": [{"type": "clearance", "excluded": True}] * 499,
+            "unconnected_items": [],
+            "kicad_version": "10.0.8",
+        },
+    ],
+)
+def test_drc_payload_incomplete_evidence_is_never_clean(report) -> None:
+    from kicad_mcp.tools.validation import _drc_report_payload
+
+    payload = _drc_report_payload(Path("drc.json"), report, None, save_report=False)
+    assert payload.verdict == "FAIL"
+    assert "incomplete" in payload.summary.lower()
+    assert "clean" not in payload.summary.lower()
+    assert payload.metadata["report_status"] == "incomplete"
+    assert payload.metadata["completeness_problems"]
+    assert any(f.failure_mode == "configuration" for f in payload.findings)
+    assert payload.evidence[0]["violations"] == report

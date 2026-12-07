@@ -516,3 +516,110 @@ def test_refill_probe_leaves_the_original_board_and_project_files_byte_identical
     validation._refill_probe_report(board)
 
     assert (board.read_bytes(), project.read_bytes()) == before
+
+
+@pytest.mark.parametrize("kind", ["shorting_items", "clearance", "lib_footprint_mismatch"])
+def test_current_fill_drc_findings_recommend_inspection_not_refill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str
+) -> None:
+    drc = _clean_report()
+    drc["violations"] = [
+        {"type": kind, "severity": "warning" if kind == "lib_footprint_mismatch" else "error"}
+    ]
+    _wire(monkeypatch, tmp_path, _board(FILLED_ZONE), report=drc)
+    result = validation._gate_report(validation._evaluate_pcb_gate())
+    assert result.verdict == "FAIL"
+    assert "run_drc" in result.next_action
+    assert all(f.suggested_fix and f.suggested_fix.tool == "run_drc" for f in result.findings)
+
+
+def test_verified_missing_fill_recommends_refill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _wire(monkeypatch, tmp_path, _board(UNFILLED_ZONE))
+    result = validation._gate_report(validation._evaluate_pcb_gate())
+    assert "pcb_refill_zones" in result.next_action
+
+
+def test_incomplete_report_cannot_be_clean_or_recommend_refill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drc = _clean_report()
+    drc["list_complete"] = False
+    _wire(monkeypatch, tmp_path, _board(), report=drc)
+    outcome = validation._evaluate_pcb_gate()
+    assert outcome.status == "BLOCKED"
+    assert any("incomplete" in detail.lower() for detail in outcome.details)
+    assert "run_drc" in validation._gate_report(outcome).next_action
+
+
+def test_mixed_missing_fill_and_short_prioritizes_read_only_drc(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drc = _clean_report()
+    drc["violations"] = [{"type": "shorting_items", "severity": "error"}]
+    _wire(monkeypatch, tmp_path, _board(UNFILLED_ZONE), report=drc)
+    outcome = validation._evaluate_pcb_gate()
+    result = validation._gate_report(outcome)
+    assert outcome.status == "BLOCKED"
+    assert "run_drc" in result.next_action
+    assert "pcb_refill_zones" not in result.text
+
+
+def test_incomplete_refill_report_is_not_stale_fill_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    incomplete = _clean_report()
+    incomplete["list_complete"] = False
+    board = _board(FILLED_ZONE)
+    _wire(monkeypatch, tmp_path, board, probe=(incomplete, board, None))
+    result = validation._gate_report(validation._evaluate_pcb_gate())
+    assert result.metadata["status"] == "BLOCKED"
+    assert "incomplete" in result.text.lower()
+    assert "stale" not in result.text.lower()
+    assert "run_drc" in result.next_action
+
+
+@pytest.mark.parametrize(
+    ("kind", "count", "expected"),
+    [
+        ("clearance", 498, "FAIL"),
+        ("clearance", 499, "BLOCKED"),
+        ("shorting_items", 198, "FAIL"),
+        ("shorting_items", 199, "BLOCKED"),
+    ],
+)
+def test_known_kicad_report_limits_are_not_complete_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: str, count: int, expected: str
+) -> None:
+    drc = _clean_report()
+    drc["kicad_version"] = "10.0.8"
+    drc["violations"] = [{"type": kind, "severity": "error"}] * count
+    _wire(monkeypatch, tmp_path, _board(), report=drc)
+    outcome = validation._evaluate_pcb_gate()
+    assert outcome.status == expected
+    assert any("reporting limit" in detail for detail in outcome.details) == (expected == "BLOCKED")
+
+
+def test_excluded_rows_at_known_cap_do_not_prove_clean_board(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drc = _clean_report()
+    drc["kicad_version"] = "10.0.7"
+    drc["violations"] = [{"type": "clearance", "excluded": True}] * 499
+    _wire(monkeypatch, tmp_path, _board(), report=drc)
+    assert validation._evaluate_pcb_gate().status == "BLOCKED"
+
+
+def test_unconnected_list_at_known_cap_blocks_even_without_entry_type(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    drc = _clean_report()
+    drc["kicad_version"] = "10.0.8"
+    drc["unconnected_items"] = [{}] * 499
+    _wire(monkeypatch, tmp_path, _board(), report=drc)
+    outcome = validation._evaluate_pcb_gate()
+    assert outcome.status == "BLOCKED"
+    assert any(
+        "unconnected_items" in detail and "reporting limit" in detail for detail in outcome.details
+    )

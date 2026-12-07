@@ -16,6 +16,7 @@ class Outcome:
     status: str
     summary: str
     details: list[str] = field(default_factory=list)
+    refill_recommended: bool = False
 
 
 @dataclass
@@ -112,7 +113,10 @@ async def test_auto_fix_loop_applies_fixer_re_evaluates_and_reports_progress() -
 async def test_auto_fix_loop_skips_passing_gate_and_returns_ready_after_fix() -> None:
     runs = iter(
         [
-            [Outcome("Already-good", "PASS", "ok"), Outcome("PCB", "FAIL", "zones stale")],
+            [
+                Outcome("Already-good", "PASS", "ok"),
+                Outcome("PCB", "FAIL", "zones stale", refill_recommended=True),
+            ],
             [Outcome("Already-good", "PASS", "ok"), Outcome("PCB", "PASS", "fixed")],
         ]
     )
@@ -144,7 +148,9 @@ async def test_auto_fix_loop_skips_passing_gate_and_returns_ready_after_fix() ->
 @pytest.mark.anyio
 async def test_auto_fix_loop_resolver_miss_skips_mutation_and_returns_action() -> None:
     service = _service(
-        evaluate_project_gate=lambda: [Outcome("PCB", "FAIL", "zones stale")],
+        evaluate_project_gate=lambda: [
+            Outcome("PCB", "FAIL", "zones stale", refill_recommended=True)
+        ],
         fixers_for_gate=lambda _name: [
             Fixer("pcb_refill_zones", "Refill zones.", True, "tools.pcb:run_auto_refill_zones")
         ],
@@ -170,7 +176,7 @@ async def test_auto_fix_loop_logs_fixer_exception_without_re_evaluating() -> Non
     def evaluate() -> list[Outcome]:
         nonlocal evaluations
         evaluations += 1
-        return [Outcome("PCB", "FAIL", "zones stale")]
+        return [Outcome("PCB", "FAIL", "zones stale", refill_recommended=True)]
 
     def fail() -> object:
         raise RuntimeError("refill failed")
@@ -201,7 +207,7 @@ async def test_auto_fix_loop_clamps_max_iterations_to_one_and_twenty() -> None:
     def lower_eval() -> list[Outcome]:
         nonlocal lower_calls
         lower_calls += 1
-        return [Outcome("PCB", "FAIL", "zones stale")]
+        return [Outcome("PCB", "FAIL", "zones stale", refill_recommended=True)]
 
     lower = _service(
         evaluate_project_gate=lower_eval,
@@ -223,7 +229,7 @@ async def test_auto_fix_loop_clamps_max_iterations_to_one_and_twenty() -> None:
     def upper_eval() -> list[Outcome]:
         nonlocal upper_calls
         upper_calls += 1
-        return [Outcome("PCB", "FAIL", "zones stale")]
+        return [Outcome("PCB", "FAIL", "zones stale", refill_recommended=True)]
 
     upper = _service(
         evaluate_project_gate=upper_eval,
@@ -337,7 +343,9 @@ def test_full_validation_loop_auto_only_stops_without_auto_fixer() -> None:
 
 def test_full_validation_loop_auto_only_stops_when_resolver_misses() -> None:
     service = _service(
-        evaluate_project_gate=lambda: [Outcome("PCB", "FAIL", "zones stale")],
+        evaluate_project_gate=lambda: [
+            Outcome("PCB", "FAIL", "zones stale", refill_recommended=True)
+        ],
         fixers_for_gate=lambda _name: [
             Fixer("pcb_refill_zones", "Refill zones.", True, "tools.pcb:refill")
         ],
@@ -408,3 +416,23 @@ async def test_loops_skip_auto_fixers_whose_tool_is_not_allowed() -> None:
 
 async def _value_guidance(_outcome: object) -> str:
     return ""
+
+
+@pytest.mark.anyio
+async def test_pcb_drc_failure_does_not_trigger_unjustified_refill() -> None:
+    calls: list[str] = []
+    service = _service(
+        evaluate_project_gate=lambda: [Outcome("PCB", "FAIL", "short circuit")],
+        fixers_for_gate=lambda _name: [
+            Fixer("pcb_refill_zones", "Refill", True, "tools.pcb:run_auto_refill_zones"),
+            Fixer("run_drc", "Inspect DRC"),
+        ],
+        resolve_callable=lambda _path: lambda: calls.append("refill"),
+    )
+    result = await service.auto_fix_loop(
+        max_iterations=2,
+        sample_guidance=lambda _outcome: _value(""),
+        report_progress=_ignore_progress,
+    )
+    assert calls == []
+    assert result.actions[0].agent_tool == "run_drc"
