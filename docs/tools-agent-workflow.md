@@ -173,6 +173,32 @@ length requirements with `route_differential_pair`; impedance and timing
 require stackup evidence. HV clearance and creepage require application-
 specific qualified review. Neither this tool nor a clean DRC is sign-off.
 
+## Optional repeated PCB verification
+
+Use `pcb_quality_gate()` for ordinary saved-board verification. For critical
+review or investigation of inconsistent DRC reports, explicitly request
+`pcb_quality_gate(repeated=True)`. This runs three sequential native stored-board
+DRC checks, within a shared 180-second CLI time budget (each CLI call also honors
+the configured timeout), and retains the strict stored copper-zone check.
+The default path and warning policy are unchanged.
+
+The result includes the number of accepted runs, per-run native report paths
+and hashes, a union report path/hash, finding counts, policy metadata, and
+instability or incomplete-evidence reasons. Each invocation uses a fresh output
+directory. The union retains the maximum observed multiplicity per native
+finding identity; a union of capped lists is still incomplete evidence.
+A changing, failed, or incomplete run cannot produce a passing gate.
+Follow the reported next action and rerun with `repeated=True` after remediation.
+
+The board, matching project/custom-rule files and local library table hashes
+are sampled during the call. These are within-run fingerprints, not an
+immutable snapshot of unsaved editor state, a historical approved rule baseline,
+or proof of external library closure. Native KiCad may create local sidecar
+files; the verification does not edit design inputs or authorize fabrication.
+Known report limits are qualified only for the supported versions documented in
+the native report-limit checker. Use the original reports for inspection;
+do not equate observed union counts to exhaustive findings.
+
 ## Footprint keepout intent during stackup changes
 
 KiCad can save a footprint rule area using only the currently enabled copper
