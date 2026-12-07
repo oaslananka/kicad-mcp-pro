@@ -461,7 +461,6 @@ def test_bounded_cli_exhausted_before_launch(monkeypatch: pytest.MonkeyPatch) ->
 def test_cli_variant_subprocess_timeout_policy(
     monkeypatch: pytest.MonkeyPatch, bounded: bool
 ) -> None:
-    import subprocess
     from types import SimpleNamespace
 
     from kicad_mcp.tools import export_support
@@ -471,7 +470,7 @@ def test_cli_variant_subprocess_timeout_policy(
     def run(*args: str, **kwargs: object) -> tuple[int, str, str]:
         calls.append(args)
         if args == ("first",):
-            raise subprocess.TimeoutExpired("kicad-cli", 1)
+            raise export_support.subprocess.TimeoutExpired("kicad-cli", 1)
         return 0, "ok", ""
 
     monkeypatch.setattr(export_support, "get_config", lambda: SimpleNamespace(cli_timeout=120.0))
