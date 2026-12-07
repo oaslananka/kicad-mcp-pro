@@ -26,16 +26,16 @@ const networkFormat='{"Name":{{json .Name}},"Driver":{{json .Driver}},'+
 export function readIngressContainer(name:string,read:DockerRead=dockerRead):ReviewContainer{
   const snapshot=read<ReviewContainer>(["inspect","--type","container","--format",containerFormat,name]);
   if(snapshot.Name!=="/"+name&&snapshot.Name!==name)
-    throw Error("INVENTORY_IDENTITY_MISMATCH");
+    throw new Error("INVENTORY_IDENTITY_MISMATCH");
   return snapshot;
 }
 export function readIngressNetwork(name:string,read:DockerRead=dockerRead):ReviewNetwork{
   const snapshot=read<ReviewNetwork>(["network","inspect","--format",networkFormat,name]);
-  if(snapshot.Name!==name)throw Error("INVENTORY_IDENTITY_MISMATCH");
+  if(snapshot.Name!==name)throw new Error("INVENTORY_IDENTITY_MISMATCH");
   return snapshot;
 }
 export function readIngressSockets(id:string,read:DockerRead=dockerRead):{tcp:string;tcp6:string}{
-  if(!/^[a-f0-9]{64}$/.test(id))throw Error("INVENTORY_IDENTITY_MISMATCH");
+  if(id.length!==64||[...id].some(char=>!"0123456789abcdef".includes(char)))throw new Error("INVENTORY_IDENTITY_MISMATCH");
   return read(["exec",id,"node","-e",
     'const fs=require("node:fs");console.log(JSON.stringify({tcp:fs.readFileSync("/proc/net/tcp","utf8"),tcp6:fs.readFileSync("/proc/net/tcp6","utf8")}))']);
 }

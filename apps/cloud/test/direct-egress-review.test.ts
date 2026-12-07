@@ -48,6 +48,8 @@ const cases:Array<[string,(x:DirectEgressReview)=>void]>=[
   ["INGRESS_GATEWAY_NOT_ISOLATED",x=>{x.networks[0].Attachable=undefined;}],
   ["INGRESS_GATEWAY_NOT_ISOLATED",x=>{x.networks[0].Options!["com.docker.network.bridge.trusted_host_interfaces"]="eth0";}],
   ["NETWORK_NOT_PRIVATE_BRIDGE",x=>{x.networks[0].Internal=false;}],
+  ["PRIVATE_NETWORK_MISSING",x=>{x.networks.shift();}],
+  ["APP_IP_MISMATCH",x=>{delete x.app.NetworkSettings.Networks.ingress;}],
   ["OTHER_INGRESS_MEMBERS",x=>{x.networks[0].Containers!.extra={Name:"extra"};}],
   ["APP_IP_MISMATCH",x=>{x.expectedAppIp="172.30.0.9";}],
   ["APP_LISTENER_NOT_PRIVATE",x=>{x.listeningAddresses=["0.0.0.0"];}],
@@ -141,5 +143,7 @@ test("sanitized Docker inventory feeds the observed review and refuses mismatche
   assert.ok(calls.every(args=>!args.join(" ").includes(".Config.Env")));
   assert.throws(()=>readIngressContainer("wrong",<T>()=>state.app as T),/IDENTITY_MISMATCH/);
   assert.throws(()=>readIngressNetwork("wrong",<T>()=>state.networks[0] as T),/IDENTITY_MISMATCH/);
-  assert.throws(()=>readIngressSockets("invalid",read),/IDENTITY_MISMATCH/);
+  for(const invalid of ["invalid","a".repeat(63),"a".repeat(65),"A".repeat(64),"g".repeat(64)]){
+    assert.throws(()=>readIngressSockets(invalid,read),/IDENTITY_MISMATCH/);
+  }
 });

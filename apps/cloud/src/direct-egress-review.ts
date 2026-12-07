@@ -30,8 +30,12 @@ export type DirectEgressReview=Omit<IngressTopology,"app"|"proxy"|"networks"> & 
   listeningAddresses:string[];
 };
 type FindingSet=Set<string>;
-const gatewayMode="com.docker.network.bridge.gateway_mode_ipv4";
-const trustedInterfaces="com.docker.network.bridge.trusted_host_interfaces";
+function gatewayMode(network:ReviewNetwork):string|undefined{
+  return network.Options?.["com.docker.network.bridge.gateway_mode_ipv4"];
+}
+function hasTrustedInterfaces(network:ReviewNetwork):boolean{
+  return Boolean(network.Options?.["com.docker.network.bridge.trusted_host_interfaces"]);
+}
 
 function exactMembers(actual:string[],expected:string[]):boolean{
   return actual.length===expected.length&&expected.every(value=>actual.includes(value));
@@ -51,11 +55,12 @@ function privateIngress(state:DirectEgressReview,findings:FindingSet):void{
     if(finding!=="APP_HAS_NONPRIVATE_NETWORK")findings.add(finding);
   }
   const network=state.networks.find(n=>n.Name===state.privateNetwork);
-  if(network?.Options?.[gatewayMode]!=="isolated"||
+  if(!network||gatewayMode(network)!=="isolated"||
      !safeBridge(network,true,[state.app.Id,state.proxy.Id])||
-     network.Options?.[trustedInterfaces])
+     hasTrustedInterfaces(network))
     findings.add("INGRESS_GATEWAY_NOT_ISOLATED");
-  if(state.app.NetworkSettings.Networks[state.privateNetwork]?.IPAddress!==state.expectedAppIp)
+  const endpoint=new Map(Object.entries(state.app.NetworkSettings.Networks)).get(state.privateNetwork);
+  if(endpoint?.IPAddress!==state.expectedAppIp)
     findings.add("APP_IP_MISMATCH");
   if(!exactMembers(state.listeningAddresses,[state.expectedAppIp]))
     findings.add("APP_LISTENER_NOT_PRIVATE");
@@ -77,9 +82,8 @@ function safeBridge(network:ReviewNetwork|undefined,internal:boolean,ids:string[
     exactMembers(Object.keys(network.Containers??{}),ids);
 }
 function safeEgress(network:ReviewNetwork|undefined,id:string):boolean{
-  if(!safeBridge(network,false,[id]))return false;
-  const options=network?.Options??{};
-  return (options[gatewayMode]??"nat")==="nat"&&!options[trustedInterfaces];
+  if(!network||!safeBridge(network,false,[id]))return false;
+  return (gatewayMode(network)??"nat")==="nat"&&!hasTrustedInterfaces(network);
 }
 function validateBridges(state:DirectEgressReview,findings:FindingSet):void{
   const find=(name:string)=>state.networks.find(n=>n.Name===name);
@@ -129,7 +133,7 @@ export function reviewListeningAddresses(tcp:string,tcp6:string):string[]{
   const applicationPort=(8787).toString(16).toUpperCase();
   function listening(table:string):string[]{
     const rows=table.trim().split("\n");
-    if(!rows[0]?.includes("local_address"))throw Error("INVALID_SOCKET_INVENTORY");
+    if(!rows[0]?.includes("local_address"))throw new Error("INVALID_SOCKET_INVENTORY");
     return rows.slice(1).flatMap(row=>{
       const columns=row.trim().split(/\s+/);
       if(columns[3]!=="0A")return [];
@@ -138,7 +142,7 @@ export function reviewListeningAddresses(tcp:string,tcp6:string):string[]{
     });
   }
   const ipv4=listening(tcp).map(address=>{
-    if(!/^[0-9A-Fa-f]{8}$/.test(address))throw Error("INVALID_SOCKET_INVENTORY");
+    if(!/^[0-9A-Fa-f]{8}$/.test(address))throw new Error("INVALID_SOCKET_INVENTORY");
     const bytes=Buffer.from(address,"hex");
     if(endianness()==="LE")bytes.reverse();
     return [...bytes].join(".");
