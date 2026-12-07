@@ -1,0 +1,57 @@
+# OFFLINE REVIEW ONLY. Not selected by the production deployment scripts.
+# Apply after the base and isolated ingress candidate when rendering a
+# synthetic model. Do not start this profile with production credentials.
+name: kicad-cloud-direct-egress-review
+services:
+  app:
+    profiles: ["review-only"]
+    environment:
+      AUTH_MODE: external
+      HOST: ${KICAD_INGRESS_APP_IP:?Review ingress IPv4 required}
+      PAIRING_DEVICE_API_ENABLED: "false"
+      CONNECTOR_WS_ENABLED: "false"
+      CONNECTOR_OPERATOR_ONESHOT_ENABLED: "false"
+      CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED: "false"
+      TRUSTED_CLOUDFLARED_PEERS: ""
+    networks: !override
+      database: {}
+      ingress_private:
+        ipv4_address: ${KICAD_INGRESS_APP_IP:?Review ingress IPv4 required}
+      app_egress:
+        gw_priority: 1
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          require('node:http').get({hostname:process.env.HOST,port:8787,
+          path:'/health',headers:{host:new URL(process.env.PUBLIC_ORIGIN).host}},
+          r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+  cloudflared_kicad:
+    profiles: ["review-only"]
+    networks: !override
+      ingress_private:
+        ipv4_address: ${KICAD_INGRESS_PROXY_IP:?Review connector IPv4 required}
+      connector_egress:
+        gw_priority: 1
+  db:
+    profiles: ["review-only"]
+networks: !override
+  database:
+    internal: true
+  ingress_private:
+    driver: bridge
+    internal: true
+    attachable: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${KICAD_INGRESS_SUBNET:?Review private subnet required}
+  app_egress:
+    driver: bridge
+    attachable: false
+  connector_egress:
+    driver: bridge
+    attachable: false

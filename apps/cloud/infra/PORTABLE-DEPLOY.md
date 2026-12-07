@@ -140,6 +140,46 @@ denied. The fixture was removed. This is a feasibility observation, not a
 test of a production gateway, actual OAuth callback, or live Cloudflare
 source-header provenance. The current production profile stays unchanged.
 
+### CIMD compatibility and direct-egress review alternative
+
+Do not assume the restricted CONNECT experiment supports the full OAuth
+client registration flow. The currently pinned Better Auth CIMD Node
+transport resolves DNS itself, validates all addresses, and uses a
+one-use HTTPS agent with the validated address pinned. Node's
+environment proxy support applies to the global agent, not automatically
+to this custom transport. On MSI the actual installed CIMD transport
+failed DNS resolution (EAI_AGAIN) inside the proxy-only network, whereas
+ordinary fetch through that same fixture passed. No CONNECT request was
+observed for the CIMD fetch. Replacing the pinned lookup with unrestricted
+proxy resolution would undermine its SSRF protection.
+
+A second disposable Docker experiment used an isolated private ingress
+bridge, a fixed ingress-only app listener, and one separate outbound
+bridge per app and Tunnel peer. The real installed CIMD HTTPS transport
+successfully retrieved Google OIDC discovery with certificate validation;
+a private destination was rejected by the transport. Requests to both
+app addresses from an unrelated bridge and to the outbound listener
+from within the app were denied. Each outbound bridge had exactly one
+member; the ingress bridge had exactly two. No host ports or production
+credentials were used. The strict existing topology checker correctly
+returned APP_HAS_NONPRIVATE_NETWORK. That verdict is not overridden.
+
+The offline `compose.direct-egress.review.yml` overlay models this
+alternative, applied after the base and existing isolated candidate
+only for synthetic Compose configuration inspection. It has a distinct
+project/volume/network namespace and review-only service profiles,
+explicitly disabled device flags and a private-address readiness probe.
+The normal deployment selector does not select it. It is **not** a
+production deployment option. Docker's documented
+[bridge isolation](https://docs.docker.com/engine/network/drivers/bridge/)
+and [isolated gateway mode](https://docs.docker.com/engine/network/port-publishing/)
+are necessary but not sufficient for acceptance. Require a reviewed
+security contract for direct application egress, including host firewall
+and bridge membership changes, full OAuth/CIMD client registration and
+actual edge provenance. The alternative does not enforce a destination
+allowlist at the network layer. Do not weaken the strict existing gate
+or enable pilots based on the feasibility experiment.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
