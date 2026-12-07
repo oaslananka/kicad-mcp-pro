@@ -97,45 +97,57 @@ function plainUplink(link:Link|undefined,bridges:readonly string[]):boolean{
     link.link_type==="ether"&&link.master===undefined&&link.linkinfo===undefined&&
     Array.isArray(link.flags)&&link.flags.includes("UP");
 }
-export function reviewStartupRoutes(inventory:RouteInventory,bridges:readonly string[]):Result{
-  const peerPolicy=isDeepStrictEqual(inventory.rules,peerRules);
-  if(!peerPolicy&&!isDeepStrictEqual(inventory.rules,ordinaryRules))return blocked("POLICY_ROUTING");
-  if(!Array.isArray(inventory.routes)||inventory.routes.length>1024||
-    !Array.isArray(inventory.links)||inventory.links.length>1024)return blocked("ROUTE_INVENTORY");
-  if(inventory.routes.some(route=>!plainRoute(route)))return blocked("ROUTE_INVENTORY");
-  if(peerPolicy&&!validPeerTunnel(inventory.links,bridges))return blocked("POLICY_ROUTING");
-  const defaults=inventory.routes.filter(route=>route.dst==="default");
+function validInventory(inventory:RouteInventory):boolean{
+  return Array.isArray(inventory.routes)&&inventory.routes.length<=1024&&
+    Array.isArray(inventory.links)&&inventory.links.length<=1024&&inventory.routes.every(plainRoute);
+}
+function defaultGateway(routes:Route[]):Route|null{
+  const defaults=routes.filter(route=>route.dst==="default");
   const route=defaults[0];
   if(defaults.length!==1||route.gateway===undefined||
     (route.scope!==undefined&&route.scope!=="global")||
     (route.table!==undefined&&route.table!=="main")||
-    (route.type!==undefined&&route.type!=="unicast"))return blocked("ROUTE_INVENTORY");
-  const links=inventory.links.filter(link=>link.ifname===route.dev);
-  if(links.length!==1||!plainUplink(links[0],bridges)||!validInterface(route.dev))return blocked("UPLINK");
+    (route.type!==undefined&&route.type!=="unicast"))return null;
+  return route;
+}
+function deniedDestinations(routes:Route[],gateway:Route,peerPolicy:boolean):string[]|null{
   const denied=new Set<string>();
-  for(const entry of inventory.routes){
-    if(entry===route)continue;
+  for(const entry of routes){
+    if(entry===gateway)continue;
     const range=destination(entry,peerPolicy);
-    if(!range)return blocked("ROUTE_INVENTORY");
+    if(!range)return null;
     denied.add(range);
   }
-  if(!denied.size||denied.size>256)return blocked("ROUTE_INVENTORY");
-  return {status:"ROUTES_VERIFIED",uplink:route.dev,onLinkIpv4:[...denied].sort((a,b)=>a.localeCompare(b,"en"))};
+  if(!denied.size||denied.size>256)return null;
+  return [...denied].sort((a,b)=>a.localeCompare(b,"en"));
+}
+export function reviewStartupRoutes(inventory:RouteInventory,bridges:readonly string[]):Result{
+  const peerPolicy=isDeepStrictEqual(inventory.rules,peerRules);
+  if(!peerPolicy&&!isDeepStrictEqual(inventory.rules,ordinaryRules))return blocked("POLICY_ROUTING");
+  if(!validInventory(inventory))return blocked("ROUTE_INVENTORY");
+  if(peerPolicy&&!validPeerTunnel(inventory.links,bridges))return blocked("POLICY_ROUTING");
+  const route=defaultGateway(inventory.routes);
+  if(!route)return blocked("ROUTE_INVENTORY");
+  const links=inventory.links.filter(link=>link.ifname===route.dev);
+  if(links.length!==1||!plainUplink(links[0],bridges)||!validInterface(route.dev))return blocked("UPLINK");
+  const denied=deniedDestinations(inventory.routes,route,peerPolicy);
+  if(!denied)return blocked("ROUTE_INVENTORY");
+  return {status:"ROUTES_VERIFIED",uplink:route.dev,onLinkIpv4:denied};
 }
 // Linux bridge garbage-collection countdown is not a routing identity.
-function stableLink(link:Link):Link{
-  const copy=structuredClone(link);
-  if(typeof copy.linkinfo!=="object"||copy.linkinfo===null)return copy;
+function normalizeLink(copy:Link):void{
+  if(typeof copy.linkinfo!=="object"||copy.linkinfo===null)return;
   const info=copy.linkinfo as {info_kind?:unknown;info_data?:unknown};
   if(info.info_kind==="bridge"&&typeof info.info_data==="object"&&info.info_data!==null){
     delete (info.info_data as {gc_timer?:unknown}).gc_timer;
   }
-  return copy;
 }
 function observe(read:RouteRead):RouteInventory{
+  const links=structuredClone(read(["-j","-d","link","show"]) as Link[]);
+  for(const link of links)normalizeLink(link);
   return {rules:read(["-j","-4","rule","show"]) as unknown[],
     routes:read(["-j","-4","route","show","table","all"]) as Route[],
-    links:(read(["-j","-d","link","show"]) as Link[]).map(stableLink)};
+    links};
 }
 export function readStartupRoutes(bridges:readonly string[],read:RouteRead=localRead):Result{
   try{
