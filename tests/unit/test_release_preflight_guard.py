@@ -292,13 +292,18 @@ def test_mergify_autoqueues_every_dependabot_and_renovate_update() -> None:
         queue = queues[name]
         guards = {"base = main", f"author = {author}", "-draft", "#review-threads-unresolved = 0"}
         rule = next(
-            rule for rule in config["pull_request_rules"]
+            rule
+            for rule in config["pull_request_rules"]
             if rule["actions"] == {"queue": {"name": name}}
         )
         # Exact eligibility: neither labels, branch naming nor update type can block a bot.
         assert set(rule["conditions"]) == guards
         for key in ("queue_conditions", "merge_conditions"):
-            eligibility = {condition for condition in queue[key] if not condition.startswith("check-success = ")}
+            eligibility = {
+                condition
+                for condition in queue[key]
+                if not condition.startswith("check-success = ")
+            }
             assert eligibility == guards
         assert queue["batch_size"] == 1
         assert queue["merge_method"] == "squash"

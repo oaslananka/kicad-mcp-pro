@@ -86,7 +86,8 @@ def test_renovate_queue_is_automatic_for_all_update_types() -> None:
     for kind in ("merge_conditions", "queue_conditions"):
         assert set(queue[kind]) == guards | {f"check-success = {name}" for name in CHECKS}
     rule = next(
-        rule for rule in mergify["pull_request_rules"]
+        rule
+        for rule in mergify["pull_request_rules"]
         if rule["actions"]["queue"]["name"] == "renovate-dependencies"
     )
     assert set(rule["conditions"]) == guards
