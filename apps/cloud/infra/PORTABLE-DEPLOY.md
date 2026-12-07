@@ -303,6 +303,19 @@ workload stopped and reconcile the partial state; do not blindly
 remove protection or overwrite unrelated rules.
 
 This is a rule plan, not an installer or a complete egress guarantee.
+
+The `src/app-egress-startup.ts` sequencing contract now exercises that
+plan through a trusted host port. Both family transactions are tested
+before either commit. It re-observes the stopped workload, disabled
+automatic restart, selectors and ordered firewall inventory immediately
+before committing and after each family. It refuses unexpected state
+changes and never removes partial protection automatically. An exact
+already-installed policy requires no writes. `POLICY_VERIFIED` describes
+the observed policy at that point only; it is not permission to start the
+app, proof of a deployment lease, or durable runtime enforcement.
+The production host adapter and startup integration remain separate
+acceptance work. Synthetic port tests do not execute privileged commands.
+
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS
 forwarding behavior, IPv6 state and effective rule order. Production
