@@ -20,7 +20,7 @@ concurrency:
 jobs:
   publish:
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'mcp-server-v')) ||
        (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'mcp-server-v')))
     runs-on: ubuntu-24.04

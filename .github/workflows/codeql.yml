@@ -57,8 +57,7 @@ jobs:
   analyze:
     needs: [changes]
     if: >-
-      always() &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() }}
     name: analyze (${{ matrix.language }})
     runs-on: ubuntu-24.04
     permissions:

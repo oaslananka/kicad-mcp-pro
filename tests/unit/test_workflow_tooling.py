@@ -576,3 +576,48 @@ def test_required_gate_outcomes_are_exercised_by_workflow_policy() -> None:
     assert "if" not in step
     assert "continue-on-error" not in step
     assert "workflow-policy" in workflow["jobs"]["required-pr-gate"]["needs"]
+
+
+def test_validation_is_not_bound_to_personal_account_names() -> None:
+    workflows = ROOT / ".github/workflows"
+    for path in workflows.glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text("utf-8"))
+        for name, job in workflow["jobs"].items():
+            assert "github.repository_owner" not in str(job.get("if", "")), (path.name, name)
+    ci = yaml.safe_load((workflows / "ci.yml").read_text("utf-8"))
+    for name in ("coverage", "sonarcloud", "mcp-server", "workflow-policy", "security"):
+        assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" not in ci["jobs"][name]["if"]
+
+
+def test_publication_requires_explicit_repository_configuration() -> None:
+    workflows = ROOT / ".github/workflows"
+    publishing_jobs = {
+        "publish-python.yml": ("build", "publish-testpypi", "publish-pypi"),
+        "publish-npm.yml": ("publish",),
+        "publish-protocol-schemas.yml": ("publish",),
+        "publish-kicad-pcm.yml": ("publish",),
+        "publish-mcpb.yml": ("publish",),
+        "publish-mcp-container.yml": ("publish",),
+        "publish-mcp-registry.yml": ("publish",),
+        "release-please.yml": ("release",),
+        "publish-release.yml": ("authorize",),
+        "repository-settings-audit.yml": ("audit",),
+        "docs.yml": ("deploy",),
+    }
+    for filename, names in publishing_jobs.items():
+        jobs = yaml.safe_load((workflows / filename).read_text("utf-8"))["jobs"]
+        for name in names:
+            assert (
+                "github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID" in jobs[name]["if"]
+            )
+    docs = yaml.safe_load((workflows / "docs.yml").read_text("utf-8"))["jobs"]
+    assert "if" not in docs["build"]
+    for step in docs["build"]["steps"]:
+        if step.get("name") in {"Configure Pages", "Upload Pages artifact"}:
+            assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" in step["if"]
+    for filename, name in (
+        ("publish-mcp-registry.yml", "dry-run"),
+        ("publish-mcp-container.yml", "build"),
+    ):
+        jobs = yaml.safe_load((workflows / filename).read_text("utf-8"))["jobs"]
+        assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" not in jobs[name]["if"]

@@ -16,7 +16,7 @@ permissions:
 jobs:
   publish:
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       ((github.event_name == 'workflow_dispatch' &&
         startsWith(inputs.release_tag, 'mcp-npm-v')) ||
        (github.event_name == 'release' &&

@@ -183,6 +183,23 @@ a status on every PR:
 
 `Live Model Release Policy` is intentionally **not** a main-ruleset PR context. `live-model-assurance.yml` runs protected provider smoke after main pushes, while `release.yml` enforces deterministic live-model release readiness on release-please PRs and published releases. A missing, stale, or contract-mismatched approved baseline blocks that release boundary until the protected full gate promotes reviewed evidence.
 
+### Account-independent validation and explicit publication
+
+Validation runs without a personal-account allowlist. Fork repositories can
+run tests, but do not analyze the upstream SonarCloud project. External
+services still enforce their own entitlements.
+
+Publication and repository-configured automation are opt-in through the
+repository Actions variable `RELEASE_AUTOMATION_REPOSITORY_ID` (the numeric
+GitHub repository ID). An unset or nonmatching value prevents these jobs
+from running. Set it in Settings → Secrets and variables → Actions →
+Variables only for a deliberately authorized repository. Repository ID is
+stable across a rename; publishing providers must separately trust the
+actual repository, workflow, and environment. Existing release provenance,
+manual recovery authorization, OIDC, environment and token permissions remain
+required. Release Please continues to use its short-lived installation token,
+not a personal PAT.
+
 ### Cancellation and queue reliability
 
 Canonical CI keeps each main push's evidence and cancels superseded PR runs.

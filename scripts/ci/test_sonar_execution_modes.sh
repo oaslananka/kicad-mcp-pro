@@ -20,12 +20,12 @@ PY
 
 run_case() {
     local scenario="$1" event="$2" ref="$3" author="$4" head_repo="$5"
-    local metadata="$6" docs="$7" analysis="$8" coverage="$9"
+    local metadata="$6" docs="$7" analysis="$8" coverage="$9" fork="${10:-false}"
     local output="$scratch/$scenario.output"
     # Only fixture values and the executable search path reach the child.
     env -i PATH="$PATH" EVENT_NAME="$event" REF="refs/heads/$ref" \
         PR_AUTHOR="$author" REPOSITORY=owner/repo PR_HEAD_REPO="$head_repo" \
-        RELEASE_METADATA_ONLY="$metadata" DOCS_ONLY="$docs" GITHUB_OUTPUT="$output" \
+        REPOSITORY_FORK="$fork" RELEASE_METADATA_ONLY="$metadata" DOCS_ONLY="$docs" GITHUB_OUTPUT="$output" \
         timeout 10s bash "$scratch/mode.sh"
     grep -Fxq "run_analysis=$analysis" "$output"
     grep -Fxq "run_coverage=$coverage" "$output"
@@ -43,3 +43,5 @@ run_case fork-dependabot pull_request pr 'dependabot[bot]' external/repo false f
 run_case release-metadata pull_request pr owner owner/repo true false false false
 run_case docs pull_request pr owner owner/repo false true false false
 run_case external pull_request pr external external/repo false false false false
+run_case fork-copy-main push main '' owner/repo false false false false true
+run_case fork-copy-bot pull_request pr 'dependabot[bot]' owner/repo false false false false true

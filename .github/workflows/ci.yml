@@ -237,8 +237,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip changed Python quality when unaffected
@@ -283,8 +282,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -467,8 +465,7 @@ jobs:
       sonar_coverage_attempt: ${{ github.run_attempt }}
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -698,8 +695,7 @@ jobs:
       main_quality_verified: ${{ steps.main-sonar-evidence.outputs.verified }}
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -717,12 +713,16 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REPOSITORY: ${{ github.repository }}
+          REPOSITORY_FORK: ${{ github.event.repository.fork }}
         run: |
           set -euo pipefail
           readonly PR_EVENT=pull_request
           run_analysis=true
           no_op_reason=''
-          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
+          if [[ "$REPOSITORY_FORK" == 'true' ]]; then
+            run_analysis=false
+            no_op_reason='fork repository has no upstream SonarCloud entitlement'
+          elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
             run_analysis=false
             no_op_reason='release-metadata-only change set'
           elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
@@ -739,7 +739,7 @@ jobs:
             no_op_reason='docs-only change set outside Sonar analysis scope'
           fi
           run_coverage="$run_analysis"
-          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" == "$REPOSITORY" &&
+          if [[ "$REPOSITORY_FORK" != 'true' && "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" == "$REPOSITORY" &&
                 "$PR_AUTHOR" == 'dependabot[bot]' && "$RELEASE_METADATA_ONLY" != 'true' &&
                 "$DOCS_ONLY" != 'true' ]]; then
             run_coverage=true
@@ -884,8 +884,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip candidate protocol lane when unaffected
@@ -952,8 +951,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -995,8 +993,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -1030,8 +1027,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip protocol-schemas CI when unaffected
@@ -1072,8 +1068,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -1130,8 +1125,7 @@ jobs:
     needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') }}
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

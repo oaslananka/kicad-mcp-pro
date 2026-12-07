@@ -28,7 +28,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops'
     name: Build documentation
     runs-on: ubuntu-24.04
     permissions:
@@ -52,11 +51,11 @@ jobs:
         run: uv run properdocs build -f mkdocs.yml --strict
 
       - name: Configure Pages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
 
       - name: Upload Pages artifact
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: site
@@ -64,7 +63,7 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
