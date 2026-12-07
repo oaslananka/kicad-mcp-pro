@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {prepareHostStartupFirewall,type HostStartupIO} from "../src/app-egress-host-startup.js";
+import {mkdtempSync,rmSync,chmodSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+import {withDeploymentLease} from "../src/app-egress-deployment-lease.js";
+import {prepareCoordinatedHostFirewall,prepareHostStartupFirewall,type HostStartupIO} from "../src/app-egress-host-startup.js";
 import {buildAppEgressPolicy,type AppEgressSelectors} from "../src/app-egress-policy.js";
 import type {FirewallSnapshot} from "../src/app-egress-firewall-review.js";
 import type {PreflightTargets} from "../src/app-egress-preflight.js";
@@ -106,4 +111,25 @@ test("preflight drift or unavailable firewall inventory refuses writes",()=>{
   };
   assert.equal(prepareHostStartupFirewall(targets,chain,g.lease,g.io).status,"BLOCKED");
   assert.ok(g.calls.every(call=>call.args.includes("--test")));
+});
+
+test("coordinated preparation keeps the kernel lease throughout both restore families",{skip:process.platform!=="linux"},()=>{
+  const directory=mkdtempSync(join(tmpdir(),"kcp-startup-lease-"));
+  chmodSync(directory,0o700);
+  try{
+    const f=fixture();
+    withDeploymentLease(directory,()=>{
+      assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,directory,f.io),
+        {status:"BLOCKED",stage:"inventory"});
+      assert.deepEqual(f.calls,[]);
+    });
+    const restore=f.io.restore;
+    f.io.restore=(...args)=>{
+      assert.equal(spawnSync("/usr/bin/flock",["--exclusive","--nonblock",
+        join(directory,"kicad-cloud-production.lock"),"/usr/bin/true"],{stdio:"ignore",timeout:2000}).status,1);
+      restore(...args);
+    };
+    assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,directory,f.io),{status:"POLICY_VERIFIED"});
+    assert.equal(f.calls.length,4);
+  }finally{rmSync(directory,{recursive:true,force:true});}
 });

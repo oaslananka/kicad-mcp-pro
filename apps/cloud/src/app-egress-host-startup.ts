@@ -4,6 +4,7 @@
  * not a mechanism to acquire that lease. No workload is started here.
  */
 import {execFileSync} from "node:child_process";
+import {withDeploymentLease} from "./app-egress-deployment-lease.js";
 import {observeStartupPreflight,type PreflightTargets} from "./app-egress-preflight.js";
 import {readFirewallInventory} from "./app-egress-firewall-inventory.js";
 import {validOwnedChain} from "./app-egress-firewall-review.js";
@@ -34,7 +35,7 @@ function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStart
     const program=family==="ipv4"?"/usr/sbin/iptables-restore":"/usr/sbin/ip6tables-restore";
     const args=["--wait","5","--noflush"];
     if(test)args.push("--test");
-    underLease(lease,()=>io.restore(program,args,payload));
+    underLease(lease,()=>{io.restore(program,args,payload);});
   };
   return {
     observe:()=>{
@@ -44,8 +45,8 @@ function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStart
       if(inventory.snapshot.chain!==chain)throw new Error("CHAIN_IDENTITY_MISMATCH");
       return {...inventory,selectors:preflight.selectors,stopped:true,restartDisabled:true};
     },
-    testRestore:(family,payload)=>run(family,payload,true),
-    commitRestore:(family,payload)=>run(family,payload,false)
+    testRestore:(family,payload)=>{run(family,payload,true);},
+    commitRestore:(family,payload)=>{run(family,payload,false);}
   };
 }
 /** Returns POLICY_VERIFIED only for the observed filter policy. Does not grant
@@ -55,6 +56,17 @@ export function prepareHostStartupFirewall(targets:PreflightTargets,chain:string
   try{
     if(!validOwnedChain(chain))return {status:"BLOCKED",stage:"inventory"};
     return prepareStartupFirewall(makePort(structuredClone(targets),chain,lease,io));
+  }catch{
+    return {status:"BLOCKED",stage:"inventory"};
+  }
+}
+
+/** Review controller boundary: local cooperative lock plus explicit I/O.
+ * No production startup or default privileged writer is selected here. */
+export function prepareCoordinatedHostFirewall(targets:PreflightTargets,chain:string,directory:string,io:HostStartupIO):
+  ReturnType<typeof prepareStartupFirewall>{
+  try{
+    return withDeploymentLease(directory,lease=>prepareHostStartupFirewall(targets,chain,lease,io));
   }catch{
     return {status:"BLOCKED",stage:"inventory"};
   }

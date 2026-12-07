@@ -658,3 +658,19 @@ a simulated writer. Actual isolated kernel execution remains required
 before deployment: the unprivileged user/network namespace probe was
 denied on the test host. Do not substitute production firewall changes
 for the isolated acceptance test.
+
+The review controller can use `prepareCoordinatedHostFirewall` with
+explicit I/O and an independently trusted private Linux runtime
+directory. It holds a real cooperative flock on a retained descriptor
+throughout the synchronous preparation. The lock uses the existing
+watcher's filename, requires a private directory (0700), an owned
+regular single-link file (0600), and checks inode identity throughout.
+It rejects contention, unsafe paths and stale leases. The lock is
+released by closing the descriptor even on error; the file is not
+unlinked. Separate-process contention tests run on Linux with a
+disposable directory. The existing production watcher is unchanged;
+its directory, ownership and permissions must be reconciled before
+any shared-lock integration. This does not exclude non-cooperating
+Docker or firewall writers and is not permission to start workloads.
+The integrated test uses a real kernel lock but simulated firewall
+writes. No live deployment lock or firewall was modified.
