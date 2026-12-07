@@ -327,6 +327,21 @@ created, running, exited and restart-enabled states; all fixture
 containers were removed. Sequential observations do not establish an
 exclusive lease, network topology, or permission to start the workload.
 
+Docker 29.1.3 reports empty network membership for created containers even
+when they are configured to join the bridge. The read-only
+`src/app-egress-startup-membership.ts` check compares four exact network
+identities and the configured attachments of all local containers,
+including stopped ones. It refuses a foreign attachment, unexpected live
+endpoint, missing workload or identity drift, and bounds the inventory
+to 256 containers. A disposable four-bridge fixture verified expected
+stopped attachments, refusal of an extra stopped container invisible
+to network inspect, recovery after removal, and refusal of a live
+endpoint. All fixture resources were removed. This checks planned
+membership only, not bridge driver, route policy, fixed runtime addresses,
+or listener state. Sequential inventory remains subject to the trusted
+exclusive deployment lease; the strict running topology review is unchanged.
+
+
 
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS
