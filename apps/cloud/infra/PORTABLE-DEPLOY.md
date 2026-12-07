@@ -229,6 +229,21 @@ global ACCEPT. It also models host INPUT denials, cross-bridge forwarding
 denials for the app's internal bridges, and IPv6 denials for app bridges.
 The Tunnel outbound bridge is deliberately outside these app rules.
 
+A subsequent full-plan MSI fixture generated these rule groups from
+the compiled builder under the unprivileged developer account. The
+privileged fixture applied only hooks for uniquely named disposable
+bridges and an exclusively owned chain. All groups were installed.
+The fixed ingress peer and internal database TCP fixture remained
+reachable, actual CIMD HTTPS discovery passed, a previously reachable
+routed private test endpoint was denied (7 packets on its DROP rule),
+and host gateway access was denied (10 packets on its INPUT DROP rule).
+IPv6 was disabled on all fixture bridges and IPv6 deny hooks were
+installed; active IPv6 forwarding was not exercised. The database was
+a synthetic TCP service, not a real PostgreSQL or production session.
+Exact temporary hooks, chain, containers, bridges and target network
+namespace were removed. This proves the combined policy in the
+observed fixture, not durable enforcement or production acceptance.
+
 This is a rule plan, not an installer or a complete egress guarantee.
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS

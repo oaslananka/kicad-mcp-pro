@@ -14,7 +14,7 @@ test("explicit app egress review permits only TCP HTTPS on approved uplink after
   assert.deepEqual(plan.ipv4Egress.slice(-2),[allowed,["-j","DROP"]]);
   for(const range of ["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8",
     "169.254.0.0/16","172.16.0.0/12","192.0.0.0/24","192.0.2.0/24",
-    "192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24",
+    "192.88.99.0/24","192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24",
     "224.0.0.0/3","192.168.10.0/24","11.22.33.0/24"]){
     assert.ok(plan.ipv4Egress.some(rule=>rule.join(" ")==="-d "+range+" -j DROP"),range);
   }

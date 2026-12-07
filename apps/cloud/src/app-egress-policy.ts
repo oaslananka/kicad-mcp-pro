@@ -13,11 +13,25 @@ export type AppEgressSelectors={
   onLinkIpv4:string[];
 };
 
-const specialUseIpv4=[
-  "0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8",
-  "169.254.0.0/16","172.16.0.0/12","192.0.0.0/24","192.0.2.0/24",
-  "192.88.99.0/24","192.168.0.0/16","198.18.0.0/15","198.51.100.0/24",
-  "203.0.113.0/24","224.0.0.0/3"
+// IANA special-purpose IPv4 registry. Network octets and prefix length
+// are policy data, not host addresses or runtime deployment selectors.
+// Intentionally conservative: deny entire reserved blocks, including
+// globally reachable exceptions within the IETF protocol assignments.
+const specialUseIpv4:ReadonlyArray<readonly [number[],number]>= [
+  [[0,0,0,0],8],          // This network
+  [[10,0,0,0],8],         // RFC 1918
+  [[100,64,0,0],10],      // Shared address space
+  [[127,0,0,0],8],        // Loopback
+  [[169,254,0,0],16],     // Link local
+  [[172,16,0,0],12],      // RFC 1918
+  [[192,0,0,0],24],       // IETF protocol assignments
+  [[192,0,2,0],24],       // Documentation
+  [[192,88,99,0],24],     // Deprecated 6to4 relay
+  [[192,168,0,0],16],     // RFC 1918
+  [[198,18,0,0],15],      // Benchmarking
+  [[198,51,100,0],24],    // Documentation
+  [[203,0,113,0],24],     // Documentation
+  [[224,0,0,0],3]         // Multicast and reserved
 ];
 
 function validInterface(name:string):boolean{
@@ -48,7 +62,9 @@ function validateSelectors(selectors:AppEgressSelectors):string[]{
 }
 export function buildAppEgressPolicy(selectors:AppEgressSelectors){
   const bridges=validateSelectors(selectors);
-  const denied=[...new Set([...specialUseIpv4,...selectors.onLinkIpv4])].sort();
+  const reserved=specialUseIpv4.map(([octets,prefix])=>octets.join(".")+"/"+prefix);
+  const denied=[...new Set([...reserved,...selectors.onLinkIpv4])]
+    .sort((a,b)=>a.localeCompare(b,"en"));
   const input=bridges.map(name=>["-i",name,"-j","DROP"]);
   return {
     mode:"review-only" as const,
