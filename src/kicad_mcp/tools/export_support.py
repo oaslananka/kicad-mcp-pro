@@ -109,6 +109,16 @@ def _is_transient_cli_failure(stderr: str) -> bool:
     return any(pattern in lowered for pattern in _TRANSIENT_CLI_PATTERNS)
 
 
+def _run_cli_with_deadline(variant: list[str], deadline: float) -> tuple[int, str, str]:
+    remaining = min(get_config().cli_timeout, deadline - time.monotonic())
+    if remaining <= 0:
+        raise TimeoutError("PCB verification time budget exhausted.")
+    result = _run_cli(*variant, timeout=remaining, retry=False)
+    if result[0] == 124 or time.monotonic() >= deadline:
+        raise TimeoutError("PCB verification time budget exhausted or CLI timed out.")
+    return result
+
+
 def _run_cli_variants(
     variants: list[list[str]], *, deadline: float | None = None
 ) -> tuple[int, str, str]:
@@ -116,17 +126,11 @@ def _run_cli_variants(
     last_result = (1, "", "No CLI variants were attempted.")
     for variant in variants:
         try:
-            if deadline is None:
-                result = _run_cli(*variant)
-            else:
-                remaining = min(get_config().cli_timeout, deadline - time.monotonic())
-                if remaining <= 0:
-                    raise TimeoutError("PCB verification time budget exhausted.")
-                result = _run_cli(*variant, timeout=remaining, retry=False)
-                if result[0] == 124 or time.monotonic() >= deadline:
-                    raise TimeoutError("PCB verification time budget exhausted or CLI timed out.")
-        except FileNotFoundError:
-            raise
+            result = (
+                _run_cli(*variant)
+                if deadline is None
+                else _run_cli_with_deadline(variant, deadline)
+            )
         except subprocess.TimeoutExpired:
             if deadline is not None:
                 raise TimeoutError("PCB verification CLI timed out.") from None

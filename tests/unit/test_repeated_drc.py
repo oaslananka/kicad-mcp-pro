@@ -439,3 +439,76 @@ def test_missing_report_after_run_blocks(tmp_path: Path) -> None:
     assert union is not None and evidence.problems
     assert evidence.runs[0]["sha256"] is None
     assert evidence.report["list_complete"] is False
+
+
+def test_bounded_cli_exhausted_before_launch(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from kicad_mcp.tools import export_support
+
+    monkeypatch.setattr(export_support, "get_config", lambda: SimpleNamespace(cli_timeout=120.0))
+    monkeypatch.setattr(export_support.time, "monotonic", lambda: 100.0)
+
+    def unexpected(*args: str, **kwargs: object) -> tuple[int, str, str]:
+        raise AssertionError("CLI must not launch after deadline")
+
+    monkeypatch.setattr(export_support, "_run_cli", unexpected)
+    with pytest.raises(TimeoutError, match="budget exhausted"):
+        export_support._run_cli_variants([["first"]], deadline=100.0)
+
+
+@pytest.mark.parametrize("bounded", [False, True])
+def test_cli_variant_subprocess_timeout_policy(
+    monkeypatch: pytest.MonkeyPatch, bounded: bool
+) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    from kicad_mcp.tools import export_support
+
+    calls = []
+
+    def run(*args: str, **kwargs: object) -> tuple[int, str, str]:
+        calls.append(args)
+        if args == ("first",):
+            raise subprocess.TimeoutExpired("kicad-cli", 1)
+        return 0, "ok", ""
+
+    monkeypatch.setattr(export_support, "get_config", lambda: SimpleNamespace(cli_timeout=120.0))
+    monkeypatch.setattr(export_support.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(export_support, "_run_cli", run)
+    if bounded:
+        with pytest.raises(TimeoutError):
+            export_support._run_cli_variants([["first"], ["fallback"]], deadline=110.0)
+        assert calls == [("first",)]
+    else:
+        assert export_support._run_cli_variants([["first"], ["fallback"]]) == (0, "ok", "")
+        assert calls == [("first",), ("fallback",)]
+
+
+def test_repeat_final_zone_drift_never_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.tools import validation
+    from kicad_mcp.validation.gates import GateOutcome
+
+    baseline = {"board": "initial"}
+    evidence = RepeatedDrcEvidence(report=report(), baseline=baseline, completed=3)
+    snapshots = iter([baseline, {"board": "changed"}])
+    monkeypatch.setattr(
+        validation,
+        "_evaluate_pcb_report",
+        lambda *args, **kwargs: GateOutcome("PCB", "PASS", "clean"),
+    )
+    monkeypatch.setattr(validation.time, "monotonic", lambda: 100.0)
+    outcome = validation._evaluate_repeated_evidence(
+        evidence,
+        lambda: next(snapshots),
+        baseline,
+        tmp_path / "board.kicad_pcb",
+        lambda _: (0, "", ""),
+        180.0,
+    )
+    payload = validation._repeat_payload(outcome, evidence)
+    assert payload.metadata["status"] == "BLOCKED"
+    assert any("during verification" in p for p in evidence.problems)

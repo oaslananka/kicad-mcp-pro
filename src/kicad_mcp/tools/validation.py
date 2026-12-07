@@ -1944,6 +1944,16 @@ def _zone_fill_check(
     if run_cli_variants is not None:
         if problems := refill_policy_problems(report, refilled):
             return problems, [], False
+    return _compare_zone_fill(report, refilled, board_text, refilled_text, scan.copper_zones)
+
+
+def _compare_zone_fill(
+    report: dict[str, object],
+    refilled: dict[str, object],
+    board_text: str,
+    refilled_text: str,
+    copper_zones: int,
+) -> tuple[list[str], list[str], bool]:
     stale: list[str] = []
     changes = drc_outcome_changes(report, refilled)
     if changes:
@@ -1962,7 +1972,7 @@ def _zone_fill_check(
     return (
         [],
         [
-            f"Zone fill: {scan.copper_zones} copper zone(s) filled and current "
+            f"Zone fill: {copper_zones} copper zone(s) filled and current "
             "(a fresh refill reproduces the stored fill geometry and DRC result)"
         ],
         False,
@@ -2154,9 +2164,35 @@ def _persist_repeated_evidence(
         content = json.dumps(evidence.report, ensure_ascii=False, indent=2)
         atomic_metadata_write(path, content)
         return {"report_path": str(path), "sha256": hashlib.sha256(content.encode()).hexdigest()}
-    except (OSError, ValueError, UnsafePathError):
+    except (OSError, ValueError):
         evidence.problems.append("Could not safely retain repeated DRC evidence.")
         return None
+
+
+def _evaluate_repeated_evidence(
+    evidence: RepeatedDrcEvidence,
+    fingerprint: Callable[[], dict[str, str | None]],
+    initial: dict[str, str | None],
+    board: Path,
+    bounded: drc_runner.RunCliVariants,
+    deadline: float,
+) -> GateOutcome:
+    outcome = GateOutcome("PCB", "BLOCKED", "Repeated PCB verification unavailable.")
+    if fingerprint() != initial or evidence.baseline != initial:
+        evidence.problems.append("PCB or rule input changed before final zone verification.")
+        if evidence.report is not None:
+            evidence.report["list_complete"] = False
+    if evidence.report is not None:
+
+        def zone_check(report: dict[str, object]) -> tuple[list[str], list[str], bool]:
+            return _zone_fill_check(report, pcb_file=board, run_cli_variants=bounded)
+
+        outcome = _evaluate_pcb_report(evidence.report, zone_check=zone_check)
+    if fingerprint() != initial or evidence.baseline != initial:
+        evidence.problems.append("PCB or rule input changed during verification.")
+    if time.monotonic() >= deadline:
+        evidence.problems.append("Repeated PCB verification time budget exhausted.")
+    return outcome
 
 
 def _repeated_pcb_gate_report() -> VerdictReport:
@@ -2217,25 +2253,14 @@ def _repeated_pcb_gate_report() -> VerdictReport:
         if fingerprint() != initial:
             raise ValueError("PCB or rule input changed during setup.")
         evidence = collect_repeated_drc(run, fingerprint)
-        if fingerprint() != initial or evidence.baseline != initial:
-            evidence.problems.append("PCB or rule input changed before final zone verification.")
-            if evidence.report is not None:
-                evidence.report["list_complete"] = False
-        if evidence.report is not None:
-
-            def zone_check(report: dict[str, object]) -> tuple[list[str], list[str], bool]:
-                return _zone_fill_check(report, pcb_file=board, run_cli_variants=bounded)
-
-            outcome = _evaluate_pcb_report(evidence.report, zone_check=zone_check)
-        if fingerprint() != initial or evidence.baseline != initial:
-            evidence.problems.append("PCB or rule input changed during verification.")
-        if time.monotonic() >= deadline:
-            evidence.problems.append("Repeated PCB verification time budget exhausted.")
+        outcome = _evaluate_repeated_evidence(
+            evidence, fingerprint, initial, board, bounded, deadline
+        )
     except TimeoutError:
         evidence.problems.append(
             "Repeated PCB verification time budget exhausted or CLI timed out."
         )
-    except (OSError, ValueError, UnsafePathError):
+    except (OSError, ValueError):
         evidence.problems.append(
             "Repeated PCB verification could not safely complete setup or input checks."
         )

@@ -10,7 +10,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..errors import UnsafePathError
 from ..path_safety import assert_within
 from .drc_report import (
     Report,
@@ -220,6 +219,6 @@ def collect_repeated_drc(
                 result.unstable = True
             _merge_groups(union, groups)
             result.completed += 1
-    except (OSError, UnsafePathError, ValueError):
+    except (OSError, ValueError):
         result.problems.append("PCB or rule input could not be safely fingerprinted or read.")
     return _finalize(result, union)
