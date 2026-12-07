@@ -236,9 +236,8 @@ jobs:
     name: Python changed-file quality
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip changed Python quality when unaffected
@@ -282,9 +281,8 @@ jobs:
   mcp-server:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -466,9 +464,8 @@ jobs:
       sonar_coverage_artifact_id: ${{ steps.sonar-coverage-upload.outputs.artifact-id }}
       sonar_coverage_attempt: ${{ github.run_attempt }}
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -697,9 +694,8 @@ jobs:
     outputs:
       main_quality_verified: ${{ steps.main-sonar-evidence.outputs.verified }}
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -717,12 +713,16 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           REPOSITORY: ${{ github.repository }}
+          REPOSITORY_FORK: ${{ github.event.repository.fork }}
         run: |
           set -euo pipefail
           readonly PR_EVENT=pull_request
           run_analysis=true
           no_op_reason=''
-          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
+          if [[ "$REPOSITORY_FORK" == 'true' ]]; then
+            run_analysis=false
+            no_op_reason='fork repository has no upstream SonarCloud entitlement'
+          elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
             run_analysis=false
             no_op_reason='release-metadata-only change set'
           elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
@@ -739,7 +739,7 @@ jobs:
             no_op_reason='docs-only change set outside Sonar analysis scope'
           fi
           run_coverage="$run_analysis"
-          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" == "$REPOSITORY" &&
+          if [[ "$REPOSITORY_FORK" != 'true' && "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" == "$REPOSITORY" &&
                 "$PR_AUTHOR" == 'dependabot[bot]' && "$RELEASE_METADATA_ONLY" != 'true' &&
                 "$DOCS_ONLY" != 'true' ]]; then
             run_coverage=true
@@ -883,9 +883,8 @@ jobs:
     name: MCP 2026 Compatibility
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip candidate protocol lane when unaffected
@@ -951,9 +950,8 @@ jobs:
   mcp-npm:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -994,9 +992,8 @@ jobs:
   chatgpt-app:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -1029,9 +1026,8 @@ jobs:
   protocol-schemas:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Skip protocol-schemas CI when unaffected
@@ -1071,9 +1067,8 @@ jobs:
   workflow-policy:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -1118,6 +1113,10 @@ jobs:
         run: uv run --all-extras bash scripts/ci/test_release_handoff.sh
       - name: Test Sonar execution modes
         run: uv run --frozen --no-sync --all-extras bash scripts/ci/test_sonar_execution_modes.sh
+      - name: Test Cloud coverage database readiness
+        run: bash scripts/ci/test_cloud_coverage_readiness.sh
+      - name: Test required gate outcomes
+        run: uv run --frozen --no-sync --all-extras bash scripts/ci/test_required_pr_gate.sh
       - name: Test native Windows coverage wait behavior
         run: uv run --all-extras bash scripts/ci/test_windows_coverage_wait.sh
       - name: Test native Windows coverage download integrity and retries
@@ -1127,9 +1126,8 @@ jobs:
   security:
     needs: [changes, release-metadata]
     if: >-
-      always() &&
-      needs.release-metadata.result == 'success' &&
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops')
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -1176,10 +1174,13 @@ jobs:
   required-pr-gate:
     name: Required PR Gate
     needs: [changes, release-metadata, python-changed-quality, mcp-server, coverage, mcp-npm, chatgpt-app, protocol-schemas, mcp-2026-compat, workflow-policy, security, release-readiness]
+    # Keep this short fail-closed reporter alive, not the expensive validation jobs.
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 3
     steps:
       - name: Evaluate required job results
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1249,6 +1250,13 @@ jobs:
           echo '' >> "$GITHUB_STEP_SUMMARY"
           echo '✅ All required jobs passed or were not applicable to this event.' >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Reject cancelled validation
+        if: cancelled()
+        shell: bash
+        run: |
+          echo 'Workflow cancelled; refusing a successful gate.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   # Publishing is an outcome of the reviewed release PR plus successful CI,
   # not an ambient side effect of ordinary main commits. Callable workflow
   # gates the exact merged Release Please PR before minting an App token.
@@ -1258,16 +1266,16 @@ jobs:
     # Required PR Gate explicitly allows the release-readiness job to skip on
     # main pushes. GitHub's implicit success() traverses that skipped ancestor
     # and skips this reusable caller even if both direct needs succeeded.
-    # Explicit always() only disables that implicit graph check; the two
-    # successful direct gates, push/main restriction and exact release-merge
+    # Explicit !cancelled() permits expected skipped ancestors but rejects
+    # cancellation; the successful direct gates, push/main and exact release-merge
     # authorization in publish-release.yml remain mandatory.
     if: >-
-      always() &&
+      ${{ !cancelled() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       needs.required-pr-gate.result == 'success' &&
       needs.sonarcloud.result == 'success' &&
-      needs.sonarcloud.outputs.main_quality_verified == 'true'
+      needs.sonarcloud.outputs.main_quality_verified == 'true' }}
     permissions:
       contents: read
       pull-requests: read

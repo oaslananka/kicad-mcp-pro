@@ -60,9 +60,9 @@ def test_publish_is_called_only_by_trusted_ci_or_manual_recovery() -> None:
     caller = ci["jobs"]["auto-publish-reviewed-release"]
     assert caller["needs"] == ["required-pr-gate", "sonarcloud"]
     # On main, release-readiness is intentionally skipped. Without an
-    # explicit always(), GitHub's implicit success() prevents invocation
+    # explicit status check, GitHub's implicit success() prevents invocation
     # despite the direct Required PR Gate and SonarCloud jobs succeeding.
-    assert caller["if"].lstrip().startswith("always() &&")
+    assert caller["if"].lstrip().startswith("$" + "{{ !cancelled() &&")
     assert "github.event_name == 'push'" in caller["if"]
     assert "github.ref == 'refs/heads/main'" in caller["if"]
     assert "needs.required-pr-gate.result == 'success'" in caller["if"]
@@ -183,7 +183,9 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
         "PATH": str(tmp_path) + os.pathsep + os.environ["PATH"],
         "GITHUB_OUTPUT": str(output),
         "EVENT_NAME": "push",
-        "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
+        "REPOSITORY_NAME": "example/project",
+        "CONFIGURED_REPOSITORY_ID": "42",
+        "GITHUB_REPOSITORY_ID": "42",
         "CI_HEAD_SHA": "f" * 40,
         "MOCK_FIRST": first_response,
         "MOCK_LATER": later_response,
@@ -209,20 +211,22 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
 
 
 @pytest.mark.parametrize(
-    ("branch", "expected_approval"),
+    ("branch", "configured_id", "expected_approval"),
     [
-        ("release-please--branches--main", True),
-        ("fix/ordinary-feature", False),
+        ("release-please--branches--main", "42", True),
+        ("release-please--branches--main", "", False),
+        ("release-please--branches--main", "43", False),
+        ("fix/ordinary-feature", "42", False),
     ],
 )
 def test_release_gate_authorizes_only_exact_reviewed_release_merge(
-    tmp_path: Path, branch: str, expected_approval: bool
+    tmp_path: Path, branch: str, configured_id: str, expected_approval: bool
 ) -> None:
     """Exercise the actual shell without minting credentials or publishing."""
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("Bash is not installed on this platform")
-    repo = "oaslananka/kicad-mcp-pro"
+    repo = "example/project"
     sha = "a" * 40
     payload = json.dumps(
         [
@@ -246,6 +250,8 @@ def test_release_gate_authorizes_only_exact_reviewed_release_merge(
         "GITHUB_OUTPUT": str(output),
         "EVENT_NAME": "push",
         "REPOSITORY_NAME": repo,
+        "CONFIGURED_REPOSITORY_ID": configured_id,
+        "GITHUB_REPOSITORY_ID": "42",
         "CI_HEAD_SHA": sha,
         "MOCK_MERGED_PR_JSON": payload,
     }
@@ -258,7 +264,7 @@ def test_release_gate_authorizes_only_exact_reviewed_release_merge(
         text=True,
         timeout=15,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == (0 if configured_id == "42" else 1), result.stderr
     assert ("approved=true" in output.read_text()) is expected_approval
 
 
@@ -291,7 +297,9 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
             **os.environ,
             "GITHUB_OUTPUT": str(output),
             "EVENT_NAME": "workflow_dispatch",
-            "REPOSITORY_NAME": "oaslananka/kicad-mcp-pro",
+            "REPOSITORY_NAME": "example/project",
+            "CONFIGURED_REPOSITORY_ID": "42",
+            "GITHUB_REPOSITORY_ID": "42",
             "CI_HEAD_SHA": "a" * 40,
             "ACTOR": actor,
             "TRIGGERING_ACTOR": triggering_actor,

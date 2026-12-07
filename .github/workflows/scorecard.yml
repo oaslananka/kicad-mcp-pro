@@ -13,7 +13,6 @@ permissions:
 
 jobs:
   analysis:
-    if: github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops'
     name: Scorecard analysis
     runs-on: ubuntu-24.04
     permissions:

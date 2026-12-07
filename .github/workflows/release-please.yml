@@ -17,7 +17,7 @@ jobs:
   release:
     # Never give the publication-capable GitHub App token to a feature-branch run.
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
