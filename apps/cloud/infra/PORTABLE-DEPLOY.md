@@ -370,6 +370,21 @@ environment or extend the supported routing model with evidence.
 No live route or firewall changes were made. This is not permission
 to start the service.
 
+The host-local read-only `observeStartupPreflight` composition in
+`src/app-egress-preflight.ts` binds three immutable workload IDs to the
+four network roles, then observes stopped state, configured membership,
+bridge identities and route inventory. It derives the app policy
+selectors only from observed values; two successful observations must
+agree on those selectors and the proxy bridge name. It returns a
+bounded blocker stage instead of command diagnostics. A real fixture
+with three created containers and four disposable Docker bridges passed
+the first three checks and stopped at routes/POLICY_ROUTING; no fixture
+container started and all seven resources were removed. This result
+does not establish exclusive ownership, hardening, immutable runtime
+state, firewall enforcement or permission to start. The controller
+must still provide an exclusive lease and real startup enforcement.
+
+
 
 
 
