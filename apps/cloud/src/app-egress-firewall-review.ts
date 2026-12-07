@@ -23,7 +23,7 @@ function prefix(actual:Rules,expected:Rules):boolean{
 function sameRules(actual:Rules,expected:Rules):boolean{
   return actual.length===expected.length&&prefix(actual,expected);
 }
-function validOwnedChain(chain:string):boolean{
+export function validOwnedChain(chain:string):boolean{
   const allowed="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
   return chain.startsWith("KCP_")&&chain.length>4&&chain.length<=28&&
     [...chain].every(char=>allowed.includes(char));

@@ -261,6 +261,32 @@ not yet wired to production deployment and cannot establish firewall
 backend completeness, route or DNS integrity, or absence of bypasses
 outside the supplied filter inventory.
 
+The review-only `src/app-egress-firewall-transaction.ts` planner
+renders initial installation and exact removal transactions for
+`iptables-restore --noflush` and `ip6tables-restore --noflush`
+([restore documentation](https://manpages.debian.org/trixie/iptables/iptables-restore.8.en.html)).
+Both families must be tested before either is committed. Each family
+has its own commit boundary, so there is no cross-family atomicity.
+The planner accepts an already exact policy without another install,
+refuses partial policies or explicit conflicting hooks in the supplied
+inventory, and produces removal only when the caller establishes that
+the workload is stopped. It never requests a whole-table flush or
+changes built-in chain policies.
+
+An isolated MSI namespace test exercised both real restore tools with
+the compiled planner: dry-run, per-family installation, repeated
+review, partial policy refusal, exact removal and a conflicting hook.
+The original unrelated rules were unchanged after removal. The
+namespace was deleted. The stopped-workload input was simulated; the
+planner does not establish process state or execute privileged
+commands. The snapshot covers only the named filter chains, not every
+possible rule or concurrent administrator mutation. A production
+executor must independently establish exclusive ownership, fresh
+inventory, stopped workload, and verified post-commit rules in both
+families before starting the app. If a family commit fails, keep the
+workload stopped and reconcile the partial state; do not blindly
+remove protection or overwrite unrelated rules.
+
 This is a rule plan, not an installer or a complete egress guarantee.
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS
