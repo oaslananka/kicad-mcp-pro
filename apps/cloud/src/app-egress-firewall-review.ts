@@ -13,7 +13,7 @@ type AppEgressPlan=ReturnType<typeof buildAppEgressPolicy>;
 type ReviewReport={verdict:"BLOCKED"|"REVIEW_PREREQUISITES_MET";findings:string[]};
 
 function sameRule(actual:string[]|undefined,expected:string[]):boolean{
-  return actual!==undefined&&actual.length===expected.length&&
+  return actual?.length===expected.length&&
     actual.every((value,index)=>value===expected.at(index));
 }
 function prefix(actual:Rules,expected:Rules):boolean{
