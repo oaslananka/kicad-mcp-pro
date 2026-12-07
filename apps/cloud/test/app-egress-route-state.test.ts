@@ -89,3 +89,63 @@ test("untrusted non-object route entries are rejected before route selection",()
     }),{status:"BLOCKED",reason:"ROUTE_INVENTORY"});
   }
 });
+
+function overlayFixture():RouteInventory{
+  const f=fixture();
+  f.rules.splice(1,0,
+    {priority:5210,src:"all",fwmark:"0x80000",fwmask:"0xff0000",table:"main"},
+    {priority:5230,src:"all",fwmark:"0x80000",fwmask:"0xff0000",table:"default"},
+    {priority:5250,src:"all",fwmark:"0x80000",fwmask:"0xff0000",action:"unreachable"},
+    {priority:5270,src:"all",table:"52"});
+  f.routes.push({dst:"100.64.1.2",dev:"tailscale0",table:"52",flags:[]});
+  f.links.push({ifname:"tailscale0",link_type:"none",linkinfo:{info_kind:"tun"},flags:["UP","LOWER_UP"]});
+  return f;
+}
+test("exact peer-only Tailscale routing remains isolated from ordinary HTTPS uplink",()=>{
+  const f=overlayFixture();
+  assert.deepEqual(reviewStartupRoutes(f,bridges),{
+    status:"ROUTES_VERIFIED",uplink:"eth0",onLinkIpv4:[
+      "100.64.1.2/32","192.0.2.0/24","198.51.100.0/24","203.0.113.1/32"]
+  });
+});
+test("overlay exit routes, subnet routes, different rules and mismatched tunnel identity block",()=>{
+  for(const change of [
+    (f:RouteInventory)=>{f.routes.push({dst:"default",dev:"tailscale0",table:"52",flags:[]});},
+    (f:RouteInventory)=>{f.routes[4].dst="0.0.0.0/1";},
+    (f:RouteInventory)=>{f.routes[4].dst="192.168.1.0/24";},
+    (f:RouteInventory)=>{f.routes[4].dst="100.64.1.0/24";},
+    (f:RouteInventory)=>{f.routes[4].dev="eth0";},
+    (f:RouteInventory)=>{f.routes[4].gateway="100.64.1.3";},
+    (f:RouteInventory)=>{f.rules[3]={priority:5250,src:"all",table:"52"};},
+    (f:RouteInventory)=>{f.links[1].linkinfo={info_kind:"bridge"};},
+    (f:RouteInventory)=>{f.links[1].master="other";},
+    (f:RouteInventory)=>{f.links[1].flags=[];}
+  ]){
+    const f=overlayFixture();change(f);
+    assert.equal(reviewStartupRoutes(f,bridges).status,"BLOCKED");
+  }
+});
+test("inactive explicit link routes are denied too, never an inactive default",()=>{
+  const f=overlayFixture();
+  f.routes.push({dst:"172.30.0.0/24",dev:"kcp-out",scope:"link",flags:["linkdown"]});
+  const result=reviewStartupRoutes(f,bridges);
+  assert.equal(result.status,"ROUTES_VERIFIED");
+  if(result.status==="ROUTES_VERIFIED")assert.ok(result.onLinkIpv4.includes("172.30.0.0/24"));
+  f.routes[0].flags=["linkdown"];
+  assert.equal(reviewStartupRoutes(f,bridges).status,"BLOCKED");
+});
+
+test("only the bridge garbage-collection countdown is ignored during drift comparison",()=>{
+  for(const changeConfig of [false,true]){
+    const f=overlayFixture();
+    let count=0;
+    const result=readStartupRoutes(bridges,args=>{
+      if(args.includes("rule"))return f.rules;
+      if(args.includes("route"))return f.routes;
+      count++;
+      return [...f.links,{ifname:"kcp-out",link_type:"ether",flags:["UP"],
+        linkinfo:{info_kind:"bridge",info_data:{gc_timer:count,vlan_filtering:changeConfig?count:0}}}];
+    });
+    assert.equal(result.status,changeConfig?"BLOCKED":"ROUTES_VERIFIED");
+  }
+});

@@ -356,19 +356,24 @@ the exclusive lease and real startup enforcement remain necessary.
 See https://docs.docker.com/engine/network/drivers/bridge/ and
 https://docs.docker.com/engine/network/port-publishing/ for driver modes.
 
-The read-only `src/app-egress-route-state.ts` review accepts only the
-ordinary Linux IPv4 routing policy (local, main, default lookups), one
-ordinary Ethernet uplink and one gateway default route. All explicit
-IPv4 destination prefixes, including routed and local destinations, are
-conservatively included in the deny inventory. Extra rules, unsupported
-route tables, multipath, unusual uplinks and observation drift block.
-See https://man7.org/linux/man-pages/man8/ip-rule.8.html.
-Actual MSI inventory contains additional policy routing rules: the
-adapter correctly returned BLOCKED/POLICY_ROUTING. Do not remove host
-routing rules to satisfy this review; qualify an isolated deployment
-environment or extend the supported routing model with evidence.
-No live route or firewall changes were made. This is not permission
-to start the service.
+The read-only `src/app-egress-route-state.ts` review accepts the ordinary
+Linux IPv4 policy, or the exact peer-only Tailscale Linux policy observed
+on the candidate host (rules 5210/5230/5250/5270 and table 52).
+The overlay table may contain only individual CGNAT peer destinations
+through an independently observed, active `tailscale0` tun interface.
+Exit nodes, advertised subnet routes, unknown rules/tables, multipath,
+unsupported uplinks and policy drift still block. One ordinary Ethernet
+uplink and one gateway default route are required. Every explicit IPv4
+destination, including inactive link routes, remains in the deny
+inventory. Bridge garbage-collection countdowns alone are excluded
+from repeat comparisons; route/rule and other link changes still block.
+See https://man7.org/linux/man-pages/man8/ip-rule.8.html and
+https://tailscale.com/docs/reference/troubleshooting/network-configuration/tailscale-ip-routes.
+An actual stopped three-container/four-bridge fixture passed the combined
+read-only preflight with the host's peer-only routing unchanged.
+Generated firewall policy retained CGNAT denial, the ordinary uplink,
+and terminal DROP. No firewall was applied and no fixture started.
+All fixture resources were removed.
 
 The host-local read-only `observeStartupPreflight` composition in
 `src/app-egress-preflight.ts` binds three immutable workload IDs to the
@@ -376,10 +381,10 @@ four network roles, then observes stopped state, configured membership,
 bridge identities and route inventory. It derives the app policy
 selectors only from observed values; two successful observations must
 agree on those selectors and the proxy bridge name. It returns a
-bounded blocker stage instead of command diagnostics. A real fixture
-with three created containers and four disposable Docker bridges passed
-the first three checks and stopped at routes/POLICY_ROUTING; no fixture
-container started and all seven resources were removed. This result
+bounded blocker stage instead of command diagnostics. The earlier real fixture
+blocked at routes/POLICY_ROUTING before the exact peer-only policy
+was supported. The subsequent fixture passed all read-only stages;
+no fixture container started and all seven resources were removed. This result
 does not establish exclusive ownership, hardening, immutable runtime
 state, firewall enforcement or permission to start. The controller
 must still provide an exclusive lease and real startup enforcement.

@@ -20,6 +20,15 @@ const ordinaryRules=[
   {priority:32766,src:"all",table:"main"},
   {priority:32767,src:"all",table:"default"}
 ];
+// Exact observed Linux peer-only Tailscale policy; not a general VPN allowance.
+const peerRules=[
+  ordinaryRules[0],
+  {priority:5210,src:"all",fwmark:"0x80000",fwmask:"0xff0000",table:"main"},
+  {priority:5230,src:"all",fwmark:"0x80000",fwmask:"0xff0000",table:"default"},
+  {priority:5250,src:"all",fwmark:"0x80000",fwmask:"0xff0000",action:"unreachable"},
+  {priority:5270,src:"all",table:"52"},
+  ...ordinaryRules.slice(1)
+];
 const allowedRouteKeys=new Set(["dst","dev","gateway","scope","table","type","flags","protocol","prefsrc","metric"]);
 
 function localRead(args:string[]):unknown{
@@ -45,19 +54,43 @@ function prefix(dst:unknown):string|null{
   const number=address.split(".").reduce((n,octet)=>n*256+Number(octet),0);
   return number%(2**(32-length))===0?address+"/"+length:null;
 }
+function validRouteFlags(route:Route):boolean{
+  if(!Array.isArray(route.flags))return false;
+  return route.flags.length===0||(route.dst!=="default"&&route.scope==="link"&&
+    isDeepStrictEqual(route.flags,["linkdown"]));
+}
 function plainRoute(value:unknown):value is Route{
   if(typeof value!=="object"||value===null||Array.isArray(value))return false;
   const route=value as Route;
   return Object.keys(route).every(key=>allowedRouteKeys.has(key))&&
-    (validInterface(route.dev)||route.dev==="lo")&&Array.isArray(route.flags)&&route.flags.length===0&&
+    (validInterface(route.dev)||route.dev==="lo")&&validRouteFlags(route)&&
     (route.gateway===undefined||(typeof route.gateway==="string"&&isIP(route.gateway)===4));
 }
-function destination(route:Route):string|null{
+function peerDestination(route:Route):string|null{
+  const range=prefix(route.dst);
+  if(!range||!range.endsWith("/32")||route.dev!=="tailscale0"||route.gateway!==undefined||
+    (route.type!==undefined&&route.type!=="unicast")||
+    (route.scope!==undefined&&route.scope!=="global")||
+    !isDeepStrictEqual(route.flags,[]))return null;
+  const [first,second]=range.split(".").map(Number);
+  return first===100&&second>=64&&second<=127?range:null;
+}
+function destination(route:Route,peerPolicy:boolean):string|null{
+  if(route.table==="52")return peerPolicy?peerDestination(route):null;
   if(route.table==="local"){
     if(route.type!=="local"&&route.type!=="broadcast")return null;
   }else if((route.table!==undefined&&route.table!=="main")||
     (route.type!==undefined&&route.type!=="unicast"))return null;
   return prefix(route.dst);
+}
+function validPeerTunnel(links:Link[],bridges:readonly string[]):boolean{
+  const tunnel=links.filter(link=>link.ifname==="tailscale0");
+  const link=tunnel.at(0);
+  return tunnel.length===1&&link!==undefined&&!bridges.includes("tailscale0")&&
+    link.link_type==="none"&&link.master===undefined&&
+    typeof link.linkinfo==="object"&&link.linkinfo!==null&&
+    "info_kind" in link.linkinfo&&link.linkinfo.info_kind==="tun"&&
+    Array.isArray(link.flags)&&link.flags.includes("UP");
 }
 function plainUplink(link:Link|undefined,bridges:readonly string[]):boolean{
   return !!link&&validInterface(link.ifname)&&!bridges.includes(link.ifname)&&
@@ -65,10 +98,12 @@ function plainUplink(link:Link|undefined,bridges:readonly string[]):boolean{
     Array.isArray(link.flags)&&link.flags.includes("UP");
 }
 export function reviewStartupRoutes(inventory:RouteInventory,bridges:readonly string[]):Result{
-  if(!isDeepStrictEqual(inventory.rules,ordinaryRules))return blocked("POLICY_ROUTING");
+  const peerPolicy=isDeepStrictEqual(inventory.rules,peerRules);
+  if(!peerPolicy&&!isDeepStrictEqual(inventory.rules,ordinaryRules))return blocked("POLICY_ROUTING");
   if(!Array.isArray(inventory.routes)||inventory.routes.length>1024||
     !Array.isArray(inventory.links)||inventory.links.length>1024)return blocked("ROUTE_INVENTORY");
   if(inventory.routes.some(route=>!plainRoute(route)))return blocked("ROUTE_INVENTORY");
+  if(peerPolicy&&!validPeerTunnel(inventory.links,bridges))return blocked("POLICY_ROUTING");
   const defaults=inventory.routes.filter(route=>route.dst==="default");
   const route=defaults[0];
   if(defaults.length!==1||route.gateway===undefined||
@@ -80,17 +115,27 @@ export function reviewStartupRoutes(inventory:RouteInventory,bridges:readonly st
   const denied=new Set<string>();
   for(const entry of inventory.routes){
     if(entry===route)continue;
-    const range=destination(entry);
+    const range=destination(entry,peerPolicy);
     if(!range)return blocked("ROUTE_INVENTORY");
     denied.add(range);
   }
   if(!denied.size||denied.size>256)return blocked("ROUTE_INVENTORY");
   return {status:"ROUTES_VERIFIED",uplink:route.dev,onLinkIpv4:[...denied].sort((a,b)=>a.localeCompare(b,"en"))};
 }
+// Linux bridge garbage-collection countdown is not a routing identity.
+function stableLink(link:Link):Link{
+  const copy=structuredClone(link);
+  if(typeof copy.linkinfo!=="object"||copy.linkinfo===null)return copy;
+  const info=copy.linkinfo as {info_kind?:unknown;info_data?:unknown};
+  if(info.info_kind==="bridge"&&typeof info.info_data==="object"&&info.info_data!==null){
+    delete (info.info_data as {gc_timer?:unknown}).gc_timer;
+  }
+  return copy;
+}
 function observe(read:RouteRead):RouteInventory{
   return {rules:read(["-j","-4","rule","show"]) as unknown[],
     routes:read(["-j","-4","route","show","table","all"]) as Route[],
-    links:read(["-j","-d","link","show"]) as Link[]};
+    links:(read(["-j","-d","link","show"]) as Link[]).map(stableLink)};
 }
 export function readStartupRoutes(bridges:readonly string[],read:RouteRead=localRead):Result{
   try{
