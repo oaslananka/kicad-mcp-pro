@@ -316,6 +316,18 @@ app, proof of a deployment lease, or durable runtime enforcement.
 The production host adapter and startup integration remain separate
 acceptance work. Synthetic port tests do not execute privileged commands.
 
+The read-only `src/app-egress-workload-state.ts` adapter observes exactly
+three independently selected immutable Docker container IDs over the
+local daemon socket. It requires every workload to be created or exited,
+with no running, paused, restarting or dead state and no remaining PID.
+Every restart policy must explicitly be disabled. It never reads the
+container environment, starts a container or changes its restart policy.
+A disposable no-network fixture on Docker 29.1.3 verified the actual
+created, running, exited and restart-enabled states; all fixture
+containers were removed. Sequential observations do not establish an
+exclusive lease, network topology, or permission to start the workload.
+
+
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS
 forwarding behavior, IPv6 state and effective rule order. Production
