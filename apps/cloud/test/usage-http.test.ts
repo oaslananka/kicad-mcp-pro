@@ -66,9 +66,18 @@ function payload(method:string,params:object={}){
 }
 
 test("real MCP tool calls record measured usage on the served HTTP path",
-  {skip:!url},async()=>{
+  {skip:!url,timeout:15_000},async()=>{
   await inIsolatedDatabase(url!,["022_usage_and_owner_api.pgsql"],async db=>{
     const usage=new PgUsage(db);
+    // Intentionally model a delayed asynchronous telemetry write.
+    const record=usage.record.bind(usage);
+    const pending:Promise<void>[]=[];
+    usage.record=(...args:Parameters<PgUsage["record"]>)=>{
+      const written=new Promise<void>(resolve=>setTimeout(resolve,500))
+        .then(()=>record(...args));
+      pending.push(written);
+      return written;
+    };
     const server=createHttpServer(config,inventory,verify,{usage});
     await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
     const endpoint="http://127.0.0.1:"+(server.address() as import("net").AddressInfo).port;
@@ -100,10 +109,10 @@ test("real MCP tool calls record measured usage on the served HTTP path",
         headers:headers("tools/list"),body:payload("tools/list")});
       await fetch(endpoint+"/mcp",{method:"POST",body:"{}",
         headers:{"Content-Type":"application/json"}});
-      // Recording is asynchronous but bounded; the small insert completes
-      // before the response round-trip returns in practice. Confirm via a
-      // short settled read.
-      await new Promise(resolve=>setTimeout(resolve,150));
+      // The HTTP responses precede telemetry completion. Observe the actual
+      // write promises, including deliberately slow database recording.
+      assert.equal(pending.length,3);
+      await Promise.all(pending);
       assert.equal(await usage.allTime("user-a"),3);
       const summary=await usage.summary("user-a");
       assert.ok(summary,"telemetry must exist for the served account");
@@ -124,6 +133,7 @@ test("real MCP tool calls record measured usage on the served HTTP path",
           ["at","clientId","id","status","tool"]);
       }
     }finally{
+      await Promise.allSettled(pending);
       await new Promise<void>(resolve=>server.close(()=>resolve()));
     }
   });
