@@ -236,7 +236,7 @@ def test_sonar_skips_fork_pull_requests_before_secret_bearing_steps() -> None:
     workflow = yaml.safe_load(raw)
     job = workflow["jobs"]["sonarcloud"]
     assert job["name"] == "SonarCloud Scan"
-    assert "always()" in job["if"]
+    assert "!cancelled()" in job["if"]
     assert {"coverage", "changes", "release-metadata"} <= set(job["needs"])
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     steps = {step["name"]: step for step in job["steps"] if "name" in step}
@@ -245,14 +245,14 @@ def test_sonar_skips_fork_pull_requests_before_secret_bearing_steps() -> None:
     assert "PR_AUTHOR" in mode_script
     assert "dependabot[bot]" in mode_script
     assert "run_analysis=false" in mode_script
-    for name in ("Checkout code", "SonarCloud Scan"):
-        assert steps[name]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
+    assert steps["Checkout code"]["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
+    assert steps["SonarCloud Scan"]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
     assert steps["Record intentional Sonar no-op"]["if"] == (
         "steps.sonar-mode.outputs.run_analysis != 'true'"
     )
 
 
-def test_sonar_skips_release_metadata_only_change_sets() -> None:
+def test_sonar_skips_release_metadata_only_pull_requests() -> None:
     workflow = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
@@ -272,14 +272,12 @@ def test_sonar_skips_release_metadata_only_change_sets() -> None:
 
 def test_full_python_suite_setup_reuses_coverage_within_one_workflow() -> None:
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    sonar = (ROOT / ".github" / "workflows" / "sonarcloud.yml").read_text(encoding="utf-8")
     action = (ROOT / ".github" / "actions" / "python-full-suite" / "action.yml").read_text(
         encoding="utf-8"
     )
 
     local_action = "uses: ./.github/actions/python-full-suite"
     _require(local_action in ci, "CI coverage must use the shared full-suite action")
-    _require(local_action in sonar, "manual Sonar fallback must remain functional")
     _require(
         "astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7" in action,
         "shared action must pin setup-uv",
@@ -288,8 +286,6 @@ def test_full_python_suite_setup_reuses_coverage_within_one_workflow() -> None:
     _require("uv run python scripts/run_pytest.py" in action, "full-suite command unchanged")
     _require("name: Upload same-run Sonar coverage report" in ci, "same-run report upload")
     _require("name: Verify exact-run and exact-SHA coverage report" in ci, "SHA check")
-    _require("name: Run tests with coverage (non-Python fallback)" in ci, "fallback")
-    _require("needs.coverage.outputs.sonar_coverage_artifact_id == ''" in ci, "fallback only")
     _require("steps.patch-coverage.outcome != 'failure'" in ci, "patch gate enforced")
 
 
@@ -477,10 +473,8 @@ def test_main_sonar_coverage_uses_windows_native_evidence() -> None:
     for step in (skipped_server, skipped_coverage, collector, upload, download, merge):
         assert "github.event_name == 'push'" in step["if"]
         assert "github.ref == 'refs/heads/main'" in step["if"]
-        assert "needs.changes.outputs.sonar_docs_only != 'true'" in step["if"]
     for step in (collector, upload, download, merge):
         assert "github.event_name == 'workflow_dispatch'" in step["if"]
-        assert "needs.changes.outputs.release_metadata_only != 'true'" in step["if"]
     for step in (collector, upload):
         assert "matrix.os == 'windows-2025'" in step["if"]
     for step in (download, merge):
@@ -526,3 +520,104 @@ def test_actionlint_receives_all_explicit_workflows(
     if tooling.sys.platform == "win32":
         command.append("-shellcheck=")
     assert commands == [[*command, path.relative_to(ROOT).as_posix()] for path in expected]
+
+
+def test_ci_cancellation_guards_preserve_required_gate_and_publication() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    jobs = workflow["jobs"]
+    validation_jobs = {
+        "python-changed-quality",
+        "mcp-server",
+        "coverage",
+        "sonarcloud",
+        "mcp-2026-compat",
+        "mcp-npm",
+        "chatgpt-app",
+        "protocol-schemas",
+        "workflow-policy",
+        "security",
+    }
+    for name in validation_jobs:
+        condition = jobs[name]["if"]
+        assert condition.startswith("$" + "{{ !cancelled() &&")
+        assert "always()" not in condition
+        assert "needs.release-metadata.result == 'success'" in condition
+    gate = jobs["required-pr-gate"]
+    assert gate["if"] == "always()"
+    assert gate["timeout-minutes"] == 3
+    step = gate["steps"][0]
+    assert step["if"] == "$" + "{{ !cancelled() }}"
+    reject = gate["steps"][1]
+    assert reject["if"] == "cancelled()"
+    assert "exit 1" in reject["run"]
+    assert "failure|cancelled)" in step["run"]
+    assert "unexpected skip" in step["run"]
+    publish = jobs["auto-publish-reviewed-release"]
+    assert publish["if"].startswith("$" + "{{ !cancelled() &&")
+    assert "needs.required-pr-gate.result == 'success'" in publish["if"]
+    assert "needs.sonarcloud.result == 'success'" in publish["if"]
+    assert "needs.sonarcloud.outputs.main_quality_verified == 'true'" in publish["if"]
+    assert (
+        workflow["concurrency"]["cancel-in-progress"] == "$" + "{{ github.event_name != 'push' }}"
+    )
+
+
+def test_required_gate_outcomes_are_exercised_by_workflow_policy() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    step = next(
+        step
+        for step in workflow["jobs"]["workflow-policy"]["steps"]
+        if step.get("name") == "Test required gate outcomes"
+    )
+    assert (
+        step["run"]
+        == "uv run --frozen --no-sync --all-extras bash scripts/ci/test_required_pr_gate.sh"
+    )
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert "workflow-policy" in workflow["jobs"]["required-pr-gate"]["needs"]
+
+
+def test_validation_is_not_bound_to_personal_account_names() -> None:
+    workflows = ROOT / ".github/workflows"
+    for path in workflows.glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text("utf-8"))
+        for name, job in workflow["jobs"].items():
+            assert "github.repository_owner" not in str(job.get("if", "")), (path.name, name)
+    ci = yaml.safe_load((workflows / "ci.yml").read_text("utf-8"))
+    for name in ("coverage", "sonarcloud", "mcp-server", "workflow-policy", "security"):
+        assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" not in ci["jobs"][name]["if"]
+
+
+def test_publication_requires_explicit_repository_configuration() -> None:
+    workflows = ROOT / ".github/workflows"
+    publishing_jobs = {
+        "publish-python.yml": ("build", "publish-testpypi", "publish-pypi"),
+        "publish-npm.yml": ("publish",),
+        "publish-protocol-schemas.yml": ("publish",),
+        "publish-kicad-pcm.yml": ("publish",),
+        "publish-mcpb.yml": ("publish",),
+        "publish-mcp-container.yml": ("publish",),
+        "publish-mcp-registry.yml": ("publish",),
+        "release-please.yml": ("release",),
+        "publish-release.yml": ("authorize",),
+        "repository-settings-audit.yml": ("audit",),
+        "docs.yml": ("deploy",),
+    }
+    for filename, names in publishing_jobs.items():
+        jobs = yaml.safe_load((workflows / filename).read_text("utf-8"))["jobs"]
+        for name in names:
+            assert (
+                "github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID" in jobs[name]["if"]
+            )
+    docs = yaml.safe_load((workflows / "docs.yml").read_text("utf-8"))["jobs"]
+    assert "if" not in docs["build"]
+    for step in docs["build"]["steps"]:
+        if step.get("name") in {"Configure Pages", "Upload Pages artifact"}:
+            assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" in step["if"]
+    for filename, name in (
+        ("publish-mcp-registry.yml", "dry-run"),
+        ("publish-mcp-container.yml", "build"),
+    ):
+        jobs = yaml.safe_load((workflows / filename).read_text("utf-8"))["jobs"]
+        assert "vars.RELEASE_AUTOMATION_REPOSITORY_ID" not in jobs[name]["if"]

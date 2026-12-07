@@ -15,7 +15,7 @@ concurrency:
 jobs:
   build:
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'release' && github.event.release.draft == false &&
         startsWith(github.event.release.tag_name, 'mcp-server-v')))
@@ -37,12 +37,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ github.event.release.id }}
+          CONFIGURED_REPOSITORY_ID: ${{ vars.RELEASE_AUTOMATION_REPOSITORY_ID }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           EXPECTED_SHA: ${{ github.sha }}
           EXPECTED_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REPOSITORY" == 'oaslananka/kicad-mcp-pro' || "$GITHUB_REPOSITORY" == 'oaslananka-ops/kicad-mcp-pro' ]] || exit 1
+          [[ -n "$CONFIGURED_REPOSITORY_ID" && "$GITHUB_REPOSITORY_ID" == "$CONFIGURED_REPOSITORY_ID" ]] || exit 1
           [[ "$RELEASE_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
           [[ "$RELEASE_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
@@ -135,7 +136,7 @@ jobs:
             --execute "$upload_dir"/*
 
   publish-testpypi:
-    if: (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     environment:
@@ -201,7 +202,7 @@ jobs:
 
   publish-pypi:
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       github.event_name == 'release' && github.event.release.draft == false &&
       startsWith(github.event.release.tag_name, 'mcp-server-v')
     needs: build

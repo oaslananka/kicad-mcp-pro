@@ -183,6 +183,34 @@ a status on every PR:
 
 `Live Model Release Policy` is intentionally **not** a main-ruleset PR context. `live-model-assurance.yml` runs protected provider smoke after main pushes, while `release.yml` enforces deterministic live-model release readiness on release-please PRs and published releases. A missing, stale, or contract-mismatched approved baseline blocks that release boundary until the protected full gate promotes reviewed evidence.
 
+### Account-independent validation and explicit publication
+
+Validation runs without a personal-account allowlist. Fork repositories can
+run tests, but do not analyze the upstream SonarCloud project. External
+services still enforce their own entitlements.
+
+Publication and repository-configured automation are opt-in through the
+repository Actions variable `RELEASE_AUTOMATION_REPOSITORY_ID` (the numeric
+GitHub repository ID). An unset or nonmatching value prevents these jobs
+from running. Set it in Settings → Secrets and variables → Actions →
+Variables only for a deliberately authorized repository. Repository ID is
+stable across a rename; publishing providers must separately trust the
+actual repository, workflow, and environment. Existing release provenance,
+manual recovery authorization, OIDC, environment and token permissions remain
+required. Release Please continues to use its short-lived installation token,
+not a personal PAT.
+
+### Cancellation and queue reliability
+
+Canonical CI keeps each main push's evidence and cancels superseded PR runs.
+Long-running validation jobs explicitly use a cancellation-aware condition:
+they still evaluate after expected skipped ancestors and real failures, but do
+not continue after workflow cancellation. The short aggregate gate retains
+always-run reporting, with a three-minute timeout and explicit cancellation
+failure. Publication requires a non-cancelled main push, both successful
+direct gates, exact analyzed main evidence and reviewed-release authorization.
+Step-level cleanup and diagnostic reporting are not removed.
+
 ### Step-Level No-Op Pattern
 
 To ensure required checks always report success even on docs-only PRs, we use
@@ -219,12 +247,13 @@ only after those checks pass. The Sonar job downloads it from **that same workfl
 run**, verifies the exact merge-commit SHA, run ID, run attempt and report digest,
 and then performs static analysis. The required check's name remains unchanged.
 
-When CI legitimately skips full Python coverage for non-Python changes, but
-Sonar still needs code analysis, the same trusted Sonar job executes the shared
-full-suite action as a fallback. Release-metadata-only changes, docs-only changes,
-fork pull requests, and Dependabot PRs retain explicit Sonar no-op handling.
-`sonarcloud.yml` remains available for **manual fallback diagnostics only**, not
-as a second pull-request workflow producing a duplicate required check.
+Every real scan and same-repository dependency validation consumes a
+mandatory exact-run Python coverage artifact, including native Windows
+evidence. Release-metadata-only and docs-only PRs, and fork PRs retain
+explicit analysis no-op handling. Dependabot PRs still run secretless
+coverage validation. Every main push, including metadata-only and docs-only
+merges, runs real Sonar analysis. Manual recovery uses the same CI workflow
+dispatch on main, not a separate scanner with incomplete reports.
 
 A failed Python full suite or patch-coverage gate always blocks the `Required PR
 Gate`, and is never replaced with an apparent successful Sonar report. Coverage
@@ -313,9 +342,9 @@ required contexts, requires resolved review threads, and has no automatic trigge
 ### SonarQube Cloud scope
 
 This project runs **CI-based analysis** through `.github/workflows/ci.yml`.
-`.github/workflows/sonarcloud.yml` is a manual diagnostic fallback. CI uses
-same-run, exact-SHA Python coverage (or the full-suite fallback) and the
-SHA-pinned `SonarSource/sonarqube-scan-action`. Both read the repository-root
+Manual recovery uses the same CI workflow. CI uses
+same-run, exact-SHA Python coverage and the
+SHA-pinned `SonarSource/sonarqube-scan-action`. The scanner reads the repository-root
 `sonar-project.properties`, not the automatic-analysis configuration.
 The initial source scope covers the repository; test roots are `tests/`,
 `apps/cloud/test/`, `integrations/chatgpt-app/apps-sdk/test/`,
@@ -324,7 +353,23 @@ Matching test inclusions and source exclusions classify these files as tests
 without dropping them from analysis. The production coverage exclusions and
 quality gate thresholds remain unchanged. Coverage measures executed source
 code, not whether assertions in test files are themselves covered.
-SonarCloud Scan is a required status check. Trusted same-repository PRs run the real analysis; Dependabot, fork, and release-metadata-only PRs take an explicit successful no-op path that does not expose `SONAR_TOKEN`. Mergify requires literal `check-success` for this context rather than accepting skipped/neutral conclusions.
+Every actual scan generates Cloud LCOV from its exact checkout, even for
+non-Cloud changes. Missing or empty coverage inputs fail before scanning.
+Main scans include same-run Linux and native Windows execution evidence
+regardless of changed paths. Non-doc/non-release same-repository PRs collect
+those same native reports. The scanner's Quality Gate must succeed and
+produce exact-checkout evidence before automatic release publication.
+
+SonarCloud Scan is a required status check. Trusted same-repository PRs run
+real analysis; Dependabot, fork, docs-only and release-metadata-only PRs
+retain explicit no-op handling. A Dependabot no-op is not evidence of
+Sonar analysis; the separate Dependabot secret store currently lacks an
+analysis credential. Same-repository Dependabot PRs nevertheless produce
+real Python and Cloud coverage in the secretless lane before the required
+status can succeed; dependency review and other security checks remain required.
+Do not expose a privileged Actions secret to untrusted PR execution.
+Mergify continues requiring literal check-success. Use the canonical CI
+workflow dispatch on main for authoritative recovery.
 
 ## Publish Workflows
 

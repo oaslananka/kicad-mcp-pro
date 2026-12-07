@@ -32,9 +32,10 @@ For source changes requiring Python coverage, `CI Tests / Coverage` creates
 GitHub Actions run**. A manifest is checked against the exact commit, run ID,
 run attempt, and report digest before scanning. This eliminates the normal
 second 20-minute full pytest execution without weakening patch/total coverage
-gates. Non-Python code changes for which CI intentionally skips Python tests
-still get one full suite run in the Sonar job when analysis is applicable.
-The standalone Sonar workflow remains a manual, independent fallback.
+gates. All real Sonar analyses and same-repository dependency validation
+require the same-run Python artifact, including native Windows coverage.
+Manual Sonar recovery uses the same CI workflow dispatch on main, including
+native Windows and Cloud coverage.
 
 ## Rollout policy
 

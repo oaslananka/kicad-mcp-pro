@@ -20,7 +20,7 @@ jobs:
     # The same-source CI caller checks its full required-gate and Sonar jobs.
     # Never publish from a PR, a fork, or a non-main ref.
     if: >-
-      (github.repository_owner == 'oaslananka' || github.repository_owner == 'oaslananka-ops') &&
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-24.04
@@ -37,6 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_NAME: ${{ github.repository }}
+          CONFIGURED_REPOSITORY_ID: ${{ vars.RELEASE_AUTOMATION_REPOSITORY_ID }}
           EVENT_NAME: ${{ github.event_name }}
           CI_HEAD_SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
@@ -44,6 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           echo 'approved=false' >> "$GITHUB_OUTPUT"
+          [[ -n "$CONFIGURED_REPOSITORY_ID" && "$GITHUB_REPOSITORY_ID" == "$CONFIGURED_REPOSITORY_ID" ]] || exit 1
           if [[ "$EVENT_NAME" == 'workflow_dispatch' ]]; then
             # A GitHub Actions re-run retains the original actor's privileges;
             # both the original initiator and the re-run initiator must be the
@@ -59,7 +61,6 @@ jobs:
 
           [[ "$EVENT_NAME" == 'push' ]]
           [[ "$CI_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$REPOSITORY_NAME" == 'oaslananka/kicad-mcp-pro' || "$REPOSITORY_NAME" == 'oaslananka-ops/kicad-mcp-pro' ]]
           # Trusted caller CI has already passed Required PR Gate and SonarCloud;
           # never poll, download PR artifacts, or evaluate an untrusted checkout.
 
