@@ -372,7 +372,7 @@ function CloudQuickStart({existing}:Readonly<{existing:boolean}>){
     <p className="field-help">First pairing opens your browser for device approval.
       {existing?" Existing paired computers retain their identities.":""}
       {" "}On an Online device with a compatible Connector, Add Project opens the local folder picker.
-      Keep the terminal open while working.</p>
+      Keep the terminal open while working for the live connection and tool activity logs.</p>
     <a className="text-link"
        href="https://github.com/oaslananka/kicad-mcp-pro/blob/main/scripts/install-cloud.ps1"
        target="_blank" rel="noopener noreferrer">Review Windows script</a>
@@ -461,11 +461,16 @@ function RegisteredProjects({context}:Readonly<{context:ViewContext}>){
 
           </section>);
 }
+function EnrollmentSetupExplanation(){
+  return <p>Reinstalling the Connector will not enable device enrollment. The one-command setup for
+    Windows, macOS and Linux becomes available here when enrollment is enabled.</p>;
+}
 function UnavailableDevices(){
   return (<section className="card status-card" id="registered-projects"><div className="status-message">
         <span className="status-pill pending">Not enabled</span>
         <h2>Local KiCad devices aren't available yet</h2>
         <p>Device enrollment and management are not enabled on this deployment. No pairing or local project control is available. The device schema and recovery checks must be approved before activation.</p>
+        <EnrollmentSetupExplanation/>
         <div className="state-detail">
           <div><span>Cloud account</span><small>Available</small></div>
           <div><span>Device enrollment</span><small>Not enabled</small></div>
@@ -475,7 +480,13 @@ function UnavailableDevices(){
 }
 function DeviceContents({context}:Readonly<{context:ViewContext}>){
   if(!context.enrollmentAvailable&&context.devices.length===0)return <UnavailableDevices/>;
-  return <><DeviceList context={context}/><OfflineRecovery context={context}/><PairingSetup context={context}/><RegisteredProjects context={context}/></>;
+  return <><DeviceList context={context}/><OfflineRecovery context={context}/>
+    {context.enrollmentAvailable?<PairingSetup context={context}/>:<section className="card status-card">
+      <h2>New device enrollment is unavailable</h2>
+      <p>Device enrollment is not enabled on this deployment. You can still manage existing device access.</p>
+      <EnrollmentSetupExplanation/>
+    </section>}
+    <RegisteredProjects context={context}/></>;
 }
 function ClientShortcuts(){
   return (      <section className="card client-shortcuts">
