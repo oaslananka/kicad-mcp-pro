@@ -2,19 +2,19 @@ merge_queue:
   mode: serial
   max_parallel_checks: 1
 
+# Dependency bot PRs enter automatically after all protected checks pass.
+# Human/release PRs remain command-only; no manual label or semver gate for bots.
 queue_rules:
-  - name: safe-dependencies
+  - name: dependabot-dependencies
     batch_size: 1
     merge_method: squash
     branch_protection_injection_mode: queue
     max_checks_retries: 0
     merge_conditions:
       - base = main
-      - author = dependabot[bot]
       - -draft
-      - dependabot-update-type != version-update:semver-major
       - "#review-threads-unresolved = 0"
-      - head ~= ^dependabot/.*/(python-minor-patch|python-security|npm-root-minor-patch|npm-root-security|npm-chatgpt-app-minor-patch|npm-chatgpt-app-security|npm-fixtures-minor-patch|npm-fixtures-security|npm-wrapper-minor-patch|npm-wrapper-security|actions-minor-patch|containers-patch|compose-patch)(?:-|$)
+      - author = dependabot[bot]
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -30,11 +30,9 @@ queue_rules:
       - check-success = dependency-review
     queue_conditions:
       - base = main
-      - author = dependabot[bot]
       - -draft
-      - dependabot-update-type != version-update:semver-major
       - "#review-threads-unresolved = 0"
-      - head ~= ^dependabot/.*/(python-minor-patch|python-security|npm-root-minor-patch|npm-root-security|npm-chatgpt-app-minor-patch|npm-chatgpt-app-security|npm-fixtures-minor-patch|npm-fixtures-security|npm-wrapper-minor-patch|npm-wrapper-security|actions-minor-patch|containers-patch|compose-patch)(?:-|$)
+      - author = dependabot[bot]
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -49,79 +47,16 @@ queue_rules:
       - check-success = SonarCloud Scan
       - check-success = dependency-review
 
-  # Standalone pinned Docker digest refreshes can lack semver metadata.
-  - name: safe-docker-digests
+  - name: renovate-dependencies
     batch_size: 1
     merge_method: squash
     branch_protection_injection_mode: queue
     max_checks_retries: 0
     merge_conditions:
       - base = main
-      - author = dependabot[bot]
       - -draft
-      - dependabot-update-type != version-update:semver-major
       - "#review-threads-unresolved = 0"
-      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
-      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
-      - '#dependabot-dependency-name = 1'
-      - 'dependabot-dependency-name ~= ^(debian|python)$'
-      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
-      - '#files = 1'
-      - 'modified-files = Dockerfile'
-      - check-success = mcp-server (ubuntu-24.04)
-      - check-success = mcp-server (windows-2025)
-      - check-success = mcp-server (macos-15)
-      - check-success = mcp-npm (ubuntu-24.04)
-      - check-success = mcp-npm (windows-2025)
-      - check-success = mcp-npm (macos-15)
-      - check-success = protocol-schemas
-      - check-success = scan
-      - check-success = analyze (python)
-      - check-success = analyze (javascript-typescript)
-      - check-success = Required PR Gate
-      - check-success = SonarCloud Scan
-      - check-success = dependency-review
-    queue_conditions:
-      - base = main
-      - author = dependabot[bot]
-      - -draft
-      - dependabot-update-type != version-update:semver-major
-      - "#review-threads-unresolved = 0"
-      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
-      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
-      - '#dependabot-dependency-name = 1'
-      - 'dependabot-dependency-name ~= ^(debian|python)$'
-      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
-      - '#files = 1'
-      - 'modified-files = Dockerfile'
-      - check-success = mcp-server (ubuntu-24.04)
-      - check-success = mcp-server (windows-2025)
-      - check-success = mcp-server (macos-15)
-      - check-success = mcp-npm (ubuntu-24.04)
-      - check-success = mcp-npm (windows-2025)
-      - check-success = mcp-npm (macos-15)
-      - check-success = protocol-schemas
-      - check-success = scan
-      - check-success = analyze (python)
-      - check-success = analyze (javascript-typescript)
-      - check-success = Required PR Gate
-      - check-success = SonarCloud Scan
-      - check-success = dependency-review
-
-  # Manual label is a mandatory pilot gate; no Renovate patch enters automatically.
-  - name: renovate-pilot-safe
-    batch_size: 1
-    merge_method: squash
-    branch_protection_injection_mode: queue
-    max_checks_retries: 0
-    merge_conditions:
-      - base = main
       - author = renovate[bot]
-      - -draft
-      - label = renovate-patch
-      - label = renovate-pilot-approved
-      - head ~= ^renovate/
-      - "#review-threads-unresolved = 0"
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -137,12 +72,9 @@ queue_rules:
       - check-success = dependency-review
     queue_conditions:
       - base = main
-      - author = renovate[bot]
       - -draft
-      - label = renovate-patch
-      - label = renovate-pilot-approved
-      - head ~= ^renovate/
       - "#review-threads-unresolved = 0"
+      - author = renovate[bot]
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -157,8 +89,6 @@ queue_rules:
       - check-success = SonarCloud Scan
       - check-success = dependency-review
 
-  # Command-only queue for maintainer pull requests. No pull_request_rule targets it, so a
-  # person with write access (see commands_restrictions) must comment "@mergifyio queue".
   - name: maintainer
     batch_size: 1
     merge_method: squash
@@ -167,9 +97,9 @@ queue_rules:
     merge_conditions:
       - base = main
       - -draft
+      - "#review-threads-unresolved = 0"
       - author != dependabot[bot]
       - author != renovate[bot]
-      - "#review-threads-unresolved = 0"
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -186,9 +116,9 @@ queue_rules:
     queue_conditions:
       - base = main
       - -draft
+      - "#review-threads-unresolved = 0"
       - author != dependabot[bot]
       - author != renovate[bot]
-      - "#review-threads-unresolved = 0"
       - check-success = mcp-server (ubuntu-24.04)
       - check-success = mcp-server (windows-2025)
       - check-success = mcp-server (macos-15)
@@ -204,47 +134,25 @@ queue_rules:
       - check-success = dependency-review
 
 pull_request_rules:
-  - name: Queue safe grouped Dependabot updates
+  - name: Queue all Dependabot dependency updates
     conditions:
       - base = main
-      - author = dependabot[bot]
       - -draft
-      - dependabot-update-type != version-update:semver-major
       - "#review-threads-unresolved = 0"
-      - head ~= ^dependabot/.*/(python-minor-patch|python-security|npm-root-minor-patch|npm-root-security|npm-chatgpt-app-minor-patch|npm-chatgpt-app-security|npm-fixtures-minor-patch|npm-fixtures-security|npm-wrapper-minor-patch|npm-wrapper-security|actions-minor-patch|containers-patch|compose-patch)(?:-|$)
+      - author = dependabot[bot]
     actions:
       queue:
-        name: safe-dependencies
+        name: dependabot-dependencies
 
-  - name: Queue standalone Docker digest refreshes
+  - name: Queue all Renovate dependency updates
     conditions:
       - base = main
-      - author = dependabot[bot]
       - -draft
-      - dependabot-update-type != version-update:semver-major
       - "#review-threads-unresolved = 0"
-      - 'head ~= ^dependabot/docker/(debian|python)-[0-9a-f]{7,64}$'
-      - 'title ~= ^chore\(deps\): bump (debian|python) from \x60[0-9a-f]{7,64}\x60 to \x60[0-9a-f]{7,64}\x60$'
-      - '#dependabot-dependency-name = 1'
-      - 'dependabot-dependency-name ~= ^(debian|python)$'
-      - '-dependabot-update-type ~= ^version-update:semver-(minor|major)$'
-      - '#files = 1'
-      - 'modified-files = Dockerfile'
-    actions:
-      queue:
-        name: safe-docker-digests
-  - name: Queue explicitly approved Renovate patch pilot PRs
-    conditions:
-      - base = main
       - author = renovate[bot]
-      - -draft
-      - label = renovate-patch
-      - label = renovate-pilot-approved
-      - head ~= ^renovate/
-      - "#review-threads-unresolved = 0"
     actions:
       queue:
-        name: renovate-pilot-safe
+        name: renovate-dependencies
 
 commands_restrictions:
   queue:
