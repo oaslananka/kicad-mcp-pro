@@ -95,10 +95,10 @@
     },
     "expert": {
       "callableTools": 398,
-      "catalogCharacters": 251869,
+      "catalogCharacters": 252022,
       "catalogReductionVsExpertPct": 0.0,
       "declaredTools": 398,
-      "estimatedCatalogTokens": 62968,
+      "estimatedCatalogTokens": 63006,
       "forbiddenToolExposures": 8,
       "goldenCases": 65,
       "goldenCasesCovered": 55,
