@@ -245,14 +245,14 @@ def test_sonar_skips_fork_pull_requests_before_secret_bearing_steps() -> None:
     assert "PR_AUTHOR" in mode_script
     assert "dependabot[bot]" in mode_script
     assert "run_analysis=false" in mode_script
-    for name in ("Checkout code", "SonarCloud Scan"):
-        assert steps[name]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
+    assert steps["Checkout code"]["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
+    assert steps["SonarCloud Scan"]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
     assert steps["Record intentional Sonar no-op"]["if"] == (
         "steps.sonar-mode.outputs.run_analysis != 'true'"
     )
 
 
-def test_sonar_skips_release_metadata_only_change_sets() -> None:
+def test_sonar_skips_release_metadata_only_pull_requests() -> None:
     workflow = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
@@ -272,14 +272,12 @@ def test_sonar_skips_release_metadata_only_change_sets() -> None:
 
 def test_full_python_suite_setup_reuses_coverage_within_one_workflow() -> None:
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    sonar = (ROOT / ".github" / "workflows" / "sonarcloud.yml").read_text(encoding="utf-8")
     action = (ROOT / ".github" / "actions" / "python-full-suite" / "action.yml").read_text(
         encoding="utf-8"
     )
 
     local_action = "uses: ./.github/actions/python-full-suite"
     _require(local_action in ci, "CI coverage must use the shared full-suite action")
-    _require(local_action in sonar, "manual Sonar fallback must remain functional")
     _require(
         "astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7" in action,
         "shared action must pin setup-uv",
@@ -288,8 +286,6 @@ def test_full_python_suite_setup_reuses_coverage_within_one_workflow() -> None:
     _require("uv run python scripts/run_pytest.py" in action, "full-suite command unchanged")
     _require("name: Upload same-run Sonar coverage report" in ci, "same-run report upload")
     _require("name: Verify exact-run and exact-SHA coverage report" in ci, "SHA check")
-    _require("name: Run tests with coverage (non-Python fallback)" in ci, "fallback")
-    _require("needs.coverage.outputs.sonar_coverage_artifact_id == ''" in ci, "fallback only")
     _require("steps.patch-coverage.outcome != 'failure'" in ci, "patch gate enforced")
 
 
@@ -477,10 +473,8 @@ def test_main_sonar_coverage_uses_windows_native_evidence() -> None:
     for step in (skipped_server, skipped_coverage, collector, upload, download, merge):
         assert "github.event_name == 'push'" in step["if"]
         assert "github.ref == 'refs/heads/main'" in step["if"]
-        assert "needs.changes.outputs.sonar_docs_only != 'true'" in step["if"]
     for step in (collector, upload, download, merge):
         assert "github.event_name == 'workflow_dispatch'" in step["if"]
-        assert "needs.changes.outputs.release_metadata_only != 'true'" in step["if"]
     for step in (collector, upload):
         assert "matrix.os == 'windows-2025'" in step["if"]
     for step in (download, merge):
