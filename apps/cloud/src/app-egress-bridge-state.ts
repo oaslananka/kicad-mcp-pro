@@ -16,7 +16,6 @@ type DockerNetwork={
 type Link={ifname?:unknown;ifindex?:unknown;master?:unknown;linkinfo?:{info_kind?:unknown}};
 type BridgeNames=Record<Role,string>;
 type Result={status:"BRIDGES_VERIFIED";bridges:BridgeNames}|{status:"BLOCKED"};
-const roles:readonly Role[]=["ingress","database","appEgress","proxyEgress"];
 const optionPrefix="com.docker.network.bridge.";
 const format='{"Id":{{json .Id}},"Name":{{json .Name}},"Driver":{{json .Driver}},'+
   '"Scope":{{json .Scope}},"Internal":{{json .Internal}},"Attachable":{{json .Attachable}},'+
@@ -34,7 +33,7 @@ function readLocal(program:"docker"|"ip",args:string[]):unknown{
 }
 function invalid():never{throw new Error("INVALID_BRIDGE_INVENTORY");}
 function validTargets(targets:BridgeTargets):boolean{
-  const refs=roles.map(role=>targets[role]);
+  const refs=[targets.ingress,targets.database,targets.appEgress,targets.proxyEgress];
   return new Set(refs.map(r=>r.id)).size===4&&new Set(refs.map(r=>r.name)).size===4&&
     refs.every(r=>/^[a-f0-9]{64}$/.test(r.id)&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/.test(r.name));
 }
@@ -88,7 +87,13 @@ export function readStartupBridges(targets:BridgeTargets,read:BridgeRead=readLoc
     };
     if(new Set(Object.values(bridges)).size!==4)return {status:"BLOCKED"};
     verifyLinks(bridges,read);
-    for(const role of roles)if(observeBridge(role,targets[role],read)!==bridges[role])return {status:"BLOCKED"};
+    const repeated=new Map<Role,string>([
+      ["ingress",observeBridge("ingress",targets.ingress,read)],
+      ["database",observeBridge("database",targets.database,read)],
+      ["appEgress",observeBridge("appEgress",targets.appEgress,read)],
+      ["proxyEgress",observeBridge("proxyEgress",targets.proxyEgress,read)]
+    ]);
+    if(!Object.entries(bridges).every(([role,name])=>repeated.get(role as Role)===name))return {status:"BLOCKED"};
     return {status:"BRIDGES_VERIFIED",bridges};
   }catch{
     return {status:"BLOCKED"};

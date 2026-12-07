@@ -356,6 +356,21 @@ the exclusive lease and real startup enforcement remain necessary.
 See https://docs.docker.com/engine/network/drivers/bridge/ and
 https://docs.docker.com/engine/network/port-publishing/ for driver modes.
 
+The read-only `src/app-egress-route-state.ts` review accepts only the
+ordinary Linux IPv4 routing policy (local, main, default lookups), one
+ordinary Ethernet uplink and one gateway default route. All explicit
+IPv4 destination prefixes, including routed and local destinations, are
+conservatively included in the deny inventory. Extra rules, unsupported
+route tables, multipath, unusual uplinks and observation drift block.
+See https://man7.org/linux/man-pages/man8/ip-rule.8.html.
+Actual MSI inventory contains additional policy routing rules: the
+adapter correctly returned BLOCKED/POLICY_ROUTING. Do not remove host
+routing rules to satisfy this review; qualify an isolated deployment
+environment or extend the supported routing model with evidence.
+No live route or firewall changes were made. This is not permission
+to start the service.
+
+
 
 
 
