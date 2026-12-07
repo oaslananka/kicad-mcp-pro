@@ -1113,6 +1113,8 @@ jobs:
         run: uv run --all-extras bash scripts/ci/test_release_handoff.sh
       - name: Test Sonar execution modes
         run: uv run --frozen --no-sync --all-extras bash scripts/ci/test_sonar_execution_modes.sh
+      - name: Test Cloud coverage database readiness
+        run: bash scripts/ci/test_cloud_coverage_readiness.sh
       - name: Test required gate outcomes
         run: uv run --frozen --no-sync --all-extras bash scripts/ci/test_required_pr_gate.sh
       - name: Test native Windows coverage wait behavior

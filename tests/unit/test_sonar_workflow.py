@@ -172,3 +172,13 @@ def test_execution_modes_are_exercised_by_required_workflow_policy() -> None:
     assert "continue-on-error" not in test_step
     assert "workflow-policy" in ci["jobs"]["required-pr-gate"]["needs"]
     assert (ROOT / "scripts/ci/test_sonar_execution_modes.sh").is_file()
+
+
+def test_cloud_database_readiness_regression_runs_in_required_workflow() -> None:
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
+    steps = ci["jobs"]["workflow-policy"]["steps"]
+    step = next(s for s in steps if s.get("name") == "Test Cloud coverage database readiness")
+    assert step["run"] == "bash scripts/ci/test_cloud_coverage_readiness.sh"
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert (ROOT / "scripts/ci/test_cloud_coverage_readiness.sh").is_file()
