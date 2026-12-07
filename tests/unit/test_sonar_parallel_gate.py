@@ -38,8 +38,13 @@ def test_coverage_waits_for_exact_run_windows_artifact_before_merge() -> None:
     assert "needs.changes.outputs.python == 'true'" in wait["if"]
     assert "github.event_name == 'push'" in wait["if"]
     assert "github.event_name == 'workflow_dispatch'" in wait["if"]
-    assert "needs.changes.outputs.release_metadata_only != 'true'" in wait["if"]
-    assert "needs.changes.outputs.sonar_docs_only != 'true'" in wait["if"]
+    # Main always collects native coverage, including docs and release metadata.
+    # The path exclusions belong to the same-repository PR branch only.
+    pr_condition, main_condition = wait["if"].split("((github.event_name == 'push' ||")
+    assert "needs.changes.outputs.release_metadata_only != 'true'" in pr_condition
+    assert "needs.changes.outputs.sonar_docs_only != 'true'" in pr_condition
+    assert "github.ref == 'refs/heads/main'" in main_condition
+    assert "needs.changes.outputs" not in main_condition
     run_id = "$" + "{{ github.run_id }}"
     run_attempt = "$" + "{{ github.run_attempt }}"
     expected = f"windows-python-coverage-{run_id}-{run_attempt}"

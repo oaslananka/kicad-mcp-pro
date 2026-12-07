@@ -1115,6 +1115,8 @@ jobs:
       - run: uv run --all-extras python scripts/check_workflows.py --actionlint
       - name: Test non-publishing release handoff
         run: uv run --all-extras bash scripts/ci/test_release_handoff.sh
+      - name: Test Sonar execution modes
+        run: uv run --all-extras bash scripts/ci/test_sonar_execution_modes.sh
       - name: Test native Windows coverage wait behavior
         run: uv run --all-extras bash scripts/ci/test_windows_coverage_wait.sh
       - name: Test native Windows coverage download integrity and retries

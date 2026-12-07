@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import os
-import subprocess
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -162,55 +159,12 @@ def test_dependabot_keeps_real_coverage_without_sonar_credentials() -> None:
     assert steps["SonarCloud Scan"]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
 
 
-@pytest.mark.parametrize(
-    ("event", "ref", "author", "same_repo", "metadata", "docs", "analysis", "coverage"),
-    [
-        ("push", "main", "", True, True, False, True, True),
-        ("push", "main", "", True, False, True, True, True),
-        ("workflow_dispatch", "main", "", True, True, True, True, True),
-        ("workflow_dispatch", "feature", "", True, False, False, False, False),
-        ("pull_request", "pr", "renovate[bot]", True, False, False, True, True),
-        ("pull_request", "pr", "dependabot[bot]", True, False, False, False, True),
-        ("pull_request", "pr", "dependabot[bot]", False, False, False, False, False),
-        ("pull_request", "pr", "owner", True, True, False, False, False),
-        ("pull_request", "pr", "owner", True, False, True, False, False),
-        ("pull_request", "pr", "external", False, False, False, False, False),
-    ],
-)
-def test_sonar_execution_modes(
-    tmp_path: Path,
-    event: str,
-    ref: str,
-    author: str,
-    same_repo: bool,
-    metadata: bool,
-    docs: bool,
-    analysis: bool,
-    coverage: bool,
-) -> None:
-    import shutil
-
-    bash = shutil.which("bash")
-    if bash is None:
-        pytest.skip("Bash required for the actual CI mode script")
+def test_execution_modes_are_exercised_by_required_workflow_policy() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
-    step = next(
-        step for step in ci["jobs"]["sonarcloud"]["steps"] if step.get("id") == "sonar-mode"
-    )
-    output = tmp_path / "output"
-    repo = "owner/repo"
-    env = {
-        **os.environ,
-        "EVENT_NAME": event,
-        "REF": f"refs/heads/{ref}",
-        "REPOSITORY": repo,
-        "PR_HEAD_REPO": repo if same_repo else "external/repo",
-        "PR_AUTHOR": author,
-        "RELEASE_METADATA_ONLY": str(metadata).lower(),
-        "DOCS_ONLY": str(docs).lower(),
-        "GITHUB_OUTPUT": str(output),
-    }
-    subprocess.run([bash, "-c", step["run"]], env=env, check=True, timeout=10)
-    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert outputs["run_analysis"] == str(analysis).lower()
-    assert outputs["run_coverage"] == str(coverage).lower()
+    steps = ci["jobs"]["workflow-policy"]["steps"]
+    test_step = next(step for step in steps if step.get("name") == "Test Sonar execution modes")
+    assert test_step["run"] == "uv run --all-extras bash scripts/ci/test_sonar_execution_modes.sh"
+    assert "if" not in test_step
+    assert "continue-on-error" not in test_step
+    assert "workflow-policy" in ci["jobs"]["required-pr-gate"]["needs"]
+    assert (ROOT / "scripts/ci/test_sonar_execution_modes.sh").is_file()
