@@ -180,6 +180,31 @@ actual edge provenance. The alternative does not enforce a destination
 allowlist at the network layer. Do not weaken the strict existing gate
 or enable pilots based on the feasibility experiment.
 
+The separate read-only direct-egress reviewer is available from the Cloud
+workspace after installing development dependencies:
+
+```sh
+node --import tsx src/direct-egress-review-cli.ts \
+  --app APP --proxy PROXY --db DB --network PRIVATE_NETWORK \
+  --database-network DATABASE_NETWORK --app-egress APP_EGRESS \
+  --proxy-egress PROXY_EGRESS --expected-app APP_IP --expected-peer PEER_IP
+```
+
+Supply exact container/network names and pinned IPv4 addresses. The
+reviewer reads a restricted Docker inspection projection and observes
+the app port's actual IPv4/IPv6 TCP listening sockets; it does not read
+container environment values. It checks the isolated ingress gateway,
+separate singleton egress bridges, DB network membership, listener
+binding and container hardening. A verdict of
+`REVIEW_PREREQUISITES_MET` is structural evidence only. The original
+strict ingress preflight must still refuse the direct-egress model.
+An MSI disposable fixture verified the review verdict, rejection when
+an extra container joined the app outbound bridge, and recovery after
+the fixture member was removed. Neither this observation nor the review
+command verifies host firewall/destination restrictions, real Cloudflare
+header provenance, deployment drift after inspection, or a complete
+owner-authorized OAuth/Connector journey.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
