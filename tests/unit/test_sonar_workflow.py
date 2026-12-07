@@ -164,7 +164,10 @@ def test_execution_modes_are_exercised_by_required_workflow_policy() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
     steps = ci["jobs"]["workflow-policy"]["steps"]
     test_step = next(step for step in steps if step.get("name") == "Test Sonar execution modes")
-    assert test_step["run"] == "uv run --all-extras bash scripts/ci/test_sonar_execution_modes.sh"
+    assert (
+        test_step["run"]
+        == "uv run --frozen --no-sync --all-extras bash scripts/ci/test_sonar_execution_modes.sh"
+    )
     assert "if" not in test_step
     assert "continue-on-error" not in test_step
     assert "workflow-policy" in ci["jobs"]["required-pr-gate"]["needs"]
