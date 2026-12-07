@@ -10,14 +10,17 @@ const builtins=new Set(["INPUT","FORWARD","OUTPUT"]);
 const maxBytes=512*1024;
 function invalid():never{throw new Error("INVALID_FIREWALL_INVENTORY");}
 function tokens(line:string):string[]{
-  if(!line.length||line.length>8192||[...line].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127))
+  if(!line.length||line.length>8192||[...line].some(c=>{
+    const code=c.codePointAt(0)??0;
+    return code<32||code===127;
+  }))
     return invalid();
   const raw=line.match(/"(?:[^"\\]|\\["\\])*"|[^ \t"\\]+/g)??[];
   if(raw.join(" ")!==line)return invalid();
   return raw.map(value=>value.startsWith('"')?JSON.parse(value) as string:value);
 }
 function declareChain(chains:Chains,action:string,name:string,rest:string[]):void{
-  if(!name||chains.has(name)||!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,27}$/.test(name))return invalid();
+  if(!name||chains.has(name)||!/^\w[\w.-]{0,27}$/.test(name))return invalid();
   if(action==="-P"){
     if(!builtins.has(name)||rest.length!==1||!["ACCEPT","DROP"].includes(rest[0]))return invalid();
   }else if(builtins.has(name)||rest.length!==0)return invalid();

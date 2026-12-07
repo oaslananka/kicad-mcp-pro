@@ -45,6 +45,18 @@ test("incomplete, malformed, or foreign-reference listings fail closed",()=>{
   assert.throws(()=>parseFirewallInventory("nftables",chain,clean,clean));
   assert.throws(()=>parseFirewallInventory("iptables","DOCKER-USER",clean,clean));
 });
+test("control-character and ASCII chain-name boundaries remain fail closed",()=>{
+  for(const control of ["\u0000","\u001f","\u007f"]){
+    const listing=clean+'-A INPUT -m comment --comment "a'+control+'b" -j DROP\n';
+    assert.throws(()=>parseFirewallInventory("iptables",chain,listing,clean));
+  }
+  for(const name of ["échain","aé","-bad",".bad","a/b"]){
+    assert.throws(()=>parseFirewallInventory("iptables",chain,clean+"-N "+name+"\n",clean));
+  }
+  const listing=clean+'-A INPUT -m comment --comment "ok 😀" -j ACCEPT\n-N _a.9-foo\n';
+  const {snapshot}=parseFirewallInventory("iptables",chain,listing,clean);
+  assert.deepEqual(snapshot.ipv4.input.at(-1),["-m","comment","--comment","ok 😀","-j","ACCEPT"]);
+});
 test("collector uses local Docker backend and fixed read-only filter commands",()=>{
   const calls:string[][]=[];
   const read=(program:string,args:string[])=>{
