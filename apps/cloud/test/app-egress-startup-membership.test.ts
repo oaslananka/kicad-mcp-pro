@@ -45,6 +45,14 @@ test("unexpected live endpoint, mismatched network identity and missing attachme
     assert.equal(readStartupMembership(networks,f.read).status,"BLOCKED");
   }
 });
+test("null foreign attachment is rejected and unrelated null data is tolerated",()=>{
+  const f=fixture();
+  const foreign:Record<string,unknown>=f.records[3].Networks;
+  foreign["unrelated"]=null;
+  assert.equal(readStartupMembership(networks,f.read).status,"MEMBERSHIP_VERIFIED");
+  foreign["app-out"]=null;
+  assert.equal(readStartupMembership(networks,f.read).status,"BLOCKED");
+});
 test("changed container inventory or missing records fails closed",()=>{
   const f=fixture();
   let scans=0;

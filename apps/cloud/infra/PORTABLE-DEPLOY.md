@@ -341,6 +341,22 @@ membership only, not bridge driver, route policy, fixed runtime addresses,
 or listener state. Sequential inventory remains subject to the trusted
 exclusive deployment lease; the strict running topology review is unchanged.
 
+The read-only `src/app-egress-bridge-state.ts` adapter checks the four
+independently selected immutable Docker network identities against local
+Linux bridge interfaces. It requires IPv4-only, local, non-attachable
+bridge networks, isolated ingress, internal database and NAT egress;
+unexpected options, live endpoints, shared bridge names, non-bridge
+interfaces or existing bridge ports are rejected. The Docker bridge name
+option and default name are checked against kernel link inventory, not
+accepted as caller-provided firewall selectors. An actual Docker 29.1.3
+four-network fixture verified both explicit and default names, rejected
+wrong identity and swapped roles, and was removed afterward.
+This is a bounded pre-start observation only. Route and uplink review,
+the exclusive lease and real startup enforcement remain necessary.
+See https://docs.docker.com/engine/network/drivers/bridge/ and
+https://docs.docker.com/engine/network/port-publishing/ for driver modes.
+
+
 
 
 The operator must independently verify actual bridge identity, routing

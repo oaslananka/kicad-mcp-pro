@@ -8,7 +8,7 @@ import {execFileSync} from "node:child_process";
 export type StartupNetwork={name:string;id:string;members:readonly string[]};
 export type MembershipRead=(args:string[])=>string;
 type Endpoint={NetworkID?:unknown};
-type Container={Id?:unknown;Networks?:Record<string,Endpoint>};
+type Container={Id?:unknown;Networks?:Record<string,Endpoint|null>};
 type Network={Id?:unknown;Name?:unknown;Containers?:Record<string,unknown>|null};
 const containerFormat='{"Id":{{json .Id}},"Networks":{{json .NetworkSettings.Networks}}}';
 const networkFormat='{"Id":{{json .Id}},"Name":{{json .Name}},"Containers":{{json .Containers}}}';
