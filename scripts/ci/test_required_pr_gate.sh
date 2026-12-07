@@ -41,6 +41,8 @@ for fixture in "$scratch"/{pass,fail}-*; do
         pass-main) event=push; head='' ;;
         pass-manual) event=workflow_dispatch; head='' ;;
         pass-release|fail-release-skip) head=release-please--branches--main ;;
+        pass-pr|fail-failure|fail-cancelled-job|fail-unexpected-skip|fail-unknown-result|fail-cancelled-workflow) ;;
+        *) printf 'Unknown gate fixture: %s\n' "$name" >&2; exit 1 ;;
     esac
     result=0
     env -i PATH="$PATH" GITHUB_EVENT_NAME="$event" GITHUB_HEAD_REF="$head" \
