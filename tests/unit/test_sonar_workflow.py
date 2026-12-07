@@ -125,12 +125,13 @@ def test_main_scan_and_publication_require_actual_analysis() -> None:
     sonar = ci["jobs"]["sonarcloud"]
     steps = {step["name"]: step for step in sonar["steps"] if "name" in step}
     mode = steps["Determine Sonar execution mode"]["run"]
-    assert "[[ \"$EVENT_NAME\" == 'pull_request' && \"$RELEASE_METADATA_ONLY\" == 'true' ]]" in mode
-    assert "[[ \"$EVENT_NAME\" == 'pull_request' && \"$DOCS_ONLY\" == 'true' ]]" in mode
+    assert '[[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == \'true\' ]]' in mode
+    assert '[[ "$EVENT_NAME" == "$PR_EVENT" && "$DOCS_ONLY" == \'true\' ]]' in mode
     evidence = steps["Confirm analyzed main revision"]
     assert evidence["id"] == "main-sonar-evidence"
     assert "github.ref == 'refs/heads/main'" in evidence["if"]
     assert "steps.sonar-mode.outputs.run_analysis == 'true'" in evidence["if"]
+    assert "readonly PR_EVENT=pull_request" in mode
     assert "git rev-parse HEAD" in evidence["run"]
     assert ".scannerwork/report-task.txt" in evidence["run"]
     assert sonar["outputs"]["main_quality_verified"] == (

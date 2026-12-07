@@ -719,26 +719,27 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          readonly PR_EVENT=pull_request
           run_analysis=true
           no_op_reason=''
-          if [[ "$EVENT_NAME" == 'pull_request' && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
+          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == 'true' ]]; then
             run_analysis=false
             no_op_reason='release-metadata-only change set'
-          elif [[ "$EVENT_NAME" == 'pull_request' && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
+          elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" != "$REPOSITORY" ]]; then
             run_analysis=false
             no_op_reason='fork pull request'
-          elif [[ "$EVENT_NAME" == 'pull_request' && "$PR_AUTHOR" == 'dependabot[bot]' ]]; then
+          elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_AUTHOR" == 'dependabot[bot]' ]]; then
             run_analysis=false
             no_op_reason='Dependabot pull request cannot receive SONAR_TOKEN'
           elif [[ "$EVENT_NAME" == 'workflow_dispatch' && "$REF" != 'refs/heads/main' ]]; then
             run_analysis=false
             no_op_reason='manual non-main branch has no SonarCloud branch-analysis entitlement'
-          elif [[ "$EVENT_NAME" == 'pull_request' && "$DOCS_ONLY" == 'true' ]]; then
+          elif [[ "$EVENT_NAME" == "$PR_EVENT" && "$DOCS_ONLY" == 'true' ]]; then
             run_analysis=false
             no_op_reason='docs-only change set outside Sonar analysis scope'
           fi
           run_coverage="$run_analysis"
-          if [[ "$EVENT_NAME" == 'pull_request' && "$PR_HEAD_REPO" == "$REPOSITORY" &&
+          if [[ "$EVENT_NAME" == "$PR_EVENT" && "$PR_HEAD_REPO" == "$REPOSITORY" &&
                 "$PR_AUTHOR" == 'dependabot[bot]' && "$RELEASE_METADATA_ONLY" != 'true' &&
                 "$DOCS_ONLY" != 'true' ]]; then
             run_coverage=true
