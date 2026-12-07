@@ -183,6 +183,17 @@ a status on every PR:
 
 `Live Model Release Policy` is intentionally **not** a main-ruleset PR context. `live-model-assurance.yml` runs protected provider smoke after main pushes, while `release.yml` enforces deterministic live-model release readiness on release-please PRs and published releases. A missing, stale, or contract-mismatched approved baseline blocks that release boundary until the protected full gate promotes reviewed evidence.
 
+### Cancellation and queue reliability
+
+Canonical CI keeps each main push's evidence and cancels superseded PR runs.
+Long-running validation jobs explicitly use a cancellation-aware condition:
+they still evaluate after expected skipped ancestors and real failures, but do
+not continue after workflow cancellation. The short aggregate gate retains
+always-run reporting, with a three-minute timeout and explicit cancellation
+failure. Publication requires a non-cancelled main push, both successful
+direct gates, exact analyzed main evidence and reviewed-release authorization.
+Step-level cleanup and diagnostic reporting are not removed.
+
 ### Step-Level No-Op Pattern
 
 To ensure required checks always report success even on docs-only PRs, we use

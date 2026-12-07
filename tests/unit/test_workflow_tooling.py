@@ -236,7 +236,7 @@ def test_sonar_skips_fork_pull_requests_before_secret_bearing_steps() -> None:
     workflow = yaml.safe_load(raw)
     job = workflow["jobs"]["sonarcloud"]
     assert job["name"] == "SonarCloud Scan"
-    assert "always()" in job["if"]
+    assert "!cancelled()" in job["if"]
     assert {"coverage", "changes", "release-metadata"} <= set(job["needs"])
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     steps = {step["name"]: step for step in job["steps"] if "name" in step}
@@ -520,3 +520,59 @@ def test_actionlint_receives_all_explicit_workflows(
     if tooling.sys.platform == "win32":
         command.append("-shellcheck=")
     assert commands == [[*command, path.relative_to(ROOT).as_posix()] for path in expected]
+
+
+def test_ci_cancellation_guards_preserve_required_gate_and_publication() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    jobs = workflow["jobs"]
+    validation_jobs = {
+        "python-changed-quality",
+        "mcp-server",
+        "coverage",
+        "sonarcloud",
+        "mcp-2026-compat",
+        "mcp-npm",
+        "chatgpt-app",
+        "protocol-schemas",
+        "workflow-policy",
+        "security",
+    }
+    for name in validation_jobs:
+        condition = jobs[name]["if"]
+        assert condition.startswith("$" + "{{ !cancelled() &&")
+        assert "always()" not in condition
+        assert "needs.release-metadata.result == 'success'" in condition
+    gate = jobs["required-pr-gate"]
+    assert gate["if"] == "always()"
+    assert gate["timeout-minutes"] == 3
+    step = gate["steps"][0]
+    assert step["if"] == "$" + "{{ !cancelled() }}"
+    reject = gate["steps"][1]
+    assert reject["if"] == "cancelled()"
+    assert "exit 1" in reject["run"]
+    assert "failure|cancelled)" in step["run"]
+    assert "unexpected skip" in step["run"]
+    publish = jobs["auto-publish-reviewed-release"]
+    assert publish["if"].startswith("$" + "{{ !cancelled() &&")
+    assert "needs.required-pr-gate.result == 'success'" in publish["if"]
+    assert "needs.sonarcloud.result == 'success'" in publish["if"]
+    assert "needs.sonarcloud.outputs.main_quality_verified == 'true'" in publish["if"]
+    assert (
+        workflow["concurrency"]["cancel-in-progress"] == "$" + "{{ github.event_name != 'push' }}"
+    )
+
+
+def test_required_gate_outcomes_are_exercised_by_workflow_policy() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    step = next(
+        step
+        for step in workflow["jobs"]["workflow-policy"]["steps"]
+        if step.get("name") == "Test required gate outcomes"
+    )
+    assert (
+        step["run"]
+        == "uv run --frozen --no-sync --all-extras bash scripts/ci/test_required_pr_gate.sh"
+    )
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert "workflow-policy" in workflow["jobs"]["required-pr-gate"]["needs"]

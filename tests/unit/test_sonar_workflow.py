@@ -51,7 +51,7 @@ def test_sonar_docs_only_path_gate_keeps_required_check_reporting() -> None:
     assert "scripts/check_sonar_docs_only.py" in classify["run"]
 
     sonar = ci["jobs"]["sonarcloud"]
-    assert "always()" in sonar["if"]
+    assert "!cancelled()" in sonar["if"]
     steps = {step["name"]: step for step in sonar["steps"] if "name" in step}
     assert steps["Determine Sonar execution mode"]["env"]["DOCS_ONLY"] == (
         "${{ needs.changes.outputs.sonar_docs_only }}"
