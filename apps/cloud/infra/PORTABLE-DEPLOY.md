@@ -261,6 +261,21 @@ not yet wired to production deployment and cannot establish firewall
 backend completeness, route or DNS integrity, or absence of bypasses
 outside the supplied filter inventory.
 
+The read-only `src/app-egress-firewall-inventory.ts` adapter obtains
+the reported Docker firewall driver from the local Unix socket and
+bounded IPv4/IPv6 filter listings with fixed `iptables -t filter -S`
+and `ip6tables -t filter -S` commands. It preserves rule order, parses
+quoted comments without shell evaluation, distinguishes an empty owned
+chain from an absent one, and rejects incomplete or conflicting
+listings. It does not request elevated privileges or apply changes.
+The two listings are not one atomic snapshot; this adapter does not
+prove effective backend parity, policy routing, NAT/raw tables or
+exclusive workload state. A separate trusted executor must establish
+those constraints and repeat the review before starting the app.
+The disposable direct-egress Compose overlay explicitly disables
+automatic restart for every review service; this does not change
+production restart settings or prove daemon/host restart acceptance.
+
 The review-only `src/app-egress-firewall-transaction.ts` planner
 renders initial installation and exact removal transactions for
 `iptables-restore --noflush` and `ip6tables-restore --noflush`

@@ -5,6 +5,7 @@ name: kicad-cloud-direct-egress-review
 services:
   app:
     profiles: ["review-only"]
+    restart: "no"
     environment:
       AUTH_MODE: external
       HOST: ${KICAD_INGRESS_APP_IP:?Review ingress IPv4 required}
@@ -30,6 +31,7 @@ services:
           r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
   cloudflared_kicad:
     profiles: ["review-only"]
+    restart: "no"
     networks: !override
       ingress_private:
         ipv4_address: ${KICAD_INGRESS_PROXY_IP:?Review connector IPv4 required}
@@ -37,6 +39,7 @@ services:
         gw_priority: 1
   db:
     profiles: ["review-only"]
+    restart: "no"
 networks: !override
   database:
     internal: true

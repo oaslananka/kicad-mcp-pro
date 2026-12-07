@@ -200,6 +200,7 @@ test("direct egress review model is separate from production and binds only priv
   for(const service of Object.values(config.services)){
     assert.deepEqual(service.profiles,["review-only"]);
     assert.equal(service.ports,undefined);
+    assert.equal(service.restart,"no");
   }
   assert.ok(config.services.app.healthcheck.test.join(" ").includes("process.env.HOST"));
   for(const flag of ["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED","CONNECTOR_OPERATOR_ONESHOT_ENABLED","CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED"]){
