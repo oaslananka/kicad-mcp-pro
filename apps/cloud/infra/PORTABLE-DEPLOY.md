@@ -205,6 +205,40 @@ command verifies host firewall/destination restrictions, real Cloudflare
 header provenance, deployment drift after inspection, or a complete
 owner-authorized OAuth/Connector journey.
 
+### Scoped application egress firewall policy
+
+Docker's [iptables backend](https://docs.docker.com/engine/network/firewall-iptables/)
+processes `DOCKER-USER` before Docker's forwarding rules and after DNAT.
+Host-bound traffic requires separate INPUT filtering. A disposable MSI
+experiment verified an actual routed synthetic private endpoint was
+reachable before the fixture rule, inaccessible after it, and that the
+specific private-destination DROP counter increased. The installed CIMD
+transport still reached public Google OIDC discovery over verified HTTPS.
+All fixture firewall hooks, networks, container, and target namespace
+were removed; no production rules were changed.
+
+The pure `src/app-egress-policy.ts` builder supplies review-only rule
+groups for an explicitly selected ingress, database, and app outbound
+bridge, a distinct approved IPv4 uplink, and canonical on-link IPv4
+ranges. It rejects incomplete or unsafe selectors. Destination denials
+include private, shared, link-local and other special-use ranges (see the
+[IANA registry](https://www.iana.org/assignments/iana-ipv4-special-registry/))
+and the supplied locally routed ranges, before permitting TCP/443 to
+the approved uplink with RETURN to Docker policy. It never grants a
+global ACCEPT. It also models host INPUT denials, cross-bridge forwarding
+denials for the app's internal bridges, and IPv6 denials for app bridges.
+The Tunnel outbound bridge is deliberately outside these app rules.
+
+This is a rule plan, not an installer or a complete egress guarantee.
+The operator must independently verify actual bridge identity, routing
+(including policy routes and all reachable local prefixes), Docker DNS
+forwarding behavior, IPv6 state and effective rule order. Production
+requires atomic installation and rollback, enforcement before app start,
+revalidation on host/Docker restart and network or route drift, and
+negative probes for every boundary. Do not install a plan from unverified
+selectors, persist experimental rules, or enable the device pilot on
+the strength of these tests.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
