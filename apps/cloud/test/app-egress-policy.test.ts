@@ -9,7 +9,7 @@ function fixture():AppEgressSelectors{
 test("explicit app egress review permits only TCP HTTPS on approved uplink after destination denials",()=>{
   const plan=buildAppEgressPolicy(fixture());
   assert.equal(plan.mode,"review-only");
-  const allowed=["-o","eno1","-p","tcp","--dport","443","-m","conntrack",
+  const allowed=["-o","eno1","-p","tcp","-m","tcp","--dport","443","-m","conntrack",
     "--ctstate","NEW,ESTABLISHED","-j","RETURN"];
   assert.deepEqual(plan.ipv4Egress.slice(-2),[allowed,["-j","DROP"]]);
   for(const range of ["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8",

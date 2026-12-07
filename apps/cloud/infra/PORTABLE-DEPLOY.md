@@ -244,6 +244,23 @@ Exact temporary hooks, chain, containers, bridges and target network
 namespace were removed. This proves the combined policy in the
 observed fixture, not durable enforcement or production acceptance.
 
+The companion `src/app-egress-firewall-review.ts` reviewer compares
+sanitized ordered filter rule tokens against the generated policy.
+It requires unconditional DOCKER-USER dispatch at the start of each
+FORWARD chain, exact owned-chain contents, and the expected IPv4/IPv6
+hooks ahead of other rules. Recompute the policy from independently
+verified current selectors rather than trusting an old plan. The
+builder explicitly includes the TCP match emitted by iptables -S.
+In a disposable MSI network namespace the compiled reviewer accepted
+actual kernel rule inventory, rejected loss of terminal DROP, an early
+RETURN, a changed local prefix, and loss of all fixture hooks. It
+accepted the reinstalled fixture policy and the namespace was removed.
+This simulates policy loss and reinstallation, not a Docker daemon or
+host restart, or actual application startup gating. The reviewer is
+not yet wired to production deployment and cannot establish firewall
+backend completeness, route or DNS integrity, or absence of bypasses
+outside the supplied filter inventory.
+
 This is a rule plan, not an installer or a complete egress guarantee.
 The operator must independently verify actual bridge identity, routing
 (including policy routes and all reachable local prefixes), Docker DNS

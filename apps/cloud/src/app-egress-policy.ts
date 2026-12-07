@@ -71,7 +71,7 @@ export function buildAppEgressPolicy(selectors:AppEgressSelectors){
     // Append to an exclusively owned fixture chain; no global ACCEPT.
     ipv4Egress:[
       ...denied.map(range=>["-d",range,"-j","DROP"]),
-      ["-o",selectors.uplink,"-p","tcp","--dport","443","-m","conntrack",
+      ["-o",selectors.uplink,"-p","tcp","-m","tcp","--dport","443","-m","conntrack",
         "--ctstate","NEW,ESTABLISHED","-j","RETURN"],
       ["-j","DROP"]
     ],
