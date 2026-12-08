@@ -6,13 +6,13 @@ import {execFileSync} from "node:child_process";
 import {isDeepStrictEqual} from "node:util";
 
 type VolumeMount={type:"volume";name:string;source:string;destination:string;rw:boolean};
-type BindMount={type:"bind";source:string;destination:string;rw:false};
+type BindMount={type:"bind";source:string;destination:string;rw:boolean};
 export type WorkloadExpectation={
   image:string;user:string;mounts:readonly (VolumeMount|BindMount)[];tmpfs:Record<string,string>;
 };
 type MountRecord={Type?:unknown;Name?:unknown;Source?:unknown;Destination?:unknown;RW?:unknown;Driver?:unknown;Propagation?:unknown};
 type Observation={
-  Id?:unknown;Image?:unknown;User?:unknown;Mounts?:MountRecord[]|null;Tmpfs?:unknown;
+  Id?:unknown;Image?:unknown;User?:unknown;Mounts?:unknown;Tmpfs?:unknown;
   State?:{Status?:unknown;Running?:unknown;Paused?:unknown;Restarting?:unknown;Dead?:unknown;Pid?:unknown};
   Restart?:{Name?:unknown;MaximumRetryCount?:unknown};
 };
@@ -44,24 +44,31 @@ function matchesMount(actual:MountRecord,expected:VolumeMount|BindMount):boolean
   return expected.type==="volume"?actual.Name===expected.name&&actual.Driver==="local":
     expected.rw===false&&actual.Propagation==="rprivate";
 }
+function isMountRecord(value:unknown):value is MountRecord & {Destination:string}{
+  return value!==null&&typeof value==="object"&&
+    "Destination" in value&&typeof value.Destination==="string";
+}
 function matchesMounts(observed:Observation,expected:WorkloadExpectation):boolean{
   const destinations=[...expected.mounts.map(mount=>mount.destination),...Object.keys(expected.tmpfs)];
   if(new Set(destinations).size!==destinations.length)return false;
   if(!isDeepStrictEqual(observed.Tmpfs??{},expected.tmpfs))return false;
   const mounts=observed.Mounts??[];
   if(!Array.isArray(mounts)||mounts.length>32||
-     mounts.some(mount=>!mount||typeof mount.Destination!=="string"))return false;
+     !mounts.every(isMountRecord))return false;
   if(new Set(mounts.map(mount=>mount.Destination)).size!==mounts.length)return false;
   const persistent=mounts.filter(mount=>mount.Type!=="tmpfs");
   if(persistent.length!==expected.mounts.length)return false;
   return mounts.filter(mount=>mount.Type==="tmpfs").every(mount=>
-    typeof mount.Destination==="string"&&Object.hasOwn(expected.tmpfs,mount.Destination))&&
+    Object.hasOwn(expected.tmpfs,mount.Destination))&&
     expected.mounts.every(mount=>persistent.some(actual=>matchesMount(actual,mount)));
+}
+function validDigest(value:string):boolean{
+  return value.length===64&&[...value].every(char=>"0123456789abcdef".includes(char));
 }
 export function readReviewedWorkload(id:string,expected:WorkloadExpectation,running:boolean,read:Read=localRead):
   {status:"WORKLOAD_VERIFIED"|"BLOCKED"}{
   try{
-    if(!/^[a-f0-9]{64}$/.test(id)||!/^sha256:[a-f0-9]{64}$/.test(expected.image))return {status:"BLOCKED"};
+    if(!validDigest(id)||!expected.image.startsWith("sha256:")||!validDigest(expected.image.slice(7)))return {status:"BLOCKED"};
     const actual=read(["inspect","--type","container","--format",format,id]) as Observation|null;
     if(actual?.Id!==id||actual.Image!==expected.image||(actual.User??"")!==expected.user||
        !matchesState(actual,running)||!matchesMounts(actual,expected))return {status:"BLOCKED"};

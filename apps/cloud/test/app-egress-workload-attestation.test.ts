@@ -85,3 +85,17 @@ test("read-only bind mount identity is exact and writable or shared binds fail",
   f.record.Mounts=[actual];
   assert.equal(readReviewedWorkload(id,{...plan,mounts:[mount,mount]},false,f.read).status,"BLOCKED");
 });
+
+test("malformed mount records, invalid digests and writable bind expectations fail closed",()=>{
+  const f=fixture();
+  for(const value of [null,1,{}, {Destination:42}]){
+    assert.equal(readReviewedWorkload(id,expected,false,()=>({...f.record,Mounts:[value]})).status,"BLOCKED");
+  }
+  for(const image of ["sha256:"+ "g".repeat(64),"sha256:"+ "b".repeat(65),"sha256:"+"b".repeat(64)+"\n"]){
+    assert.equal(readReviewedWorkload(id,{...expected,image},false,()=>{assert.fail("unexpected inspect");}).status,"BLOCKED");
+  }
+  const mount={type:"bind" as const,source:"/review/file",destination:"/run/secrets/tunnel",rw:true};
+  const plan={...expected,mounts:[mount]};
+  f.record.Mounts=[{Type:"bind",Source:mount.source,Destination:mount.destination,RW:true,Propagation:"rprivate"}];
+  assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"BLOCKED");
+});
