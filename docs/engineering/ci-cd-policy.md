@@ -353,8 +353,12 @@ Matching test inclusions and source exclusions classify these files as tests
 without dropping them from analysis. The production coverage exclusions and
 quality gate thresholds remain unchanged. Coverage measures executed source
 code, not whether assertions in test files are themselves covered.
-Every actual scan generates Cloud LCOV from its exact checkout, even for
-non-Cloud changes. Missing or empty coverage inputs fail before scanning.
+Every actual scan generates both Cloud and Apps SDK LCOV from its exact
+checkout, even for changes outside those applications. Apps SDK coverage
+runs the compiled server over the real loopback HTTP/MCP smoke tests, using
+inline source maps to report original TypeScript lines and a test-only normal
+child-process exit to flush V8 coverage. Missing or empty coverage inputs
+fail before scanning.
 Main scans include same-run Linux and native Windows execution evidence
 regardless of changed paths. Non-doc/non-release same-repository PRs collect
 those same native reports. The scanner's Quality Gate must succeed and

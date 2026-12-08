@@ -1,7 +1,10 @@
 ﻿import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { readFile, mkdtemp, mkdir, writeFile, symlink, unlink, rm, rename } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import net from "node:net";
+import { request } from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -39,10 +42,10 @@ async function freePort() {
 
 async function startServer() {
   const port = await freePort();
-  const child = spawn(process.execPath, ["dist/server.js"], {
+  const child = spawn(process.execPath, ["--enable-source-maps", "test/server-fixture.mjs"], {
     cwd: APP_ROOT,
     env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk.toString(); });
@@ -66,12 +69,19 @@ async function startServer() {
 }
 
 async function stopServer(child) {
-  if (child.exitCode !== null) return;
-  child.kill();
-  await Promise.race([
-    new Promise((resolve) => child.once("exit", resolve)),
-    new Promise((resolve) => setTimeout(resolve, 3_000)),
-  ]);
+  if (child.exitCode !== null || child.signalCode !== null) {
+    assert.equal(child.exitCode, 0, "Smoke server exited unexpectedly");
+    return;
+  }
+  const exited = once(child, "exit", { signal: AbortSignal.timeout(3_000) });
+  try {
+    child.disconnect();
+    const [code] = await exited;
+    assert.equal(code, 0, "Smoke server must exit normally to flush coverage");
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
 }
 
 async function connect(port) {
@@ -142,5 +152,148 @@ test("public-safe ChatGPT app contract survives process restart", async () => {
     await client.close();
   } finally {
     await stopServer(second.child);
+  }
+});
+
+async function analyze(port, projectDir) {
+  // Only the port allocated by startServer is variable. No URL comes from
+  // the project fixture; the test never follows a redirect.
+  assert.ok(Number.isInteger(port) && port > 0 && port <= 65535);
+  const body = JSON.stringify({projectDir});
+  return new Promise((resolve, reject) => {
+    const req = request({
+      hostname: "127.0.0.1", port, path: "/api/analyze", method: "POST",
+      headers: {"Content-Type": "application/json", "Content-Length": Buffer.byteLength(body)},
+      timeout: 5000,
+    }, (res) => {
+      let response = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk) => { response += chunk; });
+      res.on("error", reject);
+      res.on("end", () => resolve({status: res.statusCode, json: () => JSON.parse(response)}));
+    });
+    req.on("timeout", () => req.destroy(new Error("Local analysis test timed out")));
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+test("uploaded project analysis stays within the selected project directory", {
+  skip: process.platform === "win32" ? "Requires local symlink support" : false,
+}, async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-containment-"));
+  const selected = path.join(fixture, "selected");
+  const adjacent = path.join(fixture, "adjacent");
+  const nested = path.join(fixture, "nested");
+  let server;
+  let client;
+  try {
+    await Promise.all([mkdir(selected), mkdir(adjacent), mkdir(nested)]);
+    const project = path.join(selected, "sample.kicad_proj");
+    const board = path.join(selected, "sample.kicad_pcb");
+    const adjacentBoard = path.join(adjacent, "sample.kicad_pcb");
+    await writeFile(project, '{"fixture":"selected"}');
+    await writeFile(board, '{"footprint":[{},{}]}');
+    await writeFile(adjacentBoard, '{"footprint":[{},{},{},{},{},{},{}]}');
+    await writeFile(path.join(adjacent, "other.kicad_proj"), '{"fixture":"adjacent"}');
+    server = await startServer();
+    client = await connect(server.port);
+    const valid = await analyze(server.port, selected);
+    assert.equal(valid.status, 200);
+    assert.equal((await valid.json()).metadata.fixture, "selected");
+    const cached = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"sample"}});
+    assert.match(cached.content[0].text, /Components: 2/);
+    await unlink(board);
+    await symlink(adjacentBoard, board);
+    const invalid = await analyze(server.port, selected);
+    assert.equal(invalid.status, 400, "A sibling outside the selected directory must not be accepted");
+    const stale = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"sample"}});
+    assert.match(stale.content[0].text, /not found|Upload a KiCad project archive/);
+    assert.doesNotMatch(stale.content[0].text, /Components:/);
+    const direct = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:selected}});
+    assert.match(direct.content[0].text, /not found/);
+    assert.doesNotMatch(direct.content[0].text, /Components:/);
+    const inner = path.join(nested, "inner");
+    await mkdir(inner);
+    await symlink(path.join(adjacent, "other.kicad_proj"), path.join(inner, "nested.kicad_proj"));
+    assert.equal((await analyze(server.port, nested)).status, 400);
+    await unlink(path.join(inner, "nested.kicad_proj"));
+    await writeFile(path.join(inner, "nested.kicad_proj"), '{"fixture":"nested"}');
+    const regular = await analyze(server.port, nested);
+    assert.equal(regular.status, 200);
+    const nestedProject = await regular.json();
+    assert.equal(nestedProject.metadata.fixture, "nested");
+    assert.equal(nestedProject.boardPath, null);
+    assert.equal(nestedProject.schematicPath, null);
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive: true, force: true});
+  }
+});
+
+test("ordinary project files and missing siblings remain supported on all platforms", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-regular-"));
+  let server;
+  let client;
+  try {
+    const project = path.join(fixture, "regular.kicad_proj");
+    const board = path.join(fixture, "regular.kicad_pcb");
+    await writeFile(project, '{"fixture":"regular"}');
+    server = await startServer();
+    client = await connect(server.port);
+    const missing = await analyze(server.port, fixture);
+    assert.equal(missing.status, 200);
+    assert.equal((await missing.json()).boardPath, null);
+    const cachedMissing = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
+    assert.match(cachedMissing.content[0].text, /Board: N\/A/);
+    assert.doesNotMatch(cachedMissing.content[0].text, /Components:/);
+    const directMissing = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
+    assert.match(directMissing.content[0].text, /Board file not found in archive/);
+    await writeFile(board, '{"footprint":[{}],"setup":{"board_thickness":1.6}}');
+    assert.equal((await analyze(server.port, fixture)).status, 200);
+    const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
+    assert.match(valid.content[0].text, /Components: 1/);
+    assert.match(valid.content[0].text, /Board Thickness: 1\.6mm/);
+    const directValid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
+    assert.match(directValid.content[0].text, /Components: 1/);
+    await unlink(board);
+    await mkdir(board);
+    assert.equal((await analyze(server.port, fixture)).status, 400);
+    const invalid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
+    assert.doesNotMatch(invalid.content[0].text, /Components:/);
+    assert.match(invalid.content[0].text, /not found/);
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive:true,force:true});
+  }
+});
+
+test("a cached project directory cannot be redirected through a directory link", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-dir-link-"));
+  const selected = path.join(fixture, "selected");
+  const adjacent = path.join(fixture, "adjacent");
+  let server;
+  let client;
+  try {
+    await Promise.all([mkdir(selected), mkdir(adjacent)]);
+    await writeFile(path.join(selected, "directory.kicad_proj"), "{}");
+    await writeFile(path.join(selected, "directory.kicad_pcb"), '{"footprint":[{}]}');
+    await writeFile(path.join(adjacent, "directory.kicad_pcb"), '{"footprint":[{},{},{}]}');
+    server = await startServer();
+    client = await connect(server.port);
+    assert.equal((await analyze(server.port, selected)).status, 200);
+    const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
+    assert.match(valid.content[0].text, /Components: 1/);
+    await rename(selected, path.join(fixture, "original"));
+    await symlink(adjacent, selected, process.platform === "win32" ? "junction" : "dir");
+    const stale = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
+    assert.match(stale.content[0].text, /not found/);
+    assert.doesNotMatch(stale.content[0].text, /Components:/);
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive:true,force:true});
   }
 });
