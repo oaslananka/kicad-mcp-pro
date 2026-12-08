@@ -19,8 +19,9 @@ function fixture(){
   let held=true;
   const observed:string[]=[];
   const lease={assertHeld:()=>{if(!held)throw Error("lease lost");}};
+  const expected={image:"sha256:"+"e".repeat(64),user:"node",mounts:[],tmpfs:{}};
   const checks={
-    attest:(id:string,running:boolean)=>{observed.push(id+":"+running);},
+    workloads:{app:expected,proxy:expected,database:expected},
     databaseReady:()=>{throw Error("unexpected database access");},
     verifyRuntime:()=>{throw Error("unexpected runtime access");}
   };
@@ -38,11 +39,10 @@ test("host port binds independently selected identities, not mutable caller inpu
   const port=createReviewedHostPort(selected,"KCP_REVIEW",f.lease,selectors,f.checks);
   const foreign="d".repeat(64);
   selected.app=foreign;
-  port.attest(targets.app,false);
   assert.throws(()=>port.attest(foreign,false),/UNREVIEWED_WORKLOAD/);
   assert.throws(()=>port.start(foreign),/UNREVIEWED_WORKLOAD/);
   assert.throws(()=>port.stop(foreign),/UNREVIEWED_WORKLOAD/);
-  assert.deepEqual(f.observed,[targets.app+":false"]);
+  assert.deepEqual(f.observed,[]);
 });
 test("lost lease blocks host operations before Docker access",()=>{
   const f=fixture();

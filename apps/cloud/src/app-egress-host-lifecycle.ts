@@ -9,10 +9,12 @@ import {reviewAppEgressFirewall,validOwnedChain} from "./app-egress-firewall-rev
 import {buildAppEgressPolicy,type AppEgressSelectors} from "./app-egress-policy.js";
 import {startupMembershipTargets,type PreflightTargets} from "./app-egress-preflight.js";
 import {readRunningMembership} from "./app-egress-startup-membership.js";
+import {readReviewedWorkload,type WorkloadExpectation} from "./app-egress-workload-attestation.js";
 import type {ReviewedLifecyclePort} from "./app-egress-reviewed-lifecycle.js";
 
 type Lease={assertHeld:()=>void};
-type Checks=Pick<ReviewedLifecyclePort,"attest"|"verifyRuntime">&{
+type Checks=Pick<ReviewedLifecyclePort,"verifyRuntime">&{
+  workloads:Record<"app"|"proxy"|"database",WorkloadExpectation>;
   databaseReady:()=>void;
 };
 function lifecycleCommand(action:"start"|"stop",id:string):void{
@@ -34,6 +36,10 @@ export function createReviewedHostPort(
   if(ids.size!==3||[...ids].some(id=>!/^[a-f0-9]{64}$/.test(id))||!validOwnedChain(chain))
     throw new Error("INVALID_REVIEW_TARGETS");
   const membership=startupMembershipTargets(selected);
+  const workloads=structuredClone(checks.workloads);
+  const expectations=new Map([
+    [selected.app,workloads.app],[selected.proxy,workloads.proxy],[selected.database,workloads.database]
+  ]);
   function requireMember(id:string):void{
     lease.assertHeld();
     if(!ids.has(id))throw new Error("UNREVIEWED_WORKLOAD");
@@ -56,7 +62,9 @@ export function createReviewedHostPort(
     },
     attest:(id,running)=>{
       requireMember(id);
-      checks.attest(id,running);
+      const expectation=expectations.get(id);
+      if(!expectation||readReviewedWorkload(id,expectation,running).status!=="WORKLOAD_VERIFIED")
+        throw new Error("REVIEWED_WORKLOAD_CHANGED");
       lease.assertHeld();
     },
     start:id=>{

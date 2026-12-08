@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {readReviewedWorkload,type WorkloadExpectation} from "../src/app-egress-workload-attestation.js";
+
+const id="a".repeat(64),image="sha256:"+"b".repeat(64);
+const expected:WorkloadExpectation={image,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}};
+function fixture(running=false){
+  const record={
+    Id:id,Image:image,User:"node",Mounts:[] as object[],
+    Tmpfs:{"/tmp":"noexec,nosuid,size=32m"},
+    State:{Status:running?"running":"created",Running:running,Paused:false,Restarting:false,Dead:false,Pid:running?123:0},
+    Restart:{Name:"no",MaximumRetryCount:0}
+  };
+  return {record,read:(args:string[])=>{
+    assert.equal(args.at(-1),id);
+    assert.deepEqual(args.slice(0,4),["inspect","--type","container","--format"]);
+    assert.ok(!args.join(" ").includes("Config.Env"));
+    return record;
+  }};
+}
+test("exact stopped and running image, user, mount and restart observations pass",()=>{
+  for(const running of [false,true]){
+    const f=fixture(running);
+    assert.equal(readReviewedWorkload(id,expected,running,f.read).status,"WORKLOAD_VERIFIED");
+    assert.equal(readReviewedWorkload(id,expected,!running,f.read).status,"BLOCKED");
+  }
+});
+test("mismatched identity, unsafe runtime state or unexpected mounts block",()=>{
+  for(const change of [
+    {Id:"c".repeat(64)},{Image:"sha256:"+"d".repeat(64)},{User:"root"},
+    {Mounts:[{Type:"bind",Source:"/etc",Destination:"/etc",RW:false}]},
+    {Tmpfs:{}},{Tmpfs:{"/tmp":"size=32m"}},
+    {Restart:{Name:"always",MaximumRetryCount:0}}
+  ]){
+    const f=fixture();
+    Object.assign(f.record,change);
+    assert.equal(readReviewedWorkload(id,expected,false,f.read).status,"BLOCKED");
+  }
+  for(const change of [{Paused:true},{Restarting:true},{Dead:true},{Pid:0},{Status:"exited"}]){
+    const f=fixture(true);Object.assign(f.record.State,change);
+    assert.equal(readReviewedWorkload(id,expected,true,f.read).status,"BLOCKED");
+  }
+});
+test("named local volumes are bound to exact source and destination",()=>{
+  const mount={type:"volume" as const,name:"review-db",source:"/var/lib/docker/volumes/review-db/_data",
+    destination:"/var/lib/postgresql/data",rw:true};
+  const f=fixture();
+  const plan={...expected,mounts:[mount]};
+  const actual={Type:"volume",Name:mount.name,Source:mount.source,Destination:mount.destination,RW:true,Driver:"local"};
+  f.record.Mounts=[actual];
+  assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"WORKLOAD_VERIFIED");
+  for(const change of [{Source:"/other"},{Name:"foreign"},{Driver:"nfs"},{RW:false},{Destination:"/tmp"}]){
+    f.record.Mounts=[{...actual,...change}];
+    assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"BLOCKED");
+  }
+});
+test("optional mount and tmpfs fields do not authorize unexpected attachments",()=>{
+  const plan={...expected,tmpfs:{}};
+  const f=fixture();
+  Object.assign(f.record,{Mounts:null,Tmpfs:null});
+  assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"WORKLOAD_VERIFIED");
+  assert.equal(readReviewedWorkload(id,expected,false,f.read).status,"BLOCKED");
+  const g=fixture();
+  g.record.Mounts=[{Type:"tmpfs",Destination:"/tmp"}];
+  assert.equal(readReviewedWorkload(id,expected,false,g.read).status,"WORKLOAD_VERIFIED");
+  g.record.Mounts.push({Type:"tmpfs",Destination:"/tmp"});
+  assert.equal(readReviewedWorkload(id,expected,false,g.read).status,"BLOCKED");
+});
+test("unknown IDs and unavailable observations fail closed",()=>{
+  assert.equal(readReviewedWorkload("--help",expected,false,()=>{assert.fail("unexpected inspect");}).status,"BLOCKED");
+  assert.equal(readReviewedWorkload(id,expected,false,()=>{throw Error("private error");}).status,"BLOCKED");
+});
+
+test("read-only bind mount identity is exact and writable or shared binds fail",()=>{
+  const f=fixture(),mount={type:"bind" as const,source:"/review/secret-file",
+    destination:"/run/secrets/tunnel",rw:false as const};
+  const plan={...expected,mounts:[mount]};
+  const actual={Type:"bind",Source:mount.source,Destination:mount.destination,RW:false,Propagation:"rprivate"};
+  f.record.Mounts=[actual];
+  assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"WORKLOAD_VERIFIED");
+  for(const change of [{RW:true},{Source:"/foreign"},{Propagation:"rshared"}]){
+    f.record.Mounts=[{...actual,...change}];
+    assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"BLOCKED");
+  }
+  f.record.Mounts=[actual];
+  assert.equal(readReviewedWorkload(id,{...plan,mounts:[mount,mount]},false,f.read).status,"BLOCKED");
+});

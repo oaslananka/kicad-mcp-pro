@@ -845,3 +845,16 @@ The disposable fixture exercises this same port. Workload image/mount
 attestation and real application readiness remain trusted caller
 responsibilities; production entrypoint, shared lock migration, reboot
 and actual edge/owner acceptance are still required.
+
+The dfbf365 host lifecycle port passed the actual disposable Docker
+acceptance. Workload attestation is now mandatory inside that port:
+independently supplied image IDs, user, exact persistent mount
+source/destination/access, local volume driver, tmpfs settings, state
+and disabled restart policy are checked before and after starts. A
+paused, restarting or dead container is not a running acceptance.
+The fixture derives its database mountpoint from the newly created
+local volume and checks its driver, scope and options separately.
+The bind-mount metadata check permits only the exact reviewed
+read-only private bind. It does not verify the source file contents,
+host inode, image signatures or full command/environment provenance.
+Those remain separate production prerequisites. No live activation.

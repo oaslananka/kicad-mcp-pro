@@ -12,6 +12,7 @@ import {readStartupRoutes} from "../dist/app-egress-route-state.js";
 import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
 import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
 import {startReviewedWorkloads} from "../dist/app-egress-reviewed-lifecycle.js";
+import {readReviewedWorkload} from "../dist/app-egress-workload-attestation.js";
 import {createReviewedHostPort} from "../dist/app-egress-host-lifecycle.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
@@ -95,21 +96,11 @@ function create(name,networks,expected,options,command=[]){
 function attest(id,running){
   const expected=expectations.get(id);
   assert.ok(expected);
-  // Optional fields may be omitted by newer API versions. Use map lookups
-  // for those fields only; expected nonempty mounts/users remain mandatory.
-  const state=JSON.parse(docker("inspect","--type","container","--format",
-    '{"Id":{{json .Id}},"Image":{{json .Image}},"Mounts":{{json (index . "Mounts")}},"Tmpfs":{{json (index .HostConfig "Tmpfs")}},"User":{{json (index .Config "User")}},"Running":{{json .State.Running}},"Restart":{{json .HostConfig.RestartPolicy}}}',id));
-  assert.equal(state.Id,id);
-  assert.equal(state.Image,expected.image);
-  assert.equal(state.User??"",expected.user);
-  const mounts=(state.Mounts??[]).map(m=>({type:m.Type,name:m.Name??"",destination:m.Destination,rw:m.RW}));
-  // Docker can also report the explicitly requested tmpfs in Mounts.
-  const persistent=mounts.filter(m=>m.type!=="tmpfs");
-  assert.deepEqual(persistent,expected.mounts);
-  for(const m of mounts.filter(m=>m.type==="tmpfs"))assert.equal(m.destination,"/tmp");
-  assert.deepEqual(state.Tmpfs??{},expected.tmpfs);
-  assert.equal(state.Running,running);
-  assert.deepEqual(state.Restart,{Name:"no",MaximumRetryCount:0});
+  assert.equal(readReviewedWorkload(id,expected,running).status,"WORKLOAD_VERIFIED");
+}
+function workloadExpectations(targets){
+  return {app:expectations.get(targets.app),proxy:expectations.get(targets.proxy),
+    database:expectations.get(targets.database)};
 }
 function policyVerified(selectors){
   const inventory=readFirewallInventory(chain);
@@ -342,8 +333,10 @@ function createFixture(){
   assert.equal(docker("volume","create","--driver","local",volume),volume);
   volumeCreated=true;
   const volumeInfo=JSON.parse(docker("volume","inspect","--format",
-    '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}}}',volume));
-  assert.deepEqual(volumeInfo,{Name:volume,Driver:"local",Scope:"local",Options:null});
+    '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}},"Mountpoint":{{json .Mountpoint}}}',volume));
+  assert.equal(typeof volumeInfo.Mountpoint,"string");
+  assert.ok(volumeInfo.Mountpoint.startsWith("/")&&volumeInfo.Mountpoint.endsWith("/"+volume+"/_data"));
+  assert.deepEqual(volumeInfo,{Name:volume,Driver:"local",Scope:"local",Options:null,Mountpoint:volumeInfo.Mountpoint});
   return {
     app:create(names.app,["name="+networks.ingress.name+",ip="+appIp,networks.database.name,
       "name="+networks.appEgress.name+",gw-priority=1"],
@@ -364,7 +357,7 @@ function createFixture(){
       ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m","--entrypoint","node"],
       ["-e","setInterval(()=>{},1000)"]),
     database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
-      {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
+      {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,source:volumeInfo.Mountpoint,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
       ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",
         "--env","POSTGRES_USER=fixture","--env","POSTGRES_DB=fixture","--env","POSTGRES_PASSWORD="+fixturePassword]),
     networks
@@ -380,7 +373,7 @@ function stopFixture(ids,lease,selectors){
 }
 function reviewPort(targets,lease,selectors,cycle){
   return createReviewedHostPort(targets,chain,lease,selectors,{
-    attest,
+    workloads:workloadExpectations(targets),
     databaseReady:()=>databaseReady(targets.database),
     verifyRuntime:()=>{
       runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy));
@@ -391,7 +384,7 @@ function reviewPort(targets,lease,selectors,cycle){
 }
 function verifyRecovery(targets,lease,startOrder,selectors){
   const rejectingPort=createReviewedHostPort(targets,chain,lease,selectors,{
-    attest,databaseReady:()=>databaseReady(targets.database),
+    workloads:workloadExpectations(targets),databaseReady:()=>databaseReady(targets.database),
     verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
   });
   const failed=startReviewedWorkloads(targets,lease,rejectingPort);
