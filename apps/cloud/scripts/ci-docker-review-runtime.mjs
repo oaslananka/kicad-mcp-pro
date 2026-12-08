@@ -2,8 +2,12 @@
 // empty Docker daemon. Synthetic app/peer/db, no production service or data.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
+import {isDeepStrictEqual} from "node:util";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
 import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
+import {readStartupRoutes} from "../dist/app-egress-route-state.js";
+import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
+import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
 import {prepareHostStartupFirewall} from "../dist/app-egress-host-startup.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
@@ -82,6 +86,49 @@ function inspectRuntime(targets,selectors){
   assert.deepEqual(readStartupHardening(targets),{status:"HARDENING_VERIFIED"});
   policyVerified(selectors);
 }
+// Capture only changed property paths, not arbitrary inventory values.
+function changedPaths(first,second,path=""){
+  if(isDeepStrictEqual(first,second))return [];
+  if(!first||!second||typeof first!=="object"||typeof second!=="object")return [path];
+  const keys=new Set([...Object.keys(first),...Object.keys(second)]);
+  return [...keys].flatMap(key=>changedPaths(Reflect.get(first,key),Reflect.get(second,key),path+"."+key));
+}
+function routesWithDiagnostics(bridges){
+  const samples=new Map();
+  const result=readStartupRoutes(bridges,args=>{
+    const value=JSON.parse(execFileSync("/usr/sbin/ip",args,{
+      encoding:"utf8",timeout:5_000,maxBuffer:512*1024,
+      env:{PATH:"/usr/sbin:/usr/bin:/sbin:/bin",LC_ALL:"C"},stdio:["ignore","pipe","pipe"]
+    }));
+    const key=args.join(" ");
+    const previous=samples.get(key);
+    if(previous!==undefined){
+      const differences=changedPaths(previous,value)
+        .filter(path=>!path.endsWith(".gc_timer"));
+      if(differences.length)console.log("Route inventory change",key,differences.slice(0,24));
+    }
+    samples.set(key,structuredClone(value));
+    return value;
+  });
+  return result;
+}
+const readers={workload:readStartupWorkloadState,hardening:readStartupHardening,
+  membership:readStartupMembership,bridges:readStartupBridges,routes:routesWithDiagnostics};
+function observeAfterStop(targets,lease){
+  // A Docker stop can finish before the kernel's route/link observations
+  // settle. At most four fresh read-only observations; no retry of writes,
+  // no retry for an invalid inventory, and no acceptance of a changed policy.
+  for(let attempt=1;attempt<=4;attempt++){
+    lease.assertHeld();
+    const result=observeStartupPreflight(targets,readers);
+    lease.assertHeld();
+    if(result.status==="PRECONDITIONS_OBSERVED"||
+      result.stage!=="routes"||result.reason!=="DRIFT"||attempt===4)return result;
+    console.log("Stopped workload route inventory still changing; observation",attempt);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);
+  }
+  throw new Error("UNREACHABLE_OBSERVATION");
+}
 function listen(ip,port){
   return "require('node:http').createServer((_,r)=>r.end('fixture')).listen("+port+","+JSON.stringify(ip)+")";
 }
@@ -102,14 +149,17 @@ withDeploymentLease(lease=>{
       networks
     };
     const startOrder=[targets.database,targets.proxy,targets.app];
+    let initialSelectors;
     for(let cycle=1;cycle<=2;cycle++){
       lease.assertHeld();
       for(const id of startOrder)attest(id,false);
-      const preflight=observeStartupPreflight(targets);
+      const preflight=cycle===1?observeStartupPreflight(targets,readers):observeAfterStop(targets,lease);
       console.log("Review cycle",cycle,"preflight",preflight.status,
         preflight.status==="BLOCKED"?JSON.stringify(preflight):"");
       assert.equal(preflight.status,"PRECONDITIONS_OBSERVED");
       const {selectors}=preflight;
+      if(cycle===1)initialSelectors=structuredClone(selectors);
+      else assert.deepEqual(selectors,initialSelectors,"Restart selectors changed");
       const preparation=prepareHostStartupFirewall(targets,chain,lease);
       console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
       assert.deepEqual(preparation,{status:"POLICY_VERIFIED"});

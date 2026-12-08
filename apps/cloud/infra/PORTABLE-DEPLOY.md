@@ -712,3 +712,14 @@ The fixture leaves scoped filter protection in place until the disposable
 VM is discarded. Its result must be verified; it does not qualify
 production image mounts, restart after host reboot, cloud edge trust or
 real owner enrollment.
+
+The first hosted Docker lifecycle attempt installed the pinned engine,
+passed the actual initial protected start/private connectivity and stopped
+all three workloads with the policy intact. The second preflight returned
+routes/DRIFT and prevented restart. The fixture now allows at most four
+fresh read-only observations, only for that specific post-stop drift,
+under the same lease; all other failures remain terminal. The original
+selectors must match and the normal firewall preparation still runs
+before a restart. Changed inventory property paths are logged to diagnose
+persistent drift without discarding new configuration differences. This
+does not change the production route reader or retry firewall writes.
