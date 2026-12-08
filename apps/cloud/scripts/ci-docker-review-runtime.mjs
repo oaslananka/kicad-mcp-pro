@@ -8,6 +8,7 @@ import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
 import {readStartupRoutes} from "../dist/app-egress-route-state.js";
 import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
 import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
+import {startReviewedWorkloads} from "../dist/app-egress-reviewed-lifecycle.js";
 import {prepareHostStartupFirewall} from "../dist/app-egress-host-startup.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
@@ -160,21 +161,39 @@ withDeploymentLease(lease=>{
       const {selectors}=preflight;
       if(cycle===1)initialSelectors=structuredClone(selectors);
       else assert.deepEqual(selectors,initialSelectors,"Restart selectors changed");
-      const preparation=prepareHostStartupFirewall(targets,chain,lease);
-      console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
-      assert.deepEqual(preparation,{status:"POLICY_VERIFIED"});
-      for(const id of startOrder){
-        lease.assertHeld();
+      const port={
+        prepare:()=>{
+          const preparation=prepareHostStartupFirewall(targets,chain,lease);
+          console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
+          return preparation.status==="POLICY_VERIFIED";
+        },
+        verifyPolicy:()=>{policyVerified(selectors);},
+        attest,
+        start:id=>{docker("start",id);},
+        stop:id=>{docker("stop","--time","2",id);},
+        verifyRuntime:()=>{
+          ready(targets.proxy,appIp,8787);
+          ready(targets.app,dbIp,5432);
+          inspectRuntime(targets,selectors);
+        }
+      };
+      if(cycle===2){
+        // Exercise actual failure recovery before a normal restart, without
+        // changing the firewall or injecting unsafe network configuration.
+        const failed=startReviewedWorkloads(targets,lease,{
+          ...port,verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
+        });
+        assert.deepEqual(failed,{status:"BLOCKED",stage:"runtime",recovery:"STOPPED"});
+        assert.deepEqual(readStartupWorkloadState(startOrder),{stopped:true,restartDisabled:true});
         policyVerified(selectors);
-        attest(id,false);
-        docker("start",id);
-        attest(id,true);
-        policyVerified(selectors);
+        console.log("PASS: actual runtime rejection stops all three workloads and retains firewall");
+        const recovered=observeAfterStop(targets,lease);
+        assert.equal(recovered.status,"PRECONDITIONS_OBSERVED");
+        assert.deepEqual(recovered.selectors,initialSelectors,"Recovery selectors changed");
       }
-      ready(targets.proxy,appIp,8787);
-      ready(targets.app,dbIp,5432);
-      inspectRuntime(targets,selectors);
-      for(const id of startOrder)attest(id,true);
+      const started=startReviewedWorkloads(targets,lease,port);
+      console.log("Review cycle",cycle,"lifecycle",JSON.stringify(started));
+      assert.deepEqual(started,{status:"STARTED_REVIEWED"});
       console.log("PASS: cycle",cycle,"actual protected startup and private app/database links");
       for(const id of [...startOrder].reverse()){
         lease.assertHeld();

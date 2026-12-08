@@ -723,3 +723,19 @@ selectors must match and the normal firewall preparation still runs
 before a restart. Changed inventory property paths are logged to diagnose
 persistent drift without discarding new configuration differences. This
 does not change the production route reader or retry firewall writes.
+
+
+The hosted Docker lifecycle run on e0ce246 passed both cycles and removed
+all seven resources. A post-stop route flag transition was observed once;
+a fresh observation matched the initial selectors. The reusable
+host-only `startReviewedWorkloads` controller now owns the ordered
+database/peer/app start, requires exact workload attestation and policy
+before and after start, and verifies runtime before returning. On a
+failed or ambiguous start it stops only attempted IDs in reverse order
+under the same lease, verifies stopped state, and never removes firewall
+protection. A lost lease or failed stop reports recovery required. The
+hosted fixture now invokes this controller and adds an intentional
+runtime rejection with actual stop/recovery and a subsequent restart.
+The controller has explicit trusted I/O; no production entrypoint or
+automatic restart authorization is added. Hosted recovery acceptance
+must pass before further integration.
