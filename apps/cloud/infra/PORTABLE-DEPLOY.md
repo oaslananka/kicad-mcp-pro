@@ -755,3 +755,19 @@ from a real Cloudflare Tunnel; AUTH_MODE is external and enrollment,
 WSS and native write stay off. The eight owned resources are cleaned up.
 This is a hosted application-image acceptance fixture, not a production
 Compose cutover, real OAuth approval, enrollment or reboot proof.
+
+The actual Cloud/PostgreSQL image lifecycle passed on bd42284 (Cloud CI
+47966825899, lifecycle job 147142634773), including both protected starts,
+migration history after restart, private health/discovery, intentional
+runtime rejection and cleanup of all eight resources. This does not
+authorize production Compose or real owner enrollment.
+
+The offline edge candidate rejects mapped unspecified IPv4 addresses
+and never follows or returns upstream redirects. The default Worker
+entrypoint uses manual redirect handling; unexpected 3xx responses fail
+closed. Tests exercise the real forwarding entrypoint, including signed
+body and header preservation. The Cloudflare documentation distinguishes
+same-zone Worker source attribution from direct edge requests; live
+provenance acceptance is still required. The current Free zone's existing
+credential-leak protection must remain intact. No route or plan change
+is required for these offline checks.

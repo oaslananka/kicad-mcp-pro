@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {handleCandidate} from "../infra/edge-worker/candidate.mjs";
+import worker,{handleCandidate} from "../infra/edge-worker/candidate.mjs";
 
 const HOST="https://kicad-mcp-pro.oaslananka.dev";
 const R=[
@@ -89,7 +89,7 @@ test("WebSocket upgrade must actually be requested",async()=>{
 test("missing, invalid and comma-delimited claimed visitor addresses fail closed",async()=>{
   const {env,calls}=bindings();
   for(const ip of ["", "garbage", "198.51.100.70, 8.8.8.8",
-    "0.0.0.0","::","198.51.100.70:1234","2001::db8::123",
+    "0.0.0.0","::","::ffff:0.0.0.0","::ffff:0:0","198.51.100.70:1234","2001::db8::123",
     "2001:db8::1%zone"]){
     const r=request("POST",R[0][1],ip);
     const result=await handleCandidate(r,env,()=>{throw Error("must not forward")});
@@ -118,4 +118,27 @@ test("unexpected approved-origin forwarding errors fail closed",async()=>{
     async()=>{throw new Error("upstream offline");});
   assert.equal(response.status,503);
   assert.equal(response.headers.get("Cache-Control"),"no-store");
+});
+
+test("actual Worker entrypoint never follows or returns upstream redirects",async t=>{
+  const {env}=bindings();
+  const requestBody=JSON.stringify({fixture:"signed body"});
+  const incoming=new Request(HOST+R[0][1],{method:"POST",body:requestBody,headers:{
+    "CF-Connecting-IP":"198.51.100.70","Authorization":"Fixture opaque",
+    "Content-Type":"application/json"}});
+  let forwarded;
+  t.mock.method(globalThis,"fetch",async req=>{
+    forwarded=req;
+    assert.equal(req.redirect,"manual");
+    assert.equal(req.url,HOST+R[0][1]);
+    assert.equal(req.headers.get("Authorization"),"Fixture opaque");
+    assert.equal(req.headers.get("CF-Connecting-IP"),"198.51.100.70");
+    assert.equal(await req.text(),requestBody);
+    return new Response(null,{status:307,headers:{Location:"https://unrelated.example.invalid/"}});
+  });
+  const result=await worker.fetch(incoming,env);
+  assert.ok(forwarded);
+  assert.equal(result.status,502);
+  assert.equal(result.headers.get("Location"),null);
+  assert.equal(result.headers.get("Cache-Control"),"no-store");
 });

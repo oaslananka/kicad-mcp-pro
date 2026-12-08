@@ -36,7 +36,7 @@ function canonicalIp(input){
         [...value].every(char=>"0123456789abcdef".includes(char)))){
         const hi=Number.parseInt(components[0],16);
         const lo=Number.parseInt(components[1],16);
-        return [hi>>8,hi&255,lo>>8,lo&255].join(".");
+        return hi===0&&lo===0?null:[hi>>8,hi&255,lo>>8,lo&255].join(".");
       }
     }
     return ip;
@@ -82,7 +82,11 @@ export async function handleCandidate(request,env,forward){
   // A real Tunnel Worker subrequest may still modify source attribution:
   // this requires network acceptance before a route can be enabled.
   try{
-    return await forward(request);
+    const response=await forward(request);
+    // Signed device endpoints have no redirect contract. Never send their
+    // credentials or body to a different destination via a redirect.
+    if(response.status>=300&&response.status<400)return deny(502);
+    return response;
   }catch{
     return deny(503);
   }
@@ -91,7 +95,7 @@ export async function handleCandidate(request,env,forward){
 function forwardKnownRoute(request){
   const route=PATHS.get(new URL(request.url).pathname);
   if(!route)return deny(404);
-  return fetch(new Request(route.destination,request));
+  return fetch(new Request(route.destination,new Request(request,{redirect:"manual"})));
 }
 export default {
   async fetch(request,env){
