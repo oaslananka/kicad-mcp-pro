@@ -7,6 +7,8 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/kicad-bootstrap-fixture.XXXXXXXX")
 chmod 700 "$sandbox"
+mkdir -m 700 "$sandbox/runtime"
+export XDG_RUNTIME_DIR="$sandbox/runtime"
 bin="$sandbox/bin"
 mkdir -m 700 "$bin"
 log="$sandbox/calls.log"

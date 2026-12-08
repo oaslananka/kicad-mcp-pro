@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {mkdtempSync,rmSync,chmodSync,renameSync,writeFileSync,symlinkSync} from "node:fs";
+import {mkdtempSync,rmSync,chmodSync,renameSync,writeFileSync,symlinkSync,copyFileSync,mkdirSync,existsSync,readFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -78,4 +78,63 @@ test("changing the private working directory cannot retain a valid lease",linux,
     rmSync(f.directory,{recursive:true,force:true});
     rmSync(g.directory,{recursive:true,force:true});
   }
+});
+
+function launcherFixture(){
+  const f=fixture();
+  const scripts=join(f.directory,"scripts");
+  mkdirSync(scripts,{mode:0o700});
+  const launcher=join(scripts,"production-deployment-lease.py");
+  copyFileSync(new URL("../scripts/production-deployment-lease.py",import.meta.url),launcher);
+  const log=join(f.directory,"ran");
+  const mock=String.raw`set -euo pipefail
+[[ "$1" == --held-production-lease ]]
+shift
+/usr/bin/python3 "$(dirname "$0")/production-deployment-lease.py" assert
+if /usr/bin/flock --exclusive --nonblock "$XDG_RUNTIME_DIR/kicad-cloud-production.lock" /usr/bin/true; then exit 91; fi
+printf '%s' "$*" > "$XDG_RUNTIME_DIR/ran"
+if [[ "$1" == replace ]]; then
+  mv "$XDG_RUNTIME_DIR/kicad-cloud-production.lock" "$XDG_RUNTIME_DIR/old"
+  (umask 077; : > "$XDG_RUNTIME_DIR/kicad-cloud-production.lock")
+  /usr/bin/python3 "$(dirname "$0")/production-deployment-lease.py" assert
+fi
+`;
+  for(const name of ["bootstrap-production-vps.sh","production-deploy-if-ready.sh"])
+    writeFileSync(join(scripts,name),mock);
+  const launch=(...args:string[])=>spawnSync("/usr/bin/python3",[launcher,...args],{
+    env:{...process.env,XDG_RUNTIME_DIR:f.directory},encoding:"utf8",timeout:5000
+  });
+  return {...f,log,launch};
+}
+test("Python production launcher shares the actual TypeScript kernel lease",linux,()=>{
+  const f=launcherFixture(),previous=process.cwd();
+  try{
+    process.chdir(f.directory);
+    withDeploymentLease(lease=>{
+      lease.assertHeld();
+      assert.equal(f.launch("watcher").status,0);
+      assert.equal(f.launch("bootstrap","install").status,1);
+      assert.equal(existsSync(f.log),false);
+    });
+    assert.equal(f.launch("bootstrap","preflight").status,0);
+    assert.equal(readFileSync(f.log,"utf8"),"preflight");
+    assert.equal(contender(f.path),0);
+    assert.equal(f.launch("assert").status,1);
+  }finally{process.chdir(previous);rmSync(f.directory,{recursive:true,force:true});}
+});
+test("production launcher refuses unsafe existing file and replaced inode",linux,()=>{
+  const f=launcherFixture();
+  try{
+    writeFileSync(f.path,"sentinel",{mode:0o644});
+    assert.equal(f.launch("bootstrap").status,1);
+    assert.equal(readFileSync(f.path,"utf8"),"sentinel");
+    rmSync(f.path);
+    symlinkSync(f.log,f.path);
+    assert.equal(f.launch("bootstrap").status,1);
+    assert.equal(existsSync(f.log),false);
+    rmSync(f.path);
+    assert.equal(f.launch("bootstrap","replace").status,1);
+    assert.equal(existsSync(join(f.directory,"old")),true);
+    assert.equal(contender(f.path),0);
+  }finally{rmSync(f.directory,{recursive:true,force:true});}
 });

@@ -858,3 +858,26 @@ The bind-mount metadata check permits only the exact reviewed
 read-only private bind. It does not verify the source file contents,
 host inode, image signatures or full command/environment provenance.
 Those remain separate production prerequisites. No live activation.
+
+The legacy watcher and bootstrap now enter through a fixed Linux
+Python lease launcher, retaining the same kernel lock filename as the
+TypeScript reviewed host lifecycle. For one deployment user, use the
+same private mode-0700 runtime directory (XDG_RUNTIME_DIR, or
+/run/user/<uid>), mode-0600 regular single-link lock, and no /tmp
+fallback. The launcher passes the held descriptor to the selected
+shell entrypoint; mutation boundaries recheck its identity and lock.
+A busy watcher skips; a busy bootstrap refuses. A missing/unsafe
+runtime or replaced lock fails closed, without automatic repair.
+Preflight may create only the private coordination lock.
+
+This is a same-user cooperative contract, not cross-UID/root or
+host-wide exclusion. Existing legacy watcher cutover must be deliberate:
+stop the old timer and verify the running service has exited before
+switching to the new launcher. Check the old lock inode/ownership/mode;
+an insecure legacy file must be reviewed and corrected by the operator,
+not deleted/recreated while another process could hold it. A reviewed
+host process must use the same UID/runtime directory and independently
+established privileges; separate root and user locks do not coordinate.
+The direct-egress production entrypoint and boot/restart guard remain
+unimplemented. No live timer, lock or container changes are part of
+these offline tests.

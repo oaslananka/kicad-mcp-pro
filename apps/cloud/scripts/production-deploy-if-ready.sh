@@ -2,12 +2,20 @@
 # Run only in the dedicated, clean KiCad Cloud production Git worktree.
 # Outbound GitHub polling; no public deploy webhook, SSH port or new secret.
 set -euo pipefail
+# Re-enter through the fixed launcher, which retains the kernel lock FD.
+lease_script=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/production-deployment-lease.py
+if [[ "${1:-}" != --held-production-lease ]]; then
+  exec /usr/bin/python3 "$lease_script" watcher "$@"
+fi
+shift
+assert_deployment_lease() {
+  /usr/bin/python3 "$lease_script" assert
+}
+assert_deployment_lease
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$root"
 [[ "${KICAD_DOPPLER_SCOPED:-}" == true ]] || { echo 'Scoped Doppler service token required' >&2; exit 2; }
-exec 9>"${XDG_RUNTIME_DIR:-/tmp}/kicad-cloud-production.lock"
-flock -n 9 || { echo 'Previous deployment still active; skipping'; exit 0; }
 
 [[ -z "$(git status --porcelain)" ]] || { echo 'Dirty deployment checkout; refusing'; exit 1; }
 [[ $(git remote get-url origin) == 'https://github.com/oaslananka/kicad-mcp-pro.git' ]] || {
@@ -29,6 +37,7 @@ python3 ../../scripts/cloud_deploy.py --verify-only --sha "$target" || {
 
 git fetch --no-tags --quiet origin main
 [[ $(git rev-parse FETCH_HEAD) == "$target" ]] || { echo 'Main advanced during verification'; exit 0; }
+assert_deployment_lease
 git switch --detach --quiet "$target"
 [[ -z "$(git status --porcelain)" ]] || { echo 'Deployment worktree changed unexpectedly'; exit 1; }
 [[ $(git ls-remote origin refs/heads/main | awk '{print $1}') == "$target" ]] || {
@@ -49,6 +58,7 @@ running=$(docker inspect kicad-cloud-app-1 --format '{{.Image}}')
 [[ "$old" == "$running" ]] || { echo 'Production tag and active container differ'; exit 1; }
 previous_rollback=$(docker image inspect kicad-mcp-pro-cloud:rollback --format '{{.Id}}' 2>/dev/null || true)
 config_fingerprint=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint)
+assert_deployment_lease
 docker build --pull=false --build-arg "APP_REVISION=$target" \
   -t kicad-mcp-pro-cloud:candidate .
 [[ $(git ls-remote origin refs/heads/main | awk '{print $1}') == "$target" ]] || {
@@ -61,11 +71,13 @@ scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 # Recheck after the build, before any image tag or workload mutation.
 verify_production_app_topology "$configured_network"
 restore() {
+  assert_deployment_lease
   echo 'Deployment verification failed. Restoring previous application image.' >&2
   docker image tag "$old" kicad-mcp-pro-cloud:production
   scripts/doppler-runtime.sh \
     docker compose "${production_compose_files[@]}" up -d --no-deps --force-recreate app
 }
+assert_deployment_lease
 docker image tag "$old" kicad-mcp-pro-cloud:rollback
 docker image tag kicad-mcp-pro-cloud:candidate kicad-mcp-pro-cloud:production
 if ! scripts/doppler-runtime.sh \
@@ -82,6 +94,7 @@ done
 if [[ "$healthy" != true ]] || ! PUBLIC_ORIGIN="$public_origin" EXPECTED_GOOGLE_OAUTH="$expected_google" EXPECTED_REVISION="$target" node scripts/production-smoke.mjs; then
   restore; exit 1
 fi
+assert_deployment_lease
 # Keep only active + one rollback tag; never prune unrelated applications.
 docker image rm kicad-mcp-pro-cloud:candidate >/dev/null || true
 if [[ -n "$previous_rollback" && "$previous_rollback" != "$old" ]]; then
