@@ -1,5 +1,6 @@
 // Actual three-container lifecycle, only on a disposable CI VM with an
-// empty Docker daemon. Synthetic app/peer/db, no production service or data.
+// empty Docker daemon. Real Cloud image and PostgreSQL, synthetic ingress peer;
+// no production configuration, identity credentials or user data.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {isDeepStrictEqual} from "node:util";
@@ -18,22 +19,30 @@ import {readStartupHardening} from "../dist/app-egress-hardening.js";
 import {collectDirectEgressReview} from "../dist/ingress-inventory.js";
 import {inspectDirectEgressReview} from "../dist/direct-egress-review.js";
 
-assert.equal(process.argv.length,3);
+assert.equal(process.argv.length,4);
+const revision=process.argv[3];
+assert.match(revision,/^[a-f0-9]{40}$/);
 assert.equal(process.argv[2],"github-hosted-disposable");
 assert.equal(process.getuid(),0);
 const image="node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc";
 const idPattern=/^[a-f0-9]{64}$/;
 function docker(...args){
-  return execFileSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock",...args],{
+  try{return execFileSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock",...args],{
     encoding:"utf8",timeout:20_000,maxBuffer:512*1024,
     env:{PATH:"/usr/sbin:/usr/bin:/sbin:/bin",LC_ALL:"C"},stdio:["ignore","pipe","pipe"]
   }).trim();
+  }catch(error){
+    console.error("Docker fixture command failed",args[0],"exit",error.status??"unavailable");
+    throw new Error("FIXTURE_DOCKER_COMMAND_FAILED");
+  }
 }
 assert.equal(docker("version","--format","{{.Server.Version}}"),"29.10.1");
 assert.equal(docker("ps","-aq"),"","Not an empty test daemon");
 assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
 const imageId=docker("image","inspect","--format","{{.Id}}",image);
-assert.match(imageId,/^sha256:[a-f0-9]{64}$/);
+const cloudImage=docker("image","inspect","--format","{{.Id}}","kcp-ci-review:local");
+const postgresImage=docker("image","inspect","--format","{{.Id}}","postgres:17-alpine");
+for(const id of [imageId,cloudImage,postgresImage])assert.match(id,/^sha256:[a-f0-9]{64}$/);
 const networkIds=[];
 const containers=[];
 const names={app:"kcp-review-app",proxy:"kcp-review-proxy",database:"kcp-review-db"};
@@ -41,28 +50,42 @@ const appIp="172.29.240.2";
 const peerIp="172.29.240.3";
 const dbIp="172.29.241.2";
 const chain="KCP_CI_REVIEW";
+const volume="kcp-review-pgdata";
+const fixtureOrigin="https://cloud-review.example.invalid";
+const fixturePassword="isolated-ci-fixture-only";
+const expectations=new Map();
+let volumeCreated=false;
+assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume),"Fixture volume already exists");
 function network(name,...args){
   const id=docker("network","create","--driver","bridge","--ipv6=false",...args,name);
   assert.match(id,idPattern);
   networkIds.push(id);
   return {name,id};
 }
-function create(name,networks,code){
+function create(name,networks,expected,options,command=[]){
   const args=networks.flatMap(value=>["--network",value]);
-  const id=docker("create","--name",name,"--pull=never","--restart","no","--read-only",
-    "--cap-drop","ALL","--security-opt","no-new-privileges:true","--user","65534:65534",
-    "--pids-limit","32","--memory","96m",...args,"--entrypoint","node",imageId,"-e",code);
+  const id=docker("create","--name",name,"--pull=never","--restart","no",
+    "--security-opt","no-new-privileges:true","--pids-limit","128",...args,...options,
+    expected.image,...command);
   assert.match(id,idPattern);
   containers.push(id);
+  expectations.set(id,expected);
   return id;
 }
 function attest(id,running){
+  const expected=expectations.get(id);
+  assert.ok(expected);
   const state=JSON.parse(docker("inspect","--type","container","--format",
-    '{"Id":{{json .Id}},"Image":{{json .Image}},"Mounts":{{json .Mounts}},"User":{{json .Config.User}},"Running":{{json .State.Running}},"Restart":{{json .HostConfig.RestartPolicy}}}',id));
+    '{"Id":{{json .Id}},"Image":{{json .Image}},"Mounts":{{json .Mounts}},"Tmpfs":{{json .HostConfig.Tmpfs}},"User":{{json .Config.User}},"Running":{{json .State.Running}},"Restart":{{json .HostConfig.RestartPolicy}}}',id));
   assert.equal(state.Id,id);
-  assert.equal(state.Image,imageId);
-  assert.equal(state.User,"65534:65534");
-  assert.equal(state.Mounts?.length,0);
+  assert.equal(state.Image,expected.image);
+  assert.equal(state.User,expected.user);
+  const mounts=(state.Mounts??[]).map(m=>({type:m.Type,name:m.Name??"",destination:m.Destination,rw:m.RW}));
+  // Docker can also report the explicitly requested tmpfs in Mounts.
+  const persistent=mounts.filter(m=>m.type!=="tmpfs");
+  assert.deepEqual(persistent,expected.mounts);
+  for(const m of mounts.filter(m=>m.type==="tmpfs"))assert.equal(m.destination,"/tmp");
+  assert.deepEqual(state.Tmpfs??{},expected.tmpfs);
   assert.equal(state.Running,running);
   assert.deepEqual(state.Restart,{Name:"no",MaximumRetryCount:0});
 }
@@ -72,10 +95,44 @@ function policyVerified(selectors){
   assert.equal(inventory.ownedExists,true);
   assert.deepEqual(report,{verdict:"REVIEW_PREREQUISITES_MET",findings:[]});
 }
-function ready(id,host,port){
-  docker("exec",id,"node","-e",
-    "const [host,port]=process.argv.slice(1);(async()=>{for(let i=0;i<20;i++){try{const r=await fetch('http://'+host+':'+port,{signal:AbortSignal.timeout(500)});if(await r.text()==='fixture')return}catch{}await new Promise(r=>setTimeout(r,100))}process.exitCode=1})()",
-    host,String(port));
+function databaseReady(id){
+  // The init server may briefly accept local sockets before final TCP startup.
+  for(let attempt=0;attempt<30;attempt++){
+    try{
+      const logs=docker("logs",id);
+      if(logs.includes("PostgreSQL init process complete; ready for start up")){
+        docker("exec",id,"pg_isready","-q","-h","127.0.0.1","-U","fixture","-d","fixture");
+        return;
+      }
+    }catch{ /* bounded readiness observation only */ }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);
+  }
+  throw new Error("DATABASE_NOT_READY");
+}
+function verifyApp(id,proxy,cycle){
+  const result=JSON.parse(docker("exec",id,"node","dist/migrations-cli.js",cycle===1?"--apply":"--status"));
+  const manifest=Number(docker("exec",id,"node","--input-type=module","-e",
+    'import {migrationFiles} from "./dist/migrations.js";console.log(migrationFiles.length)'));
+  assert.ok(manifest>0);
+  assert.equal(result.current,manifest);
+  assert.deepEqual(result.pending,[]);
+  // Request the actual private application listener through the synthetic
+  // ingress peer, preserving the public Host. No external OAuth calls.
+  docker("exec",proxy,"node","-e",
+    `const http=require("node:http"),assert=require("node:assert/strict");
+const [ip,revision,origin]=process.argv.slice(1);
+function get(path){return new Promise((resolve,reject)=>{
+  const req=http.get({hostname:ip,port:8787,path,headers:{host:new URL(origin).host},timeout:1000},
+  res=>{let body="";res.on("data",c=>body+=c);res.on("end",()=>{try{assert.equal(res.statusCode,200);resolve(JSON.parse(body))}catch(e){reject(e)}})});
+  req.on("error",reject);req.on("timeout",()=>req.destroy(new Error("timeout")));
+})}
+(async()=>{let health;for(let i=0;i<20;i++){try{health=await get("/health");break}catch{}await new Promise(r=>setTimeout(r,200))}
+assert.equal(health?.status,"ok");assert.equal(health.revision,revision);assert.equal(health.remoteConnector,"not_implemented");assert.equal(health.nativeWriteReady,false);
+const metadata=await get("/.well-known/oauth-protected-resource");
+assert.equal(metadata.resource,origin+"/mcp");assert.deepEqual(metadata.scopes_supported,["projects:read"]);
+})().catch(e=>{console.error("Cloud private health/discovery check failed",e.message);process.exitCode=1})`,
+    appIp,revision,fixtureOrigin);
+  console.log("PASS: exact Cloud revision, PostgreSQL migrations and private health/discovery");
 }
 function inspectRuntime(targets,selectors){
   const state=collectDirectEgressReview({...names,privateNetwork:targets.networks.ingress.name,
@@ -130,9 +187,6 @@ function observeAfterStop(targets,lease){
   }
   throw new Error("UNREACHABLE_OBSERVATION");
 }
-function listen(ip,port){
-  return "require('node:http').createServer((_,r)=>r.end('fixture')).listen("+port+","+JSON.stringify(ip)+")";
-}
 withDeploymentLease(lease=>{
   try{
     const networks={
@@ -141,12 +195,31 @@ withDeploymentLease(lease=>{
       appEgress:network("kcp-review-egress"),
       proxyEgress:network("kcp-review-peer-egress")
     };
+    assert.equal(docker("volume","create","--driver","local",volume),volume);
+    volumeCreated=true;
+    const volumeInfo=JSON.parse(docker("volume","inspect","--format",
+      '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}}}',volume));
+    assert.deepEqual(volumeInfo,{Name:volume,Driver:"local",Scope:"local",Options:null});
     const targets={
       app:create(names.app,["name="+networks.ingress.name+",ip="+appIp,networks.database.name,
-        "name="+networks.appEgress.name+",gw-priority=1"],listen(appIp,8787)),
+        "name="+networks.appEgress.name+",gw-priority=1"],
+        {image:cloudImage,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}},
+        ["--read-only","--cap-drop","ALL","--tmpfs","/tmp:noexec,nosuid,size=32m","--memory","512m",
+          "--health-cmd","node -e \"require('node:http').get({hostname:process.env.HOST,port:8787,path:'/health',headers:{host:new URL(process.env.PUBLIC_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"",
+          "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=external",
+          "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/issuer",
+          "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
+          "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
+          "--env","PAIRING_DEVICE_API_ENABLED=false","--env","CONNECTOR_WS_ENABLED=false"]),
       proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
-        "name="+networks.proxyEgress.name+",gw-priority=1"],"setInterval(()=>{},1000)"),
-      database:create(names.database,["name="+networks.database.name+",ip="+dbIp],listen(dbIp,5432)),
+        "name="+networks.proxyEgress.name+",gw-priority=1"],
+        {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
+        ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m","--entrypoint","node"],
+        ["-e","setInterval(()=>{},1000)"]),
+      database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
+        {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
+        ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",
+          "--env","POSTGRES_USER=fixture","--env","POSTGRES_DB=fixture","--env","POSTGRES_PASSWORD="+fixturePassword]),
       networks
     };
     const startOrder=[targets.database,targets.proxy,targets.app];
@@ -169,11 +242,10 @@ withDeploymentLease(lease=>{
         },
         verifyPolicy:()=>{policyVerified(selectors);},
         attest,
-        start:id=>{docker("start",id);},
+        start:id=>{docker("start",id);if(id===targets.database)databaseReady(id);},
         stop:id=>{docker("stop","--time","2",id);},
         verifyRuntime:()=>{
-          ready(targets.proxy,appIp,8787);
-          ready(targets.app,dbIp,5432);
+          verifyApp(targets.app,targets.proxy,cycle);
           inspectRuntime(targets,selectors);
         }
       };
@@ -213,9 +285,11 @@ withDeploymentLease(lease=>{
     for(const id of networkIds.reverse()){
       try{docker("network","rm",id);}catch{cleanupFailed=true;}
     }
+    if(volumeCreated){try{docker("volume","rm",volume);}catch{cleanupFailed=true;}}
     assert.equal(cleanupFailed,false,"Fixture cleanup incomplete; disposable VM must be discarded");
   }
   assert.equal(docker("ps","-aq"),"");
   assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
-  console.log("PASS: all seven disposable Docker resources removed");
+  assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume));
+  console.log("PASS: all eight disposable Docker resources removed");
 });

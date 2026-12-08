@@ -739,3 +739,19 @@ runtime rejection with actual stop/recovery and a subsequent restart.
 The controller has explicit trusted I/O; no production entrypoint or
 automatic restart authorization is added. Hosted recovery acceptance
 must pass before further integration.
+
+
+The reviewed lifecycle controller passed the intentional runtime rejection
+on 4bb5b3a: all attempted workloads stopped, filter rules remained and
+the second start passed. The hosted fixture now builds the actual Cloud
+Dockerfile at its checked-out revision and uses PostgreSQL 17 with a new
+dedicated local fixture volume. It checks exact container image/user/mount
+identity, starts PostgreSQL before the private Cloud listener, applies
+the actual migration manifest over the private database connection,
+checks private health and protected-resource discovery with the expected
+Host and exact image revision, and verifies the existing migration
+history read-only after restart. The synthetic peer remains distinct
+from a real Cloudflare Tunnel; AUTH_MODE is external and enrollment,
+WSS and native write stay off. The eight owned resources are cleaned up.
+This is a hosted application-image acceptance fixture, not a production
+Compose cutover, real OAuth approval, enrollment or reboot proof.

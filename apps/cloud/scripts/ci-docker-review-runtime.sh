@@ -27,11 +27,17 @@ actual_version=$(/usr/bin/docker --host unix:///var/run/docker.sock version --fo
 echo 'PASS: pinned modern Docker engine installed in disposable hosted runner'
 image='node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc'
 /usr/bin/docker --host unix:///var/run/docker.sock pull "$image"
+revision=$(git -C "$root" rev-parse HEAD)
+[[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+/usr/bin/docker --host unix:///var/run/docker.sock pull postgres:17-alpine
+/usr/bin/docker --host unix:///var/run/docker.sock build --file "$root/Dockerfile" \
+  --tag kcp-ci-review:local --build-arg "APP_REVISION=$revision" "$root"
+
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash -c '
   set -euo pipefail
   runtime=$(mktemp -d /tmp/kcp-review-lease.XXXXXXXX)
   trap '\''rm -rf -- "$runtime"'\'' EXIT
   chmod 700 "$runtime"
   cd "$runtime"
-  "$1" "$2" github-hosted-disposable
-' bash "$2" "$root/scripts/ci-docker-review-runtime.mjs"
+  "$1" "$2" github-hosted-disposable "$3"
+' bash "$2" "$root/scripts/ci-docker-review-runtime.mjs" "$revision"
