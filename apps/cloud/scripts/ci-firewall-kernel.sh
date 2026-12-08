@@ -14,3 +14,5 @@ trap 'rm -rf -- "$runtime"' EXIT
 chmod 700 "$runtime"
 cd "$runtime"
 "$1" "$root/scripts/ci-firewall-kernel.mjs"
+
+/usr/bin/bash "$root/scripts/ci-firewall-packets.sh"

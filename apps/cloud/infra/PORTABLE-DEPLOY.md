@@ -684,3 +684,14 @@ using synthetic preflight inputs and no Docker socket or production
 credentials. This checks the kernel transaction, not a real workload
 or full deployment. No local host privilege or network policy change
 is required; the hosted result must be verified before claiming success.
+
+The hosted kernel transaction passed on the preceding reviewed revision.
+Its next acceptance fixture creates only veth pairs and two child network
+namespaces inside the fresh test namespace. Synthetic listeners (including
+a locally terminated public-range address) prove a real TCP/443 allow
+path; reserved IPv4, other port, local host input and IPv6 are rejected
+with corresponding kernel counters. No physical interface or Internet
+connection exists in the fixture. It is not proof of Docker topology or
+application lifecycle. The hosted runner's previously observed Docker API
+1.48 is older than the actual deployment inventory contract; do not relax
+that contract to accept a synthetic lifecycle as production proof.
