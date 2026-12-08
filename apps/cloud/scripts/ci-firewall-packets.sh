@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Only after the kernel fixture has installed the scoped policy in a fresh
 # disposable network namespace. All addresses and listeners are synthetic.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "FAIL: packet fixture line $LINENO (exit $?)" >&2' ERR
 self_ns=$(readlink /proc/self/ns/net)
 main_ns=$(readlink /proc/1/ns/net)
 [[ -n "$self_ns" && -n "$main_ns" && "$self_ns" != "$main_ns" ]]
@@ -55,6 +56,11 @@ remote_ip -6 addr add fd42:2::2/64 dev remote0 nodad
 remote_ip link set remote0 up
 remote_ip route add 10.200.0.0/24 via 10.201.0.1
 remote_ip -6 route add fd42:1::/64 via fd42:2::1
+# INPUT intentionally drops all IPv6 from the app interface, including
+# neighbor discovery. Seed only this isolated fixture's next-hop neighbor
+# so the forwarded IPv6 packet actually reaches the FORWARD rule.
+gateway_mac=$(/usr/sbin/ip -j link show dev kcp-out | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["address"])')
+app_ip -6 neigh replace fd42:1::1 lladdr "$gateway_mac" nud permanent dev app0
 # No physical device exists here: even the synthetic public-range address
 # terminates on a local veth peer and cannot contact the Internet.
 /usr/sbin/ip route add default via 10.201.0.2
@@ -97,17 +103,32 @@ for endpoint in '11.0.0.2 443' '11.0.0.2 444' '192.0.2.2 443' 'fd42:2::2 443'; d
 done
 /usr/bin/python3 -c "$probe" 10.200.0.1 443 local
 /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" 11.0.0.2 443 fixture
+echo "PASS: TCP/443 positive control"
 expect_drop() {
   local rc=0
   /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" "$1" "$2" local || rc=$?
   [[ "$rc" == 3 ]]
+  echo "PASS: $1:$2 timed out (drop candidate)"
 }
 expect_drop 192.0.2.2 443
 expect_drop 11.0.0.2 444
 expect_drop 10.200.0.1 443
 expect_drop fd42:2::2 443
-# Require kernel evidence of the exact allow/drop paths, not just timeouts.
-/usr/sbin/iptables -t filter -L KCP_REVIEW -v -x -n | awk '$1>0 && $3=="RETURN" && $0~/dpt:443/ {a=1} $1>0 && $3=="DROP" && $9=="192.0.2.0/24" {b=1} $1>0 && $3=="DROP" && $9=="0.0.0.0/0" {c=1} END {exit !(a&&b&&c)}'
-/usr/sbin/iptables -t filter -L INPUT -v -x -n | awk '$1>0 && $3=="DROP" && $6=="kcp-out" {found=1} END {exit !found}'
-/usr/sbin/ip6tables -t filter -L DOCKER-USER -v -x -n | awk '$1>0 && $3=="DROP" && $6=="kcp-out" {found=1} END {exit !found}'
+# Match complete rule identities in save output rather than the display
+# table's column positions. Every negative probe must increment its rule.
+v4=$(/usr/sbin/iptables-save -c -t filter)
+v6=$(/usr/sbin/ip6tables-save -c -t filter)
+require_counter() {
+  local table=$1 pattern=$2 label=$3
+  if ! grep -Eq "^\[[1-9][0-9]*:[1-9][0-9]*\] $pattern$" <<< "$table"; then
+    printf 'FAIL: no packet counter for %s\n%s\n' "$label" "$table" >&2
+    return 1
+  fi
+  echo "PASS: counter $label"
+}
+require_counter "$v4" '-A KCP_REVIEW .*--dport 443 .* -j RETURN' 'TCP/443'
+require_counter "$v4" '-A KCP_REVIEW -d 192\.0\.2\.0/24 -j DROP' 'reserved IPv4'
+require_counter "$v4" '-A KCP_REVIEW -j DROP' 'terminal drop'
+require_counter "$v4" '-A INPUT -i kcp-out -j DROP' 'host INPUT'
+require_counter "$v6" '-A DOCKER-USER -i kcp-out -j DROP' 'IPv6 forwarding'
 echo 'PASS: synthetic public IPv4 TCP/443 reaches listener; reserved IPv4, other port, host INPUT and IPv6 blocked with kernel counters'
