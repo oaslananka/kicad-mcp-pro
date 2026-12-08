@@ -31,7 +31,7 @@ function localRead(args:string[]):unknown{
 }
 function matchesState(observed:Observation,running:boolean):boolean{
   const state=observed.State;
-  if(!state||state.Running!==running||state.Paused!==false||
+  if(state?.Running!==running||state.Paused!==false||
      state.Restarting!==false||state.Dead!==false||
      observed.Restart?.Name!=="no"||observed.Restart.MaximumRetryCount!==0)return false;
   return running?state.Status==="running"&&typeof state.Pid==="number"&&

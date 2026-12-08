@@ -411,9 +411,10 @@ function daemonPid(){
   return pid;
 }
 function assertOwnedDaemonInventory(targets,ids){
-  assert.deepEqual(docker("ps","-aq","--no-trunc").split("\n").sort(),[...ids].sort());
+  const compare=(a,b)=>a.localeCompare(b,"en");
+  assert.deepEqual(docker("ps","-aq","--no-trunc").split("\n").toSorted(compare),ids.toSorted(compare));
   const expectedNetworks=["bridge","host","none",...Object.values(targets.networks).map(network=>network.name)];
-  assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),expectedNetworks.sort());
+  assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").toSorted(compare),expectedNetworks.toSorted(compare));
   for(const network of Object.values(targets.networks)){
     assert.equal(docker("network","inspect","--format","{{.Id}}",network.id),network.id);
   }
