@@ -1,5 +1,6 @@
 ﻿import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFile, mkdtemp, mkdir, writeFile, symlink, unlink, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import net from "node:net";
@@ -41,10 +42,10 @@ async function freePort() {
 
 async function startServer() {
   const port = await freePort();
-  const child = spawn(process.execPath, ["dist/server.js"], {
+  const child = spawn(process.execPath, ["--enable-source-maps", "test/server-fixture.mjs"], {
     cwd: APP_ROOT,
     env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
   });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk.toString(); });
@@ -68,12 +69,19 @@ async function startServer() {
 }
 
 async function stopServer(child) {
-  if (child.exitCode !== null) return;
-  child.kill();
-  await Promise.race([
-    new Promise((resolve) => child.once("exit", resolve)),
-    new Promise((resolve) => setTimeout(resolve, 3_000)),
-  ]);
+  if (child.exitCode !== null || child.signalCode !== null) {
+    assert.equal(child.exitCode, 0, "Smoke server exited unexpectedly");
+    return;
+  }
+  const exited = once(child, "exit", { signal: AbortSignal.timeout(3_000) });
+  try {
+    child.disconnect();
+    const [code] = await exited;
+    assert.equal(code, 0, "Smoke server must exit normally to flush coverage");
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
 }
 
 async function connect(port) {
@@ -237,10 +245,18 @@ test("ordinary project files and missing siblings remain supported on all platfo
     const missing = await analyze(server.port, fixture);
     assert.equal(missing.status, 200);
     assert.equal((await missing.json()).boardPath, null);
-    await writeFile(board, '{"footprint":[{}]}');
+    const cachedMissing = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
+    assert.match(cachedMissing.content[0].text, /Board: N\/A/);
+    assert.doesNotMatch(cachedMissing.content[0].text, /Components:/);
+    const directMissing = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
+    assert.match(directMissing.content[0].text, /Board file not found in archive/);
+    await writeFile(board, '{"footprint":[{}],"setup":{"board_thickness":1.6}}');
     assert.equal((await analyze(server.port, fixture)).status, 200);
     const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
     assert.match(valid.content[0].text, /Components: 1/);
+    assert.match(valid.content[0].text, /Board Thickness: 1\.6mm/);
+    const directValid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
+    assert.match(directValid.content[0].text, /Components: 1/);
     await unlink(board);
     await mkdir(board);
     assert.equal((await analyze(server.port, fixture)).status, 400);

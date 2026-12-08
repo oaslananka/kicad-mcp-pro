@@ -808,6 +808,13 @@ jobs:
       - name: Generate same-checkout Cloud coverage
         if: steps.sonar-mode.outputs.run_coverage == 'true'
         uses: ./.github/actions/cloud-coverage
+      - name: Generate same-checkout Apps SDK coverage
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        shell: bash
+        working-directory: integrations/chatgpt-app/apps-sdk
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash test/ci-sonar-coverage.sh
       - name: Require complete coverage inputs
         if: steps.sonar-mode.outputs.run_coverage == 'true'
         shell: bash
@@ -816,6 +823,9 @@ jobs:
           test -s coverage-sonar.xml
           test -s apps/cloud/coverage/lcov-sonar.info
           grep -qE '^DA:[0-9]+,[1-9][0-9]*' apps/cloud/coverage/lcov-sonar.info
+          test -s integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+          grep -Fxq 'SF:integrations/chatgpt-app/apps-sdk/src/server.ts' integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+          grep -qE '^DA:[0-9]+,[1-9][0-9]*' integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
       - name: SonarCloud Scan
         if: steps.sonar-mode.outputs.run_analysis == 'true'
         # YAML joins the following escaped newline into the original 40-hex

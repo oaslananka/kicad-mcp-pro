@@ -120,6 +120,28 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info" in config
 
 
+def test_apps_coverage_is_generated_and_required_on_every_scanner_checkout() -> None:
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
+    steps = ci["jobs"]["sonarcloud"]["steps"]
+    names = [step.get("name") for step in steps]
+    index = names.index("Generate same-checkout Apps SDK coverage")
+    assert names.index("Generate same-checkout Cloud coverage") < index
+    assert index < names.index("Require complete coverage inputs") < names.index("SonarCloud Scan")
+    step = steps[index]
+    assert step["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
+    assert step["working-directory"] == "integrations/chatgpt-app/apps-sdk"
+    assert "npm ci --ignore-scripts --no-audit --no-fund" in step["run"]
+    assert "bash test/ci-sonar-coverage.sh" in step["run"]
+    assert "continue-on-error" not in step
+    report = "integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info"
+    guard = steps[names.index("Require complete coverage inputs")]["run"]
+    assert f"test -s {report}" in guard
+    assert f"grep -Fxq 'SF:integrations/chatgpt-app/apps-sdk/src/server.ts' {report}" in guard
+    config = (ROOT / "sonar-project.properties").read_text("utf8")
+    expected = f"sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info,{report}"
+    assert expected in config
+
+
 def test_main_scan_and_publication_require_actual_analysis() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
     sonar = ci["jobs"]["sonarcloud"]
