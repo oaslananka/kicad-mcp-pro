@@ -50,8 +50,33 @@ def acquire(fd: int) -> None:
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+def valid_arguments(action: str, args: list[str]) -> bool:
+    if action in {"assert", "watcher"}:
+        return not args
+    if action != "bootstrap":
+        return False
+    if not args:
+        return True
+    if len(args) == 1:
+        return args[0] in {"preflight", "install"}
+    if len(args) != 3 or args[0] not in {"preflight-pr", "install-pr"}:
+        return False
+    number, revision = args[1:]
+    return (
+        1 <= len(number) <= 9
+        and number[0] in "123456789"
+        and all(char in "0123456789" for char in number)
+        and len(revision) == 40
+        and all(char in "0123456789abcdef" for char in revision)
+    )
+
+
 def main() -> int:
+    if len(sys.argv) < 2:
+        return 2
     action, *args = sys.argv[1:]
+    if not valid_arguments(action, args):
+        return 2
     path = runtime_directory() / LOCK
     if action == "assert" and not args:
         assert_identity(path, FD)
@@ -76,7 +101,10 @@ def main() -> int:
         script = Path(__file__).resolve().parent / ENTRYPOINTS[action]
         # Fixed executable and allowlisted script; argv stays data, not shell code.
         # Exec preserves the locked open file description across re-entry.
-        os.execv("/usr/bin/bash", ["bash", str(script), MARKER, *args])  # noqa: S606
+        # Bandit B606 is a reviewed low-severity process-spawn warning here:
+        # fixed Bash, fixed script mapping, validated modes/PR/revision only.
+        # "--" ends Bash option parsing. No eval, -c, or shell interpolation.
+        os.execv("/usr/bin/bash", ["bash", "--", str(script), MARKER, *args])  # nosec B606  # noqa: S606
     finally:
         # exec retains FD in the shell. On failure, process exit releases it.
         os.close(fd)

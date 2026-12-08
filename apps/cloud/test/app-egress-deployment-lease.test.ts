@@ -93,7 +93,7 @@ shift
 /usr/bin/python3 "$(dirname "$0")/production-deployment-lease.py" assert
 if /usr/bin/flock --exclusive --nonblock "$XDG_RUNTIME_DIR/kicad-cloud-production.lock" /usr/bin/true; then exit 91; fi
 printf '%s' "$*" > "$XDG_RUNTIME_DIR/ran"
-if [[ "$1" == replace ]]; then
+if [[ "$FIXTURE_REPLACE_LOCK" == yes ]]; then
   mv "$XDG_RUNTIME_DIR/kicad-cloud-production.lock" "$XDG_RUNTIME_DIR/old"
   (umask 077; : > "$XDG_RUNTIME_DIR/kicad-cloud-production.lock")
   /usr/bin/python3 "$(dirname "$0")/production-deployment-lease.py" assert
@@ -101,10 +101,11 @@ fi
 `;
   for(const name of ["bootstrap-production-vps.sh","production-deploy-if-ready.sh"])
     writeFileSync(join(scripts,name),mock);
+  let replaceLock=false;
   const launch=(...args:string[])=>spawnSync("/usr/bin/python3",[launcher,...args],{
-    env:{...process.env,XDG_RUNTIME_DIR:f.directory},encoding:"utf8",timeout:5000
+    env:{...process.env,XDG_RUNTIME_DIR:f.directory,FIXTURE_REPLACE_LOCK:replaceLock?"yes":"no"},encoding:"utf8",timeout:5000
   });
-  return {...f,log,launch};
+  return {...f,log,launch,replaceLock:()=>{replaceLock=true;}};
 }
 test("Python production launcher shares the actual TypeScript kernel lease",linux,()=>{
   const f=launcherFixture(),previous=process.cwd();
@@ -133,8 +134,30 @@ test("production launcher refuses unsafe existing file and replaced inode",linux
     assert.equal(f.launch("bootstrap").status,1);
     assert.equal(existsSync(f.log),false);
     rmSync(f.path);
-    assert.equal(f.launch("bootstrap","replace").status,1);
+    f.replaceLock();
+    assert.equal(f.launch("bootstrap","preflight").status,1);
     assert.equal(existsSync(join(f.directory,"old")),true);
     assert.equal(contender(f.path),0);
+  }finally{rmSync(f.directory,{recursive:true,force:true});}
+});
+
+test("production launcher accepts only explicit reviewed entrypoint arguments",linux,()=>{
+  const f=launcherFixture();
+  try{
+    const invalid=[
+      [],["watcher","--help"],["watcher","--held-production-lease"],
+      ["bootstrap","--help"],["bootstrap","preflight","extra"],
+      ["bootstrap","install-pr"],["bootstrap","install-pr","0","a".repeat(40)],
+      ["bootstrap","preflight-pr","1","g".repeat(40)],
+      ["bootstrap","preflight-pr","1","a".repeat(40),"extra"],
+      ["bootstrap","--held-production-lease"],["assert","extra"]
+    ];
+    for(const args of invalid){
+      assert.equal(f.launch(...args).status,2,JSON.stringify(args));
+      assert.equal(existsSync(f.log),false);
+      assert.equal(existsSync(f.path),false);
+    }
+    assert.equal(f.launch("bootstrap","preflight-pr","42","a".repeat(40)).status,0);
+    assert.equal(readFileSync(f.log,"utf8"),"preflight-pr 42 "+"a".repeat(40));
   }finally{rmSync(f.directory,{recursive:true,force:true});}
 });
