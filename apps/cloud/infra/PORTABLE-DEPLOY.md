@@ -832,3 +832,16 @@ Subsequent starts use read-only migration checks; the hosted fixture
 requires exactly one initial application of the schema. This is a
 fixture-only startup correction, not production automatic migration or
 proof that the browser failure is resolved before the hosted run passes.
+
+The 9e1ba90 hosted fixture passed both actual start cycles with the
+schema prepared before identity initialization, including signed pending
+pairing, sign-in page, immutable network membership and recovery. The
+host lifecycle port now owns the fixed local Docker start/stop commands,
+scoped firewall preparation, exact policy verification and running
+membership checks around the application acceptance callback. It binds
+the independently reviewed policy selectors before any firewall writes
+and rejects unselected workload IDs or a lost cooperative lease.
+The disposable fixture exercises this same port. Workload image/mount
+attestation and real application readiness remain trusted caller
+responsibilities; production entrypoint, shared lock migration, reboot
+and actual edge/owner acceptance are still required.

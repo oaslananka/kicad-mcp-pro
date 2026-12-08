@@ -7,12 +7,12 @@ import {generateKeyPairSync,randomBytes,sign} from "node:crypto";
 import {pairingStatusProof,redemptionProof} from "../dist/device-pairing.js";
 import {isDeepStrictEqual} from "node:util";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
-import {observeStartupPreflight,startupMembershipTargets} from "../dist/app-egress-preflight.js";
+import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
 import {readStartupRoutes} from "../dist/app-egress-route-state.js";
 import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
-import {readRunningMembership,readStartupMembership} from "../dist/app-egress-startup-membership.js";
+import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
 import {startReviewedWorkloads} from "../dist/app-egress-reviewed-lifecycle.js";
-import {prepareHostStartupFirewall} from "../dist/app-egress-host-startup.js";
+import {createReviewedHostPort} from "../dist/app-egress-host-lifecycle.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
 import {reviewAppEgressFirewall} from "../dist/app-egress-firewall-review.js";
@@ -379,35 +379,22 @@ function stopFixture(ids,lease,selectors){
   policyVerified(selectors);
 }
 function reviewPort(targets,lease,selectors,cycle){
-  return {
-    prepare:()=>{
-      const preparation=prepareHostStartupFirewall(targets,chain,lease);
-      console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
-      return preparation.status==="POLICY_VERIFIED";
-    },
-    verifyPolicy:()=>{policyVerified(selectors);},
+  return createReviewedHostPort(targets,chain,lease,selectors,{
     attest,
-    start:id=>{docker("start",id);if(id===targets.database)databaseReady(id);},
-    stop:id=>{docker("stop","--time","2",id);},
+    databaseReady:()=>databaseReady(targets.database),
     verifyRuntime:()=>{
-      const memberships=startupMembershipTargets(targets);
-      runtimeStep("running membership before requests",()=>{
-        assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
-      });
       runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy));
       runtimeStep("structural topology, hardening and filter",()=>inspectRuntime(targets,selectors));
       runtimeStep("signed pending device journey",()=>verifyPairing(targets,cycle));
-      runtimeStep("running membership after requests",()=>{
-        assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
-      });
-      console.log("PASS: exact running network IDs and members before and after private requests");
     }
-  };
-}
-function verifyRecovery(targets,lease,port,startOrder,selectors){
-  const failed=startReviewedWorkloads(targets,lease,{
-    ...port,verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
   });
+}
+function verifyRecovery(targets,lease,startOrder,selectors){
+  const rejectingPort=createReviewedHostPort(targets,chain,lease,selectors,{
+    attest,databaseReady:()=>databaseReady(targets.database),
+    verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
+  });
+  const failed=startReviewedWorkloads(targets,lease,rejectingPort);
   assert.deepEqual(failed,{status:"BLOCKED",stage:"runtime",recovery:"STOPPED"});
   assert.deepEqual(readStartupWorkloadState(startOrder),{stopped:true,restartDisabled:true});
   policyVerified(selectors);
@@ -426,7 +413,7 @@ function reviewCycle(targets,lease,startOrder,cycle,initialSelectors){
   const {selectors}=preflight;
   if(initialSelectors)assert.deepEqual(selectors,initialSelectors,"Restart selectors changed");
   const port=reviewPort(targets,lease,selectors,cycle);
-  if(cycle===2)verifyRecovery(targets,lease,port,startOrder,selectors);
+  if(cycle===2)verifyRecovery(targets,lease,startOrder,selectors);
   const started=startReviewedWorkloads(targets,lease,port);
   console.log("Review cycle",cycle,"lifecycle",JSON.stringify(started));
   assert.deepEqual(started,{status:"STARTED_REVIEWED"});

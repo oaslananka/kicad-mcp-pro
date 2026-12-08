@@ -4,6 +4,8 @@
  * not a mechanism to acquire that lease. No workload is started here.
  */
 import {execFileSync} from "node:child_process";
+import {isDeepStrictEqual} from "node:util";
+import type {AppEgressSelectors} from "./app-egress-policy.js";
 import {withDeploymentLease} from "./app-egress-deployment-lease.js";
 import {observeStartupPreflight,type PreflightTargets} from "./app-egress-preflight.js";
 import {readFirewallInventory} from "./app-egress-firewall-inventory.js";
@@ -29,7 +31,7 @@ function underLease<T>(lease:Lease,operation:()=>T):T{
   lease.assertHeld();
   return result;
 }
-function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStartupIO):StartupFirewallPort{
+function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStartupIO,expectedSelectors?:AppEgressSelectors):StartupFirewallPort{
   const run=(family:"ipv4"|"ipv6",payload:string,test:boolean):void=>{
     if(Buffer.byteLength(payload)>512*1024)throw new Error("FIREWALL_PAYLOAD_TOO_LARGE");
     const program=family==="ipv4"?"/usr/sbin/iptables-restore":"/usr/sbin/ip6tables-restore";
@@ -41,6 +43,8 @@ function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStart
     observe:()=>{
       const preflight=underLease(lease,()=>io.preflight(targets));
       if(preflight.status!=="PRECONDITIONS_OBSERVED")throw new Error("PREFLIGHT_BLOCKED");
+      if(expectedSelectors&&!isDeepStrictEqual(preflight.selectors,expectedSelectors))
+        throw new Error("REVIEWED_SELECTORS_CHANGED");
       const inventory=underLease(lease,()=>io.inventory(chain));
       if(inventory.snapshot.chain!==chain)throw new Error("CHAIN_IDENTITY_MISMATCH");
       return {...inventory,selectors:preflight.selectors,stopped:true,restartDisabled:true};
@@ -51,11 +55,11 @@ function makePort(targets:PreflightTargets,chain:string,lease:Lease,io:HostStart
 }
 /** Returns POLICY_VERIFIED only for the observed filter policy. Does not grant
  * startup permission or guarantee protection after release of the lease. */
-export function prepareHostStartupFirewall(targets:PreflightTargets,chain:string,lease:Lease,io:HostStartupIO=localIO):
+export function prepareHostStartupFirewall(targets:PreflightTargets,chain:string,lease:Lease,io:HostStartupIO=localIO,expectedSelectors?:AppEgressSelectors):
   ReturnType<typeof prepareStartupFirewall>{
   try{
     if(!validOwnedChain(chain))return {status:"BLOCKED",stage:"inventory"};
-    return prepareStartupFirewall(makePort(structuredClone(targets),chain,lease,io));
+    return prepareStartupFirewall(makePort(structuredClone(targets),chain,lease,io,structuredClone(expectedSelectors)));
   }catch{
     return {status:"BLOCKED",stage:"inventory"};
   }

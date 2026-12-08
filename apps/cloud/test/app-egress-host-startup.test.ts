@@ -135,3 +135,11 @@ test("coordinated preparation keeps the kernel lease throughout both restore fam
     assert.equal(f.calls.length,4);
   }finally{process.chdir(previous);rmSync(directory,{recursive:true,force:true});}
 });
+
+test("independently reviewed selectors must match before any firewall writes",()=>{
+  const f=fixture();
+  assert.deepEqual(prepareHostStartupFirewall(targets,chain,f.lease,f.io,
+    {...selectors,uplink:"eth1"}),{status:"BLOCKED",stage:"inventory"});
+  assert.deepEqual(f.calls,[]);
+  assert.equal(prepareHostStartupFirewall(targets,chain,f.lease,f.io,selectors).status,"POLICY_VERIFIED");
+});
