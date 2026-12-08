@@ -808,3 +808,14 @@ disabled/changed restart policy, and failed inventory reads stop the
 legacy update. This prevents accidentally replacing a reviewed separate
 egress topology through the older Compose lifecycle. It is not a
 production direct-egress controller or approval to cut over.
+
+The hosted lifecycle review now uses one independently selected network
+membership contract before and after startup. Stopped containers can have
+empty endpoint NetworkID fields; running containers must report the exact
+selected immutable network IDs. The running review checks both container
+attachments (including unrelated stopped containers) and the exact live
+members of all four networks, repeating network and container inventory
+checks to reject observed drift. The real image fixture applies this
+check before and after its private application requests. A matching
+network name alone is insufficient. This is a bounded observation under
+the cooperative lease, not continuous monitoring or production permission.

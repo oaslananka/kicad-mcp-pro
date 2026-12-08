@@ -8,6 +8,7 @@ import {execFileSync} from "node:child_process";
 export type StartupNetwork={name:string;id:string;members:readonly string[]};
 export type MembershipRead=(args:string[])=>string;
 type Endpoint={NetworkID?:unknown};
+type MembershipMode="stopped"|"running";
 type Container={Id?:unknown;Networks?:Record<string,Endpoint|null>};
 type Network={Id?:unknown;Name?:unknown;Containers?:Record<string,unknown>|null};
 const containerFormat='{"Id":{{json .Id}},"Networks":{{json .NetworkSettings.Networks}}}';
@@ -37,14 +38,21 @@ function listIds(read:MembershipRead):string[]{
     throw new Error("INVALID_CONTAINER_INVENTORY");
   return ids.sort((a,b)=>a.localeCompare(b));
 }
-function verifyNetwork(network:StartupNetwork,read:MembershipRead):void{
+function verifyNetwork(network:StartupNetwork,read:MembershipRead,mode:MembershipMode):void{
   const actual=JSON.parse(read(["network","inspect","--format",networkFormat,network.id])) as Network;
   if(actual.Id!==network.id||actual.Name!==network.name||
      !actual.Containers||typeof actual.Containers!=="object"||Array.isArray(actual.Containers)||
-     Object.keys(actual.Containers).length!==0)
-    throw new Error("NETWORK_NOT_EMPTY_OR_IDENTITY_CHANGED");
+     !matchesMembers(Object.keys(actual.Containers),mode==="running"?network.members:[]))
+    throw new Error("NETWORK_MEMBERSHIP_OR_IDENTITY_CHANGED");
 }
-function verifyContainer(id:string,networks:readonly StartupNetwork[],read:MembershipRead):void{
+function matchesMembers(actual:string[],expected:readonly string[]):boolean{
+  return actual.length===expected.length&&expected.every(id=>actual.includes(id));
+}
+function matchesEndpoint(endpoint:Endpoint|null|undefined,id:string,mode:MembershipMode):boolean{
+  return Boolean(endpoint&&(endpoint.NetworkID===id||
+    (mode==="stopped"&&endpoint.NetworkID==="")));
+}
+function verifyContainer(id:string,networks:readonly StartupNetwork[],read:MembershipRead,mode:MembershipMode):void{
   const actual=JSON.parse(read(["inspect","--type","container","--format",containerFormat,id])) as Container;
   if(actual.Id!==id||!actual.Networks||typeof actual.Networks!=="object"||Array.isArray(actual.Networks))
     throw new Error("CONTAINER_INVENTORY_CHANGED");
@@ -56,25 +64,35 @@ function verifyContainer(id:string,networks:readonly StartupNetwork[],read:Membe
     const attached=Object.hasOwn(actual.Networks,network.name);
     const endpoint=attached?actual.Networks[network.name]:undefined;
     if(expected.includes(network)){
-      if(!endpoint||!(endpoint.NetworkID===""||endpoint.NetworkID===network.id))
+      if(!matchesEndpoint(endpoint,network.id,mode))
         throw new Error("MISSING_OR_CHANGED_ATTACHMENT");
     }else if(attached||Object.values(actual.Networks).some(e=>e?.NetworkID===network.id)){
       throw new Error("FOREIGN_ATTACHMENT");
     }
   }
 }
-export function readStartupMembership(networks:readonly StartupNetwork[],read:MembershipRead=localRead):
+function reviewMembership(networks:readonly StartupNetwork[],read:MembershipRead,mode:MembershipMode):
   {status:"MEMBERSHIP_VERIFIED"|"BLOCKED"}{
   try{
     if(!validSelectors(networks))return {status:"BLOCKED"};
     const before=listIds(read);
     if(networks.some(n=>n.members.some(id=>!before.includes(id))))return {status:"BLOCKED"};
-    for(const network of networks)verifyNetwork(network,read);
-    for(const id of before)verifyContainer(id,networks,read);
-    for(const network of networks)verifyNetwork(network,read);
+    for(const network of networks)verifyNetwork(network,read,mode);
+    for(const id of before)verifyContainer(id,networks,read,mode);
+    for(const network of networks)verifyNetwork(network,read,mode);
     if(before.join("\n")!==listIds(read).join("\n"))return {status:"BLOCKED"};
     return {status:"MEMBERSHIP_VERIFIED"};
   }catch{
     return {status:"BLOCKED"};
   }
+}
+
+// The stopped mode deliberately permits empty NetworkID only because Docker
+// has not assigned an endpoint yet. Running observations require exact IDs
+// and all expected live members, never merely matching network names.
+export function readStartupMembership(networks:readonly StartupNetwork[],read:MembershipRead=localRead){
+  return reviewMembership(networks,read,"stopped");
+}
+export function readRunningMembership(networks:readonly StartupNetwork[],read:MembershipRead=localRead){
+  return reviewMembership(networks,read,"running");
 }

@@ -37,17 +37,22 @@ function validTargets(targets:PreflightTargets):boolean{
     new Set(refs.map(n=>n.id)).size===4&&new Set(refs.map(n=>n.name)).size===4&&
     refs.every(n=>validId(n.id)&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$/.test(n.name));
 }
-function observe(targets:PreflightTargets,read:PreflightReaders):Observation{
-  const {app,proxy,database,networks}=targets;
-  const state=read.workload([app,proxy,database]);
-  if(!state.stopped||!state.restartDisabled)return {status:"BLOCKED",stage:"workload"};
-  if(read.hardening({app,proxy,database}).status!=="HARDENING_VERIFIED")return {status:"BLOCKED",stage:"hardening"};
-  const membership:StartupNetwork[]=[
+/** The independently selected four network IDs and their expected members.
+ * Both stopped and running inventory checks must use this same contract. */
+export function startupMembershipTargets({app,proxy,database,networks}:PreflightTargets):StartupNetwork[]{
+  return [
     {...networks.ingress,members:[app,proxy]},
     {...networks.database,members:[app,database]},
     {...networks.appEgress,members:[app]},
     {...networks.proxyEgress,members:[proxy]}
   ];
+}
+function observe(targets:PreflightTargets,read:PreflightReaders):Observation{
+  const {app,proxy,database,networks}=targets;
+  const state=read.workload([app,proxy,database]);
+  if(!state.stopped||!state.restartDisabled)return {status:"BLOCKED",stage:"workload"};
+  if(read.hardening({app,proxy,database}).status!=="HARDENING_VERIFIED")return {status:"BLOCKED",stage:"hardening"};
+  const membership=startupMembershipTargets(targets);
   if(read.membership(membership).status!=="MEMBERSHIP_VERIFIED")return {status:"BLOCKED",stage:"membership"};
   const result=read.bridges(networks);
   if(result.status!=="BRIDGES_VERIFIED")return {status:"BLOCKED",stage:"bridges"};

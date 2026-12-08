@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {readStartupMembership,type MembershipRead,type StartupNetwork} from "../src/app-egress-startup-membership.js";
+import {readRunningMembership,readStartupMembership,type MembershipRead,type StartupNetwork} from "../src/app-egress-startup-membership.js";
 
 const app="a".repeat(64),proxy="b".repeat(64),db="c".repeat(64),other="d".repeat(64);
 const networks:StartupNetwork[]=[
@@ -68,4 +68,53 @@ test("invalid selectors never invoke Docker",()=>{
   assert.equal(readStartupMembership([...networks,networks[0]],f.read).status,"BLOCKED");
   assert.equal(readStartupMembership(networks.map(n=>({...n,id:"--help"})),f.read).status,"BLOCKED");
   assert.deepEqual(f.calls,[]);
+});
+
+function runningFixture(){
+  const f=fixture();
+  for(const network of networks){
+    const inventory=f.inventory.find(n=>n.Id===network.id)!;
+    inventory.Containers=Object.fromEntries(network.members.map(id=>[id,{}]));
+    for(const id of network.members){
+      const container=f.records.find(r=>r.Id===id)!;
+      container.Networks[network.name].NetworkID=network.id;
+    }
+  }
+  return f;
+}
+test("running membership binds exact network IDs and members in both inventory views",()=>{
+  const f=runningFixture();
+  assert.equal(readRunningMembership(networks,f.read).status,"MEMBERSHIP_VERIFIED");
+  assert.ok(f.calls.every(a=>!a.join(" ").includes("Config.Env")));
+  for(const network of networks){
+    assert.equal(f.calls.filter(a=>a[0]==="network"&&a.at(-1)===network.id).length,2);
+  }
+  assert.equal(readStartupMembership(networks,f.read).status,"BLOCKED");
+});
+test("running review rejects replacement networks, foreign attachments and incomplete endpoints",()=>{
+  for(const mutate of [
+    (f:ReturnType<typeof fixture>)=>{f.inventory[0].Id="9".repeat(64);},
+    (f:ReturnType<typeof fixture>)=>{f.inventory[0].Name="replacement";},
+    (f:ReturnType<typeof fixture>)=>{f.inventory[0].Containers={[app]:{},[proxy]:{},[other]:{}};},
+    (f:ReturnType<typeof fixture>)=>{f.inventory[0].Containers={[app]:{}};},
+    (f:ReturnType<typeof fixture>)=>{f.records[0].Networks.ingress.NetworkID="";},
+    (f:ReturnType<typeof fixture>)=>{f.records[0].Networks.ingress.NetworkID="9".repeat(64);},
+    (f:ReturnType<typeof fixture>)=>{f.records[3].Networks["foreign-alias"]={NetworkID:networks[0].id};},
+    (f:ReturnType<typeof fixture>)=>{f.records[3].Networks["app-out"]={NetworkID:""};},
+    (f:ReturnType<typeof fixture>)=>{f.records[0].Networks.extra={NetworkID:""};}
+  ]){
+    const f=runningFixture();mutate(f);
+    assert.equal(readRunningMembership(networks,f.read).status,"BLOCKED");
+  }
+});
+test("network replacement or membership change during running observation blocks acceptance",()=>{
+  const f=runningFixture();
+  let reads=0;
+  const read:MembershipRead=args=>{
+    if(args[0]==="network"&&args.at(-1)===networks[0].id&&++reads===2){
+      f.inventory[0].Containers={[app]:{},[proxy]:{},[other]:{}};
+    }
+    return f.read(args);
+  };
+  assert.equal(readRunningMembership(networks,read).status,"BLOCKED");
 });

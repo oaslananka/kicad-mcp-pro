@@ -7,10 +7,10 @@ import {generateKeyPairSync,randomBytes,sign} from "node:crypto";
 import {pairingStatusProof,redemptionProof} from "../dist/device-pairing.js";
 import {isDeepStrictEqual} from "node:util";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
-import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
+import {observeStartupPreflight,startupMembershipTargets} from "../dist/app-egress-preflight.js";
 import {readStartupRoutes} from "../dist/app-egress-route-state.js";
 import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
-import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
+import {readRunningMembership,readStartupMembership} from "../dist/app-egress-startup-membership.js";
 import {startReviewedWorkloads} from "../dist/app-egress-reviewed-lifecycle.js";
 import {prepareHostStartupFirewall} from "../dist/app-egress-host-startup.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
@@ -340,9 +340,13 @@ function reviewPort(targets,lease,selectors,cycle){
     start:id=>{docker("start",id);if(id===targets.database)databaseReady(id);},
     stop:id=>{docker("stop","--time","2",id);},
     verifyRuntime:()=>{
+      const memberships=startupMembershipTargets(targets);
+      assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
       verifyApp(targets.app,targets.proxy,cycle);
       inspectRuntime(targets,selectors);
       verifyPairing(targets,cycle);
+      assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
+      console.log("PASS: exact running network IDs and members before and after private requests");
     }
   };
 }
