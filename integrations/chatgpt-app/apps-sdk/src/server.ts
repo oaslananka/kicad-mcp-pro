@@ -110,6 +110,9 @@ function safeReadUtf8(pathValue: SafeFsPath): string {
   const flags = process.platform === "win32"
     ? constants.O_RDONLY
     : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  // The canonical path has passed the immediate root and regular-file checks;
+  // the opened descriptor must still match the inspected identity below.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const fd = openSync(canonical, flags);
   try {
     const opened = fstatSync(fd);

@@ -1,6 +1,6 @@
 ﻿import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFile, mkdtemp, mkdir, writeFile, symlink, unlink, rm } from "node:fs/promises";
+import { readFile, mkdtemp, mkdir, writeFile, symlink, unlink, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import net from "node:net";
 import { request } from "node:http";
@@ -247,6 +247,34 @@ test("ordinary project files and missing siblings remain supported on all platfo
     const invalid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
     assert.doesNotMatch(invalid.content[0].text, /Components:/);
     assert.match(invalid.content[0].text, /not found/);
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive:true,force:true});
+  }
+});
+
+test("a cached project directory cannot be redirected through a directory link", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-dir-link-"));
+  const selected = path.join(fixture, "selected");
+  const adjacent = path.join(fixture, "adjacent");
+  let server;
+  let client;
+  try {
+    await Promise.all([mkdir(selected), mkdir(adjacent)]);
+    await writeFile(path.join(selected, "directory.kicad_proj"), "{}");
+    await writeFile(path.join(selected, "directory.kicad_pcb"), '{"footprint":[{}]}');
+    await writeFile(path.join(adjacent, "directory.kicad_pcb"), '{"footprint":[{},{},{}]}');
+    server = await startServer();
+    client = await connect(server.port);
+    assert.equal((await analyze(server.port, selected)).status, 200);
+    const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
+    assert.match(valid.content[0].text, /Components: 1/);
+    await rename(selected, path.join(fixture, "original"));
+    await symlink(adjacent, selected, process.platform === "win32" ? "junction" : "dir");
+    const stale = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
+    assert.match(stale.content[0].text, /not found/);
+    assert.doesNotMatch(stale.content[0].text, /Components:/);
   } finally {
     if (client) await client.close();
     if (server) await stopServer(server.child);
