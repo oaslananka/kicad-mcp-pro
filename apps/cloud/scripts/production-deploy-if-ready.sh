@@ -40,16 +40,7 @@ source scripts/production-compose-files.sh
 select_production_compose_files
 scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 configured_network=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs network)
-current_isolated=$(docker inspect kicad-cloud-app-1   --format '{{if index .NetworkSettings.Networks "kicad_cloud_ingress_private"}}yes{{else}}no{{end}}')
-if [[ "$current_isolated" == yes && "${KICAD_CLOUD_PRODUCTION_INGRESS:-shared}" != isolated ]]; then
-  echo "Live Cloud uses isolated ingress but deploy mode is not isolated; refusing" >&2
-  exit 1
-fi
-# The normal portable network cannot be changed by a routine image update.
-if [[ "${KICAD_CLOUD_PRODUCTION_INGRESS:-shared}" != isolated ]]; then
-  current_networks=$(docker inspect kicad-cloud-app-1 --format '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}')
-  grep -Fxq -- "$configured_network" <<< "$current_networks" || { echo 'Ingress change requires a separate cutover' >&2; exit 2; }
-fi
+verify_production_app_topology "$configured_network"
 # Validate before tagging or restarting any production image.
 scripts/doppler-runtime.sh docker compose "${production_compose_files[@]}" config -q
 
@@ -67,6 +58,8 @@ scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 [[ $(scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint) == "$config_fingerprint" ]] || {
   echo 'Doppler configuration changed during build; refusing deployment' >&2; exit 1;
 }
+# Recheck after the build, before any image tag or workload mutation.
+verify_production_app_topology "$configured_network"
 restore() {
   echo 'Deployment verification failed. Restoring previous application image.' >&2
   docker image tag "$old" kicad-mcp-pro-cloud:production

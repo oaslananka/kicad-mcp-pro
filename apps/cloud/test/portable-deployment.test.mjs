@@ -159,6 +159,39 @@ test("protected production watcher keeps selected ingress across deploy and roll
 });
 
 
+test("legacy production updates refuse unknown network attachments or restart policy",()=>{
+  const verify=(mode,network,inventory,inspectExit="0")=>spawnSync("/usr/bin/bash",["-c",
+    'set -euo pipefail; source scripts/production-compose-files.sh; '+
+    'docker(){ [[ "$1" == inspect && "$2" == --type && "$3" == container ]] || return 99; printf "%s\n" "$MOCK_INVENTORY"; return "$MOCK_INSPECT_EXIT"; }; '+
+    'verify_production_app_topology "$MOCK_NETWORK"'],
+    {cwd:root,env:{...base,KICAD_CLOUD_PRODUCTION_INGRESS:mode,MOCK_NETWORK:network,
+      MOCK_INVENTORY:inventory,MOCK_INSPECT_EXIT:inspectExit},encoding:"utf8"});
+  const database="kicad-cloud_database",shared="fixture-ingress";
+  const isolated="kicad_cloud_ingress_private",egress="kicad_cloud_connector_egress";
+  const legacy="unless-stopped 0";
+  const sharedInventory=[legacy,shared,database].join("\n");
+  const isolatedInventory=[legacy,egress,database,isolated].join("\n");
+  assert.equal(verify("shared",shared,sharedInventory).status,0);
+  assert.equal(verify("isolated",shared,isolatedInventory).status,0);
+  for(const [mode,network,inventory,exit] of [
+    ["shared",shared,sharedInventory+"\nextra-network"],
+    ["shared",shared,[legacy,shared].join("\n")],
+    ["shared",shared,isolatedInventory],
+    ["isolated",shared,sharedInventory],
+    ["isolated",shared,isolatedInventory+"\napp-egress"],
+    ["isolated",shared,isolatedInventory.replace(legacy,"no 0")],
+    ["shared",shared,sharedInventory.replace(legacy,"always 0")],
+    ["shared",shared,sharedInventory.replace(legacy,"unless-stopped 1")],
+    ["shared",database,sharedInventory],
+    ["shared",shared,sharedInventory,"1"],
+    ["direct-egress-review",shared,isolatedInventory],
+    ["shared",shared,""]
+  ]){
+    const result=verify(mode,network,inventory,exit);
+    assert.notEqual(result.status,0,JSON.stringify({mode,inventory,exit}));
+  }
+});
+
 test("deployment is bound to the exact Linux host before any mutation",{skip:process.platform!=="linux"},()=>{
   const result=cli("target");
   assert.equal(result.status,0,result.stderr);

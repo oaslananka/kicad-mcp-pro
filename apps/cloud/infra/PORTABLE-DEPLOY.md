@@ -797,3 +797,14 @@ must contain zero enrolled credentials. Device API and WSS are enabled
 only in this disposable CI fixture; no real provider login, session
 fabrication, owner approval, successful enrollment, Cloudflare
 provenance or Online acceptance is implied. Production flags remain OFF.
+
+
+The legacy production image watcher now checks the complete existing app
+network membership and exact restart policy before building and again
+before tagging or recreating the app. Existing-host preflight uses the
+same check and selected Compose files. Only the legacy shared/isolated
+topologies are accepted by this path; extra or missing attachments,
+disabled/changed restart policy, and failed inventory reads stop the
+legacy update. This prevents accidentally replacing a reviewed separate
+egress topology through the older Compose lifecycle. It is not a
+production direct-egress controller or approval to cut over.
