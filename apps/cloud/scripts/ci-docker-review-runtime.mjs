@@ -3,6 +3,7 @@
 // no production configuration, identity credentials or user data.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
+import {randomBytes} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
 import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
@@ -33,6 +34,12 @@ function docker(...args){
   }).trim();
   }catch(error){
     console.error("Docker fixture command failed",args[0],"exit",error.status??"unavailable");
+    // The inspect format contains only known metadata keys. Report a bounded
+    // missing-template-key diagnostic, never raw command arguments or stderr.
+    if(args[0]==="inspect"){
+      const missing=/map has no entry for key "([A-Za-z]+)"/.exec(String(error.stderr??""));
+      if(missing)console.error("Inspect template missing field",missing[1]);
+    }
     throw new Error("FIXTURE_DOCKER_COMMAND_FAILED");
   }
 }
@@ -52,7 +59,7 @@ const dbIp="172.29.241.2";
 const chain="KCP_CI_REVIEW";
 const volume="kcp-review-pgdata";
 const fixtureOrigin="https://cloud-review.example.invalid";
-const fixturePassword="isolated-ci-fixture-only";
+const fixturePassword=randomBytes(24).toString("hex");
 const expectations=new Map();
 let volumeCreated=false;
 assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume),"Fixture volume already exists");
@@ -75,11 +82,13 @@ function create(name,networks,expected,options,command=[]){
 function attest(id,running){
   const expected=expectations.get(id);
   assert.ok(expected);
+  // Optional fields may be omitted by newer API versions. Use map lookups
+  // for those fields only; expected nonempty mounts/users remain mandatory.
   const state=JSON.parse(docker("inspect","--type","container","--format",
-    '{"Id":{{json .Id}},"Image":{{json .Image}},"Mounts":{{json .Mounts}},"Tmpfs":{{json .HostConfig.Tmpfs}},"User":{{json .Config.User}},"Running":{{json .State.Running}},"Restart":{{json .HostConfig.RestartPolicy}}}',id));
+    '{"Id":{{json .Id}},"Image":{{json .Image}},"Mounts":{{json (index . "Mounts")}},"Tmpfs":{{json (index .HostConfig "Tmpfs")}},"User":{{json (index .Config "User")}},"Running":{{json .State.Running}},"Restart":{{json .HostConfig.RestartPolicy}}}',id));
   assert.equal(state.Id,id);
   assert.equal(state.Image,expected.image);
-  assert.equal(state.User,expected.user);
+  assert.equal(state.User??"",expected.user);
   const mounts=(state.Mounts??[]).map(m=>({type:m.Type,name:m.Name??"",destination:m.Destination,rw:m.RW}));
   // Docker can also report the explicitly requested tmpfs in Mounts.
   const persistent=mounts.filter(m=>m.type!=="tmpfs");
