@@ -712,7 +712,7 @@ mcp:
 products:
   kicad-mcp-pro:
     packagePath: pyproject.toml
-    version: 4.27.1
+    version: 4.28.0
     compatibleExtension:
       required: '>=1.0.0 <2.0.0'
       testedAgainst: 1.0.0
