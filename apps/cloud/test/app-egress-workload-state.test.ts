@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import * as workloadState from "../src/app-egress-workload-state.js";
 import {readStartupWorkloadState,type WorkloadRead} from "../src/app-egress-workload-state.js";
 
 const ids=["a".repeat(64),"b".repeat(64),"c".repeat(64)] as const;
@@ -68,4 +69,43 @@ test("missing or malformed state fails closed",()=>{
     {stopped:false,restartDisabled:false});
   assert.throws(()=>readStartupWorkloadState(ids,()=>{throw new Error("unavailable");}));
   assert.deepEqual(f.calls,[]);
+});
+
+test("stopped lifecycle epochs distinguish an intervening start and stop",()=>{
+  const f=fixture();
+  const read=(args:string[])=>{
+    const record=f.records.find(value=>value.Id===args.at(-1));
+    return record&&{...record,State:{...record.State,
+      StartedAt:"2026-12-08T05:00:00.000000001Z",FinishedAt:"2026-12-08T05:00:01.000000002Z"}};
+  };
+  for(const record of f.records)record.State.Status="exited";
+  assert.equal(typeof workloadState.readStoppedWorkloadEpochs,"function");
+  const first=workloadState.readStoppedWorkloadEpochs(ids,read);
+  assert.deepEqual(first,ids.map(id=>({id,startedAt:"2026-12-08T05:00:00.000000001Z",finishedAt:"2026-12-08T05:00:01.000000002Z"})));
+  const changed=workloadState.readStoppedWorkloadEpochs(ids,args=>{
+    const record=read(args);
+    return {...record,State:{...record?.State,StartedAt:"2026-12-08T05:00:02.000000003Z",FinishedAt:"2026-12-08T05:00:03.000000004Z"}};
+  });
+  assert.notDeepEqual(first,changed);
+});
+test("epoch observation rejects never-started, running, unsafe or incomplete state",()=>{
+  const f=fixture();
+  for(const record of f.records)record.State.Status="exited";
+  for(const change of [
+    {Status:"created"},{Running:true,Pid:123},{Paused:true},
+    {StartedAt:"0001-01-01T00:00:00Z"},{StartedAt:"invalid"},
+    {FinishedAt:undefined},{FinishedAt:"2026-12-08T04:59:59Z"}
+  ]){
+    const read=(args:string[])=>{
+      const record=f.records.find(value=>value.Id===args.at(-1));
+      return {...record,State:{...record?.State,StartedAt:"2026-12-08T05:00:00Z",
+        FinishedAt:"2026-12-08T05:00:01Z",...change}};
+    };
+    assert.throws(()=>workloadState.readStoppedWorkloadEpochs(ids,read),/UNSAFE_WORKLOAD_EPOCH/);
+  }
+  f.records[0].RestartPolicy.Name="always";
+  assert.throws(()=>workloadState.readStoppedWorkloadEpochs(ids,args=>{
+    const record=f.records.find(value=>value.Id===args.at(-1));
+    return {...record,State:{...record?.State,StartedAt:"2026-12-08T05:00:00Z",FinishedAt:"2026-12-08T05:00:01Z"}};
+  }),/UNSAFE_WORKLOAD_EPOCH/);
 });

@@ -8,6 +8,7 @@ type WorkloadRecord={
   Id?:unknown;
   State?:{
     Status?:unknown;Running?:unknown;Paused?:unknown;Restarting?:unknown;Dead?:unknown;Pid?:unknown;
+    StartedAt?:unknown;FinishedAt?:unknown;
   };
   RestartPolicy?:{Name?:unknown;MaximumRetryCount?:unknown};
 };
@@ -36,13 +37,36 @@ function isStopped(record:WorkloadRecord):boolean{
 function restartDisabled(record:WorkloadRecord):boolean{
   return record.RestartPolicy?.Name==="no"&&record.RestartPolicy.MaximumRetryCount===0;
 }
-export function readStartupWorkloadState(ids:readonly string[],read:WorkloadRead=localDockerRead){
+function readRecords(ids:readonly string[],read:WorkloadRead,projection:string){
   if(ids.length!==3||!ids.every(validId)||new Set(ids).size!==ids.length)
     throw new Error("INVALID_WORKLOAD_IDS");
-  const records=ids.map(id=>{
-    const record=read(["inspect","--type","container","--format",format,id]) as WorkloadRecord|null;
+  return ids.map(id=>{
+    const record=read(["inspect","--type","container","--format",projection,id]) as WorkloadRecord|null;
     if(record?.Id!==id)throw new Error("WORKLOAD_IDENTITY_MISMATCH");
     return record;
   });
+}
+export function readStartupWorkloadState(ids:readonly string[],read:WorkloadRead=localDockerRead){
+  const records=readRecords(ids,read,format);
   return {stopped:records.every(isStopped),restartDisabled:records.every(restartDisabled)};
+}
+
+const epochFormat=format.replace('"Pid":{{json .State.Pid}}',
+  '"Pid":{{json .State.Pid}},"StartedAt":{{json .State.StartedAt}},"FinishedAt":{{json .State.FinishedAt}}');
+function validTimestamp(value:unknown):value is string{
+  return typeof value==="string"&&value.length<=40&&value.endsWith("Z")&&
+    Number.isFinite(Date.parse(value))&&!value.startsWith("0001-");
+}
+/** Capture the exact stopped lifecycle epochs after a completed run.
+ * Compare them across a daemon restart to detect any intervening start/stop.
+ * This is bounded evidence, not continuous monitoring or startup permission.
+ */
+export function readStoppedWorkloadEpochs(ids:readonly string[],read:WorkloadRead=localDockerRead){
+  return readRecords(ids,read,epochFormat).map((record,index)=>{
+    const {StartedAt,FinishedAt}=record.State??{};
+    if(record.State?.Status!=="exited"||!isStopped(record)||!restartDisabled(record)||
+       !validTimestamp(StartedAt)||!validTimestamp(FinishedAt)||Date.parse(FinishedAt)<Date.parse(StartedAt))
+      throw new Error("UNSAFE_WORKLOAD_EPOCH");
+    return {id:ids[index],startedAt:StartedAt,finishedAt:FinishedAt};
+  });
 }

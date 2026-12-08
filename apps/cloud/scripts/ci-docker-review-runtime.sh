@@ -33,7 +33,8 @@ revision=$(git -C "$root" rev-parse HEAD)
 /usr/bin/docker --host unix:///var/run/docker.sock build --file "$root/Dockerfile" \
   --tag kcp-ci-review:local --build-arg "APP_REVISION=$revision" "$root"
 
-sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /usr/bin/bash -c '
+sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+  GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted /usr/bin/bash -c '
   set -euo pipefail
   runtime=$(mktemp -d /tmp/kcp-review-lease.XXXXXXXX)
   trap '\''rm -rf -- "$runtime"'\'' EXIT

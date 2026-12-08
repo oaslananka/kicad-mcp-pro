@@ -17,7 +17,7 @@ import {createReviewedHostPort} from "../dist/app-egress-host-lifecycle.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
 import {reviewAppEgressFirewall} from "../dist/app-egress-firewall-review.js";
-import {readStartupWorkloadState} from "../dist/app-egress-workload-state.js";
+import {readStartupWorkloadState,readStoppedWorkloadEpochs} from "../dist/app-egress-workload-state.js";
 import {readStartupHardening} from "../dist/app-egress-hardening.js";
 import {collectDirectEgressReview} from "../dist/ingress-inventory.js";
 import {inspectDirectEgressReview} from "../dist/direct-egress-review.js";
@@ -27,6 +27,8 @@ const revision=process.argv[3];
 assert.match(revision,/^[a-f0-9]{40}$/);
 assert.equal(process.argv[2],"github-hosted-disposable");
 assert.equal(process.getuid(),0);
+assert.equal(process.env.GITHUB_ACTIONS,"true");
+assert.equal(process.env.RUNNER_ENVIRONMENT,"github-hosted");
 const image="node:26-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc";
 const idPattern=/^[a-f0-9]{64}$/;
 function docker(...args){
@@ -396,6 +398,45 @@ function verifyRecovery(targets,lease,startOrder,selectors){
   assert.equal(recovered.status,"PRECONDITIONS_OBSERVED");
   assert.deepEqual(recovered.selectors,selectors,"Recovery selectors changed");
 }
+function dockerService(...args){
+  return execFileSync("/usr/bin/systemctl",args,{
+    encoding:"utf8",timeout:60_000,maxBuffer:32*1024,
+    env:{PATH:"/usr/sbin:/usr/bin:/sbin:/bin",LC_ALL:"C"},
+    stdio:["ignore","pipe","pipe"]
+  }).trim();
+}
+function daemonPid(){
+  const pid=Number(dockerService("show","--property=MainPID","--value","docker.service"));
+  assert.ok(Number.isSafeInteger(pid)&&pid>1);
+  return pid;
+}
+function assertOwnedDaemonInventory(targets,ids){
+  assert.deepEqual(docker("ps","-aq","--no-trunc").split("\n").sort(),[...ids].sort());
+  const expectedNetworks=["bridge","host","none",...Object.values(targets.networks).map(network=>network.name)];
+  assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),expectedNetworks.sort());
+  for(const network of Object.values(targets.networks)){
+    assert.equal(docker("network","inspect","--format","{{.Id}}",network.id),network.id);
+  }
+}
+function restartDisposableDaemon(targets,ids,lease){
+  // Only the dedicated hosted runner's daemon, after all three owned
+  // workloads have stopped. Never restart a shared/production daemon.
+  lease.assertHeld();
+  assertOwnedDaemonInventory(targets,ids);
+  for(const id of ids)attest(id,false);
+  const before=readStoppedWorkloadEpochs(ids);
+  const oldPid=daemonPid();
+  lease.assertHeld();
+  dockerService("restart","docker.service");
+  lease.assertHeld();
+  assert.equal(docker("version","--format","{{.Server.Version}}"),"29.10.1");
+  assert.notEqual(daemonPid(),oldPid,"Docker service did not restart");
+  assertOwnedDaemonInventory(targets,ids);
+  assert.deepEqual(readStoppedWorkloadEpochs(ids),before,"A workload lifecycle changed during daemon restart");
+  for(const id of ids)attest(id,false);
+  lease.assertHeld();
+  console.log("PASS: actual Docker daemon restart; all owned workloads remained stopped with unchanged lifecycle epochs");
+}
 function reviewCycle(targets,lease,startOrder,cycle,initialSelectors){
   lease.assertHeld();
   for(const id of startOrder)attest(id,false);
@@ -420,6 +461,7 @@ withDeploymentLease(lease=>{
     const targets=createFixture();
     const startOrder=[targets.database,targets.proxy,targets.app];
     const initialSelectors=reviewCycle(targets,lease,startOrder,1);
+    restartDisposableDaemon(targets,startOrder,lease);
     reviewCycle(targets,lease,startOrder,2,initialSelectors);
   }finally{
     // Only resources created by this fixture; the dedicated VM is discarded

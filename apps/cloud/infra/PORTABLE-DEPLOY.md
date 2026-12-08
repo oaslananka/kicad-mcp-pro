@@ -881,3 +881,17 @@ established privileges; separate root and user locks do not coordinate.
 The direct-egress production entrypoint and boot/restart guard remain
 unimplemented. No live timer, lock or container changes are part of
 these offline tests.
+
+
+The disposable hosted lifecycle acceptance now also restarts the actual
+Docker service between its two stopped-workload cycles. The dedicated
+runner must contain only the three owned containers and the four reviewed
+networks plus Docker defaults. It checks the old/new daemon PID, exact
+container IDs and image/mount/state attestation, and unchanged StartedAt
+and FinishedAt values before/after the daemon restart. The second
+startup still requires fresh exact preflight and reviewed firewall
+preparation, followed by deliberate runtime-rejection recovery and the
+signed pending device journey. The hosted-only wrapper passes the checked
+runner markers into its sanitized root environment. This tests daemon
+restart, not a full machine reboot, live production entrypoint, external
+OAuth or real Cloudflare acceptance. No production Docker service restart.
