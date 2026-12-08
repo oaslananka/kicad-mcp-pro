@@ -695,3 +695,20 @@ connection exists in the fixture. It is not proof of Docker topology or
 application lifecycle. The hosted runner's previously observed Docker API
 1.48 is older than the actual deployment inventory contract; do not relax
 that contract to accept a synthetic lifecycle as production proof.
+
+
+The hosted packet fixture passed on revision 32545d6, including every
+positive/negative rule counter. A separate disposable hosted Docker
+lifecycle job uses the pinned stable Docker 29.10.1 package from Docker's
+signed Ubuntu repository (verified key fingerprint), rather than changing
+the older engine under the existing PostgreSQL CI service. It requires
+an empty daemon, creates only three synthetic pinned-image workloads
+and four review bridges, uses the actual preflight and host firewall
+executor under one cooperative lease, starts database/peer before app,
+checks policy and runtime topology, and stops/repeats with identical IDs.
+It tests private app and database connections and removes its resources.
+It has no production credentials and never runs on the production host.
+The fixture leaves scoped filter protection in place until the disposable
+VM is discarded. Its result must be verified; it does not qualify
+production image mounts, restart after host reboot, cloud edge trust or
+real owner enrollment.
