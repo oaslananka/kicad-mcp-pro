@@ -21,7 +21,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 
@@ -97,15 +97,20 @@ function assertUnchangedPath(pathValue: SafeFsPath): void {
 }
 
 function safeReadUtf8(pathValue: SafeFsPath): string {
-  assertUnchangedPath(pathValue);
-  const before = lstatSync(pathValue);
+  const canonical = assertAllowedRealPath(pathValue, "workspace file");
+  if (canonical !== pathValue) throw new Error("Workspace path has changed");
+  const root = allowedWorkspaceRoots().find((value) => isWithinRoot(value, canonical));
+  if (!root || !canonical.startsWith(root.endsWith(sep) ? root : root + sep)) {
+    throw new Error("Workspace file is outside allowed upload roots");
+  }
+  const before = lstatSync(canonical);
   if (!before.isFile()) throw new Error("Expected a regular project file");
   // On platforms supporting them, reject a final-component link or a
   // blocking special file even if it appeared after the lstat check.
   const flags = process.platform === "win32"
     ? constants.O_RDONLY
     : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  const fd = openSync(pathValue, flags);
+  const fd = openSync(canonical, flags);
   try {
     const opened = fstatSync(fd);
     if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
@@ -121,12 +126,17 @@ function safeReadUtf8(pathValue: SafeFsPath): string {
 }
 
 async function safeReadDir(pathValue: SafeFsPath) {
-  assertUnchangedPath(pathValue);
+  const canonical = assertAllowedRealPath(pathValue, "workspace directory");
+  if (canonical !== pathValue) throw new Error("Workspace path has changed");
+  const root = allowedWorkspaceRoots().find((value) => isWithinRoot(value, canonical));
+  if (!root || (canonical !== root && !canonical.startsWith(root.endsWith(sep) ? root : root + sep))) {
+    throw new Error("Workspace directory is outside allowed upload roots");
+  }
   // Canonical allowlisted path revalidated immediately above.
   // eslint-disable-next-line security/detect-non-literal-fs-filename
-  if (!lstatSync(pathValue).isDirectory()) throw new Error("Expected a project directory");
+  if (!lstatSync(canonical).isDirectory()) throw new Error("Expected a project directory");
   // eslint-disable-next-line security/detect-non-literal-fs-filename
-  return readdir(pathValue, { withFileTypes: true });
+  return readdir(canonical, { withFileTypes: true });
 }
 
 function assertPathSegmentSafe(userPath: string, label: string): void {
