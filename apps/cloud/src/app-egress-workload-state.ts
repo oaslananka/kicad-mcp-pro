@@ -43,7 +43,7 @@ function readRecords(ids:readonly string[],read:WorkloadRead,projection:string){
   return ids.map(id=>{
     const record=read(["inspect","--type","container","--format",projection,id]) as WorkloadRecord|null;
     if(record?.Id!==id)throw new Error("WORKLOAD_IDENTITY_MISMATCH");
-    return record;
+    return {...record,Id:id};
   });
 }
 export function readStartupWorkloadState(ids:readonly string[],read:WorkloadRead=localDockerRead){
@@ -62,11 +62,11 @@ function validTimestamp(value:unknown):value is string{
  * This is bounded evidence, not continuous monitoring or startup permission.
  */
 export function readStoppedWorkloadEpochs(ids:readonly string[],read:WorkloadRead=localDockerRead){
-  return readRecords(ids,read,epochFormat).map((record,index)=>{
+  return readRecords(ids,read,epochFormat).map(record=>{
     const {StartedAt,FinishedAt}=record.State??{};
     if(record.State?.Status!=="exited"||!isStopped(record)||!restartDisabled(record)||
        !validTimestamp(StartedAt)||!validTimestamp(FinishedAt)||Date.parse(FinishedAt)<Date.parse(StartedAt))
       throw new Error("UNSAFE_WORKLOAD_EPOCH");
-    return {id:ids[index],startedAt:StartedAt,finishedAt:FinishedAt};
+    return {id:record.Id,startedAt:StartedAt,finishedAt:FinishedAt};
   });
 }
