@@ -72,6 +72,11 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Validate Cloud types, build and tests
         run: npm run check
+      - name: Verify dual-family firewall transaction in disposable kernel namespace
+        timeout-minutes: 2
+        run: |
+          sudo -n /usr/bin/unshare --net -- /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            /usr/bin/bash scripts/ci-firewall-kernel.sh "$(command -v node)"
       # The production image has a stricter build context than npm in CI.
       # Fail before deployment if a required build helper is excluded.
       - name: Build Cloud production container (no publish)

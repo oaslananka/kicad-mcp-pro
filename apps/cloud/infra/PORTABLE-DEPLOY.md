@@ -660,8 +660,8 @@ denied on the test host. Do not substitute production firewall changes
 for the isolated acceptance test.
 
 The review controller can use `prepareCoordinatedHostFirewall` with
-explicit I/O and an independently trusted private Linux runtime
-directory. It holds a real cooperative flock on a retained descriptor
+explicit inventory I/O from an independently trusted private Linux runtime
+working directory. No lock pathname can be supplied to the controller. It holds a real cooperative flock on a retained descriptor
 throughout the synchronous preparation. The lock uses the existing
 watcher's filename, requires a private directory (0700), an owned
 regular single-link file (0600), and checks inode identity throughout.
@@ -674,3 +674,13 @@ any shared-lock integration. This does not exclude non-cooperating
 Docker or firewall writers and is not permission to start workloads.
 The integrated test uses a real kernel lock but simulated firewall
 writes. No live deployment lock or firewall was modified.
+
+The Cloud CI hosted Ubuntu VM now requests a fresh network namespace for
+a bounded dual-family transaction fixture. The test refuses the runner's
+main network namespace and requires only the loopback device before
+writing synthetic filter rules. It runs the same fixed restore executor,
+real cooperative lock, exact inventory parser and idempotence checks,
+using synthetic preflight inputs and no Docker socket or production
+credentials. This checks the kernel transaction, not a real workload
+or full deployment. No local host privilege or network policy change
+is required; the hosted result must be verified before claiming success.

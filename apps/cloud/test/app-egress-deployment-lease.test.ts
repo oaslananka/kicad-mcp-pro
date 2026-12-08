@@ -17,41 +17,65 @@ function contender(path:string):number|null{
 }
 test("kernel lock excludes a separate process, and closes even on failure",linux,()=>{
   const f=fixture();
+  const previous=process.cwd();
   try{
-    assert.equal(withDeploymentLease(f.directory,lease=>{
+    process.chdir(f.directory);
+    assert.equal(withDeploymentLease(lease=>{
       lease.assertHeld();
       assert.equal(contender(f.path),1);
-      assert.throws(()=>withDeploymentLease(f.directory,()=>assert.fail("concurrent holder")));
+      assert.throws(()=>withDeploymentLease(()=>assert.fail("concurrent holder")));
       return "held";
     }),"held");
     assert.equal(contender(f.path),0);
-    assert.throws(()=>withDeploymentLease(f.directory,()=>{throw new Error("fixture");}),/fixture/);
+    assert.throws(()=>withDeploymentLease(()=>{throw new Error("fixture");}),/fixture/);
     assert.equal(contender(f.path),0);
-  }finally{rmSync(f.directory,{recursive:true,force:true});}
+  }finally{process.chdir(previous);rmSync(f.directory,{recursive:true,force:true});}
 });
 test("a replaced lock inode invalidates the active assertion and stale lease cannot be reused",linux,()=>{
   const f=fixture();
+  const previous=process.cwd();
   try{
-    const captured=withDeploymentLease(f.directory,lease=>{
+    process.chdir(f.directory);
+    const captured=withDeploymentLease(lease=>{
       renameSync(f.path,f.path+".old");
       writeFileSync(f.path,"",{mode:0o600});
       assert.throws(()=>lease.assertHeld(),/LEASE_IDENTITY_CHANGED/);
       return lease;
     });
     assert.throws(()=>captured.assertHeld(),/LEASE_NOT_HELD/);
-  }finally{rmSync(f.directory,{recursive:true,force:true});}
+  }finally{process.chdir(previous);rmSync(f.directory,{recursive:true,force:true});}
 });
 test("unsafe directory, symlink and insecure existing lock never enter callback",linux,()=>{
   const f=fixture();
+  const previous=process.cwd();
   try{
+    process.chdir(f.directory);
     chmodSync(f.directory,0o755);
-    assert.throws(()=>withDeploymentLease(f.directory,()=>assert.fail("unsafe directory")));
+    assert.throws(()=>withDeploymentLease(()=>assert.fail("unsafe directory")));
     chmodSync(f.directory,0o700);
     writeFileSync(f.path+".target","sentinel",{mode:0o600});
     symlinkSync(f.path+".target",f.path);
-    assert.throws(()=>withDeploymentLease(f.directory,()=>assert.fail("symlink")));
+    assert.throws(()=>withDeploymentLease(()=>assert.fail("symlink")));
     rmSync(f.path);
     writeFileSync(f.path,"",{mode:0o644});
-    assert.throws(()=>withDeploymentLease(f.directory,()=>assert.fail("unsafe lock")));
-  }finally{rmSync(f.directory,{recursive:true,force:true});}
+    assert.throws(()=>withDeploymentLease(()=>assert.fail("unsafe lock")));
+  }finally{process.chdir(previous);rmSync(f.directory,{recursive:true,force:true});}
+});
+
+test("changing the private working directory cannot retain a valid lease",linux,()=>{
+  const f=fixture();
+  const g=fixture();
+  const previous=process.cwd();
+  try{
+    process.chdir(f.directory);
+    withDeploymentLease(lease=>{
+      process.chdir(g.directory);
+      writeFileSync(g.path,"",{mode:0o600});
+      assert.throws(()=>lease.assertHeld(),/LEASE_IDENTITY_CHANGED/);
+    });
+  }finally{
+    process.chdir(previous);
+    rmSync(f.directory,{recursive:true,force:true});
+    rmSync(g.directory,{recursive:true,force:true});
+  }
 });

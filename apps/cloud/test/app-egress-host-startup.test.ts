@@ -116,10 +116,12 @@ test("preflight drift or unavailable firewall inventory refuses writes",()=>{
 test("coordinated preparation keeps the kernel lease throughout both restore families",{skip:process.platform!=="linux"},()=>{
   const directory=mkdtempSync(join(tmpdir(),"kcp-startup-lease-"));
   chmodSync(directory,0o700);
+  const previous=process.cwd();
   try{
+    process.chdir(directory);
     const f=fixture();
-    withDeploymentLease(directory,()=>{
-      assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,directory,f.io),
+    withDeploymentLease(()=>{
+      assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,f.io),
         {status:"BLOCKED",stage:"inventory"});
       assert.deepEqual(f.calls,[]);
     });
@@ -129,7 +131,7 @@ test("coordinated preparation keeps the kernel lease throughout both restore fam
         join(directory,"kicad-cloud-production.lock"),"/usr/bin/true"],{stdio:"ignore",timeout:2000}).status,1);
       restore(...args);
     };
-    assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,directory,f.io),{status:"POLICY_VERIFIED"});
+    assert.deepEqual(prepareCoordinatedHostFirewall(targets,chain,f.io),{status:"POLICY_VERIFIED"});
     assert.equal(f.calls.length,4);
-  }finally{rmSync(directory,{recursive:true,force:true});}
+  }finally{process.chdir(previous);rmSync(directory,{recursive:true,force:true});}
 });

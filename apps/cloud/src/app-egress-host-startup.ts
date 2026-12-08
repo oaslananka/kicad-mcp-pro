@@ -62,11 +62,11 @@ export function prepareHostStartupFirewall(targets:PreflightTargets,chain:string
 }
 
 /** Review controller boundary: local cooperative lock plus explicit I/O.
- * No production startup or default privileged writer is selected here. */
-export function prepareCoordinatedHostFirewall(targets:PreflightTargets,chain:string,directory:string,io:HostStartupIO):
+ * No production startup is selected here; the trusted caller supplies observations. */
+export function prepareCoordinatedHostFirewall(targets:PreflightTargets,chain:string,io:Pick<HostStartupIO,"preflight"|"inventory">&Partial<Pick<HostStartupIO,"restore">>):
   ReturnType<typeof prepareStartupFirewall>{
   try{
-    return withDeploymentLease(directory,lease=>prepareHostStartupFirewall(targets,chain,lease,io));
+    return withDeploymentLease(lease=>prepareHostStartupFirewall(targets,chain,lease,{restore,...io}));
   }catch{
     return {status:"BLOCKED",stage:"inventory"};
   }
