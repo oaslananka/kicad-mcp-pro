@@ -105,10 +105,10 @@ done
 /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" 11.0.0.2 443 fixture
 echo "PASS: TCP/443 positive control"
 expect_drop() {
-  local rc=0
-  /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" "$1" "$2" local || rc=$?
+  local address=$1 port=$2 rc=0
+  /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" "$address" "$port" local || rc=$?
   [[ "$rc" == 3 ]]
-  echo "PASS: $1:$2 timed out (drop candidate)"
+  echo "PASS: $address:$port timed out (drop candidate)"
 }
 expect_drop 192.0.2.2 443
 expect_drop 11.0.0.2 444

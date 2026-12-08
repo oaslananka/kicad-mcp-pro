@@ -54,9 +54,17 @@ for(const id of [imageId,cloudImage,postgresImage])assert.match(id,/^sha256:[a-f
 const networkIds=[];
 const containers=[];
 const names={app:"kcp-review-app",proxy:"kcp-review-proxy",database:"kcp-review-db"};
-const appIp="172.29.240.2";
-const peerIp="172.29.240.3";
-const dbIp="172.29.241.2";
+// Dedicated disposable runner topology: derive all endpoints from their
+// declared /24 networks so the host selectors cannot drift independently.
+function fixtureSubnet(thirdOctet){
+  const prefix=[172,29,thirdOctet].join(".");
+  return {cidr:prefix+".0/24",address:lastOctet=>prefix+"."+lastOctet};
+}
+const ingressSubnet=fixtureSubnet(240);
+const databaseSubnet=fixtureSubnet(241);
+const appIp=ingressSubnet.address(2);
+const peerIp=ingressSubnet.address(3);
+const dbIp=databaseSubnet.address(2);
 const chain="KCP_CI_REVIEW";
 const volume="kcp-review-pgdata";
 const fixtureOrigin="https://cloud-review.example.invalid";
@@ -151,8 +159,9 @@ assert.equal(metadata.resource,origin+"/mcp");assert.deepEqual(metadata.scopes_s
 }
 // Synthetic trusted TCP peer only. No public route, TLS termination, real
 // provider account, session fabrication or owner approval in this fixture.
-function peerRequest(id,method,path,headers={},body){
-  const data=body===undefined?"":typeof body==="string"?body:JSON.stringify(body);
+function peerRequest(id,method,path,headers,body){
+  let data="";
+  if(body!==undefined)data=typeof body==="string"?body:JSON.stringify(body);
   const response=docker("exec",id,"node","-e",
     `const http=require("node:http");
 const [ip,origin,method,path,encoded,body]=process.argv.slice(1);
@@ -165,7 +174,7 @@ const req=http.request({hostname:ip,port:8787,method,path,headers,timeout:3000},
 });
 req.on("upgrade",(_,socket)=>{socket.destroy();process.exitCode=1});
 req.on("error",()=>{process.exitCode=1});req.on("timeout",()=>req.destroy());req.end(body)`,
-    appIp,fixtureOrigin,method,path,JSON.stringify(headers),data);
+    appIp,fixtureOrigin,method,path,JSON.stringify(headers??{}),data);
   return JSON.parse(response);
 }
 function checkPairingResponse(proxy,challenge,signature,expectedStatus){
@@ -274,97 +283,106 @@ function observeAfterStop(targets,lease){
   }
   throw new Error("UNREACHABLE_OBSERVATION");
 }
+function createFixture(){
+  const networks={
+    ingress:network("kcp-review-ingress","--internal","--subnet",ingressSubnet.cidr,"--opt","com.docker.network.bridge.gateway_mode_ipv4=isolated"),
+    database:network("kcp-review-data","--internal","--subnet",databaseSubnet.cidr),
+    appEgress:network("kcp-review-egress"),
+    proxyEgress:network("kcp-review-peer-egress")
+  };
+  assert.equal(docker("volume","create","--driver","local",volume),volume);
+  volumeCreated=true;
+  const volumeInfo=JSON.parse(docker("volume","inspect","--format",
+    '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}}}',volume));
+  assert.deepEqual(volumeInfo,{Name:volume,Driver:"local",Scope:"local",Options:null});
+  return {
+    app:create(names.app,["name="+networks.ingress.name+",ip="+appIp,networks.database.name,
+      "name="+networks.appEgress.name+",gw-priority=1"],
+      {image:cloudImage,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}},
+      ["--read-only","--cap-drop","ALL","--tmpfs","/tmp:noexec,nosuid,size=32m","--memory","512m",
+        "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=builtin",
+        "--env","BETTER_AUTH_SECRET="+identitySecret,
+        "--env","GITHUB_CLIENT_ID=isolated-fixture","--env","GITHUB_CLIENT_SECRET="+providerFixture,
+        "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/api/auth",
+        "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/api/auth/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
+        "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
+        "--env","PAIRING_DEVICE_API_ENABLED=true","--env","CONNECTOR_WS_ENABLED=true",
+        "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp]),
+    proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
+      "name="+networks.proxyEgress.name+",gw-priority=1"],
+      {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
+      ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m","--entrypoint","node"],
+      ["-e","setInterval(()=>{},1000)"]),
+    database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
+      {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
+      ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",
+        "--env","POSTGRES_USER=fixture","--env","POSTGRES_DB=fixture","--env","POSTGRES_PASSWORD="+fixturePassword]),
+    networks
+  };
+}
+function stopFixture(ids,lease,selectors){
+  for(const id of [...ids].reverse()){
+    lease.assertHeld();
+    docker("stop","--time","2",id);
+  }
+  assert.deepEqual(readStartupWorkloadState(ids),{stopped:true,restartDisabled:true});
+  policyVerified(selectors);
+}
+function reviewPort(targets,lease,selectors,cycle){
+  return {
+    prepare:()=>{
+      const preparation=prepareHostStartupFirewall(targets,chain,lease);
+      console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
+      return preparation.status==="POLICY_VERIFIED";
+    },
+    verifyPolicy:()=>{policyVerified(selectors);},
+    attest,
+    start:id=>{docker("start",id);if(id===targets.database)databaseReady(id);},
+    stop:id=>{docker("stop","--time","2",id);},
+    verifyRuntime:()=>{
+      verifyApp(targets.app,targets.proxy,cycle);
+      inspectRuntime(targets,selectors);
+      verifyPairing(targets,cycle);
+    }
+  };
+}
+function verifyRecovery(targets,lease,port,startOrder,selectors){
+  const failed=startReviewedWorkloads(targets,lease,{
+    ...port,verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
+  });
+  assert.deepEqual(failed,{status:"BLOCKED",stage:"runtime",recovery:"STOPPED"});
+  assert.deepEqual(readStartupWorkloadState(startOrder),{stopped:true,restartDisabled:true});
+  policyVerified(selectors);
+  console.log("PASS: actual runtime rejection stops all three workloads and retains firewall");
+  const recovered=observeAfterStop(targets,lease);
+  assert.equal(recovered.status,"PRECONDITIONS_OBSERVED");
+  assert.deepEqual(recovered.selectors,selectors,"Recovery selectors changed");
+}
+function reviewCycle(targets,lease,startOrder,cycle,initialSelectors){
+  lease.assertHeld();
+  for(const id of startOrder)attest(id,false);
+  const preflight=cycle===1?observeStartupPreflight(targets,readers):observeAfterStop(targets,lease);
+  console.log("Review cycle",cycle,"preflight",preflight.status,
+    preflight.status==="BLOCKED"?JSON.stringify(preflight):"");
+  assert.equal(preflight.status,"PRECONDITIONS_OBSERVED");
+  const {selectors}=preflight;
+  if(initialSelectors)assert.deepEqual(selectors,initialSelectors,"Restart selectors changed");
+  const port=reviewPort(targets,lease,selectors,cycle);
+  if(cycle===2)verifyRecovery(targets,lease,port,startOrder,selectors);
+  const started=startReviewedWorkloads(targets,lease,port);
+  console.log("Review cycle",cycle,"lifecycle",JSON.stringify(started));
+  assert.deepEqual(started,{status:"STARTED_REVIEWED"});
+  console.log("PASS: cycle",cycle,"actual protected startup and private app/database links");
+  stopFixture(startOrder,lease,selectors);
+  console.log("PASS: cycle",cycle,"all immutable fixture workloads stopped, firewall retained");
+  return structuredClone(selectors);
+}
 withDeploymentLease(lease=>{
   try{
-    const networks={
-      ingress:network("kcp-review-ingress","--internal","--subnet","172.29.240.0/24","--opt","com.docker.network.bridge.gateway_mode_ipv4=isolated"),
-      database:network("kcp-review-data","--internal","--subnet","172.29.241.0/24"),
-      appEgress:network("kcp-review-egress"),
-      proxyEgress:network("kcp-review-peer-egress")
-    };
-    assert.equal(docker("volume","create","--driver","local",volume),volume);
-    volumeCreated=true;
-    const volumeInfo=JSON.parse(docker("volume","inspect","--format",
-      '{"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}},"Options":{{json .Options}}}',volume));
-    assert.deepEqual(volumeInfo,{Name:volume,Driver:"local",Scope:"local",Options:null});
-    const targets={
-      app:create(names.app,["name="+networks.ingress.name+",ip="+appIp,networks.database.name,
-        "name="+networks.appEgress.name+",gw-priority=1"],
-        {image:cloudImage,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}},
-        ["--read-only","--cap-drop","ALL","--tmpfs","/tmp:noexec,nosuid,size=32m","--memory","512m",
-          "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=builtin",
-          "--env","BETTER_AUTH_SECRET="+identitySecret,
-          "--env","GITHUB_CLIENT_ID=isolated-fixture","--env","GITHUB_CLIENT_SECRET="+providerFixture,
-          "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/api/auth",
-          "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/api/auth/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
-          "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
-          "--env","PAIRING_DEVICE_API_ENABLED=true","--env","CONNECTOR_WS_ENABLED=true",
-          "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp]),
-      proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
-        "name="+networks.proxyEgress.name+",gw-priority=1"],
-        {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
-        ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m","--entrypoint","node"],
-        ["-e","setInterval(()=>{},1000)"]),
-      database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
-        {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
-        ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",
-          "--env","POSTGRES_USER=fixture","--env","POSTGRES_DB=fixture","--env","POSTGRES_PASSWORD="+fixturePassword]),
-      networks
-    };
+    const targets=createFixture();
     const startOrder=[targets.database,targets.proxy,targets.app];
-    let initialSelectors;
-    for(let cycle=1;cycle<=2;cycle++){
-      lease.assertHeld();
-      for(const id of startOrder)attest(id,false);
-      const preflight=cycle===1?observeStartupPreflight(targets,readers):observeAfterStop(targets,lease);
-      console.log("Review cycle",cycle,"preflight",preflight.status,
-        preflight.status==="BLOCKED"?JSON.stringify(preflight):"");
-      assert.equal(preflight.status,"PRECONDITIONS_OBSERVED");
-      const {selectors}=preflight;
-      if(cycle===1)initialSelectors=structuredClone(selectors);
-      else assert.deepEqual(selectors,initialSelectors,"Restart selectors changed");
-      const port={
-        prepare:()=>{
-          const preparation=prepareHostStartupFirewall(targets,chain,lease);
-          console.log("Review cycle",cycle,"firewall",JSON.stringify(preparation));
-          return preparation.status==="POLICY_VERIFIED";
-        },
-        verifyPolicy:()=>{policyVerified(selectors);},
-        attest,
-        start:id=>{docker("start",id);if(id===targets.database)databaseReady(id);},
-        stop:id=>{docker("stop","--time","2",id);},
-        verifyRuntime:()=>{
-          verifyApp(targets.app,targets.proxy,cycle);
-          inspectRuntime(targets,selectors);
-          verifyPairing(targets,cycle);
-        }
-      };
-      if(cycle===2){
-        // Exercise actual failure recovery before a normal restart, without
-        // changing the firewall or injecting unsafe network configuration.
-        const failed=startReviewedWorkloads(targets,lease,{
-          ...port,verifyRuntime:()=>{throw new Error("synthetic runtime rejection");}
-        });
-        assert.deepEqual(failed,{status:"BLOCKED",stage:"runtime",recovery:"STOPPED"});
-        assert.deepEqual(readStartupWorkloadState(startOrder),{stopped:true,restartDisabled:true});
-        policyVerified(selectors);
-        console.log("PASS: actual runtime rejection stops all three workloads and retains firewall");
-        const recovered=observeAfterStop(targets,lease);
-        assert.equal(recovered.status,"PRECONDITIONS_OBSERVED");
-        assert.deepEqual(recovered.selectors,initialSelectors,"Recovery selectors changed");
-      }
-      const started=startReviewedWorkloads(targets,lease,port);
-      console.log("Review cycle",cycle,"lifecycle",JSON.stringify(started));
-      assert.deepEqual(started,{status:"STARTED_REVIEWED"});
-      console.log("PASS: cycle",cycle,"actual protected startup and private app/database links");
-      for(const id of [...startOrder].reverse()){
-        lease.assertHeld();
-        docker("stop","--time","2",id);
-      }
-      assert.deepEqual(readStartupWorkloadState(startOrder),{stopped:true,restartDisabled:true});
-      policyVerified(selectors);
-      console.log("PASS: cycle",cycle,"all immutable fixture workloads stopped, firewall retained");
-    }
+    const initialSelectors=reviewCycle(targets,lease,startOrder,1);
+    reviewCycle(targets,lease,startOrder,2,initialSelectors);
   }finally{
     // Only resources created by this fixture; the dedicated VM is discarded
     // after the job. Leave protection in place even if a test fails.

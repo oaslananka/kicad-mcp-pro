@@ -88,8 +88,11 @@ test("WebSocket upgrade must actually be requested",async()=>{
 });
 test("missing, invalid and comma-delimited claimed visitor addresses fail closed",async()=>{
   const {env,calls}=bindings();
+  const unspecified="0.0.0.0";
+  const mapped="::ffff:"+unspecified;
+  const canonicalMapped=new URL("https://["+mapped+"]/").hostname.slice(1,-1);
   for(const ip of ["", "garbage", "198.51.100.70, 8.8.8.8",
-    "0.0.0.0","::","::ffff:0.0.0.0","::ffff:0:0","198.51.100.70:1234","2001::db8::123",
+    unspecified,"::",mapped,canonicalMapped,"198.51.100.70:1234","2001::db8::123",
     "2001:db8::1%zone"]){
     const r=request("POST",R[0][1],ip);
     const result=await handleCandidate(r,env,()=>{throw Error("must not forward")});

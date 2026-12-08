@@ -11,7 +11,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 temp=$(mktemp -d /tmp/kcp-docker-review.XXXXXXXX)
 trap 'rm -rf -- "$temp"' EXIT
 chmod 700 "$temp"
-curl -fsSL --max-time 20 https://download.docker.com/linux/ubuntu/gpg -o "$temp/docker.asc"
+curl -fsSL --proto "=https" --proto-redir "=https" --max-time 20 https://download.docker.com/linux/ubuntu/gpg -o "$temp/docker.asc"
 fingerprint=$(gpg --batch --show-keys --with-colons "$temp/docker.asc" | awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}')
 [[ "$fingerprint" == 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ]]
 sudo -n install -d -m 0755 /etc/apt/keyrings

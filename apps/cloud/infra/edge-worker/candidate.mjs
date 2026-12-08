@@ -12,35 +12,34 @@ const PATHS=new Map(DEVICE_POSTS.map(name=>
   routeDefinition(name,"POST","/api/v1/pairing/device/"+name)));
 const wss=routeDefinition("wss","GET","/api/v1/connector/ws");
 PATHS.set(...wss);
+function canonicalIpv4(input){
+  const parts=input.split(".");
+  if(parts.length!==4||parts.some(part=>
+    part.length===0||part.length>3||
+    [...part].some(char=>char<"0"||char>"9")||
+    Number(part)>255||String(Number(part))!==part))return null;
+  return input==="0.0.0.0"?null:input;
+}
+function canonicalIpv6(input){
+  const host=new URL("https://["+input+"]/").hostname;
+  if(!host.startsWith("[")||!host.endsWith("]"))return null;
+  const ip=host.slice(1,-1);
+  if(!ip.includes(":")||ip==="::"||
+     [...ip].some(char=>!"0123456789abcdef:.".includes(char)))return null;
+  if(!ip.startsWith("::ffff:"))return ip;
+  const components=ip.slice(7).split(":");
+  if(components.length!==2||!components.every(value=>value.length>=1&&value.length<=4&&
+     [...value].every(char=>"0123456789abcdef".includes(char))))return null;
+  const hi=Number.parseInt(components[0],16);
+  const lo=Number.parseInt(components[1],16);
+  return canonicalIpv4([hi>>8,hi&255,lo>>8,lo&255].join("."));
+}
 function canonicalIp(input){
   if(typeof input!=="string"||input.length>64||!input||
     input!==input.trim()||input.includes(",")||input.includes("%"))
     return null;
-  if(!input.includes(":")){
-    const parts=input.split(".");
-    if(parts.length!==4||parts.some(part=>
-      part.length===0||part.length>3||
-      [...part].some(char=>char<"0"||char>"9")||
-      Number(part)>255||String(Number(part))!==part))return null;
-    return input==="0.0.0.0"?null:input;
-  }
-  try{
-    const host=new URL("https://["+input+"]/").hostname;
-    if(!host.startsWith("[")||!host.endsWith("]"))return null;
-    const ip=host.slice(1,-1);
-    if(!ip.includes(":")||ip==="::"||
-       [...ip].some(char=>!"0123456789abcdef:.".includes(char)))return null;
-    if(ip.startsWith("::ffff:")){
-      const components=ip.slice(7).split(":");
-      if(components.length===2&&components.every(value=>value.length>=1&&value.length<=4&&
-        [...value].every(char=>"0123456789abcdef".includes(char)))){
-        const hi=Number.parseInt(components[0],16);
-        const lo=Number.parseInt(components[1],16);
-        return hi===0&&lo===0?null:[hi>>8,hi&255,lo>>8,lo&255].join(".");
-      }
-    }
-    return ip;
-  }catch{return null;}
+  if(!input.includes(":"))return canonicalIpv4(input);
+  try{return canonicalIpv6(input);}catch{return null;}
 }
 function deny(status){
   return new Response(null,{
