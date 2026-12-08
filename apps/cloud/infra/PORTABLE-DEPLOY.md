@@ -819,3 +819,16 @@ checks to reject observed drift. The real image fixture applies this
 check before and after its private application requests. A matching
 network name alone is insufficient. This is a bounded observation under
 the cooperative lease, not continuous monitoring or production permission.
+
+
+The d45b211/8c94687 hosted runs passed the first running membership,
+private health/migrations and structural filter checks but the latter
+identified HTTP 500 at the signed-out pairing page. The earlier fixture
+started Better Auth before applying its fresh schema, unlike the
+production bootstrap. The disposable app command now checks the actual
+migration manifest, applies it only for an empty fixture database,
+verifies complete history, then imports the actual application entrypoint.
+Subsequent starts use read-only migration checks; the hosted fixture
+requires exactly one initial application of the schema. This is a
+fixture-only startup correction, not production automatic migration or
+proof that the browser failure is resolved before the hosted run passes.

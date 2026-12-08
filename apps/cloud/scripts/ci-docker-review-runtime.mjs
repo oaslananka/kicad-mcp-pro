@@ -131,13 +131,33 @@ function databaseReady(id){
   }
   throw new Error("DATABASE_NOT_READY");
 }
-function verifyApp(id,proxy,cycle){
-  const result=JSON.parse(docker("exec",id,"node","dist/migrations-cli.js",cycle===1?"--apply":"--status"));
-  const manifest=Number(docker("exec",id,"node","--input-type=module","-e",
-    'import {migrationFiles} from "./dist/migrations.js";console.log(migrationFiles.length)'));
-  assert.ok(manifest>0);
-  assert.equal(result.current,manifest);
-  assert.deepEqual(result.pending,[]);
+// The production installer migrates its fresh database BEFORE starting
+// the application. Mirror that order inside the owned CI app container,
+// with the reviewed firewall already installed. Never migrate production
+// automatically or repair a partially applied fixture schema.
+const fixtureBootstrap=`import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {migrationFiles} from "./dist/migrations.js";
+const check=action=>JSON.parse(execFileSync(process.execPath,
+  ["dist/migrations-cli.js",action],{encoding:"utf8",timeout:20000,stdio:["ignore","pipe","pipe"]}));
+try{
+  const initial=check("--status");
+  if(initial.current===0){
+    assert.deepEqual(initial.pending,migrationFiles);
+    assert.deepEqual(check("--apply").pending,[]);
+    console.log("CI fixture schema applied before identity startup");
+  }
+  const ready=check("--status");
+  assert.equal(ready.current,migrationFiles.length);
+  assert.deepEqual(ready.pending,[]);
+  assert.deepEqual(ready.applied,migrationFiles);
+  console.log("CI fixture schema ready before identity startup");
+}catch{
+  console.error("CI fixture schema preparation blocked");
+  process.exit(1);
+}
+await import("./dist/main.js");`;
+function verifyApp(id,proxy){
   // Request the actual private application listener through the synthetic
   // ingress peer, preserving the public Host. No external OAuth calls.
   docker("exec",proxy,"node","-e",
@@ -148,13 +168,23 @@ function get(path){return new Promise((resolve,reject)=>{
   res=>{let body="";res.on("data",c=>body+=c);res.on("end",()=>{try{assert.equal(res.statusCode,200);resolve(JSON.parse(body))}catch(e){reject(e)}})});
   req.on("error",reject);req.on("timeout",()=>req.destroy(new Error("timeout")));
 })}
-(async()=>{let health;for(let i=0;i<20;i++){try{health=await get("/health");break}catch{}await new Promise(r=>setTimeout(r,200))}
+(async()=>{let health;for(let i=0;i<40;i++){try{health=await get("/health");break}catch{}await new Promise(r=>setTimeout(r,200))}
 assert.equal(health?.status,"ok");assert.equal(health.revision,revision);assert.equal(health.remoteConnector,"not_implemented");assert.equal(health.nativeWriteReady,false);
 const metadata=await get("/.well-known/oauth-protected-resource");
 assert.equal(metadata.resource,origin+"/mcp");assert.deepEqual(metadata.scopes_supported,["projects:read"]);
 })().catch(e=>{console.error("Cloud private health/discovery check failed",e.message);process.exitCode=1})`,
     appIp,revision,fixtureOrigin);
+  const result=JSON.parse(docker("exec",id,"node","dist/migrations-cli.js","--status"));
+  const manifest=Number(docker("exec",id,"node","--input-type=module","-e",
+    'import {migrationFiles} from "./dist/migrations.js";console.log(migrationFiles.length)'));
+  assert.ok(manifest>0);
+  assert.equal(result.current,manifest);
+  assert.deepEqual(result.pending,[]);
   docker("exec",id,"node","healthcheck.mjs");
+  const logs=docker("logs",id).split("\n");
+  assert.equal(logs.filter(line=>line==="CI fixture schema applied before identity startup").length,1);
+  assert.ok(logs.includes("CI fixture schema ready before identity startup"));
+  console.log("PASS: initial schema applied once before identity, subsequent migration checks read-only");
   console.log("PASS: exact Cloud revision, PostgreSQL migrations, image healthcheck and private discovery");
 }
 // Synthetic trusted TCP peer only. No public route, TLS termination, real
@@ -326,7 +356,8 @@ function createFixture(){
         "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/api/auth/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
         "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
         "--env","PAIRING_DEVICE_API_ENABLED=true","--env","CONNECTOR_WS_ENABLED=true",
-        "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp]),
+        "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp],
+      ["node","--input-type=module","-e",fixtureBootstrap]),
     proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
       "name="+networks.proxyEgress.name+",gw-priority=1"],
       {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
@@ -363,7 +394,7 @@ function reviewPort(targets,lease,selectors,cycle){
       runtimeStep("running membership before requests",()=>{
         assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
       });
-      runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy,cycle));
+      runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy));
       runtimeStep("structural topology, hardening and filter",()=>inspectRuntime(targets,selectors));
       runtimeStep("signed pending device journey",()=>verifyPairing(targets,cycle));
       runtimeStep("running membership after requests",()=>{
