@@ -242,6 +242,12 @@ test("ordinary project files and missing siblings remain supported on all platfo
     await writeFile(project, '{"fixture":"regular"}');
     server = await startServer();
     client = await connect(server.port);
+    const invalidDirectory = await analyze(server.port, project);
+    assert.equal(invalidDirectory.status, 400);
+    assert.equal((await invalidDirectory.json()).error, "projectDir: path must be a directory");
+    const invalidDirect = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:project}});
+    assert.match(invalidDirect.content[0].text, /not found/);
+    assert.doesNotMatch(invalidDirect.content[0].text, /Components:/);
     const missing = await analyze(server.port, fixture);
     assert.equal(missing.status, 200);
     assert.equal((await missing.json()).boardPath, null);

@@ -128,7 +128,7 @@ function safeReadUtf8(pathValue: SafeFsPath): string {
   }
 }
 
-async function safeReadDir(pathValue: SafeFsPath) {
+async function safeReadDir(pathValue: SafeFsPath, notDirectoryMessage = "Expected a project directory") {
   const canonical = assertAllowedRealPath(pathValue, "workspace directory");
   if (canonical !== pathValue) throw new Error("Workspace path has changed");
   const root = allowedWorkspaceRoots().find((value) => isWithinRoot(value, canonical));
@@ -137,7 +137,7 @@ async function safeReadDir(pathValue: SafeFsPath) {
   }
   // Canonical allowlisted path revalidated immediately above.
   // eslint-disable-next-line security/detect-non-literal-fs-filename
-  if (!lstatSync(canonical).isDirectory()) throw new Error("Expected a project directory");
+  if (!lstatSync(canonical).isDirectory()) throw new Error(notDirectoryMessage);
   // eslint-disable-next-line security/detect-non-literal-fs-filename
   return readdir(canonical, { withFileTypes: true });
 }
@@ -158,12 +158,12 @@ function assertPathSegmentSafe(userPath: string, label: string): void {
 }
 
 /**
- * Resolve a user-supplied project directory into an allowlisted workspace path.
+ * Resolve a user-supplied project path into an allowlisted workspace path.
  * All file-system operations must use this returned canonical path, not the raw
  * request parameter.  This keeps CodeQL-visible file access anchored under
  * explicit upload roots and blocks arbitrary absolute path reads.
  */
-function resolveSafeWorkspaceDirectory(userPath: string, label: string): SafeFsPath {
+function resolveSafeWorkspacePath(userPath: string, label: string): SafeFsPath {
   assertPathSegmentSafe(userPath, label);
 
   const roots = allowedWorkspaceRoots();
@@ -174,11 +174,7 @@ function resolveSafeWorkspaceDirectory(userPath: string, label: string): SafeFsP
   const candidate = isAbsolute(userPath)
     ? canonicalizePath(userPath)
     : canonicalizePath(join(roots[0], userPath));
-  const safeCandidate = assertAllowedRealPath(candidate, label);
-  if (!lstatSync(safeCandidate).isDirectory()) { // lgtm[js/path-injection]
-    throw new Error(`${label}: path must be a directory`);
-  }
-  return safeCandidate;
+  return assertAllowedRealPath(candidate, label);
 }
 
 function resolveSafeChild(parent: SafeFsPath, childName: string, label: string): SafeFsPath {
@@ -310,8 +306,10 @@ function countBoardVias(pcb: Record<string, unknown>): number {
   return 0;
 }
 
-async function extractProject(dir: SafeFsPath): Promise<SafeFsPath> {
-  const entries = await safeReadDir(dir);
+async function extractProject(userPath: string, label: string): Promise<SafeFsPath> {
+  const dir = resolveSafeWorkspacePath(userPath, label);
+  // Directory type and containment are checked together at the enumeration boundary.
+  const entries = await safeReadDir(dir, `${label}: path must be a directory`);
   const kicadProj = entries.find(
     (e) => e.isFile() && e.name.endsWith(".kicad_proj"),
   );
@@ -475,9 +473,7 @@ app.post("/api/analyze", analyzeRateLimiter, async (req: Request, res: Response)
     if (!projectDir) {
       return res.status(400).json({ error: "projectDir is required" });
     }
-    // Resolve the user-supplied path before any file operations.
-    const safeProjectDir = resolveSafeWorkspaceDirectory(projectDir, "projectDir");
-    const projPath = await extractProject(safeProjectDir);
+    const projPath = await extractProject(projectDir, "projectDir");
     const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
     const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
     const schematicPath = resolveProjectSibling(projPath, ".kicad_sch");
@@ -571,8 +567,7 @@ function createMcpServer(): McpServer {
           };
         }
 
-        const safeProjectDir = resolveSafeWorkspaceDirectory(fileId, "fileId");
-        const projPath = await extractProject(safeProjectDir);
+        const projPath = await extractProject(fileId, "fileId");
         const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
         const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
         const board = boardPath ? analyzePcbFile(boardPath) : null;
