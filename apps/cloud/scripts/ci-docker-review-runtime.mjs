@@ -177,22 +177,39 @@ req.on("error",()=>{process.exitCode=1});req.on("timeout",()=>req.destroy());req
     appIp,fixtureOrigin,method,path,JSON.stringify(headers??{}),data);
   return JSON.parse(response);
 }
+// Report only a fixed scenario label and numeric HTTP statuses. Never print
+// the response body, proof, challenge, credential, or underlying exception.
+function expectHttp(label,response,expected){
+  if(response.status!==expected){
+    console.error("HTTP fixture mismatch",label,"expected",expected,"actual",response.status);
+    throw new Error("FIXTURE_HTTP_STATUS_MISMATCH");
+  }
+}
+function runtimeStep(label,operation){
+  try{
+    operation();
+    console.log("PASS: runtime check",label);
+  }catch{
+    console.error("BLOCKED: runtime check",label);
+    throw new Error("FIXTURE_RUNTIME_CHECK_BLOCKED");
+  }
+}
 function checkPairingResponse(proxy,challenge,signature,expectedStatus){
   const result=peerRequest(proxy,"POST","/api/v1/pairing/device/status",{
     "content-type":"application/json","CF-Connecting-IP":"198.51.100.70"
   },{challengeId:challenge.challengeId,deviceCode:challenge.deviceCode,signature});
-  assert.equal(result.status,expectedStatus);
+  expectHttp("signed status",result,expectedStatus);
   if(expectedStatus===200)assert.deepEqual(JSON.parse(result.body),{approved:false});
 }
 function verifyPairing(targets,cycle){
   const headers={"content-type":"application/json","CF-Connecting-IP":"198.51.100.70"};
   const path="/api/v1/pairing/device/challenge";
   const issue={alias:"Isolated CI device",publicKeyDer:deviceKeys.publicKey.export({type:"spki",format:"der"}).toString("base64")};
-  assert.equal(peerRequest(targets.proxy,"POST",path,{"content-type":"application/json"},issue).status,403);
-  assert.equal(peerRequest(targets.app,"POST",path,headers,issue).status,403);
+  expectHttp("missing source",peerRequest(targets.proxy,"POST",path,{"content-type":"application/json"},issue),403);
+  expectHttp("untrusted app peer",peerRequest(targets.app,"POST",path,headers,issue),403);
   if(cycle===1){
     const response=peerRequest(targets.proxy,"POST",path,headers,issue);
-    assert.equal(response.status,201);
+    expectHttp("challenge creation",response,201);
     pendingChallenge=JSON.parse(response.body);
     const link=new URL(pendingChallenge.verificationUriComplete);
     assert.equal(link.origin,fixtureOrigin);
@@ -207,25 +224,25 @@ function verifyPairing(targets,cycle){
   checkPairingResponse(targets.proxy,challenge,statusSignature,200);
   checkPairingResponse(targets.proxy,challenge,randomBytes(64).toString("base64url"),400);
   const page=peerRequest(targets.proxy,"GET","/devices/pairing");
-  assert.equal(page.status,200);
+  expectHttp("signed-out pairing page",page,200);
   assert.match(page.body,/Continue with GitHub/);
   const approvalBody=new URLSearchParams({challenge_id:challenge.challengeId,user_code:challenge.userCode,decision:"approve",csrf:"fixture-no-session"}).toString();
   // The signed-out request must not create a session or approve a device.
   const rejected=peerRequest(targets.proxy,"POST","/devices/pairing/review",{
     origin:fixtureOrigin,"content-type":"application/x-www-form-urlencoded"
   },approvalBody);
-  assert.equal(rejected.status,401);
+  expectHttp("signed-out approval",rejected,401);
   const upgrade={Connection:"Upgrade",Upgrade:"websocket","Sec-WebSocket-Version":"13",
     "Sec-WebSocket-Key":randomBytes(16).toString("base64")};
-  assert.equal(peerRequest(targets.proxy,"GET","/api/v1/connector/ws",upgrade).status,403);
-  assert.equal(peerRequest(targets.app,"GET","/api/v1/connector/ws",{
+  expectHttp("upgrade missing source",peerRequest(targets.proxy,"GET","/api/v1/connector/ws",upgrade),403);
+  expectHttp("upgrade untrusted peer",peerRequest(targets.app,"GET","/api/v1/connector/ws",{
     ...upgrade,"CF-Connecting-IP":"198.51.100.70"
-  }).status,403);
+  }),403);
   const redeem=peerRequest(targets.proxy,"POST","/api/v1/pairing/device/redeem",headers,{
     challengeId:challenge.challengeId,deviceCode:challenge.deviceCode,
     signature:sign(null,redemptionProof(challenge.challengeId,challenge.deviceCode),deviceKeys.privateKey).toString("base64url"),connectOnApproval:true
   });
-  assert.equal(redeem.status,400);
+  expectHttp("pending redemption",redeem,400);
   checkPairingResponse(targets.proxy,challenge,statusSignature,200);
   assert.equal(docker("exec",targets.database,"psql","-U","fixture","-d","fixture","-Atc","SELECT count(*) FROM device_credentials"),"0");
   console.log("PASS: signed pending pairing, sign-in link, untrusted peer and unsigned/unauthenticated enrollment denied, cycle",cycle);
@@ -236,7 +253,9 @@ function inspectRuntime(targets,selectors){
     proxyEgress:targets.networks.proxyEgress.name,expectedAppIp:appIp,expectedProxyIp:peerIp},
     args=>JSON.parse(docker(...args)));
   assert.deepEqual([state.app.Id,state.proxy.Id,state.database.Id],[targets.app,targets.proxy,targets.database]);
-  assert.deepEqual(inspectDirectEgressReview(state),{verdict:"REVIEW_PREREQUISITES_MET",findings:[]});
+  const report=inspectDirectEgressReview(state);
+  if(report.verdict!=="REVIEW_PREREQUISITES_MET")console.error("Structural review findings",report.findings);
+  assert.deepEqual(report,{verdict:"REVIEW_PREREQUISITES_MET",findings:[]});
   assert.deepEqual(readStartupHardening(targets),{status:"HARDENING_VERIFIED"});
   policyVerified(selectors);
 }
@@ -341,11 +360,15 @@ function reviewPort(targets,lease,selectors,cycle){
     stop:id=>{docker("stop","--time","2",id);},
     verifyRuntime:()=>{
       const memberships=startupMembershipTargets(targets);
-      assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
-      verifyApp(targets.app,targets.proxy,cycle);
-      inspectRuntime(targets,selectors);
-      verifyPairing(targets,cycle);
-      assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
+      runtimeStep("running membership before requests",()=>{
+        assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
+      });
+      runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy,cycle));
+      runtimeStep("structural topology, hardening and filter",()=>inspectRuntime(targets,selectors));
+      runtimeStep("signed pending device journey",()=>verifyPairing(targets,cycle));
+      runtimeStep("running membership after requests",()=>{
+        assert.equal(readRunningMembership(memberships).status,"MEMBERSHIP_VERIFIED");
+      });
       console.log("PASS: exact running network IDs and members before and after private requests");
     }
   };
@@ -399,9 +422,9 @@ withDeploymentLease(lease=>{
     }
     if(volumeCreated){try{docker("volume","rm",volume);}catch{cleanupFailed=true;}}
     assert.equal(cleanupFailed,false,"Fixture cleanup incomplete; disposable VM must be discarded");
+    assert.equal(docker("ps","-aq"),"");
+    assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
+    assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume));
+    console.log("PASS: all eight disposable Docker resources removed");
   }
-  assert.equal(docker("ps","-aq"),"");
-  assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
-  assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume));
-  console.log("PASS: all eight disposable Docker resources removed");
 });
