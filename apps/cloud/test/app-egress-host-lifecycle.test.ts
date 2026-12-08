@@ -19,7 +19,7 @@ function fixture(){
   let held=true;
   const observed:string[]=[];
   const lease={assertHeld:()=>{if(!held)throw Error("lease lost");}};
-  const expected={image:"sha256:"+"e".repeat(64),user:"node",mounts:[],tmpfs:{}};
+  const expected={image:"sha256:"+"e".repeat(64),user:"node",mounts:[],tmpfs:{},execution:{entrypoint:[],command:["node","dist/main.js"],workingDirectory:"/app"}};
   const checks={
     workloads:{app:expected,proxy:expected,database:expected},
     databaseReady:()=>{throw Error("unexpected database access");},

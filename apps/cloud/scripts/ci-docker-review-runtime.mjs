@@ -85,14 +85,28 @@ function network(name,...args){
   networkIds.push(id);
   return {name,id};
 }
-function create(name,networks,expected,options,command=[]){
+// Read only execution defaults from the independently selected image ID.
+// Container metadata never supplies its own expected command.
+function imageExecution(image){
+  const config=JSON.parse(docker("image","inspect","--format",
+    '{"Entrypoint":{{json (index .Config "Entrypoint")}},"Cmd":{{json (index .Config "Cmd")}},"WorkingDir":{{json (index .Config "WorkingDir")}}}',image));
+  const entrypoint=config.Entrypoint??[],command=config.Cmd??[],workingDirectory=config.WorkingDir??"";
+  assert.ok(Array.isArray(entrypoint)&&entrypoint.every(value=>typeof value==="string"));
+  assert.ok(Array.isArray(command)&&command.every(value=>typeof value==="string"));
+  assert.equal(typeof workingDirectory,"string");
+  return {entrypoint,command,workingDirectory};
+}
+function create(name,networks,expected,options,command=[],entrypoint){
+  const defaults=imageExecution(expected.image);
+  const execution={entrypoint:entrypoint?[entrypoint]:defaults.entrypoint,
+    command:command.length?command:defaults.command,workingDirectory:defaults.workingDirectory};
   const args=networks.flatMap(value=>["--network",value]);
   const id=docker("create","--name",name,"--pull=never","--restart","no",
-    "--security-opt","no-new-privileges:true","--pids-limit","128",...args,...options,
+    "--security-opt","no-new-privileges:true","--pids-limit","128",...args,...options,...(entrypoint?["--entrypoint",entrypoint]:[]),
     expected.image,...command);
   assert.match(id,idPattern);
   containers.push(id);
-  expectations.set(id,expected);
+  expectations.set(id,{...expected,execution});
   return id;
 }
 function attest(id,running){
@@ -356,8 +370,8 @@ function createFixture(){
     proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
       "name="+networks.proxyEgress.name+",gw-priority=1"],
       {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
-      ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m","--entrypoint","node"],
-      ["-e","setInterval(()=>{},1000)"]),
+      ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m"],
+      ["-e","setInterval(()=>{},1000)"],"node"),
     database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
       {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,source:volumeInfo.Mountpoint,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
       ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",

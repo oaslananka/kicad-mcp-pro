@@ -3,10 +3,12 @@ import {test} from "node:test";
 import {readReviewedWorkload,type WorkloadExpectation} from "../src/app-egress-workload-attestation.js";
 
 const id="a".repeat(64),image="sha256:"+"b".repeat(64);
-const expected:WorkloadExpectation={image,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}};
+const execution={entrypoint:["docker-entrypoint.sh"],command:["node","dist/main.js"],workingDirectory:"/app"};
+const expected:WorkloadExpectation={image,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"},execution};
 function fixture(running=false){
   const record={
     Id:id,Image:image,User:"node",Mounts:[] as object[],
+    Entrypoint:execution.entrypoint,Cmd:execution.command,WorkingDir:execution.workingDirectory,
     Tmpfs:{"/tmp":"noexec,nosuid,size=32m"},
     State:{Status:running?"running":"created",Running:running,Paused:false,Restarting:false,Dead:false,Pid:running?123:0},
     Restart:{Name:"no",MaximumRetryCount:0}
@@ -98,4 +100,24 @@ test("malformed mount records, invalid digests and writable bind expectations fa
   const plan={...expected,mounts:[mount]};
   f.record.Mounts=[{Type:"bind",Source:mount.source,Destination:mount.destination,RW:true,Propagation:"rprivate"}];
   assert.equal(readReviewedWorkload(id,plan,false,f.read).status,"BLOCKED");
+});
+
+test("the same image with a changed entrypoint, command or working directory is rejected",()=>{
+  for(const running of [false,true]){
+    const f=fixture(running);
+    for(const change of [
+      {Entrypoint:["node"]},{Cmd:["node","other.js"]},{Cmd:["dist/main.js","node"]},
+      {WorkingDir:"/tmp"},{Cmd:undefined},{Entrypoint:null},{WorkingDir:null}
+    ]){
+      assert.equal(readReviewedWorkload(id,expected,running,()=>({...f.record,...change})).status,"BLOCKED");
+    }
+  }
+});
+test("empty entrypoint or command must be explicitly reviewed, not missing metadata",()=>{
+  const f=fixture();
+  const plan={...expected,execution:{entrypoint:[],command:["node","dist/main.js"],workingDirectory:""}};
+  assert.equal(readReviewedWorkload(id,plan,false,()=>({...f.record,Entrypoint:null,WorkingDir:""})).status,"WORKLOAD_VERIFIED");
+  assert.equal(readReviewedWorkload(id,plan,false,()=>({...f.record,Entrypoint:undefined,WorkingDir:""})).status,"BLOCKED");
+  assert.equal(readReviewedWorkload(id,plan,false,()=>({...f.record,Entrypoint:null,WorkingDir:null})).status,"WORKLOAD_VERIFIED");
+  assert.equal(readReviewedWorkload(id,plan,false,()=>({...f.record,Entrypoint:null,WorkingDir:undefined})).status,"BLOCKED");
 });

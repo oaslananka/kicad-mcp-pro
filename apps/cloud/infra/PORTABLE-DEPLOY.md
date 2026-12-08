@@ -895,3 +895,13 @@ signed pending device journey. The hosted-only wrapper passes the checked
 runner markers into its sanitized root environment. This tests daemon
 restart, not a full machine reboot, live production entrypoint, external
 OAuth or real Cloudflare acceptance. No production Docker service restart.
+
+
+The host port additionally requires an independently selected execution
+contract: image entrypoint, ordered command arguments and working directory.
+The disposable fixture derives defaults from the selected immutable image
+and applies its explicit create-time command overrides, not observed
+container defaults. Missing execution metadata or a changed command
+blocks attestation. The bounded inspect projection does not read environment
+variables or print command arguments. Environment identity, bind source
+file identity and actual production controller integration remain separate.
