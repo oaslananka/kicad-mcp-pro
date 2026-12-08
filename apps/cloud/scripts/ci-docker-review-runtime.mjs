@@ -96,7 +96,7 @@ function imageExecution(image){
   assert.equal(typeof workingDirectory,"string");
   return {entrypoint,command,workingDirectory};
 }
-function create(name,networks,expected,options,command=[],entrypoint){
+function create(name,networks,expected,options,{command=[],entrypoint}={}){
   const defaults=imageExecution(expected.image);
   const execution={entrypoint:entrypoint?[entrypoint]:defaults.entrypoint,
     command:command.length?command:defaults.command,workingDirectory:defaults.workingDirectory};
@@ -366,12 +366,12 @@ function createFixture(){
         "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
         "--env","PAIRING_DEVICE_API_ENABLED=true","--env","CONNECTOR_WS_ENABLED=true",
         "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp],
-      ["node","--input-type=module","-e",fixtureBootstrap]),
+      {command:["node","--input-type=module","-e",fixtureBootstrap]}),
     proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
       "name="+networks.proxyEgress.name+",gw-priority=1"],
       {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
       ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m"],
-      ["-e","setInterval(()=>{},1000)"],"node"),
+      {command:["-e","setInterval(()=>{},1000)"],entrypoint:"node"}),
     database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
       {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,source:volumeInfo.Mountpoint,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
       ["--memory","256m","--mount","type=volume,source="+volume+",target=/var/lib/postgresql/data",
