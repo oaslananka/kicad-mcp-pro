@@ -1,9 +1,10 @@
 // Actual three-container lifecycle, only on a disposable CI VM with an
 // empty Docker daemon. Real Cloud image and PostgreSQL, synthetic ingress peer;
-// no production configuration, identity credentials or user data.
+// no production configuration, real provider credentials or user data.
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {randomBytes} from "node:crypto";
+import {generateKeyPairSync,randomBytes,sign} from "node:crypto";
+import {pairingStatusProof,redemptionProof} from "../dist/device-pairing.js";
 import {isDeepStrictEqual} from "node:util";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
 import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
@@ -60,6 +61,10 @@ const chain="KCP_CI_REVIEW";
 const volume="kcp-review-pgdata";
 const fixtureOrigin="https://cloud-review.example.invalid";
 const fixturePassword=randomBytes(24).toString("hex");
+const identitySecret=randomBytes(48).toString("hex");
+const providerFixture=randomBytes(32).toString("hex");
+const deviceKeys=generateKeyPairSync("ed25519");
+let pendingChallenge;
 const expectations=new Map();
 let volumeCreated=false;
 assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume),"Fixture volume already exists");
@@ -144,6 +149,78 @@ assert.equal(metadata.resource,origin+"/mcp");assert.deepEqual(metadata.scopes_s
   docker("exec",id,"node","healthcheck.mjs");
   console.log("PASS: exact Cloud revision, PostgreSQL migrations, image healthcheck and private discovery");
 }
+// Synthetic trusted TCP peer only. No public route, TLS termination, real
+// provider account, session fabrication or owner approval in this fixture.
+function peerRequest(id,method,path,headers={},body){
+  const data=body===undefined?"":typeof body==="string"?body:JSON.stringify(body);
+  const response=docker("exec",id,"node","-e",
+    `const http=require("node:http");
+const [ip,origin,method,path,encoded,body]=process.argv.slice(1);
+const headers={host:new URL(origin).host,...JSON.parse(encoded)};
+if(body)headers["content-length"]=Buffer.byteLength(body);
+const req=http.request({hostname:ip,port:8787,method,path,headers,timeout:3000},res=>{
+  let value="";res.on("data",c=>value+=c);res.on("end",()=>{
+    process.stdout.write(JSON.stringify({status:res.statusCode,body:value}));
+  });
+});
+req.on("upgrade",(_,socket)=>{socket.destroy();process.exitCode=1});
+req.on("error",()=>{process.exitCode=1});req.on("timeout",()=>req.destroy());req.end(body)`,
+    appIp,fixtureOrigin,method,path,JSON.stringify(headers),data);
+  return JSON.parse(response);
+}
+function checkPairingResponse(proxy,challenge,signature,expectedStatus){
+  const result=peerRequest(proxy,"POST","/api/v1/pairing/device/status",{
+    "content-type":"application/json","CF-Connecting-IP":"198.51.100.70"
+  },{challengeId:challenge.challengeId,deviceCode:challenge.deviceCode,signature});
+  assert.equal(result.status,expectedStatus);
+  if(expectedStatus===200)assert.deepEqual(JSON.parse(result.body),{approved:false});
+}
+function verifyPairing(targets,cycle){
+  const headers={"content-type":"application/json","CF-Connecting-IP":"198.51.100.70"};
+  const path="/api/v1/pairing/device/challenge";
+  const issue={alias:"Isolated CI device",publicKeyDer:deviceKeys.publicKey.export({type:"spki",format:"der"}).toString("base64")};
+  assert.equal(peerRequest(targets.proxy,"POST",path,{"content-type":"application/json"},issue).status,403);
+  assert.equal(peerRequest(targets.app,"POST",path,headers,issue).status,403);
+  if(cycle===1){
+    const response=peerRequest(targets.proxy,"POST",path,headers,issue);
+    assert.equal(response.status,201);
+    pendingChallenge=JSON.parse(response.body);
+    const link=new URL(pendingChallenge.verificationUriComplete);
+    assert.equal(link.origin,fixtureOrigin);
+    assert.equal(link.pathname,"/devices/pairing");
+    const fragment=new URLSearchParams(link.hash.slice(1));
+    assert.equal(fragment.get("challenge"),pendingChallenge.challengeId);
+    assert.equal(fragment.get("code"),pendingChallenge.userCode);
+  }
+  assert.ok(pendingChallenge);
+  const challenge=pendingChallenge;
+  const statusSignature=sign(null,pairingStatusProof(challenge.challengeId,challenge.deviceCode),deviceKeys.privateKey).toString("base64url");
+  checkPairingResponse(targets.proxy,challenge,statusSignature,200);
+  checkPairingResponse(targets.proxy,challenge,randomBytes(64).toString("base64url"),400);
+  const page=peerRequest(targets.proxy,"GET","/devices/pairing");
+  assert.equal(page.status,200);
+  assert.match(page.body,/Continue with GitHub/);
+  const approvalBody=new URLSearchParams({challenge_id:challenge.challengeId,user_code:challenge.userCode,decision:"approve",csrf:"fixture-no-session"}).toString();
+  // The signed-out request must not create a session or approve a device.
+  const rejected=peerRequest(targets.proxy,"POST","/devices/pairing/review",{
+    origin:fixtureOrigin,"content-type":"application/x-www-form-urlencoded"
+  },approvalBody);
+  assert.equal(rejected.status,401);
+  const upgrade={Connection:"Upgrade",Upgrade:"websocket","Sec-WebSocket-Version":"13",
+    "Sec-WebSocket-Key":randomBytes(16).toString("base64")};
+  assert.equal(peerRequest(targets.proxy,"GET","/api/v1/connector/ws",upgrade).status,403);
+  assert.equal(peerRequest(targets.app,"GET","/api/v1/connector/ws",{
+    ...upgrade,"CF-Connecting-IP":"198.51.100.70"
+  }).status,403);
+  const redeem=peerRequest(targets.proxy,"POST","/api/v1/pairing/device/redeem",headers,{
+    challengeId:challenge.challengeId,deviceCode:challenge.deviceCode,
+    signature:sign(null,redemptionProof(challenge.challengeId,challenge.deviceCode),deviceKeys.privateKey).toString("base64url"),connectOnApproval:true
+  });
+  assert.equal(redeem.status,400);
+  checkPairingResponse(targets.proxy,challenge,statusSignature,200);
+  assert.equal(docker("exec",targets.database,"psql","-U","fixture","-d","fixture","-Atc","SELECT count(*) FROM device_credentials"),"0");
+  console.log("PASS: signed pending pairing, sign-in link, untrusted peer and unsigned/unauthenticated enrollment denied, cycle",cycle);
+}
 function inspectRuntime(targets,selectors){
   const state=collectDirectEgressReview({...names,privateNetwork:targets.networks.ingress.name,
     databaseNetwork:targets.networks.database.name,appEgress:targets.networks.appEgress.name,
@@ -215,11 +292,14 @@ withDeploymentLease(lease=>{
         "name="+networks.appEgress.name+",gw-priority=1"],
         {image:cloudImage,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}},
         ["--read-only","--cap-drop","ALL","--tmpfs","/tmp:noexec,nosuid,size=32m","--memory","512m",
-          "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=external",
-          "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/issuer",
-          "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
+          "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=builtin",
+          "--env","BETTER_AUTH_SECRET="+identitySecret,
+          "--env","GITHUB_CLIENT_ID=isolated-fixture","--env","GITHUB_CLIENT_SECRET="+providerFixture,
+          "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/api/auth",
+          "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/api/auth/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",
           "--env","DATABASE_URL=postgresql://fixture:"+fixturePassword+"@"+dbIp+":5432/fixture",
-          "--env","PAIRING_DEVICE_API_ENABLED=false","--env","CONNECTOR_WS_ENABLED=false"]),
+          "--env","PAIRING_DEVICE_API_ENABLED=true","--env","CONNECTOR_WS_ENABLED=true",
+          "--env","TRUSTED_CLOUDFLARED_PEERS="+peerIp]),
       proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
         "name="+networks.proxyEgress.name+",gw-priority=1"],
         {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
@@ -256,6 +336,7 @@ withDeploymentLease(lease=>{
         verifyRuntime:()=>{
           verifyApp(targets.app,targets.proxy,cycle);
           inspectRuntime(targets,selectors);
+          verifyPairing(targets,cycle);
         }
       };
       if(cycle===2){

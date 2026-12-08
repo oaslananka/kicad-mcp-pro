@@ -782,3 +782,18 @@ Cloudflare. The actual Cloud/PostgreSQL lifecycle fixture uses the image
 healthcheck without a fixture-specific override and executes it after
 each successful application start. This removes a readiness mismatch
 without selecting the direct-egress review profile in production.
+
+
+The fa9f63a hosted image readiness/lifecycle test passed. The same
+disposable fixture now tests the actual built-in identity and device
+pairing HTTP endpoints with random fixture-only credentials and an
+ephemeral Ed25519 key. Only the synthetic isolated TCP peer is trusted.
+It requires the genuine verification URL and signed-out sign-in page,
+signed pending status both before and after restart, and rejects an
+invalid signature, anonymous browser approval, pre-approval redemption,
+missing source header and forged source from the application itself.
+Untrusted WebSocket upgrades must be rejected, and the fixture database
+must contain zero enrolled credentials. Device API and WSS are enabled
+only in this disposable CI fixture; no real provider login, session
+fabrication, owner approval, successful enrollment, Cloudflare
+provenance or Online acceptance is implied. Production flags remain OFF.
