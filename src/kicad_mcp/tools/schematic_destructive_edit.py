@@ -29,7 +29,7 @@ def register(mcp: FastMCP, dependencies: SchematicDestructiveEditDependencies) -
 
     @mcp.tool()
     def sch_delete_symbol(reference: str) -> str:
-        """Remove a placed symbol and any directly attached wire segments."""
+        """Delete a symbol and prune exclusive wires; preserve shared or uncertain wiring."""
         payload = DeleteSymbolInput(reference=reference)
         return service.delete_symbol(payload.reference)
 

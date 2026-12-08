@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..utils.sexpr import iter_root_child_spans
+
 type ParsedRecord = dict[str, Any]
 type SymbolMatch = tuple[str, int, int, ParsedRecord]
 type ActiveSchematicFile = Callable[[], Path]
@@ -20,7 +22,9 @@ type ParseBlock = Callable[[str], ParsedRecord | None]
 type FormatMm = Callable[[float], str]
 type ReloadSchematic = Callable[[], str]
 type FindPlacedSymbolBlocks = Callable[[str, str], list[SymbolMatch]]
-type SymbolConnectionPoints = Callable[[ParsedRecord], set[tuple[float, float]]]
+type Point = tuple[float, float]
+type WireSegment = tuple[Point, Point]
+type SymbolWireAnchors = Callable[[str, str], tuple[set[Point], set[Point]] | None]
 type CoordinateKey = Callable[[Any, Any], tuple[float, float]]
 type SnapPoint = Callable[[float, float, bool], tuple[float, float]]
 type SnapNotice = Callable[[tuple[float, ...], tuple[float, ...]], str]
@@ -102,6 +106,58 @@ def strip_junctions_without_wire_ends(
     return "".join(pieces), removed
 
 
+def _on_segment(point: Point, segment: WireSegment) -> bool:
+    """Conservative orthogonal segment contact on the normalized coordinate grid."""
+    (x1, y1), (x2, y2) = segment
+    x, y = point
+    return (
+        x1 == x2 == x
+        and min(y1, y2) <= y <= max(y1, y2)
+        or y1 == y2 == y
+        and min(x1, x2) <= x <= max(x1, x2)
+    )
+
+
+def _exclusive_leaf(
+    leaf: Point,
+    far: Point,
+    segment: WireSegment,
+    other_segments: list[WireSegment],
+    protected: set[Point],
+) -> bool:
+    if leaf == far or any(point != far and _on_segment(point, segment) for point in protected):
+        return False
+    return not any(
+        _on_segment(leaf, other)
+        or any(point != far and _on_segment(point, segment) for point in other)
+        for other in other_segments
+    )
+
+
+def prunable_symbol_wires(
+    segments: list[WireSegment], deleted: set[Point], protected: set[Point]
+) -> set[WireSegment]:
+    """Only prune a wire with a provably exclusive deleted-component leaf.
+
+    A surviving pin, label, junction or other wire touching the leaf or
+    interior can carry connectivity that must remain. The opposite endpoint
+    is allowed to remain attached to the rest of the circuit.
+    """
+    if any(a[0] != b[0] and a[1] != b[1] for a, b in segments):
+        return set()  # Unqualified geometry: retain rather than guess.
+    result: set[WireSegment] = set()
+    for index, segment in enumerate(segments):
+        if not deleted.intersection(segment):
+            continue
+        others = segments[:index] + segments[index + 1 :]
+        if any(
+            leaf in deleted and _exclusive_leaf(leaf, far, segment, others, protected)
+            for leaf, far in (segment, segment[::-1])
+        ):
+            result.add(segment)
+    return result
+
+
 @dataclass(frozen=True)
 class SchematicDestructiveEditService:
     """Perform deterministic destructive edits through injected dependencies."""
@@ -117,7 +173,7 @@ class SchematicDestructiveEditService:
     transactional_write: TransactionalWrite
     reload_schematic: ReloadSchematic
     find_placed_symbol_blocks: FindPlacedSymbolBlocks
-    symbol_connection_points: SymbolConnectionPoints
+    symbol_wire_anchors: SymbolWireAnchors
     parse_symbol_block: ParseBlock
     coordinate_key: CoordinateKey
     parse_label_block: ParseBlock
@@ -206,61 +262,44 @@ class SchematicDestructiveEditService:
             f"({self.format_mm(float(target['x2']))}, {self.format_mm(float(target['y2']))})."
         )
 
-    def _is_symbol_to_delete(self, current: str, cursor: int, reference: str) -> tuple[bool, int]:
-        if not current.startswith("(symbol", cursor):
-            return False, 0
-        block, length = self.extract_block(current, cursor)
-        parsed = self.parse_symbol_block(block) if block else None
-        if parsed is not None and parsed["reference"] == reference:
-            return True, length
-        return False, 0
-
-    def _is_attached_wire_to_delete(
-        self, current: str, cursor: int, connection_points: set[tuple[float, float]]
-    ) -> tuple[bool, int]:
-        if not current.startswith("(wire", cursor):
-            return False, 0
-        block, length = self.extract_block(current, cursor)
-        parsed_wire = self.parse_wire_block(block) if block else None
-        if parsed_wire is not None:
-            start = self.coordinate_key(parsed_wire["x1"], parsed_wire["y1"])
-            end = self.coordinate_key(parsed_wire["x2"], parsed_wire["y2"])
-            if start in connection_points or end in connection_points:
-                return True, length
-        return False, 0
+    def _is_prunable_wire(self, block: str, prunable: set[WireSegment]) -> bool:
+        wire = self.parse_wire_block(block)
+        if wire is None:
+            return False
+        start = self.coordinate_key(wire["x1"], wire["y1"])
+        end = self.coordinate_key(wire["x2"], wire["y2"])
+        return (start, end) in prunable or (end, start) in prunable
 
     def _mutate_delete_symbol(
         self,
         current: str,
         reference: str,
-        connection_points: set[tuple[float, float]],
-    ) -> tuple[str, int]:
+        prunable: set[WireSegment],
+    ) -> tuple[str, int, int]:
         pieces: list[str] = []
-        cursor = 0
         last = 0
-        removed_wire_count = 0
-        while cursor < len(current):
-            should_del_sym, sym_len = self._is_symbol_to_delete(current, cursor, reference)
-            if should_del_sym:
-                pieces.append(current[last:cursor])
-                cursor += sym_len
-                last = cursor
+        removed_wires = 0
+        removed_symbols = 0
+        for kind, start, end in iter_root_child_spans(current):
+            block = current[start:end]
+            if kind == "symbol":
+                parsed = self.parse_symbol_block(block)
+                if parsed is None or parsed["reference"] != reference:
+                    continue
+                removed_symbols += 1
+            elif kind == "wire" and self._is_prunable_wire(block, prunable):
+                removed_wires += 1
+            else:
                 continue
-            should_del_wire, wire_len = self._is_attached_wire_to_delete(
-                current, cursor, connection_points
-            )
-            if should_del_wire:
-                removed_wire_count += 1
-                pieces.append(current[last:cursor])
-                cursor += wire_len
-                last = cursor
-                continue
-            cursor += 1
+            pieces.append(current[last:start])
+            last = end
+        if not removed_symbols:
+            raise ValueError(f"Reference '{reference}' was not found in the schematic.")
         pieces.append(current[last:])
-        return "".join(pieces), removed_wire_count
+        return "".join(pieces), removed_wires, removed_symbols
 
     def delete_symbol(self, reference: str) -> str:
-        """Delete placed symbol blocks and directly attached wires."""
+        """Delete placed symbol blocks and prune only exclusive attached wire leaves."""
         removed_wire_count = 0
         removed_symbol_count = 0
 
@@ -269,14 +308,19 @@ class SchematicDestructiveEditService:
             matches = self.find_placed_symbol_blocks(current, reference)
             if not matches:
                 raise ValueError(f"Reference '{reference}' was not found in the schematic.")
-            removed_symbol_count = len(matches)
-            connection_points = {
-                point
-                for _, _, _, parsed in matches
-                for point in self.symbol_connection_points(parsed)
-            }
-            new_text, removed_wire_count = self._mutate_delete_symbol(
-                current, reference, connection_points
+            anchors = self.symbol_wire_anchors(current, reference)
+            prunable: set[WireSegment] = set()
+            if anchors is not None:
+                segments = [
+                    (
+                        self.coordinate_key(wire["x1"], wire["y1"]),
+                        self.coordinate_key(wire["x2"], wire["y2"]),
+                    )
+                    for wire in self.extract_wires(current)
+                ]
+                prunable = prunable_symbol_wires(segments, *anchors)
+            new_text, removed_wire_count, removed_symbol_count = self._mutate_delete_symbol(
+                current, reference, prunable
             )
             return new_text
 
