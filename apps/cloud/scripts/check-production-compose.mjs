@@ -84,9 +84,9 @@ assert.equal(config.networks.database.internal,true);
 assert.equal(config.networks.tunnel.external,true);
 assert.equal(config.networks.tunnel.name,"fixture_ingress");
 const health=config.services.app.healthcheck.test;
-assert.deepEqual(health.slice(0,3),["CMD","node","-e"]);
-// --check parses standard input without executing the healthcheck.
-assert.doesNotThrow(()=>execFileSync(process.execPath,["--check"],{
-  input:health[3],encoding:"utf8",env
+assert.deepEqual(health,["CMD","node","healthcheck.mjs"]);
+// Parse the same healthcheck that the Dockerfile copies into the image.
+assert.doesNotThrow(()=>execFileSync(process.execPath,["--check","healthcheck.mjs"],{
+  encoding:"utf8",env
 }));
 console.log("Production Compose topology and healthcheck syntax verified");

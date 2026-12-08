@@ -106,6 +106,7 @@ test("production compose accepts configurable external network and forwards mana
   assert.equal(config.services.app.environment.MANAGEMENT_CLIENT_ID,"owner-ui");
   assert.equal(config.services.app.environment.ALLOWED_ORIGINS,base.PUBLIC_ORIGIN);
   assert.equal(config.services.app.ports,undefined);
+  assert.deepEqual(config.services.app.healthcheck.test,["CMD","node","healthcheck.mjs"]);
 });
 test("managed Cloudflare tunnel is opt-in, bound to dedicated network and publishes no ports",()=>{
   const output=execFileSync("/usr/bin/docker",["compose","-f","infra/compose.cloudflare.yml","config","--format","json"],

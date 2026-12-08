@@ -141,7 +141,8 @@ const metadata=await get("/.well-known/oauth-protected-resource");
 assert.equal(metadata.resource,origin+"/mcp");assert.deepEqual(metadata.scopes_supported,["projects:read"]);
 })().catch(e=>{console.error("Cloud private health/discovery check failed",e.message);process.exitCode=1})`,
     appIp,revision,fixtureOrigin);
-  console.log("PASS: exact Cloud revision, PostgreSQL migrations and private health/discovery");
+  docker("exec",id,"node","healthcheck.mjs");
+  console.log("PASS: exact Cloud revision, PostgreSQL migrations, image healthcheck and private discovery");
 }
 function inspectRuntime(targets,selectors){
   const state=collectDirectEgressReview({...names,privateNetwork:targets.networks.ingress.name,
@@ -214,7 +215,6 @@ withDeploymentLease(lease=>{
         "name="+networks.appEgress.name+",gw-priority=1"],
         {image:cloudImage,user:"node",mounts:[],tmpfs:{"/tmp":"noexec,nosuid,size=32m"}},
         ["--read-only","--cap-drop","ALL","--tmpfs","/tmp:noexec,nosuid,size=32m","--memory","512m",
-          "--health-cmd","node -e \"require('node:http').get({hostname:process.env.HOST,port:8787,path:'/health',headers:{host:new URL(process.env.PUBLIC_ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"",
           "--env","HOST="+appIp,"--env","PORT=8787","--env","AUTH_MODE=external",
           "--env","PUBLIC_ORIGIN="+fixtureOrigin,"--env","OAUTH_ISSUER="+fixtureOrigin+"/issuer",
           "--env","OAUTH_JWKS_URL="+fixtureOrigin+"/jwks","--env","OAUTH_AUDIENCE="+fixtureOrigin+"/mcp",

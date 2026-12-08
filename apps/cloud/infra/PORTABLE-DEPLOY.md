@@ -771,3 +771,14 @@ same-zone Worker source attribution from direct edge requests; live
 provenance acceptance is still required. The current Free zone's existing
 credential-leak protection must remain intact. No route or plan change
 is required for these offline checks.
+
+
+The Docker image and production Compose now share the same image-local
+healthcheck. The review-only overlay retains its separate explicit probe. The legacy wildcard listener
+uses loopback; a pinned IPv4 listener is probed only if its exact address
+belongs to a local interface. DNS names and nonlocal addresses fail
+closed. The configured public Host is preserved without traversing
+Cloudflare. The actual Cloud/PostgreSQL lifecycle fixture uses the image
+healthcheck without a fixture-specific override and executes it after
+each successful application start. This removes a readiness mismatch
+without selecting the direct-egress review profile in production.

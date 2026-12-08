@@ -61,14 +61,7 @@ services:
     cap_drop:
       - ALL
     healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - >-
-          require('node:http').get({hostname:'127.0.0.1',port:8787,
-          path:'/health',headers:{host:new URL(process.env.PUBLIC_ORIGIN).host}},
-          r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))
+      test: ["CMD", "node", "healthcheck.mjs"]
       interval: 15s
       timeout: 5s
       retries: 5
