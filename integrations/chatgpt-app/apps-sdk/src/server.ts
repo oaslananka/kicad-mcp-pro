@@ -102,13 +102,18 @@ function safeReadUtf8(pathValue: SafeFsPath): string {
   if (!before.isFile()) throw new Error("Expected a regular project file");
   // On platforms supporting them, reject a final-component link or a
   // blocking special file even if it appeared after the lstat check.
-  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+  const flags = process.platform === "win32"
+    ? constants.O_RDONLY
+    : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
   const fd = openSync(pathValue, flags);
   try {
     const opened = fstatSync(fd);
     if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
       throw new Error("Project file identity changed");
     }
+    // The argument is an opened descriptor with verified regular-file identity,
+    // not a request-controlled pathname.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     return readFileSync(fd, "utf-8");
   } finally {
     closeSync(fd);
@@ -117,7 +122,10 @@ function safeReadUtf8(pathValue: SafeFsPath): string {
 
 async function safeReadDir(pathValue: SafeFsPath) {
   assertUnchangedPath(pathValue);
+  // Canonical allowlisted path revalidated immediately above.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   if (!lstatSync(pathValue).isDirectory()) throw new Error("Expected a project directory");
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   return readdir(pathValue, { withFileTypes: true });
 }
 
@@ -185,6 +193,9 @@ function resolveProjectSibling(projectPath: SafeFsPath, extension: string): Safe
     throw new Error("Project sibling path escapes project directory");
   }
   // Missing siblings are represented by null, never branded unchecked paths.
+  // Only inspect metadata of a fixed-extension sibling under the revalidated
+  // project parent. lstat does not follow a final-component symlink.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
   const info = lstatSync(sibling, { throwIfNoEntry: false });
   if (!info) return null;
   if (!info.isFile()) throw new Error("Expected a regular project sibling");
