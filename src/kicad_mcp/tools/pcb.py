@@ -167,6 +167,7 @@ from .board_file import (
 )
 from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
+from .native_variant_sync import apply_native_dnp_updates, plan_native_dnp_updates
 from .schematic import (
     SchematicFileRevision,
     _iter_child_sheet_paths,
@@ -5560,12 +5561,10 @@ def _format_pcb_sync_report(
     pad_summary: dict[str, Any],
     mismatches: list[str],
     payload: SyncPcbFromSchematicInput,
-    net_note: str,
-    force_note: str,
-    auto_place_note: str,
-    reload_note: str,
+    notes: tuple[str, ...],
     pad_net_changes: list[str] | None = None,
     population_changes: list[str] | None = None,
+    variant_changes: list[str] | None = None,
 ) -> str:
     lines = [
         f"Schematic components considered: {len(components)}",
@@ -5597,14 +5596,10 @@ def _format_pcb_sync_report(
     if population_changes:
         lines.append(f"Default DNP state updated on existing footprints: {len(population_changes)}")
         lines.extend(f"- {change}" for change in population_changes[:20])
-    if net_note:
-        lines.append(net_note)
-    if force_note:
-        lines.append(force_note)
-    if auto_place_note:
-        lines.append(auto_place_note)
-    if reload_note:
-        lines.append(reload_note)
+    if variant_changes:
+        lines.append(f"Native variant DNP overrides updated: {len(variant_changes)}")
+        lines.extend(f"- {ref}" for ref in variant_changes[:20])
+    lines.extend(note for note in notes if note)
     return "\n".join(lines)
 
 
@@ -5744,6 +5739,7 @@ def _sync_pcb_from_saved_sources(
         board_file = _get_pcb_file_for_sync()
         board_content = _normalize_board_content(board_file.read_text(encoding="utf-8"))
         existing = _sync_existing_footprints(board_content, components)
+        variant_updates = plan_native_dnp_updates(source_revisions, components, existing)
     except (OSError, ValueError) as exc:
         return f"PCB sync aborted: {exc}"
     mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
@@ -5762,9 +5758,13 @@ def _sync_pcb_from_saved_sources(
         components, existing, set(replacements), updates
     )
 
+    for ref, wanted in variant_updates.items():
+        updates[ref] = apply_native_dnp_updates(
+            updates.get(ref, str(existing[ref]["block"])), wanted
+        )
     if error := _pcb_sync_source_error(source_revisions, hierarchical=hierarchy is not None):
         return error
-    if not additions and not mismatches and not pad_net_changes and not population_changes:
+    if not (additions or mismatches or pad_net_changes or population_changes or variant_updates):
         return "The PCB already contains all schematic footprint assignments."
     auto_place_note, reload_note = _apply_pcb_sync_changes(
         payload,
@@ -5783,12 +5783,10 @@ def _sync_pcb_from_saved_sources(
         pad_summary=pad_summary,
         mismatches=mismatches,
         payload=payload,
-        net_note=net_note,
-        force_note=force_note,
-        auto_place_note=auto_place_note,
-        reload_note=reload_note,
+        notes=(net_note, force_note, auto_place_note, reload_note),
         pad_net_changes=pad_net_changes,
         population_changes=population_changes,
+        variant_changes=list(variant_updates),
     )
 
 

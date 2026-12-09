@@ -355,6 +355,7 @@ def _native_sync_components(
             raise ValueError(f"Native placed symbol metadata missing for {reference}.") from exc
         component = _native_sync_component(reference, part.value, part.footprint, symbols)
         if component is not None:
+            component["native_instance"] = instance
             components.append(component)
     return components
 
