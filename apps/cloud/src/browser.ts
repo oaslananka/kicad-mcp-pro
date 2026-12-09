@@ -163,11 +163,12 @@ async function usagePage(request:Request,identity:BrowserIdentity,
   if(!usage)return new Response(renderUsagePage(null,email),{status:200,headers:htmlHeaders});
   // A failed lookup means state is unavailable, never an empty workspace.
   try{
-    const [summary,allTime]=await Promise.all([
-      usage.summary(session.user.id),usage.allTime?.(session.user.id)
+    const [summary,allTime,monthly]=await Promise.all([
+      usage.summary(session.user.id),usage.allTime?.(session.user.id),
+      usage.monthly?.(session.user.id,6).catch(()=>undefined)
     ]);
     const recent=summary?await usage.recent(session.user.id,20):[];
-    return new Response(renderUsagePage(summary?{summary,recent}:null,email,allTime??undefined),
+    return new Response(renderUsagePage(summary?{summary,recent}:null,email,allTime??undefined,monthly),
       {status:200,headers:htmlHeaders});
   }catch{
     return new Response(renderUsagePage(null,email),{status:200,headers:htmlHeaders});

@@ -58,6 +58,57 @@ export function callStatusFromResponse(
   return "success";
 }
 
+const MAX_BATCH_CALLS = 50;
+export type MatchedToolCall = { tool: string; status: ToolCallStatus };
+
+function toolCallOf(item: unknown): { id: unknown; tool: string } | null {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+  const record = item as Record<string, unknown>;
+  if (record.jsonrpc !== "2.0" || record.method !== "tools/call") return null;
+  const params = record.params;
+  if (!params || typeof params !== "object" || Array.isArray(params)) return null;
+  const tool = (params as Record<string, unknown>).name;
+  if (typeof tool !== "string" || tool.length < 1 || tool.length > MAX_TOOL ||
+      !/^[\w.-]+$/.test(tool)) return null;
+  return { id: record.id, tool };
+}
+
+function parseBody(body: string): unknown {
+  if (!body || body.length > 1024 * 1024) return undefined;
+  try { return JSON.parse(body); } catch { return undefined; }
+}
+
+/**
+ * Attribute every tools/call in one request body (a single request or a
+ * JSON-RPC batch) to the outcome of its own response, in request order.
+ * A call whose id is missing, duplicated or unmatched records nothing, and a
+ * single body can never attribute more than MAX_BATCH_CALLS calls.
+ */
+export function matchToolCalls(requestBody: string, responseBody: string): MatchedToolCall[] {
+  const parsedRequest = parseBody(requestBody);
+  const parsedResponse = parseBody(responseBody);
+  if (parsedRequest === undefined || parsedResponse === undefined) return [];
+  const requestItems = Array.isArray(parsedRequest) ? parsedRequest : [parsedRequest];
+  const responseItems = Array.isArray(parsedResponse) ? parsedResponse : [parsedResponse];
+  const calls = requestItems.map(toolCallOf).filter(
+    (call): call is { id: unknown; tool: string } => call !== null);
+  const usableIds = calls.map(call => call.id).filter(
+    id => typeof id === "string" || typeof id === "number").map(String);
+  const duplicated = new Set(usableIds.filter((id, i) => usableIds.indexOf(id) !== i));
+  const matched: MatchedToolCall[] = [];
+  for (const call of calls) {
+    if (matched.length >= MAX_BATCH_CALLS) break;
+    if (typeof call.id !== "string" && typeof call.id !== "number") continue;
+    if (duplicated.has(String(call.id))) continue;
+    const responses = responseItems.filter(item => item && typeof item === "object" &&
+      !Array.isArray(item) && sameId((item as Record<string, unknown>).id, call.id));
+    if (responses.length !== 1) continue;
+    const status = callStatusFromResponse(JSON.stringify(responses[0]), call.id);
+    if (status) matched.push({ tool: call.tool, status });
+  }
+  return matched;
+}
+
 function sameId(a: unknown, b: unknown): boolean {
   if (a === null || a === undefined || typeof a === "object" ||
       b === null || b === undefined || typeof b === "object") return false;
@@ -74,6 +125,9 @@ export type UsageSummary = {
   byDay: Array<{ day: string; calls: number }>;
   firstAt: string | null;
   lastAt: string | null;
+};
+export type UsageMonthly = {
+  period: string; calls: number; success: number; denied: number; error: number;
 };
 export type UsageEvent = {
   id: number;
@@ -95,8 +149,18 @@ export class PgUsage {
     if (!tool || tool.length > MAX_TOOL || !/^[\w.-]+$/.test(tool)) return;
     if (!STATUS_VALUES.has(status)) return;
     try {
+      // One statement: the call row and its monthly counter commit together
+      // or not at all, so the two can never drift apart.
       await this.pool.query(
-        "INSERT INTO usage_tool_calls(owner_sub,client_id,tool,status) VALUES($1,$2,$3,$4)",
+        "WITH ins AS (INSERT INTO usage_tool_calls(owner_sub,client_id,tool,status) "+
+        "VALUES($1,$2,$3,$4) RETURNING occurred_at) "+
+        "INSERT INTO usage_monthly(owner_sub,period,calls,success,denied,error) "+
+        "SELECT $1::text,date_trunc('month',occurred_at AT TIME ZONE 'UTC')::date,1,"+
+        "($4::text='success')::int,($4::text='denied')::int,($4::text='error')::int FROM ins "+
+        "ON CONFLICT (owner_sub,period) DO UPDATE SET calls=usage_monthly.calls+1,"+
+        "success=usage_monthly.success+EXCLUDED.success,"+
+        "denied=usage_monthly.denied+EXCLUDED.denied,"+
+        "error=usage_monthly.error+EXCLUDED.error,updated_at=now()",
         [ownerSub, clientId, tool, status]);
     } catch {
       // Telemetry must never turn a served tool call into a failed one.
@@ -112,6 +176,22 @@ export class PgUsage {
       [ownerSub]);
     const value=Number(result.rows[0]?.n);
     return Number.isSafeInteger(value)&&value>=0?value:null;
+  }
+
+  /** Calendar-month (UTC) totals for one owner, newest first. */
+  async monthly(ownerSub: string, months = 6): Promise<UsageMonthly[]> {
+    if (!ownerSub || ownerSub.length > MAX_OWNER || !Number.isInteger(months) ||
+        months < 1 || months > 60) return [];
+    const result = await this.pool.query<{
+      period: string; calls: string; success: string; denied: string; error: string;
+    }>(
+      "SELECT to_char(period,'YYYY-MM') AS period,calls::text,success::text,denied::text,error::text "+
+      "FROM usage_monthly WHERE owner_sub=$1 ORDER BY period DESC LIMIT $2",
+      [ownerSub, months]);
+    return result.rows.map(r => ({
+      period: r.period, calls: Number(r.calls), success: Number(r.success),
+      denied: Number(r.denied), error: Number(r.error)
+    }));
   }
 
   async summary(ownerSub: string, windowDays = 30): Promise<UsageSummary | null> {
@@ -203,6 +283,7 @@ export function hashToken(token: string): string {
 /** Read surface used by the authenticated /usage browser page. */
 export interface UsagePort {
   allTime?(ownerSub: string): Promise<number | null>;
+  monthly?(ownerSub: string, months?: number): Promise<UsageMonthly[]>;
   summary(ownerSub: string, windowDays?: number): Promise<UsageSummary | null>;
   recent(ownerSub: string, limit?: number): Promise<UsageEvent[]>;
 }

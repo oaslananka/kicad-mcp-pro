@@ -67,7 +67,7 @@ function payload(method:string,params:object={}){
 
 test("real MCP tool calls record measured usage on the served HTTP path",
   {skip:!url},async()=>{
-  await inIsolatedDatabase(url!,["022_usage_and_owner_api.pgsql"],async db=>{
+  await inIsolatedDatabase(url!,["022_usage_and_owner_api.pgsql","025_usage_monthly.pgsql"],async db=>{
     const usage=new PgUsage(db);
     const server=createHttpServer(config,inventory,verify,{usage});
     await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));

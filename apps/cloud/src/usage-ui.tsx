@@ -1,4 +1,4 @@
-import type {UsageSummary,UsageEvent} from "./usage.js";
+import type {UsageSummary,UsageEvent,UsageMonthly} from "./usage.js";
 import {renderPage} from "./ui-shell.js";
 import {Icon} from "./ui-icons.js";
 
@@ -32,8 +32,42 @@ function formatDate(iso:string|null):string{
   return iso.slice(0,16).replace("T"," ")+" UTC";
 }
 
+function previousPeriod(period:string):string{
+  const [year,month]=period.split("-").map(Number) as [number,number];
+  return month===1?`${year-1}-12`:`${year}-${String(month-1).padStart(2,"0")}`;
+}
+
+function MonthlyCard({monthly}:{monthly:UsageMonthly[]}){
+  const current=new Date().toISOString().slice(0,7);
+  const byPeriod=new Map(monthly.map(entry=>[entry.period,entry]));
+  const now=byPeriod.get(current)?.calls??0;
+  const before=byPeriod.get(previousPeriod(current))?.calls??0;
+  const peak=Math.max(1,...monthly.map(entry=>entry.calls));
+  return (
+    <section className="card cloud-usage-month" aria-label="Monthly Cloud calls">
+      <div className="month-hero">
+        <h2>Calls this month</h2>
+        <strong>{now.toLocaleString()}</strong>
+        <small>Previous month: {before.toLocaleString()} · UTC calendar months</small>
+      </div>
+      {monthly.length?<ul className="month-list" aria-label="Calls by month">
+        {monthly.map(entry=>(
+          <li key={entry.period}>
+            <span className="month-label">{entry.period}</span>
+            <span className="month-bar" aria-hidden="true">
+              <i style={{width:`${Math.max(2,Math.round((entry.calls/peak)*100))}%`}}/>
+            </span>
+            <span className="month-count">{entry.calls.toLocaleString()}</span>
+          </li>
+        ))}
+      </ul>:null}
+    </section>
+  );
+}
+
 export function renderUsagePage(
-  metrics:UsagePageMetrics|null=null,userEmail?:string,allTime?:number):string{
+  metrics:UsagePageMetrics|null=null,userEmail?:string,allTime?:number,
+  monthly?:UsageMonthly[]):string{
   if(!metrics){
     return renderPage({
       title:"Activity",
@@ -56,6 +90,7 @@ export function renderUsagePage(
               <span>All recorded Cloud MCP calls</span><strong>{allTime.toLocaleString()}</strong>
               <small>Since telemetry began, for this account only</small>
             </div>:<p>Cloud telemetry is unavailable or not enabled; counts cannot be verified.</p>}
+            {monthly?<MonthlyCard monthly={monthly}/>:null}
             <a className="button secondary" href="/devices">View connected devices</a>
           </section>
         </div>
@@ -78,6 +113,7 @@ export function renderUsagePage(
           <strong>{allTime.toLocaleString()}</strong>
           <small>Verified for this account since telemetry was enabled, not lifetime before tracking</small>
         </section>:<p>All-time Cloud total is unavailable.</p>}
+        {monthly?<MonthlyCard monthly={monthly}/>:null}
         <section className="card usage-banner" aria-label="Observed tool calls">
           <div className="usage-banner-content">
             <span className="banner-kicker">OBSERVED TOOL CALLS</span>
@@ -93,7 +129,7 @@ export function renderUsagePage(
 
         <div className="usage-stats-grid">
           {summary.byStatus.length?summary.byStatus.map(entry=>(
-            <section className="card stat-card" key={entry.status}
+            <section className="card stat-card" key={entry.status} data-status={entry.status}
               aria-label={`${statusLabels[entry.status]} tool calls`}>
               <span className="card-kicker">{statusLabels[entry.status].toUpperCase()}</span>
               <div className="stat-hero">

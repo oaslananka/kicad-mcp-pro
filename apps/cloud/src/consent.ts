@@ -134,7 +134,8 @@ async function consentGet(request:Request,identity:BrowserIdentity,origin:string
   const scopes=(params.get("scope")??"").split(/\s+/).filter(Boolean);
   const claims=params.get("claims");
   return renderConsentResponse({
-    kind:"approve",clientName:name,scopes,claims:claims??undefined,query,csrf:token
+    kind:"approve",clientName:name,scopes,claims:claims??undefined,query,csrf:token,
+    returnTo:callbackOrigin(query)??undefined
   },200,csrfCookie(token,origin,300));
 }
 async function consentPost(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string):Promise<Response> {

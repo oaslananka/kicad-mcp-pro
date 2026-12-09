@@ -1,8 +1,29 @@
-import { App } from "@modelcontextprotocol/ext-apps";
+import {
+  App,applyDocumentTheme,applyHostFonts,applyHostStyleVariables
+} from "@modelcontextprotocol/ext-apps";
 
 type ToolSnapshot={structuredContent?:unknown};
 
 const app=new App({name:"KiCad Project Review",version:"1.0.0"});
+type HostContext=NonNullable<ReturnType<App["getHostContext"]>>;
+// The host owns theme, typography, safe areas and display mode (MCP Apps
+// 2026-01-26 host context). Apply them without touching any project data.
+function applyHostContext(ctx:HostContext|undefined):void{
+  if(!ctx)return;
+  if(ctx.theme)applyDocumentTheme(ctx.theme);
+  if(ctx.styles?.variables)applyHostStyleVariables(ctx.styles.variables);
+  if(ctx.styles?.css?.fonts)applyHostFonts(ctx.styles.css.fonts);
+  const root=document.documentElement;
+  if(ctx.displayMode)root.dataset.displayMode=ctx.displayMode;
+  const inset=ctx.safeAreaInsets;
+  if(inset){
+    root.style.setProperty("--safe-top",inset.top+"px");
+    root.style.setProperty("--safe-right",inset.right+"px");
+    root.style.setProperty("--safe-bottom",inset.bottom+"px");
+    root.style.setProperty("--safe-left",inset.left+"px");
+  }
+}
+app.onhostcontextchanged=ctx=>applyHostContext({...app.getHostContext(),...ctx} as HostContext);
 const status=document.getElementById("status") as HTMLParagraphElement;
 const details=document.getElementById("details") as HTMLElement;
 const refresh=document.getElementById("refresh") as HTMLButtonElement;
@@ -144,7 +165,7 @@ refresh.addEventListener("click",async()=>{
     status.textContent="Could not refresh. Check your connection and project permissions.";
   }
 });
-app.connect().catch(()=>{
+app.connect().then(()=>applyHostContext(app.getHostContext()),()=>{
   projectGeneration++;
   projectId=undefined;
   refresh.disabled=true;
