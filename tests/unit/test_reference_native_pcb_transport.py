@@ -1,6 +1,7 @@
 """Guard transport dispatch without contacting any real editor."""
 
 import asyncio
+import os
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -263,8 +264,11 @@ def test_retain_requires_native_digest_and_preserves_original(tmp_path, monkeypa
     assert not manifest["attempt_reserved"]
     assert (output / "saved-board.kicad_pcb").read_bytes() == board.read_bytes()
     assert (output / "ops-mcp-trace.jsonl").read_bytes() == b"trace"
-    assert output.stat().st_mode & 0o777 == 0o700
-    assert all(path.stat().st_mode & 0o777 == 0o600 for path in output.iterdir())
+    # Windows chmod/stat expose read-only flags, not POSIX ownership modes.
+    # Keep the content, digest and uniqueness assertions on every platform.
+    if os.name == "posix":
+        assert output.stat().st_mode & 0o777 == 0o700
+        assert all(path.stat().st_mode & 0o777 == 0o600 for path in output.iterdir())
     assert transport._retain_saved_evidence(scratch, tmp_path, "a" * 40, "b" * 64) != output
 
 
