@@ -187,6 +187,12 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
                 assert isinstance(inventory, dict)
                 assert {tool["name"] for tool in inventory["tools"]} == _NATIVE_TOOLS
                 await call("pcb_sync_from_schematic", {}, denied=True)
+                for name in ("pcb_move_component", "pcb_place_component"):
+                    missing = await call(
+                        name, {"reference": "NO_SUCH_REF", "x_mm": 20, "y_mm": 20}, denied=True
+                    )
+                    assert "was not found" in str(missing)
+
                 await call(
                     "pcb_set_board_outline",
                     {"width_mm": 40, "height_mm": 25, "origin_x_mm": 10, "origin_y_mm": 10},
@@ -232,7 +238,7 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
         assert manifest["source_revision"] == revision
         assert manifest["input_project_digest"] == snapshot.digest
         assert not manifest["counts_as_task_success"] and not manifest["attempt_reserved"]
-        assert manifest["tool_calls"] == 6 and manifest["failed_calls"] == 0
+        assert manifest["tool_calls"] == 8 and manifest["failed_calls"] == 2
         retained = read_project_snapshot(output / "project")
         assert retained.digest == manifest["retained_project_digest"]
         assert dict(retained.manifest) == manifest["retained_project_files"]
@@ -255,7 +261,13 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
             ["TEST_A", 30000000, 20912500, 34087500, 20000000, 250000],
         ]
         assert launcher._digest(output / "ops-mcp-trace.jsonl") == manifest["trace_sha256"]
-        assert len((output / "ops-mcp-trace.jsonl").read_text().splitlines()) == 12
+        events = [
+            json.loads(line) for line in (output / "ops-mcp-trace.jsonl").read_text().splitlines()
+        ]
+        assert len(events) == 16
+        assert [
+            (event["name"], event["status"]) for event in events if event["status"] == "failed"
+        ] == [("pcb_move_component", "failed"), ("pcb_place_component", "failed")]
         assert (
             launcher._digest(output / "initial-handoff.xml") == manifest["initial_handoff_sha256"]
         )
