@@ -30,11 +30,11 @@ function dopplerScope(project,config){
   if(!SELECTOR.test(project??"")||!SELECTOR.test(config??""))throw new Error("INVALID_DOPPLER_SELECTOR");
   return {DOPPLER_PROJECT:project,DOPPLER_CONFIG:config};
 }
-const UNSAFE_ARG_CHARS=/[^A-Za-z0-9_.{} -]/g;
+const SAFE_ARG_CHARS=new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.{} -");
 
 /** Keep only the characters our fixed argument vocabulary and validated names use. */
 function cleanArgument(arg){
-  return typeof arg==="string"?arg.replace(UNSAFE_ARG_CHARS,""):null;
+  return typeof arg==="string"?[...arg].filter(char=>SAFE_ARG_CHARS.has(char)).join(""):null;
 }
 
 /** Make operator-supplied text safe for a log line (no control characters). */
