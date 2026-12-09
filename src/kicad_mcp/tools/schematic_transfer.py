@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
 
 from ..config import get_config
+from ..errors import UnsafePathError
+from ..export.output_safety import (
+    publish_staged_export,
+    require_safe_export_file,
+    staged_export_file,
+)
 from ..ir.circuit_ir import IRCircuit
 from ..ir.native_netlist import parse_native_netlist
 from ..path_safety import resolve_under
@@ -55,7 +61,9 @@ def _parse_netlist_text(content: str) -> dict[tuple[str, str], str]:
     return net_map
 
 
-def _export_schematic_net_map() -> tuple[dict[tuple[str, str], str], str]:
+def _export_schematic_net_map(
+    run_cli_variants: Callable[[list[list[str]]], tuple[int, str, str]] | None = None,
+) -> tuple[dict[tuple[str, str], str], str]:
     cfg = get_config()
     if cfg.sch_file is None or not cfg.sch_file.exists():
         return {}, "No schematic file is configured, so pad net names were skipped."
@@ -63,14 +71,24 @@ def _export_schematic_net_map() -> tuple[dict[tuple[str, str], str], str]:
         return {}, "kicad-cli is unavailable, so pad net names were skipped."
 
     out_file = cfg.ensure_output_dir() / "pcb_sync.net"
-    variants = [
-        ["sch", "export", "netlist", "--output", str(out_file), str(cfg.sch_file)],
-        ["sch", "export", "netlist", "--input", str(cfg.sch_file), "--output", str(out_file)],
-    ]
-    code, _stdout, stderr = export_support._run_cli_variants(variants)
-    if code == 0 and out_file.exists():
-        content = out_file.read_text(encoding="utf-8", errors="ignore")
-        return _parse_netlist_text(content), ""
+    run = run_cli_variants or export_support._run_cli_variants
+    try:
+        with staged_export_file(out_file) as staged:
+            variants = [
+                ["sch", "export", "netlist", "--output", str(staged), str(cfg.sch_file)],
+                ["sch", "export", "netlist", "--input", str(cfg.sch_file), "--output", str(staged)],
+            ]
+            code, _stdout, stderr = run(variants)
+            require_safe_export_file(staged)
+            if code == 0 and staged.is_file():
+                content = staged.read_text(encoding="utf-8", errors="ignore")
+                net_map = _parse_netlist_text(content)
+                publish_staged_export(staged, out_file)
+                return net_map, ""
+    except UnsafePathError:
+        raise
+    except (OSError, ValueError) as exc:
+        return {}, f"Netlist export failed: {exc}"
     last_stderr = stderr.strip() or "unknown error"
     return {}, f"Netlist export failed, so pad net names were skipped: {last_stderr}"
 
