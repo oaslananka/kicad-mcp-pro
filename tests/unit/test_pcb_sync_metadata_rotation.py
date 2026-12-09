@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from kicad_mcp.tools import pcb
+from kicad_mcp.tools import pcb, schematic_transfer
 from kicad_mcp.tools.board_file import _iter_blocks
 from kicad_mcp.tools.pcb import (
     _placed_schematic_properties_for_sync,
@@ -475,7 +475,7 @@ def _native_unit(
 
 
 def test_native_hierarchy_sync_uses_instance_reference_and_all_units() -> None:
-    component = pcb._native_sync_component(
+    component = schematic_transfer._native_sync_component(
         "U2", "Amplifier", "Lib:Part", [_native_unit(), _native_unit(2)]
     )
     assert component is not None
@@ -486,7 +486,12 @@ def test_native_hierarchy_sync_uses_instance_reference_and_all_units() -> None:
 
 
 def test_native_hierarchy_sync_excludes_explicitly_off_board_component() -> None:
-    assert pcb._native_sync_component("U2", "Amplifier", "", [_native_unit(on_board=False)]) is None
+    assert (
+        schematic_transfer._native_sync_component(
+            "U2", "Amplifier", "", [_native_unit(on_board=False)]
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -510,7 +515,7 @@ def test_native_hierarchy_sync_rejects_ambiguous_component(
     symbols: list[dict[str, object]], message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        pcb._native_sync_component("U2", "Amplifier", "Lib:Part", symbols)
+        schematic_transfer._native_sync_component("U2", "Amplifier", "Lib:Part", symbols)
 
 
 def test_native_sync_rejects_duplicate_placed_uuid_across_files(tmp_path: Path) -> None:
@@ -527,4 +532,34 @@ def test_native_sync_rejects_duplicate_placed_uuid_across_files(tmp_path: Path) 
         )
         revisions.append(SchematicFileRevision.capture(path))
     with pytest.raises(ValueError, match="ambiguous placed symbol identity"):
-        pcb._native_sync_placed_symbols(revisions)
+        schematic_transfer._native_sync_placed_symbols(revisions)
+
+
+@pytest.mark.parametrize("omitted", [None, "channel", "unit"])
+def test_native_sync_coverage_requires_each_physical_instance(omitted: str | None) -> None:
+    from kicad_mcp.ir.circuit_ir import IRCircuit, NativeSymbolInstance
+
+    # Reused sheets share placed UUIDs but not instance paths. A multiunit
+    # package may contribute several stamps to a single annotated reference.
+    placed = {
+        "part": {"on_board": True, "is_power": False},
+        "unit2": {"on_board": True, "is_power": False},
+        "power": {"on_board": True, "is_power": True},
+        "excluded": {"on_board": False, "is_power": False},
+    }
+    stamps = {
+        "/root/A": frozenset(placed),
+        "/root/B": frozenset(placed),
+    }
+    circuit = IRCircuit()
+    circuit.native_instances["U1"] = NativeSymbolInstance("/root/A", "/A/", ("part", "unit2"))
+    if omitted != "channel":
+        circuit.native_instances["U2"] = NativeSymbolInstance(
+            "/root/B", "/B/", ("part",) if omitted == "unit" else ("part", "unit2")
+        )
+
+    if omitted is None:
+        schematic_transfer._require_native_sync_coverage(circuit, placed, stamps)
+    else:
+        with pytest.raises(ValueError, match="missing .* on-board symbol instance"):
+            schematic_transfer._require_native_sync_coverage(circuit, placed, stamps)

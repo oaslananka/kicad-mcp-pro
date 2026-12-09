@@ -10,10 +10,10 @@ import stat
 import threading
 import uuid
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol, cast
 
 import structlog
@@ -42,8 +42,6 @@ from ..config import get_config
 from ..connection import KiCadConnectionError, get_board, get_connection_epoch, get_kicad
 from ..errors import KiCadNotRunningError
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, upgrade_generated_file
-from ..ir.circuit_ir import IRCircuit
-from ..ir.native_netlist import parse_native_netlist
 from ..library_resolution import footprint_file as _footprint_file
 from ..models.common import _FootprintLike, _PadLike
 from ..models.pcb import (
@@ -125,7 +123,6 @@ from ..pcb.saved_state import SavedPcbStateService
 from ..pcb.session_inspection import PcbSessionInspectionService
 from ..pcb.stackup_management import PcbStackupManagementService
 from ..pcb.title_block_management import PcbTitleBlockService
-from ..project.native_hierarchy import inspect_sheet_instances
 from ..utils.cache import clear_ttl_cache
 from ..utils.file_replace import replace_if_unchanged
 from ..utils.impedance import TraceType, copper_thickness_mm, trace_impedance
@@ -168,11 +165,15 @@ from .board_file import (
 from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
 from .schematic import (
-    SchematicFileRevision,
     _iter_child_sheet_paths,
-    _parse_symbol_block,
     _symbol_property_values,
     parse_schematic_file,
+)
+from .schematic_transfer import (
+    _hierarchy_sync_evidence,
+    _HierarchySyncEvidence,
+    _legacy_sync_placeholders,
+    _verify_erc_sheet_revisions,
 )
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
 
@@ -3816,11 +3817,6 @@ def _schematic_files_for_pcb_sync() -> list[Path]:
     return unique
 
 
-def _legacy_sync_placeholders(content: str) -> bool:
-    version_match = re.search(r"\(kicad_sch\s+\(version\s+(\d+)\)", content)
-    return version_match is not None and int(version_match.group(1)) < 20250318
-
-
 def _placed_schematic_properties_for_sync(sch_file: Path) -> dict[str, dict[str, str]]:
     """Recover per-instance fields which kicad-sch-api does not expose yet."""
     content = sch_file.read_text(encoding="utf-8", errors="ignore")
@@ -3890,148 +3886,6 @@ def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
             }
         )
     return components, issues
-
-
-@dataclass(frozen=True)
-class _HierarchySyncEvidence:
-    components: list[dict[str, Any]]
-    nets: dict[tuple[str, str], str]
-    revisions: list[SchematicFileRevision]
-
-
-def _native_sync_placed_symbols(
-    revisions: list[SchematicFileRevision],
-) -> dict[str, dict[str, Any]]:
-    """Index saved symbol metadata by exact placed UUID, never by display reference."""
-    placed: dict[str, dict[str, Any]] = {}
-    for revision in revisions:
-        content = revision.content.decode("utf-8")
-        legacy = _legacy_sync_placeholders(content)
-        for tag, block in iter_root_children(content):
-            if tag != "symbol":
-                continue
-            fields = dict(iter_root_children(block))
-            stamp = re.fullmatch(r'\(uuid\s+"?([0-9a-f-]+)"?\s*\)', fields.get("uuid", ""))
-            symbol = _parse_symbol_block(block)
-            if stamp is None or symbol is None or stamp.group(1) in placed:
-                raise ValueError("Missing or ambiguous placed symbol identity for PCB sync.")
-            symbol["properties"] = {
-                key: "" if legacy and value == "~" else value
-                for key, value in symbol["properties"].items()
-            }
-            symbol["on_board"] = (
-                re.fullmatch(r"\(on_board\s+no\s*\)", fields.get("on_board", "")) is None
-            )
-            placed[stamp.group(1)] = symbol
-    return placed
-
-
-def _native_sync_component(
-    reference: str,
-    value: str,
-    footprint: str,
-    symbols: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    # Native KiCad supplies the annotated reference, full footprint and value.
-    # Saved placed symbols supply geometry and custom fields, not identity.
-    if not all(symbol["on_board"] for symbol in symbols):
-        if any(symbol["on_board"] for symbol in symbols):
-            raise ValueError(f"Conflicting on-board flags for {reference}.")
-        return None
-    assignments = {str(symbol["footprint"]) for symbol in symbols if symbol["footprint"]}
-    if assignments != {footprint} or not footprint:
-        raise ValueError(f"Missing or conflicting footprint assignment for {reference}.")
-    properties: dict[str, str] = {}
-    for symbol in symbols:
-        for name, field_value in symbol["properties"].items():
-            properties.setdefault(name, field_value)
-    return {
-        "reference": reference,
-        "value": value,
-        "footprint": footprint,
-        "properties": properties,
-        "x": sum(float(symbol["x"]) for symbol in symbols) / len(symbols),
-        "y": sum(float(symbol["y"]) for symbol in symbols) / len(symbols),
-        "rotation": int(symbols[0]["rotation"]),
-    }
-
-
-def _native_sync_components(
-    circuit: IRCircuit, revisions: list[SchematicFileRevision]
-) -> list[dict[str, Any]]:
-    placed = _native_sync_placed_symbols(revisions)
-    components: list[dict[str, Any]] = []
-    for reference, part in circuit.components.items():
-        instance = circuit.native_instances[reference]
-        try:
-            symbols = sorted(
-                (placed[stamp] for stamp in instance.symbol_uuids),
-                key=lambda symbol: int(symbol["unit"]),
-            )
-        except KeyError as exc:
-            raise ValueError(f"Native placed symbol metadata missing for {reference}.") from exc
-        component = _native_sync_component(reference, part.value, part.footprint, symbols)
-        if component is not None:
-            components.append(component)
-    return components
-
-
-def _hierarchy_sync_evidence() -> _HierarchySyncEvidence | None:
-    """Require source-bound native instances for linked sheets; keep flat sync unchanged."""
-    from .validation import _capture_erc_sheet_revisions, _verify_erc_sheet_revisions
-
-    cfg = get_config()
-    active = cfg.sch_file
-    if active is None:
-        return None
-    root = cfg.project_file.with_suffix(".kicad_sch") if cfg.project_file else active
-    if root.is_file() and root.resolve() != active.resolve():
-        raise ValueError("Select the top-level schematic before PCB sync.")
-    revisions = _capture_erc_sheet_revisions(active)
-    root_revision = next(revision for revision in revisions if revision.path == active.resolve())
-    if not any(
-        tag == "sheet" for tag, _ in iter_root_children(root_revision.content.decode("utf-8"))
-    ):
-        return None
-    # Validate every reachable UUID path, including repeated physical files.
-    names = tuple(
-        revision.path.relative_to(active.parent.resolve()).as_posix() for revision in revisions
-    )
-    root_uuid, sheets, stamps = inspect_sheet_instances(active.parent.resolve(), active.name, names)
-    _verify_erc_sheet_revisions(revisions)
-    with TemporaryDirectory(prefix="kicad-sync-netlist-") as directory:
-        output = Path(directory) / "native.xml"
-        code, _, _ = _run_cli(
-            "sch",
-            "export",
-            "netlist",
-            "--format",
-            "kicadxml",
-            "--output",
-            str(output),
-            str(active),
-            timeout=60,
-        )
-        if code != 0 or output.is_symlink() or not output.is_file():
-            raise ValueError("Native hierarchy netlist export failed.")
-        with output.open("rb") as stream:
-            circuit = parse_native_netlist(
-                stream.read(32 * 1024 * 1024 + 1),
-                root_uuid=root_uuid,
-                root_name=active.name,
-                expected_sheets=sheets,
-                expected_stamps=stamps,
-            )
-    components = _native_sync_components(circuit, revisions)
-    refs = {str(component["reference"]) for component in components}
-    nets = {
-        endpoint: net.name
-        for net in circuit.nets.values()
-        for endpoint in net.connections
-        if endpoint[0] in refs
-    }
-    _verify_erc_sheet_revisions(revisions)
-    return _HierarchySyncEvidence(components, nets, revisions)
 
 
 def _pcb_sync_gate_failures(*, force: bool = False) -> list[str]:
@@ -5502,8 +5356,6 @@ def _validate_pcb_sync_preconditions(
     if blocking_lines := _pcb_sync_gate_failures(force=payload.force):
         return None, "\n".join(blocking_lines), "", None
     if hierarchy is not None:
-        from .validation import _verify_erc_sheet_revisions
-
         try:
             _verify_erc_sheet_revisions(hierarchy.revisions)
         except (OSError, ValueError) as exc:
@@ -5857,8 +5709,6 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         )
 
         if hierarchy is not None:
-            from .validation import _verify_erc_sheet_revisions
-
             try:
                 _verify_erc_sheet_revisions(hierarchy.revisions)
             except (OSError, ValueError) as exc:

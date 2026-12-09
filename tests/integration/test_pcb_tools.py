@@ -1635,7 +1635,7 @@ async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
     # Exercise the production native XML parser and source binding; this test
     # deliberately mocks CLI output, while the dedicated native test uses KiCad.
     from kicad_mcp.project.native_hierarchy import inspect_sheet_instances
-    from kicad_mcp.tools import pcb as pcb_tools
+    from kicad_mcp.tools import schematic_transfer
 
     root = sample_project / "demo.kicad_sch"
     child = sample_project / "child.kicad_sch"
@@ -1664,7 +1664,7 @@ async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
         '<net name="GND"><node ref="R9" pin="2" pintype="passive"/></net>'
         "</nets></export>"
     )
-    original_cli = pcb_tools._run_cli
+    original_cli = schematic_transfer.export_support._run_cli
 
     def native_cli(
         *args: str, timeout: float | None = None, retry: bool = True
@@ -1678,7 +1678,7 @@ async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
             child.write_bytes(child.read_bytes() + b"\n")
         return 0, "", ""
 
-    monkeypatch.setattr(pcb_tools, "_run_cli", native_cli)
+    monkeypatch.setattr(schematic_transfer.export_support, "_run_cli", native_cli)
     before = board.read_bytes()
     result = await call_tool_text(
         server, "pcb_sync_from_schematic", {"auto_place": False, "force": native_case != "valid"}

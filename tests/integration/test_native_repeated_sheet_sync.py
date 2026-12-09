@@ -6,6 +6,7 @@ import csv
 import json
 import shutil
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 from defusedxml import ElementTree as SafeET
@@ -13,7 +14,7 @@ from defusedxml import ElementTree as SafeET
 from kicad_mcp.config import reset_config
 from kicad_mcp.models.contract_verifier import extract_balanced_block
 from kicad_mcp.server import build_server
-from kicad_mcp.tools import pcb
+from kicad_mcp.tools import pcb, schematic_transfer
 from kicad_mcp.tools.schematic import _symbol_library_file
 from tests.conftest import call_tool_text
 from tests.integration.test_kicad_cli_smoke import _run_kicad_cli
@@ -153,5 +154,54 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     before = board.read_bytes()
     again = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
     assert "already contains all schematic footprint assignments" in again, again
+    assert board.read_bytes() == before
+    assert (root.read_bytes(), child.read_bytes()) == source
+
+    # The gate must use the same full hierarchy, including instances absent
+    # from the board (not only those found by the physical-file collector).
+    verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
+    assert "PCB transfer quality gate: PASS" in verdict, verdict
+    assert "Expected named pad nets: 4" in verdict, verdict
+    board_text = before.decode("utf-8")
+    r2 = entries["R2"]
+    incomplete = board_text[: r2["start"]] + board_text[r2["end"] :]
+    board.write_text(incomplete, encoding="utf-8")
+    try:
+        verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
+        assert "PCB transfer quality gate: FAIL" in verdict, verdict
+        assert "Transfer coverage: 50.0%" in verdict, verdict
+        assert "Missing footprint refs: R2" in verdict, verdict
+    finally:
+        board.write_bytes(before)
+
+    # Simulate a syntactically valid but incomplete native export. All sheets
+    # still exist in the XML; one instance and its nodes have been dropped.
+    components = netlist.find("components")
+    assert components is not None
+    for component in components.findall("comp"):
+        if component.attrib["ref"] == "R2":
+            components.remove(component)
+    for net in netlist.findall("./nets/net"):
+        for node in net.findall("node"):
+            if node.attrib["ref"] == "R2":
+                net.remove(node)
+    original_cli = schematic_transfer.export_support._run_cli
+
+    def incomplete_cli(
+        *args: str, timeout: float | None = None, retry: bool = True
+    ) -> tuple[int, str, str]:
+        if args[:3] != ("sch", "export", "netlist"):
+            return original_cli(*args, timeout=timeout, retry=retry)
+        ET.ElementTree(netlist).write(args[args.index("--output") + 1], encoding="utf-8")
+        return 0, "", ""
+
+    monkeypatch.setattr(schematic_transfer.export_support, "_run_cli", incomplete_cli)
+    result = await call_tool_text(
+        server, "pcb_sync_from_schematic", {"auto_place": False, "force": True}
+    )
+    assert "PCB sync aborted" in result, result
+    assert "missing" in result.lower(), result
+    verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
+    assert "PCB transfer quality gate: BLOCKED" in verdict, verdict
     assert board.read_bytes() == before
     assert (root.read_bytes(), child.read_bytes()) == source
