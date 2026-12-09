@@ -260,7 +260,7 @@ def _source_clean(root: Path, revision: str) -> bool:
     )
 
 
-def _prepare(root: Path, scratch: Path) -> None:
+def _prepare(root: Path, scratch: Path, *, prepare_fixture: bool = True) -> None:
     for name in ("config/10.0", "home", "runtime", "docs", "project"):
         (scratch / name).mkdir(parents=True, mode=0o700)
     profile = scratch / "config/10.0"
@@ -279,8 +279,9 @@ def _prepare(root: Path, scratch: Path) -> None:
     (profile / "design-block-lib-table").write_text(
         "(design_block_lib_table (version 7))\n", encoding="utf-8"
     )
-    shutil.copyfile(root / _FIXTURE, scratch / "project/fixture.kicad_pcb")
-    (scratch / "project/fixture.kicad_pro").write_text("{}\n", encoding="utf-8")
+    if prepare_fixture:
+        shutil.copyfile(root / _FIXTURE, scratch / "project/fixture.kicad_pcb")
+        (scratch / "project/fixture.kicad_pro").write_text("{}\n", encoding="utf-8")
 
 
 class NativePreflightError(ValueError):

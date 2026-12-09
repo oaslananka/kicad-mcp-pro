@@ -7,19 +7,133 @@ copy, caller-selected CLI, live-editor reload or benchmark approval is provided.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
+import re
+import stat
 import subprocess  # nosec B404
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from defusedxml import ElementTree
 from mcp.types import CallToolResult
 
+from kicad_mcp.evals.reference_agent_runner import reference_project_manifest_digest
 from scripts import qualify_reference_native_gui as launcher
 from scripts.reference_native_pcb_write import NativeWriteError
 
 _PROJECT = Path("/work/project")
+_PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.kicad_(?:sch|pcb|pro)")
+_MAX_PROJECT_BYTES = 64 * 1024 * 1024
+_MAX_PROJECT_FILES = 64
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedProject:
+    board_name: str
+    files: tuple[tuple[str, bytes], ...]
+
+    @property
+    def manifest(self) -> tuple[tuple[str, str], ...]:
+        return tuple((name, hashlib.sha256(data).hexdigest()) for name, data in self.files)
+
+    @property
+    def digest(self) -> str:
+        return reference_project_manifest_digest(self.manifest)
+
+
+def _read_project_file(directory_fd: int, name: str, limit: int) -> bytes:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_nlink != 1
+            or before.st_uid != os.getuid()
+            or not 0 < before.st_size <= limit
+        ):
+            raise NativeWriteError("unreviewed project file identity or size")
+        data = stream.read(limit + 1)
+        after = os.fstat(stream.fileno())
+        if (
+            len(data) != before.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_ctime_ns != after.st_ctime_ns
+            or after.st_nlink != 1
+        ):
+            raise NativeWriteError("project file changed during snapshot")
+        return data
+
+
+def read_project_snapshot(root: Path) -> PinnedProject:
+    """Read only a private, flat stock-library fixture with one root board."""
+    if root.resolve(strict=True) != root or not root.is_absolute():
+        raise NativeWriteError("project directory is redirected")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise NativeWriteError("project directory must be owner-private")
+        names = sorted(os.listdir(fd))
+        if not 3 <= len(names) <= _MAX_PROJECT_FILES or any(
+            not _PROJECT_NAME.fullmatch(name) for name in names
+        ):
+            raise NativeWriteError("unreviewed project file inventory")
+        boards = [name for name in names if name.endswith(".kicad_pcb")]
+        projects = [name for name in names if name.endswith(".kicad_pro")]
+        if (
+            len(boards) != 1
+            or projects != [Path(boards[0]).with_suffix(".kicad_pro").name]
+            or Path(boards[0]).with_suffix(".kicad_sch").name not in names
+        ):
+            raise NativeWriteError(
+                "project requires one matching root board, schematic and project"
+            )
+        files: list[tuple[str, bytes]] = []
+        remaining = _MAX_PROJECT_BYTES
+        for name in names:
+            data = _read_project_file(fd, name, remaining)
+            remaining -= len(data)
+            files.append((name, data))
+        if sorted(os.listdir(fd)) != names:
+            raise NativeWriteError("project inventory changed during snapshot")
+        return PinnedProject(boards[0], tuple(files))
+    finally:
+        os.close(fd)
+
+
+def stage_pinned_project(source: Path, destination: Path, digest: str) -> PinnedProject:
+    snapshot = read_project_snapshot(source)
+    if snapshot.digest != digest:
+        raise NativeWriteError("approved project digest mismatch")
+    if any(destination.iterdir()):
+        raise NativeWriteError("project staging directory is not empty")
+    for name, data in snapshot.files:
+        with (destination / name).open("xb") as stream:
+            stream.write(data)
+    if read_project_snapshot(destination) != snapshot:
+        raise NativeWriteError("staged project digest mismatch")
+    return snapshot
+
+
+def verify_staged_sources(root: Path, snapshot: PinnedProject) -> None:
+    """Require the original schematic/project bytes after the private session."""
+    if root.resolve(strict=True) != root:
+        raise NativeWriteError("staged project redirected")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        actual = {name for name in os.listdir(fd) if _PROJECT_NAME.fullmatch(name)}
+        if actual != {name for name, _ in snapshot.files}:
+            raise NativeWriteError("staged design inventory changed")
+        for name, data in snapshot.files:
+            if name != snapshot.board_name and _read_project_file(fd, name, len(data)) != data:
+                raise NativeWriteError("staged source changed")
+    finally:
+        os.close(fd)
+
+
 _NATIVE_READER = """
 import json, pcbnew, sys
 board = pcbnew.LoadBoard(sys.argv[1])

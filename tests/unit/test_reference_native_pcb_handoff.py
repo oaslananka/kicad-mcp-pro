@@ -1,5 +1,6 @@
 """Bounded private initial handoff; no general project-copy or agent authority."""
 
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -39,3 +40,74 @@ def test_duplicate_pin_membership_is_refused(tmp_path: Path) -> None:
     )
     with pytest.raises(handoff.NativeWriteError, match="pin"):
         handoff._expected_graph(xml)
+
+
+def _project(root: Path) -> Path:
+    root.mkdir(mode=0o700)
+    for name in ("main.kicad_sch", "child.kicad_sch", "main.kicad_pcb", "main.kicad_pro"):
+        (root / name).write_text(name, encoding="utf-8")
+    return root
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_project_pin_is_exact_and_copy_is_independent(tmp_path: Path) -> None:
+    source = _project(tmp_path / "source")
+    snapshot = handoff.read_project_snapshot(source)
+    assert snapshot.board_name == "main.kicad_pcb"
+    assert snapshot.digest.startswith("sha256:")
+    staged = tmp_path / "staged"
+    staged.mkdir(mode=0o700)
+    handoff.stage_pinned_project(source, staged, snapshot.digest)
+    assert handoff.read_project_snapshot(staged) == snapshot
+    (staged / "main.kicad_pcb").write_text("edited", encoding="utf-8")
+    assert handoff.read_project_snapshot(source) == snapshot
+    assert handoff.read_project_snapshot(staged).digest != snapshot.digest
+    empty = tmp_path / "empty"
+    empty.mkdir(mode=0o700)
+    with pytest.raises(handoff.NativeWriteError, match="digest"):
+        handoff.stage_pinned_project(source, empty, "sha256:" + "0" * 64)
+    assert not list(empty.iterdir())
+
+
+@pytest.mark.parametrize("entry", ["extra.txt", "fp-lib-table", "other.kicad_pcb", "nested"])
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_project_snapshot_refuses_unreviewed_inventory(tmp_path: Path, entry: str) -> None:
+    source = _project(tmp_path / "source")
+    if entry == "nested":
+        (source / entry).mkdir()
+    else:
+        (source / entry).write_text("extra", encoding="utf-8")
+    with pytest.raises(handoff.NativeWriteError):
+        handoff.read_project_snapshot(source)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_project_snapshot_refuses_links(tmp_path: Path) -> None:
+    import os
+
+    source = _project(tmp_path / "source")
+    outside = tmp_path / "outside.kicad_sch"
+    outside.write_text("outside", encoding="utf-8")
+    link = source / "linked.kicad_sch"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlink unavailable")
+    with pytest.raises((OSError, handoff.NativeWriteError)):
+        handoff.read_project_snapshot(source)
+    link.unlink()
+    os.link(outside, link)
+    with pytest.raises(handoff.NativeWriteError):
+        handoff.read_project_snapshot(source)
+    assert outside.read_text() == "outside"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_changed_staged_source_refused(tmp_path: Path) -> None:
+    source = _project(tmp_path / "source")
+    snapshot = handoff.read_project_snapshot(source)
+    (source / snapshot.board_name).write_text("changed board", encoding="utf-8")
+    handoff.verify_staged_sources(source, snapshot)
+    (source / "child.kicad_sch").write_text("other.kicad_sch", encoding="utf-8")
+    with pytest.raises(handoff.NativeWriteError, match="changed"):
+        handoff.verify_staged_sources(source, snapshot)

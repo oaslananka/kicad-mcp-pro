@@ -1,7 +1,8 @@
 """Experimental bounded stdio transport for the disposable native PCB fixture.
 
-This is not an approved benchmark host. It does not open caller projects,
-reserve attempts, invoke providers or expose the full PCB execution surface.
+This is not an approved benchmark host. It accepts only disposable fixtures,
+never mounts the input project, reserves attempts, invokes providers or exposes
+the full PCB execution surface.
 """
 
 from __future__ import annotations
@@ -32,6 +33,13 @@ from kicad_mcp.evals.reference_ops_trace_validation import _verify_events
 from kicad_mcp.export.output_safety import require_safe_export_file
 from scripts import qualify_reference_native_gui as launcher
 from scripts.check_reference_live_gui_readiness import probe_live_gui
+from scripts.reference_native_pcb_handoff import (
+    PinnedProject,
+    prepare_initial_board,
+    read_project_snapshot,
+    stage_pinned_project,
+    verify_staged_sources,
+)
 from scripts.reference_native_pcb_write import NativeWriteError, _require_private_editor
 
 _BOARD = Path("/work/project/fixture.kicad_pcb")
@@ -153,10 +161,17 @@ def _verify_saved_trace(content: bytes) -> tuple[int, int]:
 
 
 def _retain_saved_evidence(
-    scratch: Path, temp_root: Path, revision: str, input_digest: str
+    scratch: Path,
+    temp_root: Path,
+    revision: str,
+    input_digest: str,
+    *,
+    project: PinnedProject | None = None,
 ) -> Path:
     """Publish only a saved disk snapshot in a new owner-private directory."""
-    board = scratch / "project/fixture.kicad_pcb"
+    board = scratch / "project" / (project.board_name if project else _BOARD.name)
+    if project is not None:
+        verify_staged_sources(board.parent, project)
     trace = scratch / "runtime" / _TRACE_NAME
     proof = scratch / "runtime/saved-board-proof.json"
     for path in (board, trace, proof):
@@ -170,18 +185,21 @@ def _retain_saved_evidence(
         raise ValueError("native readback digest mismatch")
     output = Path(tempfile.mkdtemp(prefix="kicad-reference-evidence-", dir=temp_root))
     try:
-        for source, name in ((board, "saved-board.kicad_pcb"), (trace, _TRACE_NAME)):
-            target = output / name
+        saved = output / "saved-board.kicad_pcb"
+        if project is not None:
+            (output / "project").mkdir(mode=0o700)
+            saved = output / "project" / project.board_name
+        for source, target in ((board, saved), (trace, output / _TRACE_NAME)):
             with target.open("xb") as stream:
                 target.chmod(0o600)
                 stream.write(source.read_bytes())
                 stream.flush()
                 os.fsync(stream.fileno())
-        if launcher._digest(output / "saved-board.kicad_pcb") != digest:
+        if launcher._digest(saved) != digest:
             raise ValueError("retained board digest mismatch")
         if (output / _TRACE_NAME).read_bytes() != content:
             raise ValueError("retained trace changed")
-        manifest = {
+        manifest: dict[str, Any] = {
             "schema_version": "native-pcb-fixture-evidence.v1",
             "source_revision": revision,
             "input_board_sha256": input_digest,
@@ -195,6 +213,36 @@ def _retain_saved_evidence(
             "executes_agent": False,
             "counts_as_task_success": False,
         }
+        if project is not None:
+            retained = output / "project"
+            for name, data in project.files:
+                if name == project.board_name:
+                    continue
+                target = retained / name
+                with target.open("xb") as stream:
+                    target.chmod(0o600)
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            retained_snapshot = read_project_snapshot(retained)
+            if dict(retained_snapshot.manifest)[project.board_name] != digest:
+                raise ValueError("retained project board mismatch")
+            verify_staged_sources(retained, project)
+            xml = require_safe_export_file(scratch / "runtime/initial-handoff.xml")
+            with (output / "initial-handoff.xml").open("xb") as stream:
+                (output / "initial-handoff.xml").chmod(0o600)
+                stream.write(xml.read_bytes())
+                stream.flush()
+                os.fsync(stream.fileno())
+            manifest.update(
+                saved_board_only=False,
+                saved_board_relative_path=saved.relative_to(output).as_posix(),
+                input_project_digest=project.digest,
+                input_project_files=dict(project.manifest),
+                retained_project_digest=retained_snapshot.digest,
+                retained_project_files=dict(retained_snapshot.manifest),
+                initial_handoff_sha256=launcher._digest(output / "initial-handoff.xml"),
+            )
         with (output / "manifest.json").open("x", encoding="utf-8") as stream:
             (output / "manifest.json").chmod(0o600)
             json.dump(manifest, stream, sort_keys=True)
@@ -352,37 +400,72 @@ def _serve(
 def _child() -> int:
     if not launcher._private_mounts():
         return 2
+    board = _BOARD
+    pin = os.environ.get("KICAD_REFERENCE_INITIAL_PROJECT_DIGEST")
+    project = None
+    if pin is not None:
+        with contextlib.redirect_stdout(sys.stderr):
+            project = read_project_snapshot(_BOARD.parent)
+            if project.digest != pin:
+                return 2
+            board = _BOARD.parent / project.board_name
+            prepare_initial_board(board)
+            verify_staged_sources(board.parent, project)
     endpoint = launcher._system_temp_root() / "kicad/api.sock"
-    with launcher._private_editor(_BOARD) as editor:
+    with launcher._private_editor(board) as editor:
         for _ in range(10):
             if editor.poll() is not None:
                 return 2
-            result = probe_live_gui(ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name)
+            result = probe_live_gui(ipc_socket=f"ipc://{endpoint}", expected_board_name=board.name)
             if result["gui_ready"] is True:
-                return _serve(
+                status = _serve(
                     endpoint,
                     editor.pid,
+                    board=board,
                     retain_evidence=os.environ.get("KICAD_REFERENCE_RETAIN_EVIDENCE") == "1",
                 )
+                if status == 0 and project is not None:
+                    verify_staged_sources(board.parent, project)
+                return status
             time.sleep(1)
         return 2
 
 
-def serve_fixture(root: Path, revision: str, *, retain_evidence: bool = False) -> int:
+def serve_fixture(
+    root: Path,
+    revision: str,
+    *,
+    retain_evidence: bool = False,
+    project_dir: Path | None = None,
+    project_digest: str | None = None,
+) -> int:
     try:
         root, runtime, fixture = launcher._reviewed_inputs(root, revision)
     except launcher.NativePreflightError:
         return 2
     original = launcher._digest(fixture)
     temp_root = launcher._system_temp_root()
+    if (project_dir is None) != (project_digest is None):
+        return 2
+    if project_dir is not None and (
+        not retain_evidence
+        or project_dir.parent != temp_root
+        or project_dir.resolve(strict=True) != project_dir
+    ):
+        return 2
     with tempfile.TemporaryDirectory(prefix="kicad-reference-stdio-", dir=temp_root) as folder:
         scratch = Path(folder)
-        launcher._prepare(root, scratch)
+        launcher._prepare(root, scratch, prepare_fixture=project_dir is None)
+        project = None
+        if project_dir is not None and project_digest is not None:
+            project = stage_pinned_project(project_dir, scratch / "project", project_digest)
         command = launcher.sandbox_command(root, runtime, scratch, temp_root)
         # Same reviewed mount policy, but stdout/stdin belong to the MCP wire.
         command[-1] = "scripts.reference_native_pcb_transport"
         if retain_evidence:
             command[-3:-3] = ["--setenv", "KICAD_REFERENCE_RETAIN_EVIDENCE", "1"]
+        if project is not None:
+            command[-3:-3] = ["--setenv", "KICAD_REFERENCE_INITIAL_PROJECT_DIGEST", project.digest]
         result = subprocess.run(  # nosec B603
             command,
             cwd=scratch,
@@ -392,8 +475,14 @@ def serve_fixture(root: Path, revision: str, *, retain_evidence: bool = False) -
         )
         if launcher._digest(fixture) != original or not launcher._source_clean(root, revision):
             return 2
+        if project is not None and project_dir is not None:
+            if read_project_snapshot(project_dir) != project:
+                return 2
         if result.returncode == 0 and retain_evidence:
-            output = _retain_saved_evidence(scratch, temp_root, revision, original)
+            input_digest = dict(project.manifest)[project.board_name] if project else original
+            output = _retain_saved_evidence(
+                scratch, temp_root, revision, input_digest, project=project
+            )
             print(f"Experimental saved evidence: {output}", file=sys.stderr)
         return result.returncode
 
@@ -405,12 +494,16 @@ def main() -> int:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--approved-source-revision", required=True)
         parser.add_argument("--retain-evidence", action="store_true")
+        parser.add_argument("--fixture-project-dir", type=Path)
+        parser.add_argument("--approved-project-digest")
         args = parser.parse_args()
         with _termination_guard():
             return serve_fixture(
                 Path(__file__).resolve().parents[1],
                 args.approved_source_revision,
                 retain_evidence=args.retain_evidence,
+                project_dir=args.fixture_project_dir,
+                project_digest=args.approved_project_digest,
             )
     except SessionTerminated:
         print("Experimental native PCB transport terminated", file=sys.stderr)
