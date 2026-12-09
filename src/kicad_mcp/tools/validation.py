@@ -25,6 +25,11 @@ from .. import __version__
 from ..config import get_config
 from ..discovery import CliCapabilities, get_cli_capabilities, is_numbered_duplicate_kicad_file
 from ..errors import UnsafePathError
+from ..export.output_safety import (
+    publish_staged_export,
+    require_safe_export_file,
+    staged_export_file,
+)
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
 from ..path_safety import assert_within, resolve_child_sheet, resolve_under
@@ -791,36 +796,43 @@ def _run_drc_report(report_name: str) -> tuple[Path, dict[str, object] | None, s
 def _run_erc_report(report_name: str) -> tuple[Path, dict[str, object] | None, str | None]:
     sch_file = _get_sch_file()
     out_file = _ensure_output_dir() / report_name
-    code, _, stderr = _run_cli_variants(
-        [
-            [
-                "sch",
-                "erc",
-                "--output",
-                str(out_file),
-                "--format",
-                "json",
-                "--severity-all",
-                "--exit-code-violations",
-                str(sch_file),
-            ],
-            [
-                "sch",
-                "erc",
-                "--input",
-                str(sch_file),
-                "--output",
-                str(out_file),
-                "--format",
-                "json",
-                "--severity-all",
-                "--exit-code-violations",
-            ],
-        ]
-    )
-    if not out_file.exists():
-        return out_file, None, stderr if code != 0 else "ERC report was not produced."
-    return out_file, _load_report(out_file), None
+    try:
+        with staged_export_file(out_file) as staged:
+            code, _, stderr = _run_cli_variants(
+                [
+                    [
+                        "sch",
+                        "erc",
+                        "--output",
+                        str(staged),
+                        "--format",
+                        "json",
+                        "--severity-all",
+                        "--exit-code-violations",
+                        str(sch_file),
+                    ],
+                    [
+                        "sch",
+                        "erc",
+                        "--input",
+                        str(sch_file),
+                        "--output",
+                        str(staged),
+                        "--format",
+                        "json",
+                        "--severity-all",
+                        "--exit-code-violations",
+                    ],
+                ]
+            )
+            require_safe_export_file(staged)
+            if not staged.is_file():
+                return out_file, None, stderr if code != 0 else "ERC report was not produced."
+            report = _load_report(staged)
+            publish_staged_export(staged, out_file)
+            return out_file, report, None
+    except (OSError, ValueError) as exc:
+        return out_file, None, f"ERC report unavailable: {exc}"
 
 
 def _format_gate(outcome: GateOutcome) -> str:
@@ -968,7 +980,12 @@ def _collect_pcb_transfer_prerequisites() -> (
             details=issues[:12],
         )
 
-    expected_map, note = export_schematic_net_map() if hierarchy is None else (hierarchy.nets, "")
+    try:
+        expected_map, note = (
+            export_schematic_net_map() if hierarchy is None else (hierarchy.nets, "")
+        )
+    except UnsafePathError as exc:
+        return GateOutcome(name=_PCB_TRANSFER_GATE, status="BLOCKED", summary=str(exc))
     if note:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,

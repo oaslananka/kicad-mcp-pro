@@ -10,6 +10,14 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.28.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.0...mcp-server-v4.28.1) (2026-12-09)
+
+
+### Bug Fixes
+* **validation:** harden report and project state handling ([b10972d](https://github.com/oaslananka/kicad-mcp-pro/commit/b10972d9a667b1d7847a3814ae7772dabc8cfc22))
+
+* **pcb:** preserve native hierarchical instance identity during sync ([#2083](https://github.com/oaslananka/kicad-mcp-pro/issues/2083)) ([b303b1d](https://github.com/oaslananka/kicad-mcp-pro/commit/b303b1d1007033f71c12fd6c38fa1df431cca944))
+
 ## [4.28.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.1...mcp-server-v4.28.0) (2026-12-08)
 
 

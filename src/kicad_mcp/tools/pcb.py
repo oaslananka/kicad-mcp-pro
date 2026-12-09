@@ -41,6 +41,7 @@ from pydantic import Field
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_board, get_connection_epoch, get_kicad
 from ..errors import KiCadNotRunningError
+from ..export.output_safety import require_safe_export_file
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, upgrade_generated_file
 from ..library_resolution import footprint_file as _footprint_file
 from ..models.common import _FootprintLike, _PadLike
@@ -127,7 +128,7 @@ from ..utils.cache import clear_ttl_cache
 from ..utils.file_replace import replace_if_unchanged
 from ..utils.impedance import TraceType, copper_thickness_mm, trace_impedance
 from ..utils.layers import CANONICAL_LAYER_NAMES, resolve_layer, resolve_layer_name
-from ..utils.metadata_write import serialized_metadata_write
+from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.pcb_readability import run_pcb_readability
 from ..utils.placement import (
     BGABall,
@@ -169,6 +170,7 @@ from .schematic import (
     _symbol_property_values,
     parse_schematic_file,
 )
+from .schematic_transfer import _export_schematic_net_map as _shared_export_schematic_net_map
 from .schematic_transfer import (
     _hierarchy_sync_evidence,
     _HierarchySyncEvidence,
@@ -675,15 +677,12 @@ def _replace_or_append_child_block(parent_block: str, keyword: str, child_block:
 
 
 def _stackup_state_path() -> Path:
-    return get_config().ensure_output_dir() / STACKUP_STATE_FILE
+    return require_safe_export_file(get_config().ensure_output_dir() / STACKUP_STATE_FILE)
 
 
 def _write_stackup_state(layers: list[StackupLayerSpec]) -> Path:
     path = _stackup_state_path()
-    path.write_text(
-        json.dumps([layer.model_dump() for layer in layers], indent=2),
-        encoding="utf-8",
-    )
+    atomic_metadata_write(path, json.dumps([layer.model_dump() for layer in layers], indent=2))
     return path
 
 
@@ -3777,23 +3776,7 @@ def _find_open_position(
 
 
 def _export_schematic_net_map() -> tuple[dict[tuple[str, str], str], str]:
-    cfg = get_config()
-    if cfg.sch_file is None or not cfg.sch_file.exists():
-        return {}, "No schematic file is configured, so pad net names were skipped."
-    if not cfg.kicad_cli.exists():
-        return {}, "kicad-cli is unavailable, so pad net names were skipped."
-
-    out_file = cfg.ensure_output_dir() / "pcb_sync.net"
-    variants = [
-        ["sch", "export", "netlist", "--output", str(out_file), str(cfg.sch_file)],
-        ["sch", "export", "netlist", "--input", str(cfg.sch_file), "--output", str(out_file)],
-    ]
-    code, _stdout, stderr = _run_cli_variants(variants)
-    if code == 0 and out_file.exists():
-        content = out_file.read_text(encoding="utf-8", errors="ignore")
-        return _parse_netlist_text(content), ""
-    last_stderr = stderr.strip() or "unknown error"
-    return {}, f"Netlist export failed, so pad net names were skipped: {last_stderr}"
+    return _shared_export_schematic_net_map(_run_cli_variants)
 
 
 def _schematic_files_for_pcb_sync() -> list[Path]:
@@ -7071,6 +7054,7 @@ def register(mcp: FastMCP) -> None:
                 board_file_diagnostics=_format_board_file_diagnostics,
                 is_copper_stackup_layer=_is_copper_stackup_layer,
                 write_stackup_state=_write_stackup_state,
+                validate_stackup_state=_stackup_state_path,
                 transactional_board_write=_transactional_board_write,
                 apply_stackup_to_board=_apply_stackup_to_board,
                 reload_board_after_file_sync=_reload_board_after_file_sync,
