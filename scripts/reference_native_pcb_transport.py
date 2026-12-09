@@ -170,8 +170,11 @@ def _retain_saved_evidence(
 ) -> Path:
     """Publish only a saved disk snapshot in a new owner-private directory."""
     board = scratch / "project" / (project.board_name if project else _BOARD.name)
-    if project is not None:
-        verify_staged_sources(board.parent, project)
+    saved_project = (
+        verify_staged_sources(board.parent, project, allow_native_normalization=True)
+        if project is not None
+        else None
+    )
     trace = scratch / "runtime" / _TRACE_NAME
     proof = scratch / "runtime/saved-board-proof.json"
     for path in (board, trace, proof):
@@ -213,9 +216,9 @@ def _retain_saved_evidence(
             "executes_agent": False,
             "counts_as_task_success": False,
         }
-        if project is not None:
+        if project is not None and saved_project is not None:
             retained = output / "project"
-            for name, data in project.files:
+            for name, data in saved_project.files:
                 if name == project.board_name:
                     continue
                 target = retained / name
@@ -227,7 +230,8 @@ def _retain_saved_evidence(
             retained_snapshot = read_project_snapshot(retained)
             if dict(retained_snapshot.manifest)[project.board_name] != digest:
                 raise ValueError("retained project board mismatch")
-            verify_staged_sources(retained, project)
+            if retained_snapshot != saved_project:
+                raise ValueError("retained project snapshot mismatch")
             xml = require_safe_export_file(scratch / "runtime/initial-handoff.xml")
             with (output / "initial-handoff.xml").open("xb") as stream:
                 (output / "initial-handoff.xml").chmod(0o600)
@@ -425,7 +429,7 @@ def _child() -> int:
                     retain_evidence=os.environ.get("KICAD_REFERENCE_RETAIN_EVIDENCE") == "1",
                 )
                 if status == 0 and project is not None:
-                    verify_staged_sources(board.parent, project)
+                    verify_staged_sources(board.parent, project, allow_native_normalization=True)
                 return status
             time.sleep(1)
         return 2
@@ -507,6 +511,9 @@ def main() -> int:
             )
     except SessionTerminated:
         print("Experimental native PCB transport terminated", file=sys.stderr)
+        return 2
+    except NativeWriteError as exc:
+        print(f"Experimental native PCB transport blocked: {exc}", file=sys.stderr)
         return 2
     except (OSError, ValueError, subprocess.SubprocessError):
         print("Experimental native PCB transport blocked", file=sys.stderr)

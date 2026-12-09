@@ -111,3 +111,62 @@ def test_changed_staged_source_refused(tmp_path: Path) -> None:
     (source / "child.kicad_sch").write_text("other.kicad_sch", encoding="utf-8")
     with pytest.raises(handoff.NativeWriteError, match="changed"):
         handoff.verify_staged_sources(source, snapshot)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+@pytest.mark.parametrize(
+    "change", ["root", "format", "wrong_root", "rules", "duplicate", "missing"]
+)
+def test_post_save_project_normalization_is_bounded(tmp_path: Path, change: str) -> None:
+    import json
+
+    source = _project(tmp_path / "source")
+    pro = source / "main.kicad_pro"
+    original = {
+        "schematic": {"top_level_sheets": []},
+        "board": {"rules": {"min_track_width": 0.25}},
+    }
+    pro.write_text(json.dumps(original), encoding="utf-8")
+    snapshot = handoff.read_project_snapshot(source)
+    updated = json.loads(pro.read_text())
+    if change != "format":
+        updated["schematic"]["top_level_sheets"] = [
+            {
+                "filename": "main.kicad_sch",
+                "name": "main",
+                "uuid": "00000000-0000-0000-0000-000000000000",
+            }
+        ]
+    if change == "wrong_root":
+        updated["schematic"]["top_level_sheets"][0]["filename"] = "child.kicad_sch"
+    if change == "rules":
+        updated["board"]["rules"]["min_track_width"] = 0.1
+    if change == "missing":
+        del updated["board"]
+    content = json.dumps(updated, indent=2)
+    if change == "duplicate":
+        content = content.replace('"board": {', '"board": {}, "board": {')
+    pro.write_text(content, encoding="utf-8")
+    with pytest.raises(handoff.NativeWriteError):
+        handoff.verify_staged_sources(source, snapshot)
+    if change in {"root", "format"}:
+        saved = handoff.verify_staged_sources(source, snapshot, allow_native_normalization=True)
+        assert dict(saved.files)["main.kicad_pro"] == pro.read_bytes()
+        assert saved.digest != snapshot.digest
+    else:
+        with pytest.raises(handoff.NativeWriteError):
+            handoff.verify_staged_sources(source, snapshot, allow_native_normalization=True)
+
+
+@pytest.mark.parametrize(
+    ("original", "changed"),
+    [
+        (b"{}", b'{"schematic":{"top_level_sheets":[]}}'),
+        (b'{"rule":true}', b'{"rule":1}'),
+        (b'{"rule":0.250000000000000001}', b'{"rule":0.250000000000000002}'),
+        (b'{"rule":NaN}', b'{"rule":NaN}'),
+        (b'{"rule":1,"rule":2}', b'{"rule":2}'),
+    ],
+)
+def test_normalization_never_hides_settings_changes(original: bytes, changed: bytes) -> None:
+    assert not handoff._native_settings_match(original, changed, "main.kicad_pcb")

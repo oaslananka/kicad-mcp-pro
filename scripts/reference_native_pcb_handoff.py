@@ -14,6 +14,7 @@ import re
 import stat
 import subprocess  # nosec B404
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -118,18 +119,97 @@ def stage_pinned_project(source: Path, destination: Path, digest: str) -> Pinned
     return snapshot
 
 
-def verify_staged_sources(root: Path, snapshot: PinnedProject) -> None:
-    """Require the original schematic/project bytes after the private session."""
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate project settings key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(_value: str) -> None:
+    raise ValueError("non-finite project settings number")
+
+
+def _same_json(left: object, right: object) -> bool:
+    # Preserve types and decimal precision; Python bool/int equality and binary
+    # floating-point rounding must not hide an engineering settings change.
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_same_json(v, right[k]) for k, v in left.items())
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(
+            _same_json(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return bool(left == right)
+
+
+def _native_settings_match(original: bytes, saved: bytes, board_name: str) -> bool:
+    """Accept only unchanged JSON or the observed KiCad 10 root-sheet initialization."""
+    try:
+        before = json.loads(
+            original,
+            object_pairs_hook=_unique_json_object,
+            parse_float=Decimal,
+            parse_constant=_reject_json_constant,
+        )
+        after = json.loads(
+            saved,
+            object_pairs_hook=_unique_json_object,
+            parse_float=Decimal,
+            parse_constant=_reject_json_constant,
+        )
+        if not isinstance(before, dict) or not isinstance(after, dict):
+            return False
+        if _same_json(before, after):
+            return True
+        schematic = before.get("schematic")
+        if not isinstance(schematic, dict) or schematic.get("top_level_sheets") != []:
+            return False
+        root = Path(board_name).stem
+        schematic["top_level_sheets"] = [
+            {
+                "filename": root + ".kicad_sch",
+                "name": root,
+                "uuid": "00000000-0000-0000-0000-000000000000",
+            }
+        ]
+        return _same_json(before, after)
+    except (ValueError, ArithmeticError, RecursionError):
+        return False
+
+
+def verify_staged_sources(
+    root: Path, snapshot: PinnedProject, *, allow_native_normalization: bool = False
+) -> PinnedProject:
+    """Verify design inputs, returning the exact bounded on-disk state."""
     if root.resolve(strict=True) != root:
         raise NativeWriteError("staged project redirected")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        actual = {name for name in os.listdir(fd) if _PROJECT_NAME.fullmatch(name)}
+        actual = {
+            name
+            for name in os.listdir(fd)
+            if Path(name).suffix in {".kicad_pcb", ".kicad_pro", ".kicad_sch", ".kicad_dru"}
+        }
         if actual != {name for name, _ in snapshot.files}:
             raise NativeWriteError("staged design inventory changed")
-        for name, data in snapshot.files:
-            if name != snapshot.board_name and _read_project_file(fd, name, len(data)) != data:
-                raise NativeWriteError("staged source changed")
+        files: list[tuple[str, bytes]] = []
+        remaining = _MAX_PROJECT_BYTES
+        for name, original in snapshot.files:
+            data = _read_project_file(fd, name, remaining)
+            remaining -= len(data)
+            if name != snapshot.board_name and data != original:
+                if not (
+                    allow_native_normalization
+                    and name.endswith(".kicad_pro")
+                    and _native_settings_match(original, data, snapshot.board_name)
+                ):
+                    raise NativeWriteError("staged source changed")
+            files.append((name, data))
+        return PinnedProject(snapshot.board_name, tuple(files))
     finally:
         os.close(fd)
 
