@@ -9,7 +9,7 @@ import pytest
 from kicad_mcp.tools import pcb, schematic_transfer
 from kicad_mcp.tools.board_file import _iter_blocks
 from kicad_mcp.tools.pcb import (
-    _placed_schematic_properties_for_sync,
+    _placed_schematic_sync_metadata,
     _render_board_footprint_block,
 )
 
@@ -43,7 +43,7 @@ def test_schematic_sync_placeholder_semantics_follow_schematic_version(
         encoding="utf-8",
     )
 
-    properties = _placed_schematic_properties_for_sync(schematic)["R1"]
+    properties = _placed_schematic_sync_metadata(schematic)[0]["R1"]
     for field in ("Datasheet", "Description", "LCSC"):
         assert properties[field] == expected_placeholder
     assert properties["Link"] == "https://example.test/a.pdf"
@@ -467,6 +467,7 @@ def _native_unit(
         "unit": unit,
         "footprint": footprint,
         "on_board": on_board,
+        "dnp": False,
         "properties": {"MPN": "ABC", "Reference": "U1"},
         "x": float(unit * 10),
         "y": 20.0,
@@ -563,3 +564,88 @@ def test_native_sync_coverage_requires_each_physical_instance(omitted: str | Non
     else:
         with pytest.raises(ValueError, match="missing .* on-board symbol instance"):
             schematic_transfer._require_native_sync_coverage(circuit, placed, stamps)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("(dnp yes)", True),
+        ("(dnp no)", False),
+        ('(property "Comment" "(dnp yes)")', False),
+        ("", False),
+    ],
+)
+def test_sync_dnp_uses_only_native_root_flag(body: str, expected: bool) -> None:
+    assert schematic_transfer._sync_dnp_flag(f"(symbol {body})") is expected
+
+
+@pytest.mark.parametrize("body", ["(dnp yes) (dnp no)", "(dnp maybe)", '(dnp "yes")'])
+def test_sync_dnp_rejects_ambiguous_native_flag(body: str) -> None:
+    with pytest.raises(ValueError, match="DNP"):
+        schematic_transfer._sync_dnp_flag(f"(symbol {body})")
+
+
+def test_native_sync_rejects_conflicting_dnp_units() -> None:
+    first = _native_unit()
+    second = _native_unit(2)
+    first["dnp"] = True
+    second["dnp"] = False
+    with pytest.raises(ValueError, match="Conflicting DNP"):
+        schematic_transfer._native_sync_component("U2", "Amplifier", "Lib:Part", [first, second])
+
+
+def test_sync_population_changes_only_root_attr() -> None:
+    from kicad_mcp.tools.board_file import _set_footprint_dnp
+
+    original = (
+        '(footprint "Lib:Part" (at 10 20 90) (attr smd exclude_from_bom) '
+        '(property "Value" "(attr dnp)") (pad "1" smd rect (net "A")))'
+    )
+    enabled = _set_footprint_dnp(original, True)
+    assert enabled == original.replace(
+        "(attr smd exclude_from_bom)", "(attr smd exclude_from_bom dnp)"
+    )
+    assert _set_footprint_dnp(enabled, True) == enabled
+    assert _set_footprint_dnp(enabled, False) == original
+    assert _set_footprint_dnp(original, False) == original
+
+
+def test_sync_rejects_source_changed_inside_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    source = tmp_path / "design.kicad_sch"
+    source.write_text("(kicad_sch (version 20260306))", encoding="utf-8")
+    revisions = [SchematicFileRevision.capture(source)]
+    board = "(kicad_pcb (version 20260101))"
+
+    def transactional(mutator):
+        source.write_text("(kicad_sch (version 20260306) (paper A4))", encoding="utf-8")
+        mutator(board)
+        pytest.fail("Changed schematic must not reach mutation")
+
+    monkeypatch.setattr(pcb, "_transactional_board_write", transactional)
+    with pytest.raises(ValueError, match="Schematic changed"):
+        pcb._apply_pcb_sync_changes(
+            pcb.SyncPcbFromSchematicInput(),
+            ["addition"],
+            {},
+            expected_content=board,
+            source_revisions=revisions,
+        )
+
+
+def test_population_update_composes_with_selected_pad_updates() -> None:
+    original = '(footprint "Lib:Part" (attr smd) (pad "1" smd rect (net "A")))'
+    changed = original.replace('(net "A")', '(net "B")')
+    board = {"R1": {"block": original}, "H1": {"block": original}}
+    updates = {"R1": changed}
+    assert pcb._apply_sync_population_updates(
+        [{"reference": "R1", "dnp": True}], board, set(), updates
+    ) == ["R1: DNP"]
+    assert updates == {"R1": changed.replace("(attr smd)", "(attr smd dnp)")}
+    assert (
+        pcb._apply_sync_population_updates([{"reference": "R1", "dnp": True}], board, {"R1"}, {})
+        == []
+    )
