@@ -26,6 +26,9 @@ from scripts import qualify_reference_native_gui as launcher
 from scripts.reference_native_pcb_write import NativeWriteError
 
 _PROJECT = Path("/work/project")
+_SCH_SUFFIX = ".kicad_sch"
+_PRO_SUFFIX = ".kicad_pro"
+_PCB_SUFFIX = ".kicad_pcb"
 _PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.kicad_(?:sch|pcb|pro)")
 _MAX_PROJECT_BYTES = 64 * 1024 * 1024
 _MAX_PROJECT_FILES = 64
@@ -82,12 +85,12 @@ def read_project_snapshot(root: Path) -> PinnedProject:
             not _PROJECT_NAME.fullmatch(name) for name in names
         ):
             raise NativeWriteError("unreviewed project file inventory")
-        boards = [name for name in names if name.endswith(".kicad_pcb")]
-        projects = [name for name in names if name.endswith(".kicad_pro")]
+        boards = [name for name in names if name.endswith(_PCB_SUFFIX)]
+        projects = [name for name in names if name.endswith(_PRO_SUFFIX)]
         if (
             len(boards) != 1
-            or projects != [Path(boards[0]).with_suffix(".kicad_pro").name]
-            or Path(boards[0]).with_suffix(".kicad_sch").name not in names
+            or projects != [Path(boards[0]).with_suffix(_PRO_SUFFIX).name]
+            or Path(boards[0]).with_suffix(_SCH_SUFFIX).name not in names
         ):
             raise NativeWriteError(
                 "project requires one matching root board, schematic and project"
@@ -171,7 +174,7 @@ def _native_settings_match(original: bytes, saved: bytes, board_name: str) -> bo
         root = Path(board_name).stem
         schematic["top_level_sheets"] = [
             {
-                "filename": root + ".kicad_sch",
+                "filename": root + _SCH_SUFFIX,
                 "name": root,
                 "uuid": "00000000-0000-0000-0000-000000000000",
             }
@@ -192,7 +195,7 @@ def verify_staged_sources(
         actual = {
             name
             for name in os.listdir(fd)
-            if Path(name).suffix in {".kicad_pcb", ".kicad_pro", ".kicad_sch", ".kicad_dru"}
+            if Path(name).suffix in {_PCB_SUFFIX, _PRO_SUFFIX, _SCH_SUFFIX, ".kicad_dru"}
         }
         if actual != {name for name, _ in snapshot.files}:
             raise NativeWriteError("staged design inventory changed")
@@ -201,13 +204,16 @@ def verify_staged_sources(
         for name, original in snapshot.files:
             data = _read_project_file(fd, name, remaining)
             remaining -= len(data)
-            if name != snapshot.board_name and data != original:
-                if not (
+            if (
+                name != snapshot.board_name
+                and data != original
+                and not (
                     allow_native_normalization
-                    and name.endswith(".kicad_pro")
+                    and name.endswith(_PRO_SUFFIX)
                     and _native_settings_match(original, data, snapshot.board_name)
-                ):
-                    raise NativeWriteError("staged source changed")
+                )
+            ):
+                raise NativeWriteError("staged source changed")
             files.append((name, data))
         return PinnedProject(snapshot.board_name, tuple(files))
     finally:
@@ -280,11 +286,11 @@ def _expected_graph(xml: Path) -> dict[str, Any]:
 
 
 def _source_snapshot(board: Path) -> dict[Path, str]:
-    project = board.with_suffix(".kicad_pro")
-    schematic = board.with_suffix(".kicad_sch")
+    project = board.with_suffix(_PRO_SUFFIX)
+    schematic = board.with_suffix(_SCH_SUFFIX)
     if (
         board.parent != _PROJECT
-        or board.suffix != ".kicad_pcb"
+        or board.suffix != _PCB_SUFFIX
         or _PROJECT.resolve(strict=True) != _PROJECT
         or any(
             path.is_symlink() or not path.is_file() or path.resolve(strict=True) != path
@@ -295,7 +301,7 @@ def _source_snapshot(board: Path) -> dict[Path, str]:
     paths = list(_PROJECT.rglob("*"))
     if any(path.is_symlink() for path in paths):
         raise NativeWriteError("private source must not contain symlinks")
-    sources = sorted(path for path in paths if path.suffix == ".kicad_sch")
+    sources = sorted(path for path in paths if path.suffix == _SCH_SUFFIX)
     from kicad_mcp.project.native_hierarchy import inspect_sheet_instances
 
     inspect_sheet_instances(
@@ -317,9 +323,9 @@ async def _sync_offline(board: Path) -> None:
             "KICAD_MCP_OPERATING_MODE": "write",
             "KICAD_MCP_TRANSPORT": "stdio",
             "KICAD_MCP_PROJECT_DIR": str(board.parent),
-            "KICAD_MCP_PROJECT_FILE": str(board.with_suffix(".kicad_pro")),
+            "KICAD_MCP_PROJECT_FILE": str(board.with_suffix(_PRO_SUFFIX)),
             "KICAD_MCP_PCB_FILE": str(board),
-            "KICAD_MCP_SCH_FILE": str(board.with_suffix(".kicad_sch")),
+            "KICAD_MCP_SCH_FILE": str(board.with_suffix(_SCH_SUFFIX)),
             "KICAD_MCP_WORKSPACE_ROOT": str(board.parent),
             "KICAD_MCP_KICAD_CLI": "/usr/bin/kicad-cli",
             "KICAD_MCP_TELEMETRY_ENABLED": "false",
@@ -331,7 +337,7 @@ async def _sync_offline(board: Path) -> None:
         reset_connection()
         try:
             cfg = get_config()
-            if cfg.pcb_file != board or cfg.sch_file != board.with_suffix(".kicad_sch"):
+            if cfg.pcb_file != board or cfg.sch_file != board.with_suffix(_SCH_SUFFIX):
                 raise NativeWriteError("private offline configuration mismatch")
             server = build_reference_ops_server(phase_name="pcb")
             result = await server.call_tool(
@@ -364,7 +370,7 @@ def prepare_initial_board(board: Path) -> dict[str, Any]:
             "kicadxml",
             "--output",
             str(xml),
-            str(board.with_suffix(".kicad_sch")),
+            str(board.with_suffix(_SCH_SUFFIX)),
         ],
         capture_output=True,
         timeout=30,

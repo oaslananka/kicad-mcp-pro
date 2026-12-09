@@ -105,7 +105,7 @@ def test_sigterm_unwinds_and_restores_handler() -> None:
     from scripts import reference_native_pcb_transport as transport
 
     previous = signal.getsignal(signal.SIGTERM)
-    with pytest.raises(transport.SessionTerminated):
+    with pytest.raises(KeyboardInterrupt):
         with transport._termination_guard():
             handler = signal.getsignal(signal.SIGTERM)
             assert callable(handler)

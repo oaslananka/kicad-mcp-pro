@@ -69,6 +69,7 @@ _NATIVE_TOOLS = frozenset(
 _SESSION_TIMEOUT = 120
 _TRACE_ID = "native-fixture-prototype"
 _TRACE_NAME = "ops-mcp-trace.jsonl"
+_HANDOFF_NAME = "initial-handoff.xml"
 _READ_TOOLS = frozenset(
     {
         "kicad_get_project_info",
@@ -154,14 +155,51 @@ def _verify_saved_trace(content: bytes) -> tuple[int, int]:
             raise ValueError("unexpected experimental tool")
         if event.event_type == "tool_call" and event.name not in _READ_TOOLS:
             clean = False
-        if event.event_type == "tool_result" and event.status == "completed":
-            if event.name == "pcb_save":
-                saved = clean = True
-            elif event.name == "pcb_revert":
-                clean = saved
+        if (event.event_type, event.status) != ("tool_result", "completed"):
+            continue
+        if event.name == "pcb_save":
+            saved = clean = True
+        elif event.name == "pcb_revert":
+            clean = saved
     if not saved or not clean:
         raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
     return calls, failures
+
+
+def _retain_project(
+    output: Path, scratch: Path, project: PinnedProject, saved_project: PinnedProject, digest: str
+) -> dict[str, Any]:
+    """Retain the verified project files and independent initial handoff evidence."""
+    retained = output / "project"
+    for name, data in saved_project.files:
+        if name == project.board_name:
+            continue
+        target = retained / name
+        with target.open("xb") as stream:
+            target.chmod(0o600)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    retained_snapshot = read_project_snapshot(retained)
+    if dict(retained_snapshot.manifest)[project.board_name] != digest:
+        raise ValueError("retained project board mismatch")
+    if retained_snapshot != saved_project:
+        raise ValueError("retained project snapshot mismatch")
+    xml = require_safe_export_file(scratch / f"runtime/{_HANDOFF_NAME}")
+    with (output / _HANDOFF_NAME).open("xb") as stream:
+        (output / _HANDOFF_NAME).chmod(0o600)
+        stream.write(xml.read_bytes())
+        stream.flush()
+        os.fsync(stream.fileno())
+    return dict(
+        saved_board_only=False,
+        saved_board_relative_path=(Path("project") / project.board_name).as_posix(),
+        input_project_digest=project.digest,
+        input_project_files=dict(project.manifest),
+        retained_project_digest=retained_snapshot.digest,
+        retained_project_files=dict(retained_snapshot.manifest),
+        initial_handoff_sha256=launcher._digest(output / _HANDOFF_NAME),
+    )
 
 
 def _retain_saved_evidence(
@@ -221,36 +259,7 @@ def _retain_saved_evidence(
             "counts_as_task_success": False,
         }
         if project is not None and saved_project is not None:
-            retained = output / "project"
-            for name, data in saved_project.files:
-                if name == project.board_name:
-                    continue
-                target = retained / name
-                with target.open("xb") as stream:
-                    target.chmod(0o600)
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            retained_snapshot = read_project_snapshot(retained)
-            if dict(retained_snapshot.manifest)[project.board_name] != digest:
-                raise ValueError("retained project board mismatch")
-            if retained_snapshot != saved_project:
-                raise ValueError("retained project snapshot mismatch")
-            xml = require_safe_export_file(scratch / "runtime/initial-handoff.xml")
-            with (output / "initial-handoff.xml").open("xb") as stream:
-                (output / "initial-handoff.xml").chmod(0o600)
-                stream.write(xml.read_bytes())
-                stream.flush()
-                os.fsync(stream.fileno())
-            manifest.update(
-                saved_board_only=False,
-                saved_board_relative_path=saved.relative_to(output).as_posix(),
-                input_project_digest=project.digest,
-                input_project_files=dict(project.manifest),
-                retained_project_digest=retained_snapshot.digest,
-                retained_project_files=dict(retained_snapshot.manifest),
-                initial_handoff_sha256=launcher._digest(output / "initial-handoff.xml"),
-            )
+            manifest.update(_retain_project(output, scratch, project, saved_project, digest))
         with (output / "manifest.json").open("x", encoding="utf-8") as stream:
             (output / "manifest.json").chmod(0o600)
             json.dump(manifest, stream, sort_keys=True)
@@ -274,16 +283,12 @@ def _session_exit_status(guard: PrivatePcbDispatch, state: Callable[[], object])
         return 2
 
 
-class SessionTerminated(BaseException):
-    """Unwind the owned sandbox and temporary directory on SIGTERM."""
-
-
 @contextlib.contextmanager
 def _termination_guard() -> Iterator[None]:
     def terminate(_signum: int, _frame: FrameType | None) -> None:
         # A repeated signal must not interrupt the cleanup already in progress.
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        raise SessionTerminated
+        raise KeyboardInterrupt("native fixture session terminated")
 
     previous = signal.signal(signal.SIGTERM, terminate)
     try:
@@ -439,6 +444,25 @@ def _child() -> int:
         return 2
 
 
+def _stdio_sandbox_command(
+    root: Path,
+    runtime: Path,
+    scratch: Path,
+    temp_root: Path,
+    *,
+    retain_evidence: bool,
+    project: PinnedProject | None,
+) -> list[str]:
+    command = launcher.sandbox_command(root, runtime, scratch, temp_root)
+    # Same reviewed mount policy, but stdout/stdin belong to the MCP wire.
+    command[-1] = "scripts.reference_native_pcb_transport"
+    if retain_evidence:
+        command[-3:-3] = ["--setenv", "KICAD_REFERENCE_RETAIN_EVIDENCE", "1"]
+    if project is not None:
+        command[-3:-3] = ["--setenv", "KICAD_REFERENCE_INITIAL_PROJECT_DIGEST", project.digest]
+    return command
+
+
 def serve_fixture(
     root: Path,
     revision: str,
@@ -467,13 +491,9 @@ def serve_fixture(
         project = None
         if project_dir is not None and project_digest is not None:
             project = stage_pinned_project(project_dir, scratch / "project", project_digest)
-        command = launcher.sandbox_command(root, runtime, scratch, temp_root)
-        # Same reviewed mount policy, but stdout/stdin belong to the MCP wire.
-        command[-1] = "scripts.reference_native_pcb_transport"
-        if retain_evidence:
-            command[-3:-3] = ["--setenv", "KICAD_REFERENCE_RETAIN_EVIDENCE", "1"]
-        if project is not None:
-            command[-3:-3] = ["--setenv", "KICAD_REFERENCE_INITIAL_PROJECT_DIGEST", project.digest]
+        command = _stdio_sandbox_command(
+            root, runtime, scratch, temp_root, retain_evidence=retain_evidence, project=project
+        )
         result = launcher.run_sandbox_process(command, scratch, timeout=_SESSION_TIMEOUT)
         if launcher._digest(fixture) != original or not launcher._source_clean(root, revision):
             return 2
@@ -507,7 +527,7 @@ def main() -> int:
                 project_dir=args.fixture_project_dir,
                 project_digest=args.approved_project_digest,
             )
-    except SessionTerminated:
+    except KeyboardInterrupt:
         print("Experimental native PCB transport terminated", file=sys.stderr)
         return 2
     except NativeWriteError as exc:

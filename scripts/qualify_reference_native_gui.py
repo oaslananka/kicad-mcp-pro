@@ -29,6 +29,7 @@ _FIXTURE = Path(
 _REPO_MOUNT = "/repo"
 _SYSTEM_PATH = "/usr/bin:/bin"
 _SYSTEM_LANG = "C.UTF-8"
+_BWRAP = "/usr/bin/bwrap"
 _CHILD_BLOCKERS = frozenset(
     {
         "native_mount_boundary_invalid",
@@ -42,7 +43,7 @@ _CHILD_BLOCKERS = frozenset(
 )
 _TIMEOUT = 75
 _REQUIRED = (
-    "/usr/bin/bwrap",
+    _BWRAP,
     "/usr/bin/Xvfb",
     "/usr/bin/pcbnew",
     "/usr/bin/kicad-cli",
@@ -98,7 +99,7 @@ def sandbox_command(
     root: Path, runtime: Path, scratch: Path, temp_root: Path, *, verify_write: bool = False
 ) -> list[str]:
     return [
-        "/usr/bin/bwrap",
+        _BWRAP,
         "--unshare-all",
         "--die-with-parent",
         "--new-session",
@@ -221,7 +222,7 @@ def run_sandbox_process(
     command: list[str], scratch: Path, *, timeout: int, capture: bool = False
 ) -> subprocess.CompletedProcess[str]:
     """Run the internally assembled sandbox argv with no inherited credentials."""
-    if not command or command[0] != "/usr/bin/bwrap":
+    if not command or command[0] != _BWRAP:
         raise ValueError("unexpected sandbox executable")
     # Only fixed argv assembled from verified local paths; no shell or inherited credentials.
     return subprocess.run(  # nosec B603  # nosemgrep
