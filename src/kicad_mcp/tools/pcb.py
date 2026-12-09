@@ -5561,10 +5561,7 @@ def _format_pcb_sync_report(
     pad_summary: dict[str, Any],
     mismatches: list[str],
     payload: SyncPcbFromSchematicInput,
-    net_note: str,
-    force_note: str,
-    auto_place_note: str,
-    reload_note: str,
+    notes: tuple[str, ...],
     pad_net_changes: list[str] | None = None,
     population_changes: list[str] | None = None,
     variant_changes: list[str] | None = None,
@@ -5602,14 +5599,7 @@ def _format_pcb_sync_report(
     if variant_changes:
         lines.append(f"Native variant DNP overrides updated: {len(variant_changes)}")
         lines.extend(f"- {ref}" for ref in variant_changes[:20])
-    if net_note:
-        lines.append(net_note)
-    if force_note:
-        lines.append(force_note)
-    if auto_place_note:
-        lines.append(auto_place_note)
-    if reload_note:
-        lines.append(reload_note)
+    lines.extend(note for note in notes if note)
     return "\n".join(lines)
 
 
@@ -5793,10 +5783,7 @@ def _sync_pcb_from_saved_sources(
         pad_summary=pad_summary,
         mismatches=mismatches,
         payload=payload,
-        net_note=net_note,
-        force_note=force_note,
-        auto_place_note=auto_place_note,
-        reload_note=reload_note,
+        notes=(net_note, force_note, auto_place_note, reload_note),
         pad_net_changes=pad_net_changes,
         population_changes=population_changes,
         variant_changes=list(variant_updates),

@@ -159,7 +159,7 @@ def _require_source_links(
     if not revisions:
         raise ValueError("Missing saved native variant source.")
     project_name = revisions[0].path.stem
-    stamps = {stamp for stamp, _ in expected}
+    stamps = {key[0] for key in expected}
     seen: Counter[tuple[str, str]] = Counter()
     for revision in revisions:
         for kind, symbol in iter_root_children(revision.content.decode("utf-8")):
