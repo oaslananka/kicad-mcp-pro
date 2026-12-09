@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 
 def _service_module():  # type: ignore[no-untyped-def]
     spec = importlib.util.find_spec("kicad_mcp.export.pcb_manufacturing_outputs")
@@ -100,6 +102,8 @@ def test_pick_and_place_preserves_variant_fallbacks_and_sorted_files(tmp_path: P
                 "pos",
                 "--variant",
                 "lite",
+                "--units",
+                "in",
                 "--format",
                 "ascii",
                 "--output",
@@ -112,6 +116,8 @@ def test_pick_and_place_preserves_variant_fallbacks_and_sorted_files(tmp_path: P
                 "pos",
                 "--variant",
                 "lite",
+                "--units",
+                "in",
                 "--format",
                 "ascii",
                 "--input",
@@ -124,7 +130,8 @@ def test_pick_and_place_preserves_variant_fallbacks_and_sorted_files(tmp_path: P
     assert calls["format"] == [
         ([out_dir / "a.csv", out_dir / "z.csv"], f"Pick and place data exported to {out_dir}:")
     ]
-    assert result == f"formatted::Pick and place data exported to {out_dir}:::a.csv,z.csv"
+    assert result.startswith(f"formatted::Pick and place data exported to {out_dir}:::a.csv,z.csv")
+    assert "inches" in result and "DNP" in result
 
 
 def test_pick_and_place_passes_a_file_path_to_output(tmp_path: Path) -> None:
@@ -271,3 +278,26 @@ def test_odb_preserves_path_and_failure_text(tmp_path: Path) -> None:
 
     failed, _ = _service(tmp_path, cli_result=(2, "stdout detail", ""))
     assert failed.export_odb() == "ODB++ export failed: unknown error"
+
+
+def test_assembly_pick_and_place_pins_units_and_population(tmp_path: Path) -> None:
+    service, calls = _service(tmp_path)
+    result = service.export_pick_and_place(assembly=True)
+    for command in calls["cli"][0]:
+        assert command[command.index("--units") + 1] == "mm"
+        assert "--exclude-dnp" in command
+    assert "millimetres" in result
+
+
+def test_gerber_position_keeps_format_specific_arguments(tmp_path: Path) -> None:
+    service, calls = _service(tmp_path)
+    service.export_pick_and_place(format="gerber")
+    assert all("--units" not in command for command in calls["cli"][0])
+
+
+@pytest.mark.parametrize("format_name", ["ascii", "gerber"])
+def test_assembly_positions_require_csv_before_cli(tmp_path: Path, format_name: str) -> None:
+    service, calls = _service(tmp_path)
+    with pytest.raises(ValueError, match="requires CSV position"):
+        service.export_pick_and_place(format=format_name, assembly=True)
+    assert not calls["cli"]
