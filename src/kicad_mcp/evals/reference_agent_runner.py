@@ -393,7 +393,11 @@ def _reference_project_files(workspace: ReferenceAgentWorkspace) -> tuple[tuple[
 
 def compute_reference_project_state_digest(workspace: ReferenceAgentWorkspace) -> str:
     """Bind approval to deterministic schematic/PCB/design-rule project state."""
-    files = _reference_project_files(workspace)
+    return reference_project_manifest_digest(_reference_project_files(workspace))
+
+
+def reference_project_manifest_digest(files: tuple[tuple[str, str], ...]) -> str:
+    """Hash an already validated, ordered project-file manifest."""
     tree = hashlib.sha256()
     for relative, digest in files:
         tree.update(relative.encode("utf-8"))

@@ -157,3 +157,24 @@ def test_invalid_saved_digest_cannot_qualify() -> None:
     assert launcher.parse_result(json.dumps(result), 0, verify_write=True) == launcher.blocked(
         "native_result_invalid"
     )
+
+
+def test_shared_sandbox_process_refuses_other_executable(tmp_path: Path) -> None:
+    with patch.object(launcher.subprocess, "run") as run:
+        with pytest.raises(ValueError, match="sandbox executable"):
+            launcher.run_sandbox_process(["/usr/bin/other"], tmp_path, timeout=10)
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("capture", [False, True])
+def test_shared_sandbox_process_preserves_stream_boundary(tmp_path: Path, capture: bool) -> None:
+    command = ["/usr/bin/bwrap", "--unshare-all"]
+    with patch.object(launcher.subprocess, "run") as run:
+        launcher.run_sandbox_process(command, tmp_path, timeout=10, capture=capture)
+    args, kwargs = run.call_args
+    assert args == (command,)
+    assert kwargs["cwd"] == tmp_path
+    assert kwargs["env"] == {"PATH": launcher._SYSTEM_PATH, "LANG": launcher._SYSTEM_LANG}
+    assert kwargs["timeout"] == 10 and kwargs["check"] is False
+    assert kwargs["stdout"] == (launcher.subprocess.PIPE if capture else None)
+    assert kwargs["stderr"] == (launcher.subprocess.DEVNULL if capture else None)
