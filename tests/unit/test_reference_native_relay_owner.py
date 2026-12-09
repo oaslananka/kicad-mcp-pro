@@ -1,0 +1,115 @@
+"""Actual local pipes and sockets, without a provider or a KiCad editor."""
+
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.reference_native_relay import RelayProtocolError
+from scripts.reference_native_relay_owner import OwnedRelay
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials required")
+
+_NATIVE = """
+import json,sys
+for line in sys.stdin:
+    data=json.loads(line)
+    if 'id' in data:
+        print(json.dumps({'jsonrpc':'2.0','id':data['id'],'result':{}}),flush=True)
+"""
+_HOST = """
+import json,socket,sys
+with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+    s.connect(sys.argv[1])
+    f=s.makefile('rb')
+    s.sendall(b'{"jsonrpc":"2.0","id":1,"method":"initialize"}\\n')
+    assert json.loads(f.readline())['id']==1
+    s.sendall(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\\n')
+    s.sendall(b'{"jsonrpc":"2.0","id":2,"method":"tools/list"}\\n')
+    if sys.argv[2]!='pending':
+        assert json.loads(f.readline())['id']==2
+    print('ready',flush=True)
+    if sys.argv[2]!='disconnect':
+        f.read()
+"""
+
+
+@pytest.mark.parametrize("mode", ["hold", "disconnect", "pending"])
+def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
+    tmp_path.chmod(0o700)
+    code = (
+        _NATIVE
+        if mode != "pending"
+        else _NATIVE.replace("if 'id' in data:", "if data.get('id') == 1:")
+    )
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", code],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+        bufsize=0,
+    ) as native:
+        relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
+        try:
+            with subprocess.Popen(
+                [sys.executable, "-I", "-c", _HOST, str(relay.endpoint), mode],
+                stdout=subprocess.PIPE,
+                start_new_session=True,
+            ) as host:
+                try:
+                    relay.start(host)
+                    assert host.stdout is not None
+                    assert host.stdout.readline() == b"ready\n"
+                    if mode == "hold":
+                        relay.finalize()
+                        assert native.returncode == 0
+                    else:
+                        if mode == "disconnect":
+                            host.wait(timeout=5)
+                        with pytest.raises(RelayProtocolError):
+                            relay.finalize()
+                        assert native.returncode != 0
+                finally:
+                    relay.abort()
+                    if host.poll() is None:
+                        host.terminate()
+        finally:
+            relay.abort()
+    assert not (tmp_path / "relay.sock").exists()
+
+
+@pytest.mark.parametrize("wrong_peer", [True, False])
+def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_peer: bool) -> None:
+    tmp_path.chmod(0o700)
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", _NATIVE],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+        bufsize=0,
+    ) as native:
+        relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=2)
+        try:
+            with subprocess.Popen(
+                [sys.executable, "-I", "-c", "import time;time.sleep(10)"],
+                start_new_session=True,
+            ) as host:
+                try:
+                    relay.start(host)
+                    if wrong_peer:
+                        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                            peer.connect(str(relay.endpoint))
+                            peer.settimeout(3)
+                            assert peer.recv(1) == b""
+                    native.wait(timeout=5)
+                    with pytest.raises(RelayProtocolError):
+                        relay.finalize()
+                    assert native.returncode != 0
+                finally:
+                    relay.abort()
+                    host.terminate()
+        finally:
+            relay.abort()
+    assert not relay.endpoint.exists()

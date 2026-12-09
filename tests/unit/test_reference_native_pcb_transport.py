@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -248,7 +249,7 @@ def test_retain_requires_native_digest_and_preserves_original(tmp_path, monkeypa
     board = scratch / "project/fixture.kicad_pcb"
     board.write_bytes(b"saved-board")
     (scratch / "runtime/ops-mcp-trace.jsonl").write_bytes(b"trace")
-    monkeypatch.setattr(transport, "_verify_saved_trace", lambda _: (2, 0))
+    monkeypatch.setattr(transport, "_verify_saved_trace", lambda _, **kwargs: (2, 0))
     proof = scratch / "runtime/saved-board-proof.json"
     proof.write_text(json.dumps({"saved_board_sha256": "wrong"}))
     with pytest.raises(ValueError, match="digest mismatch"):
@@ -287,3 +288,228 @@ async def test_qualified_layout_calls_dispatch_and_require_resave(name: str) -> 
     assert name not in transport._READ_TOOLS
     invoke.assert_awaited_once()
     assert verify.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wire", [False, True])
+async def test_saved_validation_denies_dirty_active_failed_save_and_changed_disk(
+    tmp_path, wire
+) -> None:
+    import json
+
+    from scripts.reference_native_pcb_transport import SavedDrcValidation
+
+    report = tmp_path / "drc_report.json"
+    state = Mock(return_value="idle")
+    capture = Mock(return_value="sha256:" + "a" * 64)
+    validation = SavedDrcValidation(capture=capture, state=state, report=report)
+    guard = PrivatePcbDispatch(verify=Mock(), validation=validation)
+    calls = []
+
+    async def invoke_model(ctx):
+        name = ctx.params["name"]
+        calls.append(name)
+        if name == "run_drc":
+            report.write_text(json.dumps({"violations": [], "unconnected_items": [{}]}))
+            return CallToolResult(
+                content=[],
+                structuredContent={
+                    "metadata": {
+                        "available": True,
+                        "report_path": str(report),
+                        "report_status": "findings",
+                    },
+                    "evidence": [
+                        {"report_path": str(report), "violations": json.loads(report.read_text())}
+                    ],
+                    "verdict": "FAIL",
+                },
+            )
+        return CallToolResult(content=[])
+
+    async def invoke(ctx):
+        result = await invoke_model(ctx)
+        return result.model_dump(by_alias=True, mode="json", exclude_none=True) if wire else result
+
+    def is_error(result):
+        return result["isError"] if isinstance(result, dict) else result.is_error
+
+    assert (await guard(request("run_drc"), invoke)).is_error
+    assert not calls
+    assert not is_error(await guard(request("pcb_save"), invoke))
+    state.return_value = "active"
+    assert (await guard(request("run_drc"), invoke)).is_error
+    state.return_value = "idle"
+    result = CallToolResult.model_validate(await guard(request("run_drc"), invoke))
+    assert not result.is_error
+    assert result.meta["saved_drc"]["project_digest"] == capture.return_value
+    assert result.structured_content["verdict"] == "FAIL"
+    assert validation.proof == result.meta["saved_drc"]
+    await guard(request("pcb_add_track"), invoke)
+    assert validation.proof is None
+    assert (await guard(request("run_drc"), invoke)).is_error
+    failed = AsyncMock(return_value=CallToolResult(content=[], isError=True))
+    await guard(request("pcb_save"), failed)
+    assert (await guard(request("run_drc"), invoke)).is_error
+    await guard(request("pcb_revert"), invoke)
+    assert not (await guard(request("run_drc"), invoke)).is_error
+    capture.return_value = "sha256:" + "b" * 64
+    assert (await guard(request("run_drc"), invoke)).is_error
+    assert calls.count("run_drc") == 2
+
+
+@pytest.mark.asyncio
+async def test_saved_validation_rejects_report_mismatch(tmp_path) -> None:
+    from scripts.reference_native_pcb_transport import SavedDrcValidation
+
+    report = tmp_path / "drc_report.json"
+    validation = SavedDrcValidation(
+        capture=lambda: "sha256:" + "a" * 64, state=lambda: "idle", report=report
+    )
+    guard = PrivatePcbDispatch(verify=Mock(), validation=validation)
+    await guard(request("pcb_save"), AsyncMock(return_value=CallToolResult(content=[])))
+
+    async def invoke(_ctx):
+        report.write_text('{"violations":[]}')
+        return CallToolResult(
+            content=[],
+            structuredContent={
+                "metadata": {
+                    "available": True,
+                    "report_path": str(report),
+                    "report_status": "clean",
+                },
+                "evidence": [{"report_path": str(report), "violations": {"violations": [{}]}}],
+            },
+        )
+
+    assert (await guard(request("run_drc"), invoke)).is_error
+    assert validation.proof is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        {},
+        {"content": [], "isError": True},
+        {"content": [], "isError": "false"},
+        {"content": [], "isError": False, "resultType": "input_required"},
+        {"isError": False, "content": "not a content array"},
+    ],
+)
+async def test_saved_validation_never_authorizes_incomplete_wire_save(tmp_path, invalid) -> None:
+    from scripts.reference_native_pcb_transport import SavedDrcValidation
+
+    capture = Mock(return_value="sha256:" + "a" * 64)
+    validation = SavedDrcValidation(
+        capture=capture, state=lambda: "idle", report=tmp_path / "drc_report.json"
+    )
+    guard = PrivatePcbDispatch(verify=Mock(), validation=validation)
+    await guard(request("pcb_save"), AsyncMock(return_value=invalid))
+    invoke = AsyncMock()
+    assert (await guard(request("run_drc"), invoke)).is_error
+    invoke.assert_not_awaited()
+    capture.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operations", "retained_drc"),
+    [
+        ([("pcb_save", False), ("run_drc", False)], True),
+        ([("pcb_save", False), ("run_drc", False), ("pcb_save", False)], False),
+        (
+            [
+                ("pcb_save", False),
+                ("run_drc", False),
+                ("pcb_add_track", False),
+                ("pcb_revert", False),
+            ],
+            False,
+        ),
+        ([("pcb_save", False), ("run_drc", False), ("run_drc", True)], False),
+        ([("pcb_save", False), ("run_drc", True)], False),
+    ],
+)
+async def test_retained_drc_requires_fresh_completed_trace(
+    tmp_path, operations, retained_drc
+) -> None:
+    from kicad_mcp.evals.reference_ops_trace import ReferenceOpsTrace
+    from scripts import reference_native_pcb_transport as transport
+
+    tmp_path.chmod(0o700)
+    path = tmp_path / "ops-mcp-trace.jsonl"
+    trace = ReferenceOpsTrace(path=path, attempt_id="native-fixture-prototype")
+    try:
+        for name, failed in operations:
+            rid = await trace.emit(event_type="tool_call", name=name, status="started")
+            await trace.emit(
+                event_type="tool_result",
+                name=name,
+                status="failed" if failed else "completed",
+                request_id=rid,
+            )
+    finally:
+        trace.close()
+    content = path.read_bytes()
+    assert transport._verify_saved_trace(content, allow_drc=True, retained_drc=retained_drc) == (
+        len(operations),
+        sum(failed for _, failed in operations),
+    )
+    with pytest.raises(ValueError, match="DRC proof"):
+        transport._verify_saved_trace(content, allow_drc=True, retained_drc=not retained_drc)
+    with pytest.raises(ValueError, match="unexpected experimental tool"):
+        transport._verify_saved_trace(content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rules_loaded", [True, False])
+async def test_drc_requires_native_rule_loading_before_execution(tmp_path, rules_loaded) -> None:
+    from scripts.reference_native_pcb_transport import SavedDrcValidation
+
+    rule_check = Mock(return_value=rules_loaded)
+    validation = SavedDrcValidation(
+        capture=lambda: "sha256:" + "a" * 64,
+        state=lambda: "idle",
+        report=tmp_path / "drc_report.json",
+        rule_check=rule_check,
+    )
+    guard = PrivatePcbDispatch(verify=Mock(), validation=validation)
+    await guard(request("pcb_save"), AsyncMock(return_value=CallToolResult(content=[])))
+    invoke = AsyncMock(return_value=CallToolResult(content=[], isError=True))
+    result = await guard(request("run_drc"), invoke)
+    assert result.is_error and validation.proof is None
+    rule_check.assert_called_once_with()
+    assert invoke.await_count == int(rules_loaded)
+
+
+@pytest.mark.parametrize("with_rules", [True, False])
+def test_rule_loading_probe_uses_only_disposable_snapshot(
+    tmp_path, monkeypatch, with_rules
+) -> None:
+    from kicad_mcp.pcb import route_drc_preflight
+    from scripts.reference_native_pcb_handoff import PinnedProject
+    from scripts.reference_native_pcb_transport import _check_snapshot_rules
+
+    files = [("main.kicad_pcb", b"board"), ("main.kicad_pro", b"project")]
+    if with_rules:
+        files.append(("main.kicad_dru", b"rules"))
+    snapshot = PinnedProject("main.kicad_pcb", tuple(files))
+    before = snapshot.digest
+
+    def probe(cli, board, rules):
+        assert cli == Path("/usr/bin/kicad-cli")
+        assert board.parent.parent == tmp_path
+        assert board.read_bytes() == b"board"
+        assert rules.read_bytes() == b"rules"
+        assert board.with_suffix(".kicad_pro").read_bytes() == b"project"
+        rules.write_bytes(b"sentinel")
+
+    mocked = Mock(side_effect=probe)
+    monkeypatch.setattr(route_drc_preflight, "_validate_native_custom_rule_loading", mocked)
+    assert _check_snapshot_rules(snapshot, tmp_path)
+    assert mocked.call_count == int(with_rules)
+    assert not list(tmp_path.iterdir())
+    assert snapshot.digest == before

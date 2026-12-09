@@ -29,7 +29,7 @@ _PROJECT = Path("/work/project")
 _SCH_SUFFIX = ".kicad_sch"
 _PRO_SUFFIX = ".kicad_pro"
 _PCB_SUFFIX = ".kicad_pcb"
-_PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.kicad_(?:sch|pcb|pro)")
+_PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.kicad_(?:sch|pcb|pro|dru)")
 _MAX_PROJECT_BYTES = 64 * 1024 * 1024
 _MAX_PROJECT_FILES = 64
 
@@ -72,7 +72,7 @@ def _read_project_file(directory_fd: int, name: str, limit: int) -> bytes:
 
 
 def read_project_snapshot(root: Path) -> PinnedProject:
-    """Read only a private, flat stock-library fixture with one root board."""
+    """Read a private flat fixture with one root board and optional matching rules."""
     if root.resolve(strict=True) != root or not root.is_absolute():
         raise NativeWriteError("project directory is redirected")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -87,10 +87,12 @@ def read_project_snapshot(root: Path) -> PinnedProject:
             raise NativeWriteError("unreviewed project file inventory")
         boards = [name for name in names if name.endswith(_PCB_SUFFIX)]
         projects = [name for name in names if name.endswith(_PRO_SUFFIX)]
+        rules = [name for name in names if name.endswith(".kicad_dru")]
         if (
             len(boards) != 1
             or projects != [Path(boards[0]).with_suffix(_PRO_SUFFIX).name]
             or Path(boards[0]).with_suffix(_SCH_SUFFIX).name not in names
+            or (rules and rules != [Path(boards[0]).with_suffix(".kicad_dru").name])
         ):
             raise NativeWriteError(
                 "project requires one matching root board, schematic and project"

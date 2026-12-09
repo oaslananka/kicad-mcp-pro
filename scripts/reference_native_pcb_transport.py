@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -25,6 +26,7 @@ from typing import Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerMiddleware, ServerRequestContext
 from mcp.types import CallToolResult, TextContent
+from pydantic import ValidationError
 
 from kicad_mcp.evals.reference_agent_runner import ReferenceAgentPhase
 from kicad_mcp.evals.reference_corpus import ReferenceAgentLogEvent
@@ -70,6 +72,9 @@ _SESSION_TIMEOUT = 120
 _TRACE_ID = "native-fixture-prototype"
 _TRACE_NAME = "ops-mcp-trace.jsonl"
 _HANDOFF_NAME = "initial-handoff.xml"
+_DRC_TOOL = "run_drc"
+_DRC_NAME = "drc_report.json"
+_MAX_DRC_BYTES = 16 * 1024 * 1024
 _READ_TOOLS = frozenset(
     {
         "kicad_get_project_info",
@@ -78,6 +83,7 @@ _READ_TOOLS = frozenset(
         "pcb_get_nets",
         "pcb_get_tracks",
         "pcb_get_vias",
+        _DRC_TOOL,
     }
 )
 
@@ -86,14 +92,150 @@ def _denied(message: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=message)], isError=True)
 
 
+def _completed_tool_result(result: HandlerResult) -> CallToolResult | None:
+    """Normalize the SDK's typed or serialized complete, non-error tool response."""
+    if isinstance(result, dict):
+        if result.get("isError") is not False:
+            return None
+        try:
+            result = CallToolResult.model_validate(result)
+        except ValidationError:
+            return None
+    if (
+        not isinstance(result, CallToolResult)
+        or result.is_error
+        or result.result_type != "complete"
+    ):
+        return None
+    return result
+
+
+def _check_snapshot_rules(snapshot: PinnedProject, temp_root: Path) -> bool:
+    """Prove native custom rule loading on a disposable copy, never on the live board."""
+    from kicad_mcp.pcb.route_drc_preflight import (
+        RoutePreflightError,
+        _validate_native_custom_rule_loading,
+    )
+
+    files = dict(snapshot.files)
+    rule_name = Path(snapshot.board_name).with_suffix(".kicad_dru").name
+    if rule_name not in files:
+        return True
+    if temp_root.resolve(strict=True) != temp_root:
+        raise NativeWriteError("redirected rule probe directory")
+    with tempfile.TemporaryDirectory(prefix="rule-probe-", dir=temp_root) as folder:
+        root = Path(folder)
+        board = root / snapshot.board_name
+        for name in (snapshot.board_name, board.with_suffix(".kicad_pro").name, rule_name):
+            with (root / name).open("xb") as stream:
+                stream.write(files[name])
+        try:
+            _validate_native_custom_rule_loading(
+                Path("/usr/bin/kicad-cli"), board, root / rule_name
+            )
+        except RoutePreflightError:
+            # A trackless board cannot prove the width sentinel either. Refuse
+            # rather than reporting a DRC verdict with unverified custom rules.
+            return False
+    return True
+
+
+class SavedDrcValidation:
+    """Conservative saved-state authorization; never validate pending live edits."""
+
+    def __init__(
+        self,
+        *,
+        capture: Callable[[], str],
+        state: Callable[[], object],
+        report: Path,
+        rule_check: Callable[[], bool] | None = None,
+    ) -> None:
+        self.capture = capture
+        self.state = state
+        self.report = report
+        self.rule_check = rule_check
+        self.saved: str | None = None
+        self.clean = False
+        self.proof: dict[str, str] | None = None
+
+    def begin(self, name: str) -> None:
+        if name not in _READ_TOOLS:
+            self.clean = False
+            self.proof = None
+
+    def finish(self, name: str, result: HandlerResult) -> None:
+        if name not in {"pcb_save", "pcb_revert"}:
+            return
+        if _completed_tool_result(result) is None or self.state() != "idle":
+            return
+        if name == "pcb_save":
+            self.saved = self.capture()
+            self.clean = True
+        elif name == "pcb_revert" and self.saved is not None:
+            self.clean = self.capture() == self.saved
+
+    def ready(self) -> bool:
+        return (
+            self.clean
+            and self.saved is not None
+            and self.state() == "idle"
+            and self.capture() == self.saved
+        )
+
+    def finish_drc(self, result: HandlerResult) -> CallToolResult:
+        self.proof = None
+        if not self.ready():
+            raise NativeWriteError("saved project changed during DRC")
+        result = _completed_tool_result(result)
+        if result is None:
+            return _denied("Saved PCB validation unavailable")
+        payload = result.structured_content
+        if not isinstance(payload, dict):
+            return _denied("Saved PCB validation report unavailable")
+        metadata = payload.get("metadata")
+        evidence = payload.get("evidence")
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("available") is not True
+            or metadata.get("report_status") not in {"clean", "findings"}
+            or metadata.get("report_path") != str(self.report)
+            or not isinstance(evidence, list)
+            or len(evidence) != 1
+            or not isinstance(evidence[0], dict)
+            or evidence[0].get("report_path") != str(self.report)
+        ):
+            return _denied("Saved PCB validation report unavailable or incomplete")
+        if self.report.parent.resolve(strict=True) != self.report.parent:
+            raise NativeWriteError("redirected validation directory")
+        require_safe_export_file(self.report)
+        if not self.report.is_file() or self.report.stat().st_size > _MAX_DRC_BYTES:
+            return _denied("Saved PCB validation report unavailable or oversized")
+        raw = self.report.read_bytes()
+        if len(raw) > _MAX_DRC_BYTES or json.loads(raw) != evidence[0].get("violations"):
+            return _denied("Saved PCB validation report mismatch")
+        if self.saved is None:
+            raise NativeWriteError("saved project identity unavailable")
+        self.proof = {
+            "project_digest": self.saved,
+            "report_sha256": hashlib.sha256(raw).hexdigest(),
+        }
+        return result.model_copy(update={"meta": {**(result.meta or {}), "saved_drc": self.proof}})
+
+
 class PrivatePcbDispatch(ServerMiddleware[Any]):
     """Serialize tool calls and invalidate the session on uncertain identity or execution."""
 
     def __init__(
-        self, *, verify: Callable[[], None], trace: ServerMiddleware[Any] | None = None
+        self,
+        *,
+        verify: Callable[[], None],
+        trace: ServerMiddleware[Any] | None = None,
+        validation: SavedDrcValidation | None = None,
     ) -> None:
         self._verify = verify
         self._trace = trace
+        self._validation = validation
         self._lock = asyncio.Lock()
         self._invalid = False
         self._trace_failed = False
@@ -104,7 +246,9 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
         if context.method != "tools/call":
             return await call_next(context)
         name = (context.params or {}).get("name")
-        if not isinstance(name, str) or name not in _NATIVE_TOOLS:
+        if not isinstance(name, str) or (
+            name not in _NATIVE_TOOLS and not (name == _DRC_TOOL and self._validation is not None)
+        ):
             return _denied("Tool is outside the experimental native PCB surface")
         async with self._lock:
 
@@ -131,16 +275,39 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
         except Exception:  # noqa: BLE001 - fail closed without private diagnostics
             self._invalid = True
             return _denied("Native PCB identity not verified; session invalidated")
+        name = (context.params or {}).get("name")
+        validation = self._validation
+        if validation is not None:
+            if name == _DRC_TOOL:
+                validation.proof = None
+                if not validation.ready():
+                    return _denied("Save or revert to the verified saved board before DRC")
+                if validation.report.parent.resolve(strict=True) != validation.report.parent:
+                    raise NativeWriteError("redirected validation directory")
+                require_safe_export_file(validation.report)
+                validation.report.unlink(missing_ok=True)
+                if validation.rule_check is not None and not validation.rule_check():
+                    return _denied("Native custom rule loading could not be verified")
+                if not validation.ready():
+                    raise NativeWriteError("saved project changed during rule verification")
+            elif isinstance(name, str):
+                validation.begin(name)
         result = await call_next(context)
         try:
             self._verify()
         except Exception:  # noqa: BLE001 - never report success after identity loss
             self._invalid = True
             return _denied("Native PCB mutation outcome uncertain; session invalidated")
+        if validation is not None and isinstance(name, str):
+            if name == _DRC_TOOL:
+                return validation.finish_drc(result)
+            validation.finish(name, result)
         return result
 
 
-def _verify_saved_trace(content: bytes) -> tuple[int, int]:
+def _verify_saved_trace(
+    content: bytes, *, allow_drc: bool = False, retained_drc: bool = False
+) -> tuple[int, int]:
     """Reuse paired-event verification, additionally requiring explicit saved state."""
     if len(content) > 8 * 1024 * 1024 or not content.endswith(b"\n"):
         raise ValueError("invalid experimental trace size or termination")
@@ -149,20 +316,31 @@ def _verify_saved_trace(content: bytes) -> tuple[int, int]:
     )
     saved = False
     clean = False
+    fresh_drc = False
     for line in content.splitlines():
         event = ReferenceAgentLogEvent.model_validate_json(line)
-        if event.name not in _NATIVE_TOOLS:
+        if event.name not in _NATIVE_TOOLS and not (allow_drc and event.name == _DRC_TOOL):
             raise ValueError("unexpected experimental tool")
-        if event.event_type == "tool_call" and event.name not in _READ_TOOLS:
-            clean = False
+        if event.event_type == "tool_call":
+            if event.name not in _READ_TOOLS:
+                clean = False
+                fresh_drc = False
+            elif event.name == _DRC_TOOL:
+                fresh_drc = False
         if (event.event_type, event.status) != ("tool_result", "completed"):
             continue
-        if event.name == "pcb_save":
+        if event.name == _DRC_TOOL:
+            if not (saved and clean):
+                raise ValueError("DRC completed without verified save")
+            fresh_drc = True
+        elif event.name == "pcb_save":
             saved = clean = True
         elif event.name == "pcb_revert":
             clean = saved
     if not saved or not clean:
         raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
+    if fresh_drc != retained_drc:
+        raise ValueError("DRC proof does not match final trace state")
     return calls, failures
 
 
@@ -224,10 +402,13 @@ def _retain_saved_evidence(
             raise ValueError("redirected experimental evidence directory")
         require_safe_export_file(path)
     content = trace.read_bytes()
-    calls, failures = _verify_saved_trace(content)
     digest = launcher._digest(board)
-    if json.loads(proof.read_text(encoding="utf-8")) != {"saved_board_sha256": digest}:
+    native_proof = json.loads(proof.read_text(encoding="utf-8"))
+    if not isinstance(native_proof, dict) or native_proof.get("saved_board_sha256") != digest:
         raise ValueError("native readback digest mismatch")
+    calls, failures = _verify_saved_trace(
+        content, allow_drc=project is not None, retained_drc="saved_drc" in native_proof
+    )
     output = Path(tempfile.mkdtemp(prefix="kicad-reference-evidence-", dir=temp_root))
     try:
         saved = output / "saved-board.kicad_pcb"
@@ -260,6 +441,33 @@ def _retain_saved_evidence(
         }
         if project is not None and saved_project is not None:
             manifest.update(_retain_project(output, scratch, project, saved_project, digest))
+        drc = native_proof.get("saved_drc")
+        if "saved_drc" in native_proof:
+            if (
+                saved_project is None
+                or not isinstance(drc, dict)
+                or set(drc) != {"project_digest", "report_sha256"}
+                or drc["project_digest"] != saved_project.digest
+            ):
+                raise ValueError("DRC proof does not match retained project")
+            report = scratch / "project/validation" / _DRC_NAME
+            if report.parent.resolve(strict=True) != report.parent:
+                raise ValueError("redirected validation directory")
+            require_safe_export_file(report)
+            if not report.is_file() or report.stat().st_size > _MAX_DRC_BYTES:
+                raise ValueError("invalid retained DRC report")
+            data = report.read_bytes()
+            if (
+                len(data) > _MAX_DRC_BYTES
+                or hashlib.sha256(data).hexdigest() != drc["report_sha256"]
+            ):
+                raise ValueError("retained DRC report digest mismatch")
+            with (output / _DRC_NAME).open("xb") as stream:
+                (output / _DRC_NAME).chmod(0o600)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            manifest["saved_drc"] = drc
         with (output / "manifest.json").open("x", encoding="utf-8") as stream:
             (output / "manifest.json").chmod(0o600)
             json.dump(manifest, stream, sort_keys=True)
@@ -339,9 +547,14 @@ def _verify_session(
 
 
 def _serve(
-    endpoint: Path, editor_pid: int, *, board: Path = _BOARD, retain_evidence: bool = False
+    endpoint: Path,
+    editor_pid: int,
+    *,
+    board: Path = _BOARD,
+    retain_evidence: bool = False,
+    project: PinnedProject | None = None,
 ) -> int:
-    from kicad_mcp.config import reset_config
+    from kicad_mcp.config import get_config, reset_config
     from kicad_mcp.connection import reset_connection
     from kicad_mcp.evals.reference_ops_server import build_reference_ops_server
     from kicad_mcp.pcb.live_edit_runtime import get_live_edit_service
@@ -367,23 +580,52 @@ def _serve(
                 "KICAD_MCP_TELEMETRY_ENABLED": "false",
             }
         )
+        validation = None
+        allowed = _NATIVE_TOOLS
+        if project is not None and retain_evidence:
+            report_dir = board.parent / "validation"
+            report_dir.mkdir(mode=0o700)
+            os.environ["KICAD_MCP_OUTPUT_DIR"] = str(report_dir)
+            os.environ["KICAD_MCP_SCH_FILE"] = str(board.with_suffix(".kicad_sch"))
+
+            def capture_project() -> PinnedProject:
+                return verify_staged_sources(board.parent, project, allow_native_normalization=True)
+
+            validation = SavedDrcValidation(
+                capture=lambda: capture_project().digest,
+                rule_check=lambda: _check_snapshot_rules(capture_project(), Path("/work/runtime")),
+                state=lambda: get_live_edit_service().status_payload()["state"],
+                report=report_dir / _DRC_NAME,
+            )
+            allowed = allowed | {_DRC_TOOL}
+
         reset_config()
         reset_connection()
         identity = _socket_identity(endpoint)
         _verify_session(endpoint, editor_pid, identity, board=board)
         server = build_reference_ops_server(phase_name="pcb")
-        if server.execution_tool_names is None or not _NATIVE_TOOLS <= server.execution_tool_names:
+        if server.execution_tool_names is None or not allowed <= server.execution_tool_names:
             raise NativeWriteError("native tool boundary unavailable")
-        server.allowed_tool_names = set(_NATIVE_TOOLS)
-        server.execution_tool_names = set(_NATIVE_TOOLS)
+        server.allowed_tool_names = set(allowed)
+        server.execution_tool_names = set(allowed)
         trace = (
             ReferenceOpsTrace(path=Path("/work/runtime") / _TRACE_NAME, attempt_id=_TRACE_ID)
             if retain_evidence
             else None
         )
+
+        def verify() -> None:
+            _verify_session(endpoint, editor_pid, identity, board=board)
+            if validation is not None and (
+                get_config().output_dir != validation.report.parent
+                or get_config().sch_file != board.with_suffix(".kicad_sch")
+            ):
+                raise NativeWriteError("private validation configuration changed")
+
         guard = PrivatePcbDispatch(
-            verify=lambda: _verify_session(endpoint, editor_pid, identity, board=board),
+            verify=verify,
             trace=ReviewedOpsTraceMiddleware(trace) if trace is not None else None,
+            validation=validation,
         )
         server.middleware.append(guard)
     try:
@@ -403,7 +645,12 @@ def _serve(
                 with Path("/work/runtime/saved-board-proof.json").open(
                     "x", encoding="utf-8"
                 ) as proof:
-                    json.dump({"saved_board_sha256": before}, proof)
+                    payload: dict[str, object] = {"saved_board_sha256": before}
+                    if validation is not None and validation.proof is not None:
+                        if not validation.ready():
+                            return 2
+                        payload["saved_drc"] = validation.proof
+                    json.dump(payload, proof)
             return status
     finally:
         if trace is not None:
@@ -436,6 +683,7 @@ def _child() -> int:
                     editor.pid,
                     board=board,
                     retain_evidence=os.environ.get("KICAD_REFERENCE_RETAIN_EVIDENCE") == "1",
+                    project=project,
                 )
                 if status == 0 and project is not None:
                     verify_staged_sources(board.parent, project, allow_native_normalization=True)
