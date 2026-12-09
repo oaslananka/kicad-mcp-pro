@@ -23,7 +23,7 @@ function applyHostContext(ctx:HostContext|undefined):void{
     root.style.setProperty("--safe-left",inset.left+"px");
   }
 }
-app.onhostcontextchanged=ctx=>applyHostContext({...app.getHostContext(),...ctx} as HostContext);
+app.onhostcontextchanged=ctx=>{applyHostContext({...app.getHostContext(),...ctx} as HostContext);};
 const status=document.getElementById("status") as HTMLParagraphElement;
 const details=document.getElementById("details") as HTMLElement;
 const refresh=document.getElementById("refresh") as HTMLButtonElement;
@@ -165,7 +165,7 @@ refresh.addEventListener("click",async()=>{
     status.textContent="Could not refresh. Check your connection and project permissions.";
   }
 });
-app.connect().then(()=>applyHostContext(app.getHostContext()),()=>{
+app.connect().then(()=>{applyHostContext(app.getHostContext());},()=>{
   projectGeneration++;
   projectId=undefined;
   refresh.disabled=true;

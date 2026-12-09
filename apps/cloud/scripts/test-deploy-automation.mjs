@@ -34,22 +34,23 @@ test("the Doppler plan derives every OAuth value from the origin and never inven
   const {run}=fakeRunner([]);
   const plan=await planDopplerConfig({origin:ORIGIN,project:"kicad-mcp-pro",config:"prd_cloud",
     host:HOST,run,random:size=>Buffer.alloc(size,7)});
-  const byName=Object.fromEntries(plan.entries.map(e=>[e.name,e]));
-  assert.equal(byName.PUBLIC_ORIGIN.value,ORIGIN);
-  assert.equal(byName.OAUTH_ISSUER.value,ORIGIN+"/api/auth");
-  assert.equal(byName.OAUTH_JWKS_URL.value,ORIGIN+"/api/auth/jwks");
-  assert.equal(byName.OAUTH_AUDIENCE.value,ORIGIN+"/mcp");
-  assert.equal(byName.AUTH_MODE.value,"builtin");
-  assert.equal(byName.KICAD_DEPLOY_TARGET_HOST.value,"kicad-vps");
-  assert.match(byName.KICAD_DEPLOY_TARGET_ID.value,/^[a-f0-9]{64}$/);
-  assert.equal(byName.KICAD_TUNNEL_SUBNET.value,"172.29.0.0/29");
-  assert.equal(byName.KICAD_TUNNEL_APP_IP.value,"172.29.0.2");
-  assert.equal(byName.TRUSTED_CLOUDFLARED_PEERS.value,"172.29.0.3");
+  const byName=new Map(plan.entries.map(e=>[e.name,e]));
+  const value=name=>byName.get(name).value;
+  assert.equal(value("PUBLIC_ORIGIN"),ORIGIN);
+  assert.equal(value("OAUTH_ISSUER"),ORIGIN+"/api/auth");
+  assert.equal(value("OAUTH_JWKS_URL"),ORIGIN+"/api/auth/jwks");
+  assert.equal(value("OAUTH_AUDIENCE"),ORIGIN+"/mcp");
+  assert.equal(value("AUTH_MODE"),"builtin");
+  assert.equal(value("KICAD_DEPLOY_TARGET_HOST"),"kicad-vps");
+  assert.match(value("KICAD_DEPLOY_TARGET_ID"),/^[a-f0-9]{64}$/);
+  assert.equal(value("KICAD_TUNNEL_SUBNET"),"172.29.0.0/29");
+  assert.equal(value("KICAD_TUNNEL_APP_IP"),"172.29.0.2");
+  assert.equal(value("TRUSTED_CLOUDFLARED_PEERS"),"172.29.0.3");
   for(const flag of ["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED",
     "CONNECTOR_OPERATOR_ONESHOT_ENABLED","CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED"])
-    assert.equal(byName[flag].value,"false","device rollout stays off");
-  assert.ok(byName.BETTER_AUTH_SECRET.value.length>=32);
-  assert.ok(byName.KICAD_DB_PASSWORD.value.length>=32);
+    assert.equal(value(flag),"false","device rollout stays off");
+  assert.ok(value("BETTER_AUTH_SECRET").length>=32);
+  assert.ok(value("KICAD_DB_PASSWORD").length>=32);
   assert.deepEqual(plan.operatorMustProvide.sort(),
     ["GITHUB_CLIENT_ID","GITHUB_CLIENT_SECRET","KICAD_CLOUDFLARE_TUNNEL_TOKEN"]);
   assert.equal(plan.githubCallback,ORIGIN+"/api/auth/callback/github");

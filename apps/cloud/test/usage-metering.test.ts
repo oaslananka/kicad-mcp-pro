@@ -61,7 +61,7 @@ test("calls are still recorded when the monthly counter migration is not applied
   const seen:Captured[]=[];
   const pool={query:async(sql:string,params:unknown[])=>{
     seen.push({sql,params});
-    if(/usage_monthly/.test(sql))throw Object.assign(new Error('relation "usage_monthly" does not exist'),{code:"42P01"});
+    if(sql.includes("usage_monthly"))throw Object.assign(new Error('relation "usage_monthly" does not exist'),{code:"42P01"});
     return {rows:[],rowCount:1};
   }};
   await new PgUsage(pool as unknown as Pool).record("owner-a","client-a","list_projects","success");

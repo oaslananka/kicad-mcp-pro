@@ -68,7 +68,7 @@ test("workspace navigation uses two clear groups instead of four single-link gro
   const labels=[...html.matchAll(/class="sidebar-section-label">([^<]+)</g)].map(m=>m[1]);
   assert.deepEqual(labels,["WORKSPACE","ACCOUNT"]);
   for(const href of ["/devices","/connections","/usage","/settings"])
-    assert.match(html,new RegExp(`<a href="${href}"`));
+    assert.ok(html.includes('<a href="'+href+'"'),href+" link is rendered");
 });
 
 test("sign in keeps one visible headline and a single accessible page title",()=>{

@@ -29,7 +29,7 @@ export function runProcess(command,args,options={}){
     child.stdout.on("data",chunk=>chunks.push(chunk));
     child.on("error",()=>resolve({code:127,stdout:""}));
     child.on("close",code=>resolve({code:code??1,stdout:Buffer.concat(chunks).toString("utf8")}));
-    child.stdin.on("error",()=>{});
+    child.stdin.on("error",()=>undefined);
     child.stdin.end(options.input??"");
   });
 }
@@ -138,8 +138,8 @@ export async function planDopplerConfig({origin,project,config,host,run=runProce
     describe(){
       const lines=[`Doppler ${project}/${config}`];
       for(const entry of entries){
-        const shown=entry.secret?"<redacted>":entry.value;
-        lines.push(`  + ${entry.name.padEnd(38)} ${entry.kind.padEnd(9)} ${shown}`);
+        const visible=entry.secret?"<redacted>":entry.value;
+        lines.push(`  + ${entry.name.padEnd(38)} ${entry.kind.padEnd(9)} ${visible}`);
       }
       for(const name of skipped)lines.push(`  = ${name.padEnd(38)} kept (already set)`);
       for(const name of operatorMustProvide)lines.push(`  ! ${name.padEnd(38)} you must provide`);
@@ -151,8 +151,13 @@ export async function planDopplerConfig({origin,project,config,host,run=runProce
 /** Write each planned value; the value is sent on stdin, never as an argument. */
 export async function applyDopplerPlan(plan,{run=runProcess}={}){
   for(const entry of plan.entries){
-    const result=await run("doppler",["secrets","set",entry.name,"--project",plan.project,
-      "--config",plan.config,"--no-interactive","--silent"],{input:entry.value});
+    let result;
+    try{
+      result=await run("doppler",["secrets","set",entry.name,"--project",plan.project,
+        "--config",plan.config,"--no-interactive","--silent"],{input:entry.value});
+    }catch{
+      throw new Error(`DOPPLER_WRITE_FAILED name=${entry.name}`);
+    }
     if(result.code!==0)throw new Error(`DOPPLER_WRITE_FAILED name=${entry.name}`);
   }
 }
@@ -209,14 +214,14 @@ export async function provisionTunnel({origin,appIp,accountId,zoneId,apiToken,tu
   if(sameName.length&&!dnsOk)throw new Error("DNS_RECORD_CONFLICT");
 
   const service=`http://${appIp}:8787`;
-  const plan=[
+  const steps=[
     existing?`reuse tunnel ${name}`:`create tunnel ${name} (remotely managed)`,
     `route ${hostname} -> ${service}; every other host answers 404`,
     dnsOk?`keep CNAME ${hostname} -> ${target}`
       :`create CNAME ${hostname} -> ${target??"<new-tunnel-id>.cfargotunnel.com"} (proxied)`,
     "store the tunnel token in Doppler as KICAD_CLOUDFLARE_TUNNEL_TOKEN"
   ];
-  if(!apply)return {applied:false,plan};
+  if(!apply)return {applied:false,plan:steps};
 
   const tunnel=existing??await api("POST",`/accounts/${accountId}/cfd_tunnel`,
     {name,config_src:"cloudflare"});
@@ -228,7 +233,7 @@ export async function provisionTunnel({origin,appIp,accountId,zoneId,apiToken,tu
   const token=await api("GET",`/accounts/${accountId}/cfd_tunnel/${tunnel.id}/token`);
   if(typeof token!=="string"||!token)throw new Error("TUNNEL_TOKEN_UNAVAILABLE");
   await store(token);
-  return {applied:true,plan,tunnelId:tunnel.id,hostname,createdTunnel:!existing,createdDns:!dnsOk};
+  return {applied:true,plan:steps,tunnelId:tunnel.id,hostname,createdTunnel:!existing,createdDns:!dnsOk};
 }
 
 /** Store the tunnel token in Doppler through stdin. */
