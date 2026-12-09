@@ -4,7 +4,7 @@ set -euo pipefail
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-python3 - "$scratch/mode.sh" <<'PY'
+python3 - "$scratch/mode.sh" "$scratch/guard.sh" <<'PY'
 import sys
 from pathlib import Path
 
@@ -12,10 +12,15 @@ import yaml
 
 workflow = yaml.safe_load(Path(".github/workflows/ci.yml").read_text("utf-8"))
 step = next(
-    step for step in workflow["jobs"]["sonarcloud"]["steps"]
+    step for step in workflow["jobs"]["sonar-js-coverage"]["steps"]
     if step.get("id") == "sonar-mode"
 )
 Path(sys.argv[1]).write_text(step["run"], encoding="utf-8")
+guard = next(
+    step for step in workflow["jobs"]["sonarcloud"]["steps"]
+    if step.get("name") == "Require successful JavaScript coverage producer"
+)
+Path(sys.argv[2]).write_text(guard["run"], encoding="utf-8")
 PY
 
 run_case() {
@@ -45,3 +50,30 @@ run_case docs pull_request pr owner owner/repo false true false false
 run_case external pull_request pr external external/repo false false false false
 run_case fork-copy-main push main '' owner/repo false false false false true
 run_case fork-copy-bot pull_request pr 'dependabot[bot]' owner/repo false false false false true
+
+# Run the actual scanner precondition with valid and invalid upstream states.
+guard_case() {
+    local name="$1" result="$2" coverage="$3" analysis="$4" artifact="$5" expected="$6"
+    local status=0
+    env -i PATH="$PATH" PRODUCER_RESULT="$result" RUN_COVERAGE="$coverage" \
+        RUN_ANALYSIS="$analysis" ARTIFACT_ID="$artifact" \
+        timeout 10s bash "$scratch/guard.sh" || status=$?
+    if [[ "$expected" == pass ]]; then
+        [[ "$status" == 0 ]]
+    else
+        [[ "$status" == 1 ]]
+    fi
+    printf 'PASS: %s\n' "$name"
+}
+guard_case guard-real success true true 123 pass
+guard_case guard-dependabot success true false 123 pass
+guard_case guard-noop success false false '' pass
+guard_case guard-failed failure true true 123 reject
+guard_case guard-skipped skipped false false '' reject
+guard_case guard-cancelled cancelled false false '' reject
+guard_case guard-missing-mode success '' '' '' reject
+guard_case guard-missing-artifact success true true '' reject
+guard_case guard-invalid-artifact success true false bogus reject
+guard_case guard-contradictory success false true '' reject
+guard_case guard-noop-with-artifact success false false 123 reject
+guard_case guard-zero-artifact success true true 0 reject

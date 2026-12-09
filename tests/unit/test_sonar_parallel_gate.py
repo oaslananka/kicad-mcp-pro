@@ -139,3 +139,61 @@ def test_external_coverage_requires_verified_same_run_report() -> None:
     assert steps["Upload Python test results to Codecov"]["if"] == (
         "env.skip_ci != 'true' && !cancelled() && hashFiles('python.junit.xml') != ''"
     )
+
+
+def test_javascript_producer_runs_parallel_and_scanner_requires_sealed_evidence() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    jobs = workflow["jobs"]
+    producer = jobs["sonar-js-coverage"]
+    scanner = jobs["sonarcloud"]
+    assert set(producer["needs"]) == {"changes", "release-metadata"}
+    assert producer["permissions"] == {"contents": "read"}
+    assert "secrets." not in str(producer)
+    assert "sonar-js-coverage" in scanner["needs"]
+    assert "!cancelled()" in scanner["if"]
+    steps = {s.get("name"): s for s in producer["steps"]}
+    consumer = {s.get("name"): s for s in scanner["steps"]}
+    assert "git rev-parse HEAD" in steps["Seal JavaScript coverage reports"]["run"]
+    assert "--report-set javascript" in steps["Seal JavaScript coverage reports"]["run"]
+    upload = steps["Upload sealed JavaScript coverage"]
+    assert upload["with"]["if-no-files-found"] == "error"
+    assert upload["with"]["retention-days"] == 3
+    assert producer["outputs"]["attempt"] == "${{ github.run_attempt }}"
+    assert (
+        producer["outputs"]["artifact_id"] == "${{ steps.js-coverage-upload.outputs.artifact-id }}"
+    )
+    guard = consumer["Require successful JavaScript coverage producer"]
+    assert "if" not in guard
+    assert guard["env"]["PRODUCER_RESULT"] == "${{ needs.sonar-js-coverage.result }}"
+    assert 'test "$PRODUCER_RESULT" = success' in guard["run"]
+    assert "true:true|true:false" in guard["run"]
+    download = consumer["Download sealed JavaScript coverage"]
+    assert download["with"]["artifact-ids"] == "${{ needs.sonar-js-coverage.outputs.artifact_id }}"
+    verify = consumer["Verify and install exact-run JavaScript coverage"]
+    assert verify["env"]["SOURCE_ATTEMPT"] == "${{ needs.sonar-js-coverage.outputs.attempt }}"
+    assert verify["env"]["SOURCE_SHA"] == "${{ github.sha }}"
+    assert verify["env"]["SOURCE_RUN_ID"] == "${{ github.run_id }}"
+    assert "--report-set javascript" in verify["run"]
+    assert "continue-on-error" not in verify
+    assert list(consumer).index("Verify and install exact-run JavaScript coverage") < list(
+        consumer
+    ).index("SonarCloud Scan")
+
+
+def test_sonar_keeps_locked_typescript_dependencies_on_scanner_checkout() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    steps = {step.get("name"): step for step in workflow["jobs"]["sonarcloud"]["steps"]}
+    setup = steps["Set up pinned Sonar Node"]
+    restore = steps["Restore locked TypeScript analysis dependencies"]
+    assert setup["with"]["node-version-file"] == ".node-version"
+    assert "apps/cloud/package-lock.json" in setup["with"]["cache-dependency-path"]
+    assert (
+        "integrations/chatgpt-app/apps-sdk/package-lock.json"
+        in setup["with"]["cache-dependency-path"]
+    )
+    assert restore["if"] == steps["SonarCloud Scan"]["if"]
+    for package in ("apps/cloud", "integrations/chatgpt-app/apps-sdk"):
+        assert f"npm --prefix {package} ci --ignore-scripts --no-audit --no-fund" in restore["run"]
+    assert list(steps).index("Restore locked TypeScript analysis dependencies") < list(steps).index(
+        "SonarCloud Scan"
+    )

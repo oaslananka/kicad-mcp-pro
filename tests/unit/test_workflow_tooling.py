@@ -240,15 +240,21 @@ def test_sonar_skips_fork_pull_requests_before_secret_bearing_steps() -> None:
     assert {"coverage", "changes", "release-metadata"} <= set(job["needs"])
     assert job["permissions"] == {"contents": "read", "pull-requests": "read"}
     steps = {step["name"]: step for step in job["steps"] if "name" in step}
-    mode_script = steps["Determine Sonar execution mode"]["run"]
+    mode_script = next(
+        step["run"]
+        for step in workflow["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
     assert "PR_HEAD_REPO" in mode_script
     assert "PR_AUTHOR" in mode_script
     assert "dependabot[bot]" in mode_script
     assert "run_analysis=false" in mode_script
-    assert steps["Checkout code"]["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
-    assert steps["SonarCloud Scan"]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
+    assert steps["Checkout code"]["if"] == "needs.sonar-js-coverage.outputs.run_coverage == 'true'"
+    assert (
+        steps["SonarCloud Scan"]["if"] == "needs.sonar-js-coverage.outputs.run_analysis == 'true'"
+    )
     assert steps["Record intentional Sonar no-op"]["if"] == (
-        "steps.sonar-mode.outputs.run_analysis != 'true'"
+        "needs.sonar-js-coverage.outputs.run_analysis != 'true'"
     )
 
 
@@ -262,12 +268,19 @@ def test_sonar_skips_release_metadata_only_pull_requests() -> None:
         in changes["outputs"]["release_metadata_only"]
     )
     assert "sonar-docs.outputs.docs_only" in changes["outputs"]["sonar_docs_only"]
-    job = workflow["jobs"]["sonarcloud"]
-    steps = {step["name"]: step for step in job["steps"] if "name" in step}
-    assert steps["Determine Sonar execution mode"]["env"]["RELEASE_METADATA_ONLY"] == (
+    mode = next(
+        step
+        for step in workflow["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
+    assert mode["env"]["RELEASE_METADATA_ONLY"] == (
         "${{ needs.changes.outputs.release_metadata_only }}"
     )
-    assert "release-metadata-only change set" in steps["Determine Sonar execution mode"]["run"]
+    assert "release-metadata-only change set" in next(
+        step["run"]
+        for step in workflow["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
 
 
 def test_full_python_suite_setup_reuses_coverage_within_one_workflow() -> None:
