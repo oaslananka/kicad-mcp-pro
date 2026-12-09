@@ -2618,26 +2618,34 @@ class _PlacementEvaluator:
             decoupling_distance_violations.extend(self._evaluate_decoupling_pair(pair, ic_entry))
         return decoupling_distance_violations, checked_decoupling_pairs
 
-    def _evaluate_keepouts(self) -> tuple[list[str], int]:
-        from .board_file import _placement_boxes_overlap
+    def _rf_courtyard_boxes(self) -> dict[str, tuple[tuple[float, float, float, float], ...]]:
+        from ..pcb.placement_geometry import board_courtyard_rectangles
 
+        boxes = {}
+        for reference, entry in self.footprints.items():
+            if entry["x_mm"] is None or entry["y_mm"] is None:
+                continue
+            contour = None
+            if entry.get("courtyard_bounds_mm") is None:
+                # Recover supported concave contours without filling their notches.
+                contour = board_courtyard_rectangles(str(entry.get("block", "")))
+            boxes[reference] = contour or (self._courtyard_bounds(entry),)
+        return boxes
+
+    def _evaluate_keepouts(self) -> tuple[list[str], int]:
         keepout_violations: list[str] = []
         checked_keepouts = 0
+        if not self.intent.rf_keepout_regions:
+            return keepout_violations, checked_keepouts
+        boxes = self._rf_courtyard_boxes()
         for region in self.intent.rf_keepout_regions:
             checked_keepouts += 1
-            for reference, entry in self.footprints.items():
-                if entry["x_mm"] is None or entry["y_mm"] is None:
-                    continue
-                if _placement_boxes_overlap(
-                    float(entry["x_mm"]),
-                    float(entry["y_mm"]),
-                    float(entry["width_mm"]),
-                    float(entry["height_mm"]),
-                    region.x_mm,
-                    region.y_mm,
-                    region.w_mm,
-                    region.h_mm,
-                    0.0,
+            x0, x1 = region.x_mm - region.w_mm / 2, region.x_mm + region.w_mm / 2
+            y0, y1 = region.y_mm - region.h_mm / 2, region.y_mm + region.h_mm / 2
+            for reference, contours in boxes.items():
+                if any(
+                    fx0 < x1 and x0 < fx1 and fy0 < y1 and y0 < fy1
+                    for fx0, fy0, fx1, fy1 in contours
                 ):
                     keepout_violations.append(f"{reference} overlaps RF keepout '{region.name}'.")
         return keepout_violations, checked_keepouts
