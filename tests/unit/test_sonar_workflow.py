@@ -33,7 +33,7 @@ def test_sonar_uses_exact_run_coverage() -> None:
         "SOURCE_ATTEMPT": "${{ needs.coverage.outputs.sonar_coverage_attempt }}",
     }
     assert steps["Require successful upstream coverage gate"]["if"] == (
-        "steps.sonar-mode.outputs.run_coverage == 'true'"
+        "needs.sonar-js-coverage.outputs.run_coverage == 'true'"
     )
     assert "COVERAGE_ARTIFACT_ID" in steps["Require successful upstream coverage gate"]["env"]
     assert "Run tests with coverage (non-Python fallback)" not in steps
@@ -53,20 +53,22 @@ def test_sonar_docs_only_path_gate_keeps_required_check_reporting() -> None:
     sonar = ci["jobs"]["sonarcloud"]
     assert "!cancelled()" in sonar["if"]
     steps = {step["name"]: step for step in sonar["steps"] if "name" in step}
-    assert steps["Determine Sonar execution mode"]["env"]["DOCS_ONLY"] == (
-        "${{ needs.changes.outputs.sonar_docs_only }}"
+    mode = next(
+        step for step in ci["jobs"]["sonar-js-coverage"]["steps"] if step.get("id") == "sonar-mode"
     )
-    assert (
-        "docs-only change set outside Sonar analysis scope"
-        in steps["Determine Sonar execution mode"]["run"]
-    )
+    assert mode["env"]["DOCS_ONLY"] == ("${{ needs.changes.outputs.sonar_docs_only }}")
+    assert "docs-only change set outside Sonar analysis scope" in mode["run"]
     assert "Record intentional Sonar no-op" in steps
 
 
 def test_manual_non_main_dispatch_does_not_run_branch_quality_gate() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     steps = workflow["jobs"]["sonarcloud"]["steps"]
-    mode = next(step for step in steps if step.get("id") == "sonar-mode")
+    mode = next(
+        step
+        for step in workflow["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
     assert mode["env"]["REF"] == "${{ github.ref }}"
     assert """"$EVENT_NAME" == 'workflow_dispatch' && "$REF" != 'refs/heads/main'""" in mode["run"]
     assert "manual non-main branch has no SonarCloud branch-analysis entitlement" in mode["run"]
@@ -74,16 +76,16 @@ def test_manual_non_main_dispatch_does_not_run_branch_quality_gate() -> None:
     assert any(step.get("name") == "Require successful upstream coverage gate" for step in steps)
 
 
-def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
+def test_cloud_coverage_is_generated_on_the_parallel_exact_checkout() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
     changes = ci["jobs"]["changes"]
     assert changes["outputs"]["cloud"] == "$" + "{{ steps.filter.outputs.cloud }}"
     filters = next(step for step in changes["steps"] if step.get("id") == "filter")["with"]
     assert "apps/cloud/**" in yaml.safe_load(filters["filters"])["cloud"]
-    steps = ci["jobs"]["sonarcloud"]["steps"]
+    steps = ci["jobs"]["sonar-js-coverage"]["steps"]
     names = [step.get("name") for step in steps]
     index = names.index("Generate same-checkout Cloud coverage")
-    assert names.index("Checkout code") < index < names.index("SonarCloud Scan")
+    assert names.index("Checkout code") < index < names.index("Seal JavaScript coverage reports")
     coverage = steps[index]
     assert coverage["uses"] == "./.github/actions/cloud-coverage"
     assert coverage["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
@@ -120,13 +122,14 @@ def test_cloud_coverage_is_generated_on_the_scanner_checkout() -> None:
     assert "sonar.javascript.lcov.reportPaths=apps/cloud/coverage/lcov-sonar.info" in config
 
 
-def test_apps_coverage_is_generated_and_required_on_every_scanner_checkout() -> None:
+def test_apps_coverage_is_generated_and_required_for_every_scan() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
-    steps = ci["jobs"]["sonarcloud"]["steps"]
+    steps = ci["jobs"]["sonar-js-coverage"]["steps"]
     names = [step.get("name") for step in steps]
     index = names.index("Generate same-checkout Apps SDK coverage")
     assert names.index("Generate same-checkout Cloud coverage") < index
-    assert index < names.index("Require complete coverage inputs") < names.index("SonarCloud Scan")
+    assert index < names.index("Seal JavaScript coverage reports")
+    scanner = {step.get("name"): step for step in ci["jobs"]["sonarcloud"]["steps"]}
     step = steps[index]
     assert step["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
     assert step["working-directory"] == "integrations/chatgpt-app/apps-sdk"
@@ -134,7 +137,7 @@ def test_apps_coverage_is_generated_and_required_on_every_scanner_checkout() -> 
     assert "bash test/ci-sonar-coverage.sh" in step["run"]
     assert "continue-on-error" not in step
     report = "integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info"
-    guard = steps[names.index("Require complete coverage inputs")]["run"]
+    guard = scanner["Require complete coverage inputs"]["run"]
     assert f"test -s {report}" in guard
     assert f"grep -Fxq 'SF:integrations/chatgpt-app/apps-sdk/src/server.ts' {report}" in guard
     config = (ROOT / "sonar-project.properties").read_text("utf8")
@@ -146,13 +149,17 @@ def test_main_scan_and_publication_require_actual_analysis() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
     sonar = ci["jobs"]["sonarcloud"]
     steps = {step["name"]: step for step in sonar["steps"] if "name" in step}
-    mode = steps["Determine Sonar execution mode"]["run"]
+    mode = next(
+        step["run"]
+        for step in ci["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
     assert '[[ "$EVENT_NAME" == "$PR_EVENT" && "$RELEASE_METADATA_ONLY" == \'true\' ]]' in mode
     assert '[[ "$EVENT_NAME" == "$PR_EVENT" && "$DOCS_ONLY" == \'true\' ]]' in mode
     evidence = steps["Confirm analyzed main revision"]
     assert evidence["id"] == "main-sonar-evidence"
     assert "github.ref == 'refs/heads/main'" in evidence["if"]
-    assert "steps.sonar-mode.outputs.run_analysis == 'true'" in evidence["if"]
+    assert "needs.sonar-js-coverage.outputs.run_analysis == 'true'" in evidence["if"]
     assert "readonly PR_EVENT=pull_request" in mode
     assert "git rev-parse HEAD" in evidence["run"]
     assert ".scannerwork/report-task.txt" in evidence["run"]
@@ -168,18 +175,24 @@ def test_main_scan_and_publication_require_actual_analysis() -> None:
 def test_dependabot_keeps_real_coverage_without_sonar_credentials() -> None:
     ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf8"))
     steps = {step["name"]: step for step in ci["jobs"]["sonarcloud"]["steps"] if "name" in step}
-    mode = steps["Determine Sonar execution mode"]["run"]
+    mode = next(
+        step["run"]
+        for step in ci["jobs"]["sonar-js-coverage"]["steps"]
+        if step.get("id") == "sonar-mode"
+    )
     assert "\"$PR_AUTHOR\" == 'dependabot[bot]'" in mode
     assert 'run_coverage="$run_analysis"' in mode
     assert "run_coverage=true" in mode
     for name in (
         "Checkout code",
-        "Generate same-checkout Cloud coverage",
+        "Verify and install exact-run JavaScript coverage",
         "Require complete coverage inputs",
     ):
-        assert steps[name]["if"] == "steps.sonar-mode.outputs.run_coverage == 'true'"
+        assert steps[name]["if"] == "needs.sonar-js-coverage.outputs.run_coverage == 'true'"
         assert "SONAR_TOKEN" not in str(steps[name])
-    assert steps["SonarCloud Scan"]["if"] == "steps.sonar-mode.outputs.run_analysis == 'true'"
+    assert (
+        steps["SonarCloud Scan"]["if"] == "needs.sonar-js-coverage.outputs.run_analysis == 'true'"
+    )
 
 
 def test_execution_modes_are_exercised_by_required_workflow_policy() -> None:
