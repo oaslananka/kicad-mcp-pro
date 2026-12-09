@@ -67,7 +67,14 @@ from . import validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
 from .gates import GateOutcome, GateStatus, _combined_status
 from .metadata import headless_compatible
-from .schematic_transfer import _collect_schematic_components, _export_schematic_net_map
+from .schematic_transfer import (
+    _SCHEMATIC_SUFFIX,
+    _capture_erc_sheet_revisions,
+    _collect_schematic_components,
+    _export_schematic_net_map,
+    _hierarchy_sync_evidence,
+    _verify_erc_sheet_revisions,
+)
 
 if TYPE_CHECKING:
     from .design_intent_state import DecouplingPairIntent, ProjectDesignIntent
@@ -851,18 +858,9 @@ def _board_footprint_references() -> tuple[set[str], str, str | None]:
     return set(_parse_board_footprint_blocks(board_text)), "file", None
 
 
-def _footprint_parity_outcome() -> GateOutcome:
-    from .schematic import parse_schematic_file, project_schematic_files
+def _flat_footprint_references(schematic_files: Sequence[Path]) -> set[str]:
+    from .schematic import parse_schematic_file
 
-    cfg = get_config()
-    if cfg.sch_file is None or cfg.pcb_file is None:
-        return GateOutcome(
-            name=_FOOTPRINT_PARITY_GATE,
-            status="BLOCKED",
-            summary="Both schematic and PCB files must be configured first.",
-        )
-
-    schematic_files = project_schematic_files()
     schematic_refs: set[str] = set()
     for sch_file in schematic_files:
         schematic = parse_schematic_file(sch_file)
@@ -873,7 +871,38 @@ def _footprint_parity_outcome() -> GateOutcome:
             and not str(symbol["reference"]).startswith("#")
             and str(symbol["footprint"]).strip()
         )
-    board_refs, source, error = _board_footprint_references()
+    return schematic_refs
+
+
+def _footprint_parity_outcome() -> GateOutcome:
+    from .schematic import project_schematic_files
+
+    cfg = get_config()
+    if cfg.sch_file is None or cfg.pcb_file is None:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary="Both schematic and PCB files must be configured first.",
+        )
+
+    try:
+        hierarchy = _hierarchy_sync_evidence()
+        if hierarchy is None:
+            schematic_files = project_schematic_files()
+            schematic_refs = _flat_footprint_references(schematic_files)
+            files_scanned = len(schematic_files)
+        else:
+            schematic_refs = {str(component["reference"]) for component in hierarchy.components}
+            files_scanned = len(hierarchy.revisions)
+        board_refs, source, error = _board_footprint_references()
+        if hierarchy is not None:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+    except (OSError, ValueError) as exc:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary=f"Could not verify parity inputs ({exc}).",
+        )
     if error is not None:
         return GateOutcome(
             name=_FOOTPRINT_PARITY_GATE,
@@ -885,7 +914,7 @@ def _footprint_parity_outcome() -> GateOutcome:
     missing_in_schematic = sorted(board_refs - schematic_refs)
     status: GateStatus = "PASS" if not missing_on_board and not missing_in_schematic else "FAIL"
     details = [
-        f"Schematic files scanned: {len(schematic_files)}",
+        f"Schematic files scanned: {files_scanned}",
         f"Schematic refs with footprints: {len(schematic_refs)}",
         f"PCB footprint refs ({source}): {len(board_refs)}",
         f"Missing on board: {len(missing_on_board)}",
@@ -911,7 +940,6 @@ def _collect_pcb_transfer_prerequisites() -> (
     from .board_file import _parse_board_footprint_blocks
 
     collect_schematic_components, export_schematic_net_map = _pcb_transfer_helpers()
-
     cfg = get_config()
     if cfg.sch_file is None or cfg.pcb_file is None:
         return GateOutcome(
@@ -921,8 +949,12 @@ def _collect_pcb_transfer_prerequisites() -> (
         )
 
     try:
-        components, issues = collect_schematic_components()
-    except ValueError as exc:
+        hierarchy = _hierarchy_sync_evidence()
+        if hierarchy is None:
+            components, issues = collect_schematic_components()
+        else:
+            components, issues = hierarchy.components, []
+    except (OSError, ValueError) as exc:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
             status="BLOCKED",
@@ -936,7 +968,7 @@ def _collect_pcb_transfer_prerequisites() -> (
             details=issues[:12],
         )
 
-    expected_map, note = export_schematic_net_map()
+    expected_map, note = export_schematic_net_map() if hierarchy is None else (hierarchy.nets, "")
     if note:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
@@ -952,11 +984,13 @@ def _collect_pcb_transfer_prerequisites() -> (
 
     try:
         board_text = cfg.pcb_file.read_text(encoding="utf-8", errors="ignore")
-    except OSError as exc:
+        if hierarchy is not None:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+    except (OSError, ValueError) as exc:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
             status="BLOCKED",
-            summary=f"Could not read the PCB file ({exc}).",
+            summary=f"Could not verify transfer inputs ({exc}).",
         )
 
     footprints = _parse_board_footprint_blocks(board_text)
@@ -1064,8 +1098,6 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
             for (ref, pad_number), net_name in expected_map.items()
             if ref == reference and net_name
         )
-        if not expected_for_ref:
-            continue
         entry = footprints.get(reference)
         if entry is None:
             missing_refs.append(reference)
@@ -1081,86 +1113,6 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
         mismatches.extend(ref_mismatches)
 
     return _build_pcb_transfer_outcome(total_expected_pads, matched_pads, missing_refs, mismatches)
-
-
-_SCHEMATIC_SUFFIX = ".kicad_sch"
-_MAX_ERC_SHEETS = 128
-_MAX_ERC_SHEET_BYTES = 64 * 1024 * 1024
-
-
-def _erc_child_filenames(content: bytes) -> list[str]:
-    """Read actual root sheet nodes, not sheet-like strings inside notes."""
-    from ..utils.sexpr import _extract_block, _unescape_sexpr_string, iter_root_child_spans
-
-    source = content.decode("utf-8").lstrip()
-    root_block, _ = _extract_block(source, 0)
-    if not source.startswith("(kicad_sch") or root_block != source.rstrip():
-        raise ValueError("Invalid saved schematic document.")
-    names: list[str] = []
-    for tag, begin, end in iter_root_child_spans(root_block):
-        if tag != "sheet":
-            continue
-        sheet = root_block[begin:end]
-        filenames = [
-            _unescape_sexpr_string(match.group(1))
-            for key, start, finish in iter_root_child_spans(sheet)
-            if key == "property"
-            and (
-                match := re.match(
-                    r'\(property\s+"Sheetfile"\s+"((?:\\.|[^"\\])*)"', sheet[start:finish]
-                )
-            )
-        ]
-        if len(filenames) != 1 or not filenames[0]:
-            raise ValueError("Missing or ambiguous linked sheet filename.")
-        names.append(filenames[0])
-    return names
-
-
-def _capture_bounded_erc_revision(path: Path, remaining: int) -> SchematicFileRevision:
-    from .schematic import SchematicFileRevision
-
-    if not path.is_file() or path.suffix.casefold() != _SCHEMATIC_SUFFIX:
-        raise ValueError("Linked schematic sheet is missing or invalid.")
-    if path.stat().st_size > remaining:
-        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
-    revision = SchematicFileRevision.capture(path)
-    if len(revision.content) > remaining:
-        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
-    return revision
-
-
-def _capture_erc_sheet_revisions(
-    top_file: Path, additional_files: Sequence[Path] = (), *, project_root: Path | None = None
-) -> list[SchematicFileRevision]:
-    """Capture linked saved sheets, not a globally atomic filesystem snapshot."""
-
-    root = (project_root or top_file.parent).resolve()
-    pending = [*additional_files, top_file]
-    revisions: dict[Path, SchematicFileRevision] = {}
-    total = 0
-    while pending:
-        path = pending.pop()
-        resolved = resolve_under(root, path)
-        if resolved != Path(os.path.abspath(path)):
-            raise ValueError("Redirected schematic sheet path requires review.")
-        if resolved in revisions:
-            continue
-        if len(revisions) >= _MAX_ERC_SHEETS:
-            raise ValueError("Schematic hierarchy exceeds the evidence sheet limit.")
-        revision = _capture_bounded_erc_revision(resolved, _MAX_ERC_SHEET_BYTES - total)
-        total += len(revision.content)
-        revisions[resolved] = revision
-        for filename in _erc_child_filenames(revision.content):
-            pending.append(resolved.parent / filename)
-    return list(revisions.values())
-
-
-def _verify_erc_sheet_revisions(revisions: list[SchematicFileRevision]) -> None:
-    for revision in revisions:
-        if revision.path.resolve(strict=True) != revision.path:
-            raise ValueError("Redirected schematic sheet path requires review.")
-        revision.verify_unchanged()
 
 
 def _evaluate_schematic_gate() -> GateOutcome:

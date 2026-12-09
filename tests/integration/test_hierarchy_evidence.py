@@ -7,7 +7,7 @@ import pytest
 
 from kicad_mcp.config import reset_config
 from kicad_mcp.server import build_server
-from kicad_mcp.tools import validation
+from kicad_mcp.tools import schematic_transfer, validation
 from tests.conftest import call_tool_text
 
 
@@ -95,10 +95,10 @@ def test_hierarchy_evidence_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     root.write_text("(kicad_sch)", encoding="utf-8")
     _add_sheet(root, "child")
     with monkeypatch.context() as limited:
-        limited.setattr(validation, "_MAX_ERC_SHEETS", 1)
+        limited.setattr(schematic_transfer, "_MAX_ERC_SHEETS", 1)
         with pytest.raises(ValueError, match="sheet limit"):
             validation._capture_erc_sheet_revisions(root)
-    monkeypatch.setattr(validation, "_MAX_ERC_SHEET_BYTES", 1)
+    monkeypatch.setattr(schematic_transfer, "_MAX_ERC_SHEET_BYTES", 1)
     with pytest.raises(ValueError, match="size limit"):
         validation._capture_erc_sheet_revisions(root)
 
@@ -165,7 +165,7 @@ def test_capture_rejects_redirected_sheet(tmp_path: Path, monkeypatch: pytest.Mo
     replacement = tmp_path / "other.kicad_sch"
     root.write_text("(kicad_sch)", encoding="utf-8")
     replacement.write_text("(kicad_sch)", encoding="utf-8")
-    monkeypatch.setattr(validation, "resolve_under", lambda _root, _path: replacement)
+    monkeypatch.setattr(schematic_transfer, "resolve_under", lambda _root, _path: replacement)
     with pytest.raises(ValueError, match="Redirected schematic sheet"):
         validation._capture_erc_sheet_revisions(root)
 
@@ -196,7 +196,7 @@ def test_capture_rejects_growth_after_size_check(
     root = tmp_path / "demo.kicad_sch"
     root.write_text("(kicad_sch)", encoding="utf-8")
     original = SchematicFileRevision.capture
-    monkeypatch.setattr(validation, "_MAX_ERC_SHEET_BYTES", 64)
+    monkeypatch.setattr(schematic_transfer, "_MAX_ERC_SHEET_BYTES", 64)
 
     def growing(path: Path) -> SchematicFileRevision:
         path.write_bytes(path.read_bytes() + b" " * 64)
