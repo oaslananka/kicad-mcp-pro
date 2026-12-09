@@ -9,11 +9,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import cast
 
 from ..config import get_config, reset_config
@@ -23,42 +21,21 @@ from .reference_agent_runner import (
     ReferenceAgentRunnerError,
     reviewed_mcp_tools,
 )
+from .reference_ipc_guard import guard_offline_reference_ipc
 from .reference_ops_trace import ReviewedOpsTraceMiddleware, configured_trace
 
 _PREFIX = "mcp__kicad__"
-_AMBIENT_IPC_KEYS = (
-    "KICAD_API_SOCKET",
-    "KICAD_MCP_KICAD_SOCKET_PATH",
-    "KICAD_API_TOKEN",
-    "KICAD_MCP_KICAD_TOKEN",
-)
 
 
 @contextlib.contextmanager
 def _guard_reference_runtime_ipc(phase_name: str) -> Iterator[None]:
-    """Block the implicit connection to another user's open KiCad GUI.
-
-    KiPy otherwise searches the system's default KiCad socket when no explicit
-    endpoint is configured. Schematic authoring operates on reviewed files and
-    must not inherit that live editor. A PCB phase requires a separately
-    attested isolated IPC transport; the stdio host must fail closed until one
-    is approved instead of guessing the GUI instance.
-    """
-    if any(key in os.environ for key in _AMBIENT_IPC_KEYS):
-        raise ReferenceAgentRunnerError("reviewed Ops host forbids inherited KiCad IPC credentials")
+    """Offline schematic host only; PCB requires a separately attested transport."""
     if phase_name != "schematic":
         raise ReferenceAgentRunnerError(
             "reviewed PCB phase requires a separately attested isolated IPC transport"
         )
-    # The random, 0700 private directory contains no socket. Even after a
-    # reset_config(), KiPy must never auto-discover /tmp/kicad/api.sock.
-    with TemporaryDirectory(prefix="kicad-reference-no-ambient-ipc-") as directory:
-        os.environ["KICAD_MCP_KICAD_SOCKET_PATH"] = "ipc://" + str(Path(directory) / "api.sock")
-        try:
-            yield
-        finally:
-            os.environ.pop("KICAD_MCP_KICAD_SOCKET_PATH", None)
-            reset_config()
+    with guard_offline_reference_ipc():
+        yield
 
 
 def build_reference_ops_server(*, phase_name: str, defer_registration: bool = True) -> KiCadFastMCP:

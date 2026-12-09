@@ -82,8 +82,11 @@ It requires explicit execution and provider-cost acknowledgement; no
 unattended CI jobs can launch agent sessions by default. The preflight itself creates no attempt
 artifacts. The actual reviewed executor remains
 `scripts/run_reference_board_agent.py`; use its explicit phase, timeout and
-approval workflow. Treat `manufacturing` as separately human-authorized, not a
-phase to run automatically after a preflight.
+approval workflow. The Claude and Ops PCB preflights fail closed until their
+isolated transport is qualified; a requested live GUI check does not override
+that block. Claude offline phases reject inherited IPC socket/token settings
+before provider execution. Treat `manufacturing` as separately human-authorized,
+not a phase to run automatically after a preflight.
 
 This is **preflight scaffolding**, not completion of #1214's benchmark runner:
 provider-neutral attempt execution, consistent persisted per-attempt evidence,

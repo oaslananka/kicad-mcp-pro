@@ -32,6 +32,14 @@ attempt manifest, or using a different ID. This wrapper never writes an
 approves manufacturing. A completed *schematic phase* does not mean a PCB task
 succeeded.
 
+The schematic runner uses the existing exact reviewed stdio tool surface and a
+private, deliberately unbound IPC endpoint, not an ambient editor. Inherited
+IPC socket/token settings block Claude preflight and execution before a
+provider starts. The legacy Claude PCB runner is blocked until an isolated
+native transport is reviewed; a reachable editor alone is insufficient.
+The separate manufacturing benchmark host is offline too, and does not
+authorize manufacturing release.
+
 The wrapper intentionally does **not** chain PCB and manufacturing phases;
 the existing reviewed phase-specific runner and independent approvals remain
 required. It makes no automatic paid provider calls in CI. A syntactically
