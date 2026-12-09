@@ -84,10 +84,10 @@ class ExportBomService:
             return f"BOM export failed: {exc}"
 
     def export(
-        self, format: str = "csv", variant_name: str | None = None, *, assembly: bool = False
+        self, format_name: str = "csv", variant_name: str | None = None, *, assembly: bool = False
     ) -> str:
         """Export a BOM while preserving consolidation and CLI fallback behavior."""
-        payload = ExportBOMInput(format=format)
+        payload = ExportBOMInput(format=format_name)
         if assembly and payload.format != "csv":
             raise ValueError("Manufacturing assembly requires CSV BOM output.")
         sch_file = self.get_sch_file()

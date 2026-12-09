@@ -77,7 +77,7 @@ def _service(
 def test_csv_single_schematic_preserves_cli_fallbacks_variant_and_preview(tmp_path: Path) -> None:
     service, out_dir, sch, cli, variant_args, preview_calls = _service(tmp_path)
 
-    result = service.export(format="csv", variant_name="assembly-a")
+    result = service.export(format_name="csv", variant_name="assembly-a")
 
     out_file = out_dir / "bom.csv"
     assert variant_args.calls == ["assembly-a"]
@@ -117,7 +117,7 @@ def test_csv_single_schematic_preserves_cli_fallbacks_variant_and_preview(tmp_pa
 def test_xml_preserves_suffix_and_existing_cli_contract(tmp_path: Path) -> None:
     service, out_dir, sch, cli, variant_args, preview_calls = _service(tmp_path)
 
-    result = service.export(format="xml")
+    result = service.export(format_name="xml")
 
     out_file = out_dir / "bom.xml"
     assert variant_args.calls == [None]
@@ -164,7 +164,7 @@ def test_csv_multi_schematic_preserves_consolidated_writer_and_skips_cli(tmp_pat
         tmp_path, schematic_files=sheets, rows=rows
     )
 
-    result = service.export(format="csv")
+    result = service.export(format_name="csv")
 
     out_file = out_dir / "bom.csv"
     text = out_file.read_text(encoding="utf-8")
@@ -215,7 +215,7 @@ def test_export_preserves_pydantic_format_validation(tmp_path: Path) -> None:
     service, *_rest = _service(tmp_path)
 
     with pytest.raises(ValidationError):
-        service.export(format="json")
+        service.export(format_name="json")
 
 
 def test_explicit_variant_does_not_fall_back_to_unqualified_bom(tmp_path: Path) -> None:
@@ -245,5 +245,5 @@ def test_assembly_bom_uses_native_population_even_with_multiple_sheets(tmp_path:
 def test_assembly_bom_rejects_xml_before_cli(tmp_path: Path) -> None:
     service, _, _, cli, _, _ = _service(tmp_path)
     with pytest.raises(ValueError, match="requires CSV BOM"):
-        service.export(format="xml", assembly=True)
+        service.export(format_name="xml", assembly=True)
     assert not cli.calls

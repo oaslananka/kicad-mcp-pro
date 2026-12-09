@@ -16,7 +16,7 @@ from .metadata import headless_compatible
 class BomService(Protocol):
     """Minimal service contract required by the BOM adapter."""
 
-    def export(self, format: str = "csv", variant_name: str | None = None) -> str: ...
+    def export(self, format_name: str = "csv", /, variant_name: str | None = None) -> str: ...
 
 
 @dataclass(frozen=True)
