@@ -19,6 +19,7 @@ from ..operating_modes import is_tool_allowed_in_mode
 from ..tools.router import tools_for_profile
 from .evidence_sanitization import EvidenceSanitizationError, validate_sanitized_evidence
 from .reference_corpus import ReferenceAgentLogEvent
+from .reference_ipc_guard import has_ambient_reference_ipc
 from .reference_mcp_server import REFERENCE_MANUFACTURING_TOOL_NAMES
 
 _MCP_PREFIX = "mcp__kicad__"
@@ -133,7 +134,7 @@ class ReferenceAgentWorkspace:
 
 def _reference_kicad_candidates() -> tuple[Path, ...]:
     candidates: list[Path] = []
-    discovered = discover_kicad_cli()
+    discovered = discover_kicad_cli(allow_ipc=False)
     candidates.append(discovered)
     if sys.platform == "win32":
         candidates.extend(
@@ -672,6 +673,18 @@ def load_phase_prompt(workspace: ReferenceAgentWorkspace, phase: ReferenceAgentP
     return f"{common}\n\n{selected_heading}\n{selected}\n"
 
 
+def require_claude_phase_transport(phase: ReferenceAgentPhase) -> None:
+    """Do not launch the legacy PCB runner without an isolated native transport."""
+    if phase.name == "pcb":
+        raise ReferenceAgentRunnerError(
+            "reviewed Claude PCB phase requires a separately attested isolated IPC transport"
+        )
+    if has_ambient_reference_ipc():
+        raise ReferenceAgentRunnerError(
+            "reviewed reference host forbids inherited KiCad IPC credentials"
+        )
+
+
 def build_mcp_config(
     *,
     phase: ReferenceAgentPhase,
@@ -679,24 +692,24 @@ def build_mcp_config(
     kicad_cli: Path,
 ) -> dict[str, Any]:
     """Build one strict stdio KiCad MCP configuration for a benchmark phase."""
+    require_claude_phase_transport(phase)
+    args = (
+        ["-m", "kicad_mcp.evals.reference_mcp_server"]
+        if phase.name == "manufacturing"
+        else ["-m", "kicad_mcp.evals.reference_ops_server", "--phase", "schematic"]
+    )
     return {
         "mcpServers": {
             "kicad": {
                 "type": "stdio",
                 "command": sys.executable,
-                "args": [
-                    "-m",
-                    (
-                        "kicad_mcp.evals.reference_mcp_server"
-                        if phase.name == "manufacturing"
-                        else "kicad_mcp.server"
-                    ),
-                ],
+                "args": args,
                 "env": {
                     "PYTHONPATH": str(workspace.checkout_dir / "src"),
                     "KICAD_MCP_TRANSPORT": "stdio",
                     "KICAD_MCP_PROTOCOL_LANE": "stable",
                     "KICAD_MCP_PROJECT_DIR": str(workspace.project_dir),
+                    "KICAD_MCP_WORKSPACE_ROOT": str(workspace.project_dir),
                     "KICAD_MCP_PROFILE": phase.profile,
                     "KICAD_MCP_OPERATING_MODE": phase.mode,
                     "KICAD_MCP_KICAD_CLI": str(kicad_cli),
@@ -980,6 +993,7 @@ def run_claude_session(
     allowed_mcp_tools: frozenset[str] | None = None,
 ) -> ReferenceAgentRunSummary:
     """Run one isolated Claude session with only deterministic workspace paths."""
+    require_claude_phase_transport(phase)
     settings_path = workspace.phase_settings_path(phase)
     mcp_config_path = workspace.phase_mcp_config_path(phase)
     raw_stream_path = workspace.phase_raw_stream_path(phase)

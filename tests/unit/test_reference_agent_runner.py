@@ -185,22 +185,60 @@ def test_build_mcp_config_pins_phase_and_current_python(tmp_path) -> None:
     from kicad_mcp.evals.reference_agent_runner import ReferenceAgentPhase, build_mcp_config
 
     workspace = _workspace(tmp_path)
-    phase = ReferenceAgentPhase.for_name("pcb")
+    phase = ReferenceAgentPhase.for_name("schematic")
     config = build_mcp_config(
         phase=phase, workspace=workspace, kicad_cli=tmp_path / "kicad-cli.exe"
     )
     server = config["mcpServers"]["kicad"]
     assert server["command"] == sys.executable
-    assert server["args"] == ["-m", "kicad_mcp.server"]
-    assert server["env"] == {
-        "PYTHONPATH": str(workspace.checkout_dir / "src"),
-        "KICAD_MCP_TRANSPORT": "stdio",
-        "KICAD_MCP_PROTOCOL_LANE": "stable",
-        "KICAD_MCP_PROJECT_DIR": str(workspace.project_dir),
-        "KICAD_MCP_PROFILE": "pcb_layout",
-        "KICAD_MCP_OPERATING_MODE": "write",
-        "KICAD_MCP_KICAD_CLI": str(tmp_path / "kicad-cli.exe"),
-    }
+    assert server["args"] == ["-m", "kicad_mcp.evals.reference_ops_server", "--phase", "schematic"]
+    assert server["env"]["KICAD_MCP_PROJECT_DIR"] == str(workspace.project_dir)
+    assert server["env"]["KICAD_MCP_WORKSPACE_ROOT"] == str(workspace.project_dir)
+    assert server["env"]["KICAD_MCP_PROFILE"] == "schematic_authoring"
+    assert server["env"]["KICAD_MCP_OPERATING_MODE"] == "write"
+    assert server["env"]["KICAD_MCP_KICAD_CLI"] == str(tmp_path / "kicad-cli.exe")
+    assert server["env"]["KICAD_MCP_TRANSPORT"] == "stdio"
+    assert server["env"]["KICAD_MCP_PROTOCOL_LANE"] == "stable"
+
+
+def test_legacy_pcb_runner_cannot_launch_without_isolation(tmp_path, monkeypatch) -> None:
+    from kicad_mcp.evals.reference_agent_runner import (
+        ReferenceAgentPhase,
+        ReferenceAgentRunnerError,
+        build_mcp_config,
+        run_claude_session,
+    )
+
+    workspace = _workspace(tmp_path)
+    phase = ReferenceAgentPhase.for_name("pcb")
+    monkeypatch.setattr("subprocess.run", lambda *a, **kw: pytest.fail("provider must not launch"))
+    with pytest.raises(ReferenceAgentRunnerError, match="isolated IPC transport"):
+        build_mcp_config(phase=phase, workspace=workspace, kicad_cli=tmp_path / "kicad-cli")
+    with pytest.raises(ReferenceAgentRunnerError, match="isolated IPC transport"):
+        run_claude_session(workspace=workspace, phase=phase, prompt="unused", timeout_seconds=1)
+    assert not workspace.scratch_dir.exists()
+
+
+@pytest.mark.parametrize("phase_name", ["schematic", "manufacturing"])
+def test_claude_offline_runner_rejects_ambient_ipc_before_provider(
+    tmp_path, monkeypatch, phase_name
+) -> None:
+    from kicad_mcp.evals.reference_agent_runner import (
+        ReferenceAgentPhase,
+        ReferenceAgentRunnerError,
+        build_mcp_config,
+        run_claude_session,
+    )
+
+    workspace = _workspace(tmp_path)
+    phase = ReferenceAgentPhase.for_name(phase_name)
+    monkeypatch.setenv("KICAD_API_SOCKET", "ipc:///private/unreviewed.sock")
+    monkeypatch.setattr("subprocess.run", lambda *a, **kw: pytest.fail("provider must not launch"))
+    with pytest.raises(ReferenceAgentRunnerError, match="forbids inherited KiCad IPC credentials"):
+        build_mcp_config(phase=phase, workspace=workspace, kicad_cli=tmp_path / "kicad-cli")
+    with pytest.raises(ReferenceAgentRunnerError, match="forbids inherited KiCad IPC credentials"):
+        run_claude_session(workspace=workspace, phase=phase, prompt="unused", timeout_seconds=1)
+    assert not workspace.scratch_dir.exists()
 
 
 def test_reference_agent_phases_are_fixed() -> None:
@@ -606,6 +644,10 @@ def test_reference_agent_cli_threads_catalog_and_execution_boundaries(
         )
 
     monkeypatch.setattr(module, "run_claude_session", fake_run)
+    with pytest.raises(SystemExit, match="isolated IPC transport"):
+        module.main(["--board-id", "esp32-c6-usbc", "--attempt-number", "1", "--phase", "pcb"])
+    assert not (tmp_path / ".dev-tools").exists()
+    assert not captured
     result = module.main(
         [
             "--board-id",
@@ -613,7 +655,7 @@ def test_reference_agent_cli_threads_catalog_and_execution_boundaries(
             "--attempt-number",
             "1",
             "--phase",
-            "pcb",
+            "schematic",
         ]
     )
     assert result == 0
@@ -622,8 +664,8 @@ def test_reference_agent_cli_threads_catalog_and_execution_boundaries(
     assert isinstance(execution, frozenset)
     assert isinstance(catalog, frozenset)
     assert execution < catalog
-    assert "mcp__kicad__pcb_route_trace" in execution
-    assert "mcp__kicad__route_differential_pair" not in execution
+    assert "mcp__kicad__sch_add_wire" in execution
+    assert "mcp__kicad__sch_auto_route" not in execution
     workspace = captured["workspace"]
     assert workspace.checkout_dir == tmp_path.resolve()
     assert workspace.agent_log_path == board / "attempts/attempt-001/agent-log.jsonl"
@@ -785,7 +827,12 @@ def test_reference_kicad_candidates_include_windows_v10_locations(tmp_path, monk
     import kicad_mcp.evals.reference_agent_runner as runner
 
     discovered = tmp_path / "discovered.exe"
-    monkeypatch.setattr(runner, "discover_kicad_cli", lambda: discovered)
+
+    def offline_discovery(*, allow_ipc: bool = True) -> Path:
+        assert allow_ipc is False
+        return discovered
+
+    monkeypatch.setattr(runner, "discover_kicad_cli", offline_discovery)
     monkeypatch.setattr(runner.sys, "platform", "win32")
     candidates = runner._reference_kicad_candidates()
     assert candidates[0] == discovered
