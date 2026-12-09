@@ -228,3 +228,22 @@ def test_explicit_variant_does_not_fall_back_to_unqualified_bom(tmp_path: Path) 
     assert result == "BOM export failed: variant unavailable"
     assert cli.calls
     assert all("--variant" in command for command in cli.calls[0])
+
+
+def test_assembly_bom_uses_native_population_even_with_multiple_sheets(tmp_path: Path) -> None:
+    service, _out, _sch, cli, _variants, _previews = _service(
+        tmp_path, schematic_files=[tmp_path / "a.kicad_sch", tmp_path / "b.kicad_sch"]
+    )
+    service.export(assembly=True)
+    assert len(cli.calls[0]) == 2
+    for command in cli.calls[0]:
+        assert command[:3] == ["sch", "export", "bom"]
+        assert "--exclude-dnp" in command
+        assert command[command.index("--ref-range-delimiter") + 1] == ""
+
+
+def test_assembly_bom_rejects_xml_before_cli(tmp_path: Path) -> None:
+    service, _, _, cli, _, _ = _service(tmp_path)
+    with pytest.raises(ValueError, match="requires CSV BOM"):
+        service.export(format="xml", assembly=True)
+    assert not cli.calls

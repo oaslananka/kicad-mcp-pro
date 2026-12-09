@@ -148,7 +148,16 @@ def _fake_cli_run_factory(sample_project: Path):
         elif "bom" in cmd or "python-bom" in cmd:
             assert output_path is not None
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text("Ref,Value\nR1,10k\n", encoding="utf-8")
+            content = (
+                (
+                    "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                    "Manufacturer Part Number,Manufacturer,MFR\n"
+                    "R1,10k,Device:R,1,,,,,,,\n"
+                )
+                if "--exclude-dnp" in cmd
+                else "Ref,Value\nR1,10k\n"
+            )
+            output_path.write_text(content, encoding="utf-8")
         elif "netlist" in cmd:
             assert output_path is not None
             output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -172,7 +181,12 @@ def _fake_cli_run_factory(sample_project: Path):
         elif "pos" in cmd or "positions" in cmd:
             assert output_path is not None
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text("ref,x,y\nR1,1,2\n", encoding="utf-8")
+            content = (
+                "Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R,10,-10,90,top\n"
+                if "--exclude-dnp" in cmd
+                else "ref,x,y\nR1,1,2\n"
+            )
+            output_path.write_text(content, encoding="utf-8")
         elif "ipc2581" in cmd:
             assert output_path is not None
             output_path.parent.mkdir(parents=True, exist_ok=True)
