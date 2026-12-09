@@ -266,3 +266,20 @@ def test_retain_requires_native_digest_and_preserves_original(tmp_path, monkeypa
     assert output.stat().st_mode & 0o777 == 0o700
     assert all(path.stat().st_mode & 0o777 == 0o600 for path in output.iterdir())
     assert transport._retain_saved_evidence(scratch, tmp_path, "a" * 40, "b" * 64) != output
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    ["pcb_set_board_outline", "pcb_move_component", "pcb_place_component", "pcb_add_tracks_bulk"],
+)
+async def test_qualified_layout_calls_dispatch_and_require_resave(name: str) -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    verify = Mock()
+    guard = PrivatePcbDispatch(verify=verify)
+    invoke = AsyncMock(return_value=CallToolResult(content=[]))
+    assert not (await guard(request(name), invoke)).is_error
+    assert name not in transport._READ_TOOLS
+    invoke.assert_awaited_once()
+    assert verify.call_count == 2
