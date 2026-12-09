@@ -734,3 +734,57 @@ def test_reference_drill_created_by_line_matching_rejects_near_misses() -> None:
 
     for body in near_misses:
         assert normalize(body, **kwargs) == body
+
+
+@pytest.mark.parametrize(
+    "forbidden",
+    (
+        "KICAD_API_SOCKET",
+        "KICAD_MCP_KICAD_SOCKET_PATH",
+        "KICAD_API_TOKEN",
+        "KICAD_MCP_KICAD_TOKEN",
+    ),
+)
+def test_manufacturing_entrypoint_refuses_ambient_ipc(monkeypatch, forbidden) -> None:
+    from kicad_mcp.evals import reference_mcp_server as cli
+
+    monkeypatch.setenv("KICAD_MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "manufacturing")
+    monkeypatch.setenv(forbidden, "unsafe-ambient")
+    monkeypatch.setattr(
+        cli,
+        "build_reference_manufacturing_server",
+        lambda **_: pytest.fail("ambient IPC must be rejected before host starts"),
+    )
+    with pytest.raises(SystemExit, match="forbids inherited KiCad IPC credentials"):
+        cli.main()
+
+
+def test_manufacturing_entrypoint_uses_private_unbound_socket(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from kicad_mcp.config import get_config, reset_config
+    from kicad_mcp.evals import reference_mcp_server as cli
+
+    monkeypatch.setenv("KICAD_MCP_TRANSPORT", "stdio")
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "manufacturing")
+    observed = []
+
+    def run(**kwargs: object) -> None:
+        reset_config()
+        uri = str(get_config().kicad_socket_path)
+        assert uri.startswith("ipc://")
+        path = Path(uri.removeprefix("ipc://"))
+        assert path.parent.is_dir()
+        assert not path.exists()
+        assert path.parent.name.startswith("kicad-reference-no-ambient-ipc-")
+        observed.append(path)
+        assert kwargs == {"transport": "stdio"}
+
+    monkeypatch.setattr(
+        cli, "build_reference_manufacturing_server", lambda **_: SimpleNamespace(run=run)
+    )
+    monkeypatch.setattr(cli, "_ensure_thread_aware_stdout", lambda: None)
+    cli.main()
+    assert len(observed) == 1
+    assert not observed[0].parent.exists()
