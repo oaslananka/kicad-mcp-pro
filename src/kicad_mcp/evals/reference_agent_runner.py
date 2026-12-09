@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -155,10 +156,17 @@ def discover_reference_source_revision(checkout_dir: Path) -> str:
     git_executable = shutil.which("git")
     if git_executable is None:
         raise ReferenceAgentRunnerError(_SOURCE_REVISION_RESOLUTION_ERROR)
+    # Git hooks can supply repository-local variables pointing at an unrelated
+    # checkout or index. Resolve only the explicitly selected checkout.
+    environment = {
+        key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")
+    }
+    environment["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         completed = subprocess.run(
             [git_executable, "rev-parse", "HEAD"],
             cwd=checkout_dir,
+            env=environment,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -181,6 +189,7 @@ def discover_reference_source_revision(checkout_dir: Path) -> str:
             *_REFERENCE_RUNTIME_PATHS,
         ],
         cwd=checkout_dir,
+        env=environment,
         capture_output=True,
         text=True,
         encoding="utf-8",

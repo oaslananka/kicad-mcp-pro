@@ -993,7 +993,10 @@ def test_reference_manufacturing_approval_event_is_sanitized(tmp_path) -> None:
     assert event.details["project_state_digest"] == approval.project_state_digest
 
 
-def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence(tmp_path) -> None:
+def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence(
+    tmp_path, monkeypatch
+) -> None:
+    import os
     import shutil
     import subprocess
 
@@ -1002,30 +1005,66 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
         discover_reference_source_revision,
     )
 
-    (tmp_path / "src").mkdir()
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "src/runtime.py").write_text("VALUE = 1\n", encoding="utf-8")
-    (tmp_path / "scripts/runner.py").write_text("print('run')\n", encoding="utf-8")
+    # Hooks supply GIT_DIR and related variables. Never allow fixture writes
+    # to inherit them, contributor configuration, or a Git template.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for directory in ("home", "xdg", "templates"):
+        (tmp_path / directory).mkdir()
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    env.update(
+        HOME=str(tmp_path / "home"),
+        XDG_CONFIG_HOME=str(tmp_path / "xdg"),
+        GIT_CONFIG_GLOBAL=str(tmp_path / "global.gitconfig"),
+        GIT_CONFIG_SYSTEM=str(tmp_path / "system.gitconfig"),
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_TEMPLATE_DIR=str(tmp_path / "templates"),
+    )
     git_executable = shutil.which("git")
     assert git_executable is not None
-    subprocess.run([git_executable, "init", "-q"], cwd=tmp_path, check=True)
-    subprocess.run(
-        [git_executable, "config", "user.email", "test@example.com"], cwd=tmp_path, check=True
-    )
-    subprocess.run([git_executable, "config", "user.name", "Test"], cwd=tmp_path, check=True)
-    subprocess.run([git_executable, "add", "src", "scripts"], cwd=tmp_path, check=True)
-    subprocess.run([git_executable, "commit", "-qm", "fixture"], cwd=tmp_path, check=True)
-    revision = discover_reference_source_revision(tmp_path)
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            [git_executable, *args],
+            cwd=repo,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    (repo / "src").mkdir()
+    (repo / "scripts").mkdir()
+    (repo / "src/runtime.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (repo / "scripts/runner.py").write_text("print('run')\n", encoding="utf-8")
+    git("init", "-q")
+    assert Path(git("rev-parse", "--show-toplevel")).resolve() == repo.resolve()
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", "src", "scripts")
+    git("commit", "-qm", "fixture")
+    revision = git("rev-parse", "HEAD")
     assert len(revision) == 40
 
-    evidence = tmp_path / "docs/evidence/reference-boards/board/v1/attempts/attempt-003"
+    # Read-only source attestation must also ignore inherited repository context.
+    # These hostile values name only paths owned by this test.
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    monkeypatch.setenv("GIT_DIR", str(foreign / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(foreign))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(foreign / "index"))
+    assert discover_reference_source_revision(repo) == revision
+
+    evidence = repo / "docs/evidence/reference-boards/board/v1/attempts/attempt-003"
     evidence.mkdir(parents=True)
     (evidence / "agent-log.jsonl").write_text("{}\n", encoding="utf-8")
-    assert discover_reference_source_revision(tmp_path) == revision
+    assert discover_reference_source_revision(repo) == revision
 
-    (tmp_path / "src/runtime.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (repo / "src/runtime.py").write_text("VALUE = 2\n", encoding="utf-8")
     with pytest.raises(ReferenceAgentRunnerError, match="runtime source checkout is dirty"):
-        discover_reference_source_revision(tmp_path)
+        discover_reference_source_revision(repo)
+    assert not list(foreign.iterdir())
+    assert git("rev-parse", "HEAD") == revision
 
 
 def test_reference_manufacturing_approval_requires_exact_approved_file_manifest(tmp_path) -> None:
