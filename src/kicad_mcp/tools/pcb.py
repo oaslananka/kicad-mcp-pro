@@ -3839,7 +3839,7 @@ def _placed_schematic_sync_metadata(
     return result, population
 
 
-def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
+def _group_schematic_sync_components() -> tuple[dict[str, dict[str, Any]], list[str]]:
     grouped: dict[str, dict[str, Any]] = {}
     issues: list[str] = []
     for sch_file in _schematic_files_for_pcb_sync():
@@ -3872,7 +3872,11 @@ def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
                 component["footprints"].add(footprint)
             component["positions"].append((float(symbol["x"]), float(symbol["y"])))
             component["rotations"].append(int(symbol["rotation"]))
+    return grouped, issues
 
+
+def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
+    grouped, issues = _group_schematic_sync_components()
     components: list[dict[str, Any]] = []
     for reference, component in grouped.items():
         footprints = cast(set[str], component["footprints"])
@@ -5728,6 +5732,66 @@ def _sync_existing_footprints(
     return entries
 
 
+def _sync_pcb_from_saved_sources(
+    payload: SyncPcbFromSchematicInput,
+    components: list[dict[str, Any]],
+    source_revisions: list[SchematicFileRevision],
+    hierarchy: _HierarchySyncEvidence | None,
+    force_note: str,
+) -> str:
+    """Plan and apply a synchronization against the checked source snapshots."""
+    try:
+        board_file = _get_pcb_file_for_sync()
+        board_content = _normalize_board_content(board_file.read_text(encoding="utf-8"))
+        existing = _sync_existing_footprints(board_content, components)
+    except (OSError, ValueError) as exc:
+        return f"PCB sync aborted: {exc}"
+    mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
+    net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
+    additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
+    replacements = _pcb_sync_replacements(
+        components, mismatched_references, existing, net_map, payload
+    )
+
+    pad_net_updates, pad_net_changes = _build_sync_pad_net_updates(
+        existing, set(replacements), net_map
+    )
+
+    updates = pad_net_updates if payload.update_pad_nets else {}
+    population_changes = _apply_sync_population_updates(
+        components, existing, set(replacements), updates
+    )
+
+    if error := _pcb_sync_source_error(source_revisions, hierarchical=hierarchy is not None):
+        return error
+    if not additions and not mismatches and not pad_net_changes and not population_changes:
+        return "The PCB already contains all schematic footprint assignments."
+    auto_place_note, reload_note = _apply_pcb_sync_changes(
+        payload,
+        additions,
+        replacements,
+        updates,
+        expected_content=board_content,
+        source_revisions=source_revisions,
+    )
+
+    return _format_pcb_sync_report(
+        components=components,
+        existing=existing,
+        additions=additions,
+        replacements=replacements,
+        pad_summary=pad_summary,
+        mismatches=mismatches,
+        payload=payload,
+        net_note=net_note,
+        force_note=force_note,
+        auto_place_note=auto_place_note,
+        reload_note=reload_note,
+        pad_net_changes=pad_net_changes,
+        population_changes=population_changes,
+    )
+
+
 def _register_schematic_sync_tools(mcp: FastMCP) -> None:
     """Register schematic-to-PCB synchronization tools."""
 
@@ -5781,55 +5845,8 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         if abort_reason is not None or components is None:
             return abort_reason or ""
 
-        try:
-            board_file = _get_pcb_file_for_sync()
-            board_content = _normalize_board_content(board_file.read_text(encoding="utf-8"))
-            existing = _sync_existing_footprints(board_content, components)
-        except (OSError, ValueError) as exc:
-            return f"PCB sync aborted: {exc}"
-        mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
-        net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
-        additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
-        replacements = _pcb_sync_replacements(
-            components, mismatched_references, existing, net_map, payload
-        )
-
-        pad_net_updates, pad_net_changes = _build_sync_pad_net_updates(
-            existing, set(replacements), net_map
-        )
-
-        updates = pad_net_updates if payload.update_pad_nets else {}
-        population_changes = _apply_sync_population_updates(
-            components, existing, set(replacements), updates
-        )
-
-        if error := _pcb_sync_source_error(source_revisions, hierarchical=hierarchy is not None):
-            return error
-        if not additions and not mismatches and not pad_net_changes and not population_changes:
-            return "The PCB already contains all schematic footprint assignments."
-        auto_place_note, reload_note = _apply_pcb_sync_changes(
-            payload,
-            additions,
-            replacements,
-            updates,
-            expected_content=board_content,
-            source_revisions=source_revisions,
-        )
-
-        return _format_pcb_sync_report(
-            components=components,
-            existing=existing,
-            additions=additions,
-            replacements=replacements,
-            pad_summary=pad_summary,
-            mismatches=mismatches,
-            payload=payload,
-            net_note=net_note,
-            force_note=force_note,
-            auto_place_note=auto_place_note,
-            reload_note=reload_note,
-            pad_net_changes=pad_net_changes,
-            population_changes=population_changes,
+        return _sync_pcb_from_saved_sources(
+            payload, components, source_revisions, hierarchy, force_note
         )
 
 
