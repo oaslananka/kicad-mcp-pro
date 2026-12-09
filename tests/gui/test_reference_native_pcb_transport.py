@@ -1,0 +1,256 @@
+"""Opt-in private native transport regression; never runs or scores an agent.
+
+Run from a clean Linux checkout and its pinned .venv:
+KICAD_MCP_NATIVE_REFERENCE_TRANSPORT=1 KICAD_MCP_NATIVE_REFERENCE_REVISION=<SHA>
+    .venv/bin/python -m pytest -o addopts='' -q tests/gui/test_reference_native_pcb_transport.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess  # nosec B404
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from kicad_mcp.models.contract_verifier import extract_balanced_block
+from scripts import qualify_reference_native_gui as launcher
+from scripts.reference_native_pcb_handoff import read_project_snapshot
+from scripts.reference_native_pcb_transport import _NATIVE_TOOLS
+from tests.integration.test_native_voltage_sense_decoupling import _embedded_symbol
+
+_ROOT = Path(__file__).resolve().parents[2]
+_FIXTURE = _ROOT / "tests/fixtures/native_hierarchy"
+_NATIVE_READ = """
+import json, pcbnew, sys
+board = pcbnew.LoadBoard(sys.argv[1])
+print(json.dumps({
+    "footprints": sorted([[f.GetReference(), int(f.GetPosition().x),
+                          int(f.GetPosition().y), f.GetOrientationDegrees(),
+                          sorted([[p.GetNumber(), p.GetNetname(), int(p.GetPosition().x),
+                                   int(p.GetPosition().y)] for p in f.Pads()])]
+                         for f in board.GetFootprints()]),
+    "outline": [[int(d.GetStart().x), int(d.GetStart().y),
+                 int(d.GetEnd().x), int(d.GetEnd().y)]
+                for d in board.GetDrawings() if d.GetLayer() == pcbnew.Edge_Cuts],
+    "tracks": sorted([[t.GetNetname(), int(t.GetStart().x), int(t.GetStart().y),
+                       int(t.GetEnd().x), int(t.GetEnd().y), int(t.GetWidth())]
+                      for t in board.GetTracks()]),
+}))
+"""
+
+
+def _run_native(args: list[str], profile: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # nosec B603
+        args,
+        cwd=profile,
+        env={
+            "PATH": launcher._SYSTEM_PATH,
+            "LANG": launcher._SYSTEM_LANG,
+            "HOME": str(profile / "home"),
+            "KICAD_CONFIG_HOME": str(profile / "config"),
+            "KICAD_DOCUMENTS_HOME": str(profile / "docs"),
+            "XDG_CONFIG_HOME": str(profile / "config"),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+
+
+def _prepare(source: Path, profile: Path) -> None:
+    launcher._prepare(_ROOT, profile, prepare_fixture=False)
+    shutil.copyfile(_FIXTURE / "main.kicad_sch", source / "main.kicad_sch")
+    child = (_FIXTURE / "child.kicad_sch").read_text(encoding="utf-8")
+    start = child.index('(symbol "Device:R"')
+    old = extract_balanced_block(child, start)
+    stock = _embedded_symbol(Path("/usr/share/kicad/symbols/Device.kicad_sym"), "R", "Device:R")
+    child = child[:start] + stock + child[start + len(old) :]
+    (source / "child.kicad_sch").write_text(
+        child.replace(
+            '(property "Footprint" "" (at 50.8 50.8 0)',
+            '(property "Footprint" "Resistor_SMD:R_0805_2012Metric" (at 50.8 50.8 0)',
+        )
+        .replace("VCC", "TEST_A")
+        .replace("GND", "TEST_B"),
+        encoding="utf-8",
+    )
+    _run_native(
+        ["/usr/bin/kicad-cli", "sch", "upgrade", "--force", str(source / "main.kicad_sch")], profile
+    )
+    _run_native(
+        [
+            "/usr/bin/python3",
+            "-I",
+            "-c",
+            "import pcbnew,sys; assert pcbnew.SaveBoard(sys.argv[1],pcbnew.BOARD())",
+            str(source / "main.kicad_pcb"),
+        ],
+        profile,
+    )
+    # Native KiCad 10.0.8-generated default fixture settings; no user data.
+    shutil.copyfile(_FIXTURE / "pcb-transport-settings.json", source / "main.kicad_pro")
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux" or os.environ.get("KICAD_MCP_NATIVE_REFERENCE_TRANSPORT") != "1",
+    reason="explicit Linux private native reference transport acceptance required",
+)
+@pytest.mark.asyncio
+async def test_private_reference_transport_layout_and_retention(tmp_path: Path) -> None:
+    revision = os.environ.get("KICAD_MCP_NATIVE_REFERENCE_REVISION", "")
+    assert launcher._source_clean(_ROOT, revision)
+    temp = launcher._system_temp_root()
+    profile = tmp_path / "profile"
+    profile.mkdir(mode=0o700)
+    with tempfile.TemporaryDirectory(prefix="reference-native-input-", dir=temp) as folder:
+        source = Path(folder)
+        _prepare(source, profile)
+        snapshot = read_project_snapshot(source)
+        command = [
+            str(_ROOT / ".venv/bin/python"),
+            "-m",
+            "scripts.reference_native_pcb_transport",
+            "--approved-source-revision",
+            revision,
+            "--retain-evidence",
+            "--fixture-project-dir",
+            str(source),
+            "--approved-project-digest",
+            snapshot.digest,
+        ]
+        stderr = tmp_path / "transport.stderr"
+        with stderr.open("wb") as err:
+            proc = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=_ROOT,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=err,
+            )
+            assert proc.stdin is not None and proc.stdout is not None
+            sequence = 0
+
+            async def rpc(
+                method: str, params: dict[str, object], *, notify: bool = False
+            ) -> object:
+                nonlocal sequence
+                sequence += 1
+                request: dict[str, object] = {"jsonrpc": "2.0", "method": method, "params": params}
+                if not notify:
+                    request["id"] = sequence
+                proc.stdin.write((json.dumps(request) + "\n").encode())
+                await proc.stdin.drain()
+                if notify:
+                    return None
+                while True:
+                    line = await asyncio.wait_for(proc.stdout.readline(), 50)
+                    assert line, stderr.read_text(encoding="utf-8")[-2000:]
+                    response = json.loads(line)
+                    if response.get("id") == sequence:
+                        assert "error" not in response, response
+                        return response["result"]
+
+            async def call(name: str, args: dict[str, object], *, denied: bool = False) -> object:
+                result = await rpc("tools/call", {"name": name, "arguments": args})
+                assert isinstance(result, dict) and bool(result.get("isError")) == denied, result
+                return result
+
+            try:
+                await rpc(
+                    "initialize",
+                    {
+                        "protocolVersion": "2025-11-25",
+                        "capabilities": {},
+                        "clientInfo": {"name": "native-reference-regression", "version": "1"},
+                    },
+                )
+                await rpc("notifications/initialized", {}, notify=True)
+                inventory = await rpc("tools/list", {})
+                assert isinstance(inventory, dict)
+                assert {tool["name"] for tool in inventory["tools"]} == _NATIVE_TOOLS
+                await call("pcb_sync_from_schematic", {}, denied=True)
+                await call(
+                    "pcb_set_board_outline",
+                    {"width_mm": 40, "height_mm": 25, "origin_x_mm": 10, "origin_y_mm": 10},
+                )
+                result = await call("pcb_set_board_outline", {"width_mm": 55, "height_mm": 30})
+                assert "unchanged" in str(result).lower()
+                await call(
+                    "pcb_place_component",
+                    {"reference": "R1", "x_mm": 20, "y_mm": 20, "rotation_deg": 90},
+                )
+                await call(
+                    "pcb_move_component",
+                    {"reference": "R2", "x_mm": 35, "y_mm": 20, "rotation_deg": 0},
+                )
+                await call(
+                    "pcb_add_tracks_bulk",
+                    {
+                        "tracks": [
+                            {"x1": 20, "y1": 20.9125, "x2": 30, "y2": 20.9125, "net": "TEST_A"},
+                            {"x1": 30, "y1": 20.9125, "x2": 34.0875, "y2": 20, "net": "TEST_A"},
+                        ]
+                    },
+                )
+                await call("pcb_save", {})
+            finally:
+                proc.stdin.close()
+                await proc.stdin.wait_closed()
+                try:
+                    status = await asyncio.wait_for(proc.wait(), 25)
+                except TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                    raise
+        assert status == 0, stderr.read_text(encoding="utf-8")[-2000:]
+        paths = re.findall(
+            r"Experimental saved evidence: (/tmp/kicad-reference-evidence-[A-Za-z0-9_-]+)",
+            stderr.read_text(encoding="utf-8"),
+        )
+        assert len(paths) == 1
+        output = Path(paths[0])
+        assert output.parent == temp and output.resolve(strict=True) == output
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["source_revision"] == revision
+        assert manifest["input_project_digest"] == snapshot.digest
+        assert not manifest["counts_as_task_success"] and not manifest["attempt_reserved"]
+        assert manifest["tool_calls"] == 6 and manifest["failed_calls"] == 0
+        retained = read_project_snapshot(output / "project")
+        assert retained.digest == manifest["retained_project_digest"]
+        assert dict(retained.manifest) == manifest["retained_project_files"]
+        assert read_project_snapshot(source) == snapshot
+        for name in ("main.kicad_sch", "child.kicad_sch"):
+            assert dict(retained.files)[name] == dict(snapshot.files)[name]
+        board = output / "project" / retained.board_name
+        state = json.loads(
+            _run_native(["/usr/bin/python3", "-I", "-c", _NATIVE_READ, str(board)], profile).stdout
+        )
+        assert state["outline"] == [[10000000, 10000000, 50000000, 35000000]]
+        assert [fp[:4] for fp in state["footprints"]] == [
+            ["R1", 20000000, 20000000, 90.0],
+            ["R2", 35000000, 20000000, 0.0],
+        ]
+        assert [[p[:2] for p in fp[4]] for fp in state["footprints"]] == [
+            [["1", "TEST_A"], ["2", "TEST_B"]],
+            [["1", "TEST_A"], ["2", "TEST_B"]],
+        ]
+        assert state["tracks"] == [
+            ["TEST_A", 20000000, 20912500, 30000000, 20912500, 250000],
+            ["TEST_A", 30000000, 20912500, 34087500, 20000000, 250000],
+        ]
+        assert launcher._digest(output / "ops-mcp-trace.jsonl") == manifest["trace_sha256"]
+        assert len((output / "ops-mcp-trace.jsonl").read_text().splitlines()) == 12
+        assert (
+            launcher._digest(output / "initial-handoff.xml") == manifest["initial_handoff_sha256"]
+        )
+        # Preserve the test's own proof under pytest's output, not an unmanaged temp directory.
+        shutil.copytree(output, tmp_path / "retained")
+        shutil.rmtree(output)
