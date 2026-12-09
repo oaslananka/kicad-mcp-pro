@@ -359,6 +359,32 @@ def _require_board_document(content: str) -> None:
         raise ValueError("The configured PCB must contain exactly one root expression.")
 
 
+def _footprint_attr_tokens(attributes: list[str]) -> list[str]:
+    if len(attributes) > 1:
+        raise ValueError("Footprint has ambiguous attributes.")
+    tokens = attributes[0][5:-1].split() if attributes else []
+    if any(not re.fullmatch(r"\w+", token, flags=re.ASCII) for token in tokens):
+        raise ValueError("Footprint has malformed attributes.")
+    return tokens
+
+
+def _set_footprint_dnp(block: str, enabled: bool) -> str:
+    """Change only the native root DNP attribute; leave geometry and overrides intact."""
+    spans = [(start, end) for kind, start, end in iter_root_child_spans(block) if kind == "attr"]
+    tokens = _footprint_attr_tokens([block[start:end] for start, end in spans])
+    if ("dnp" in tokens) == enabled:
+        return block
+    if enabled:
+        tokens.append("dnp")
+    else:
+        tokens = [attribute for attribute in tokens if attribute != "dnp"]
+    replacement = "(attr " + " ".join(tokens) + ")" if tokens else ""
+    if spans:
+        start, end = spans[0]
+        return block[:start] + replacement + block[end:]
+    return block[:-1] + "\n" + replacement + "\n)"
+
+
 def _board_identity_fields(block: str) -> tuple[str, bool]:
     references = []
     attributes = []
@@ -372,13 +398,7 @@ def _board_identity_fields(block: str) -> tuple[str, bool]:
             attributes.append(child)
     if len(references) != 1 or not references[0].strip():
         raise ValueError("Footprint must have exactly one non-empty Reference property.")
-    if len(attributes) > 1:
-        raise ValueError("Footprint has ambiguous attributes.")
-    tokens = attributes[0][5:-1].split() if attributes else []
-    if any(not re.fullmatch(r"\w+", token, flags=re.ASCII) for token in tokens):
-        raise ValueError("Footprint has malformed attributes.")
-    board_only = "board_only" in tokens
-    return references[0], board_only
+    return references[0], "board_only" in _footprint_attr_tokens(attributes)
 
 
 def _parse_unique_board_footprints(content: str) -> dict[str, dict[str, Any]]:
