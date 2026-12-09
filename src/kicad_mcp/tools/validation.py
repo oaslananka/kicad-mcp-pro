@@ -2617,26 +2617,18 @@ class _PlacementEvaluator:
         return decoupling_distance_violations, checked_decoupling_pairs
 
     def _evaluate_keepouts(self) -> tuple[list[str], int]:
-        from .board_file import _placement_boxes_overlap
-
         keepout_violations: list[str] = []
         checked_keepouts = 0
         for region in self.intent.rf_keepout_regions:
             checked_keepouts += 1
+            x0, x1 = region.x_mm - region.w_mm / 2, region.x_mm + region.w_mm / 2
+            y0, y1 = region.y_mm - region.h_mm / 2, region.y_mm + region.h_mm / 2
             for reference, entry in self.footprints.items():
                 if entry["x_mm"] is None or entry["y_mm"] is None:
                     continue
-                if _placement_boxes_overlap(
-                    float(entry["x_mm"]),
-                    float(entry["y_mm"]),
-                    float(entry["width_mm"]),
-                    float(entry["height_mm"]),
-                    region.x_mm,
-                    region.y_mm,
-                    region.w_mm,
-                    region.h_mm,
-                    0.0,
-                ):
+                # Use the same board-coordinate courtyard bounds as placement geometry.
+                fx0, fy0, fx1, fy1 = self._courtyard_bounds(entry)
+                if fx0 < x1 and x0 < fx1 and fy0 < y1 and y0 < fy1:
                     keepout_violations.append(f"{reference} overlaps RF keepout '{region.name}'.")
         return keepout_violations, checked_keepouts
 

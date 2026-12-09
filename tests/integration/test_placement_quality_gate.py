@@ -221,6 +221,73 @@ async def test_pcb_placement_quality_gate_fails_rf_keepout_overlap(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("rotation", "x", "y", "overlaps"),
+    [
+        (0, 36.0, 24.0, True),
+        (0, 26.0, 16.0, False),
+        (90, 34.0, 14.0, True),
+        (90, 26.0, 24.0, False),
+        (0, 30.0, 20.0, True),
+        (90, 12.0, 6.0, False),
+        (0, 38.25, 24.0, False),
+        (0, 38.20, 24.0, True),
+    ],
+)
+async def test_rf_keepout_uses_offset_rotated_courtyard(
+    sample_project: Path, mock_kicad, rotation: int, x: float, y: float, overlaps: bool
+) -> None:
+    _ = mock_kicad
+    # Deliberately asymmetric rectangular courtyard about the placement anchor.
+    block = _footprint_block("U1", "RF", 30.0, 20.0, width_mm=10.0, height_mm=8.0)
+    block = block.replace("(start -5.00 -4.00) (end 5.00 4.00)", "(start -2 -1) (end 8 7)")
+    block = block.replace("(at 30.00 20.00 0)", f"(at 30.00 20.00 {rotation})")
+    _write_board(sample_project, block)
+    board = sample_project / "demo.kicad_pcb"
+    original = board.read_bytes()
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(
+        server,
+        "project_set_design_intent",
+        {
+            "rf_keepout_regions": [
+                {"name": "Antenna", "x_mm": x, "y_mm": y, "w_mm": 0.5, "h_mm": 0.5}
+            ],
+        },
+    )
+    gate = await call_tool_payload(server, "pcb_placement_quality_gate", {})
+    assert isinstance(gate, dict)
+    assert gate["verdict"] == ("FAIL" if overlaps else "PASS"), gate
+    assert ("U1 overlaps RF keepout 'Antenna'" in gate["text"]) is overlaps
+    assert board.read_bytes() == original
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("x", "overlaps"), [(30.0, True), (12.0, False)])
+async def test_rf_keepout_preserves_legacy_bounds_without_courtyard(
+    sample_project: Path, mock_kicad, x: float, overlaps: bool
+) -> None:
+    _ = mock_kicad
+    block = _footprint_block("U1", "RF", 30.0, 20.0).replace('(layer "F.CrtYd")', '(layer "F.Fab")')
+    _write_board(sample_project, block)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(
+        server,
+        "project_set_design_intent",
+        {
+            "rf_keepout_regions": [
+                {"name": "Antenna", "x_mm": x, "y_mm": 20.0, "w_mm": 0.5, "h_mm": 0.5}
+            ],
+        },
+    )
+    gate = await call_tool_payload(server, "pcb_placement_quality_gate", {})
+    assert isinstance(gate, dict)
+    assert gate["verdict"] == ("FAIL" if overlaps else "PASS"), gate
+
+
+@pytest.mark.anyio
 async def test_pcb_placement_quality_gate_passes_clean_intent_aware_board(
     sample_project: Path,
     mock_kicad,
