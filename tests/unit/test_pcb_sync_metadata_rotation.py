@@ -649,3 +649,68 @@ def test_population_update_composes_with_selected_pad_updates() -> None:
         pcb._apply_sync_population_updates([{"reference": "R1", "dnp": True}], board, {"R1"}, {})
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '(symbol (lib_id "Device:R") (property "Reference" "R2") (dnp no))',
+        '(symbol (lib_id "Device:R") (property "Reference" "R1") (dnp yes)) '
+        '(symbol (lib_id "Device:R") (property "Reference" "R1") (dnp no))',
+    ],
+)
+def test_flat_sync_refuses_missing_or_conflicting_saved_population(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    schematic = tmp_path / "design.kicad_sch"
+    schematic.write_text(f"(kicad_sch (version 20260306) {body})", encoding="utf-8")
+    monkeypatch.setattr(pcb, "_schematic_files_for_pcb_sync", lambda: [schematic])
+    monkeypatch.setattr(
+        pcb,
+        "parse_schematic_file",
+        lambda _: {
+            "symbols": [dict(reference="R1", value="10k", footprint="Lib:R", x=0, y=0, rotation=0)]
+        },
+    )
+    components, issues = pcb._collect_schematic_components()
+    assert components == []
+    assert any("R1" in issue and ("population" in issue or "DNP" in issue) for issue in issues)
+
+
+def test_flat_sync_preconditions_reject_invalid_population_even_with_force(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pcb, "_board_is_open", lambda: False)
+    monkeypatch.setattr(pcb, "_hierarchy_sync_evidence", lambda _: None)
+    monkeypatch.setattr(pcb, "_pcb_sync_gate_failures", lambda **_: [])
+
+    def invalid():
+        raise ValueError("Invalid native schematic DNP flag.")
+
+    monkeypatch.setattr(pcb, "_collect_schematic_components", invalid)
+    components, reason, _, hierarchy = pcb._validate_pcb_sync_preconditions(
+        pcb.SyncPcbFromSchematicInput(force=True), []
+    )
+    assert components is None and hierarchy is None
+    assert reason == "PCB sync aborted: Invalid native schematic DNP flag."
+
+
+def test_flat_sync_stale_source_error(tmp_path: Path) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    source = tmp_path / "design.kicad_sch"
+    source.write_text("(kicad_sch (version 20260306))", encoding="utf-8")
+    revisions = [SchematicFileRevision.capture(source)]
+    source.write_text("(kicad_sch (version 20260306) (paper A4))", encoding="utf-8")
+    assert (pcb._pcb_sync_source_error(revisions, hierarchical=False) or "").startswith(
+        "PCB sync aborted: schematic changed"
+    )
+
+
+def test_population_attribute_can_be_created_and_removed() -> None:
+    from kicad_mcp.tools.board_file import _set_footprint_dnp
+
+    original = '(footprint "Lib:Part" (property "Value" "dnp"))'
+    enabled = _set_footprint_dnp(original, True)
+    assert enabled == original[:-1] + "\n(attr dnp)\n)"
+    assert _set_footprint_dnp(enabled, False) == original[:-1] + "\n\n)"
