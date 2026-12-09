@@ -997,13 +997,12 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
     tmp_path, monkeypatch
 ) -> None:
     import os
-    import shutil
-    import subprocess
 
     from kicad_mcp.evals.reference_agent_runner import (
         ReferenceAgentRunnerError,
         discover_reference_source_revision,
     )
+    from kicad_mcp.tools.version_control import _run_git
 
     # Hooks supply GIT_DIR and related variables. Never allow fixture writes
     # to inherit them, contributor configuration, or a Git template.
@@ -1011,39 +1010,31 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
     repo.mkdir()
     for directory in ("home", "xdg", "templates"):
         (tmp_path / directory).mkdir()
-    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-    env.update(
-        HOME=str(tmp_path / "home"),
-        XDG_CONFIG_HOME=str(tmp_path / "xdg"),
-        GIT_CONFIG_GLOBAL=str(tmp_path / "global.gitconfig"),
-        GIT_CONFIG_SYSTEM=str(tmp_path / "system.gitconfig"),
-        GIT_CONFIG_NOSYSTEM="1",
-        GIT_TEMPLATE_DIR=str(tmp_path / "templates"),
-    )
-    git_executable = shutil.which("git")
-    assert git_executable is not None
-
-    def git(*args: str) -> str:
-        return subprocess.run(
-            [git_executable, *args],
-            cwd=repo,
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
+    for key in tuple(os.environ):
+        if key.upper().startswith("GIT_"):
+            monkeypatch.delenv(key)
+    for key, value in {
+        "HOME": str(tmp_path / "home"),
+        "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
+        "GIT_CONFIG_GLOBAL": str(tmp_path / "global.gitconfig"),
+        "GIT_CONFIG_SYSTEM": str(tmp_path / "system.gitconfig"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TEMPLATE_DIR": str(tmp_path / "templates"),
+    }.items():
+        monkeypatch.setenv(key, value)
 
     (repo / "src").mkdir()
     (repo / "scripts").mkdir()
     (repo / "src/runtime.py").write_text("VALUE = 1\n", encoding="utf-8")
     (repo / "scripts/runner.py").write_text("print('run')\n", encoding="utf-8")
-    git("init", "-q")
-    assert Path(git("rev-parse", "--show-toplevel")).resolve() == repo.resolve()
-    git("config", "user.email", "test@example.com")
-    git("config", "user.name", "Test")
-    git("add", "src", "scripts")
-    git("commit", "-qm", "fixture")
-    revision = git("rev-parse", "HEAD")
+    _run_git(repo, "init", "-q")
+    top = _run_git(repo, "rev-parse", "--show-toplevel")
+    assert Path(top.stdout.strip()).resolve() == repo.resolve()
+    _run_git(repo, "config", "user.email", "test@example.com")
+    _run_git(repo, "config", "user.name", "Test")
+    _run_git(repo, "add", "src", "scripts")
+    _run_git(repo, "commit", "-qm", "fixture")
+    revision = _run_git(repo, "rev-parse", "HEAD").stdout.strip()
     assert len(revision) == 40
 
     # Read-only source attestation must also ignore inherited repository context.
@@ -1064,7 +1055,7 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
     with pytest.raises(ReferenceAgentRunnerError, match="runtime source checkout is dirty"):
         discover_reference_source_revision(repo)
     assert not list(foreign.iterdir())
-    assert git("rev-parse", "HEAD") == revision
+    assert _run_git(repo, "rev-parse", "HEAD").stdout.strip() == revision
 
 
 def test_reference_manufacturing_approval_requires_exact_approved_file_manifest(tmp_path) -> None:
