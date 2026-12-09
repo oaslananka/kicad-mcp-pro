@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import json
 import os
+import shutil
 import signal
 import subprocess  # nosec B404
 import sys
@@ -23,6 +25,11 @@ from typing import Any
 from mcp.server.context import CallNext, HandlerResult, ServerMiddleware, ServerRequestContext
 from mcp.types import CallToolResult, TextContent
 
+from kicad_mcp.evals.reference_agent_runner import ReferenceAgentPhase
+from kicad_mcp.evals.reference_corpus import ReferenceAgentLogEvent
+from kicad_mcp.evals.reference_ops_trace import ReferenceOpsTrace, ReviewedOpsTraceMiddleware
+from kicad_mcp.evals.reference_ops_trace_validation import _verify_events
+from kicad_mcp.export.output_safety import require_safe_export_file
 from scripts import qualify_reference_native_gui as launcher
 from scripts.check_reference_live_gui_readiness import probe_live_gui
 from scripts.reference_native_pcb_write import NativeWriteError, _require_private_editor
@@ -48,6 +55,18 @@ _NATIVE_TOOLS = frozenset(
     }
 )
 _SESSION_TIMEOUT = 120
+_TRACE_ID = "native-fixture-prototype"
+_TRACE_NAME = "ops-mcp-trace.jsonl"
+_READ_TOOLS = frozenset(
+    {
+        "kicad_get_project_info",
+        "pcb_get_board_summary",
+        "pcb_get_footprints",
+        "pcb_get_nets",
+        "pcb_get_tracks",
+        "pcb_get_vias",
+    }
+)
 
 
 def _denied(message: str) -> CallToolResult:
@@ -57,10 +76,14 @@ def _denied(message: str) -> CallToolResult:
 class PrivatePcbDispatch(ServerMiddleware[Any]):
     """Serialize tool calls and invalidate the session on uncertain identity or execution."""
 
-    def __init__(self, *, verify: Callable[[], None]) -> None:
+    def __init__(
+        self, *, verify: Callable[[], None], trace: ServerMiddleware[Any] | None = None
+    ) -> None:
         self._verify = verify
+        self._trace = trace
         self._lock = asyncio.Lock()
         self._invalid = False
+        self._trace_failed = False
 
     async def __call__(
         self, context: ServerRequestContext[Any, Any], call_next: CallNext
@@ -71,24 +94,117 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
         if not isinstance(name, str) or name not in _NATIVE_TOOLS:
             return _denied("Tool is outside the experimental native PCB surface")
         async with self._lock:
-            if self._invalid:
-                return _denied("Native PCB session invalidated; no further calls permitted")
+
+            async def invoke(checked: ServerRequestContext[Any, Any]) -> HandlerResult:
+                return await self._dispatch(checked, call_next)
+
             try:
-                self._verify()
-            except Exception:  # noqa: BLE001 - fail closed without private diagnostics
-                self._invalid = True
-                return _denied("Native PCB identity not verified; session invalidated")
-            try:
-                result = await call_next(context)
+                if self._trace is not None and not self._trace_failed:
+                    return await self._trace(context, invoke)
+                return await invoke(context)
             except BaseException:
+                # A trace failure after mutation must also invalidate the session.
                 self._invalid = True
+                self._trace_failed = True
                 raise
-            try:
-                self._verify()
-            except Exception:  # noqa: BLE001 - never report success after identity loss
-                self._invalid = True
-                return _denied("Native PCB mutation outcome uncertain; session invalidated")
-            return result
+
+    async def _dispatch(
+        self, context: ServerRequestContext[Any, Any], call_next: CallNext
+    ) -> HandlerResult:
+        if self._invalid:
+            return _denied("Native PCB session invalidated; no further calls permitted")
+        try:
+            self._verify()
+        except Exception:  # noqa: BLE001 - fail closed without private diagnostics
+            self._invalid = True
+            return _denied("Native PCB identity not verified; session invalidated")
+        result = await call_next(context)
+        try:
+            self._verify()
+        except Exception:  # noqa: BLE001 - never report success after identity loss
+            self._invalid = True
+            return _denied("Native PCB mutation outcome uncertain; session invalidated")
+        return result
+
+
+def _verify_saved_trace(content: bytes) -> tuple[int, int]:
+    """Reuse paired-event verification, additionally requiring explicit saved state."""
+    if len(content) > 8 * 1024 * 1024 or not content.endswith(b"\n"):
+        raise ValueError("invalid experimental trace size or termination")
+    calls, failures = _verify_events(
+        content, attempt_id=_TRACE_ID, phase=ReferenceAgentPhase.for_name("pcb")
+    )
+    saved = False
+    clean = False
+    for line in content.splitlines():
+        event = ReferenceAgentLogEvent.model_validate_json(line)
+        if event.name not in _NATIVE_TOOLS:
+            raise ValueError("unexpected experimental tool")
+        if event.event_type == "tool_call" and event.name not in _READ_TOOLS:
+            clean = False
+        if event.event_type == "tool_result" and event.status == "completed":
+            if event.name == "pcb_save":
+                saved = clean = True
+            elif event.name == "pcb_revert":
+                clean = saved
+    if not saved or not clean:
+        raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
+    return calls, failures
+
+
+def _retain_saved_evidence(
+    scratch: Path, temp_root: Path, revision: str, input_digest: str
+) -> Path:
+    """Publish only a saved disk snapshot in a new owner-private directory."""
+    board = scratch / "project/fixture.kicad_pcb"
+    trace = scratch / "runtime" / _TRACE_NAME
+    proof = scratch / "runtime/saved-board-proof.json"
+    for path in (board, trace, proof):
+        if path.parent.resolve(strict=True) != path.parent:
+            raise ValueError("redirected experimental evidence directory")
+        require_safe_export_file(path)
+    content = trace.read_bytes()
+    calls, failures = _verify_saved_trace(content)
+    digest = launcher._digest(board)
+    if json.loads(proof.read_text(encoding="utf-8")) != {"saved_board_sha256": digest}:
+        raise ValueError("native readback digest mismatch")
+    output = Path(tempfile.mkdtemp(prefix="kicad-reference-evidence-", dir=temp_root))
+    try:
+        for source, name in ((board, "saved-board.kicad_pcb"), (trace, _TRACE_NAME)):
+            target = output / name
+            with target.open("xb") as stream:
+                target.chmod(0o600)
+                stream.write(source.read_bytes())
+                stream.flush()
+                os.fsync(stream.fileno())
+        if launcher._digest(output / "saved-board.kicad_pcb") != digest:
+            raise ValueError("retained board digest mismatch")
+        if (output / _TRACE_NAME).read_bytes() != content:
+            raise ValueError("retained trace changed")
+        manifest = {
+            "schema_version": "native-pcb-fixture-evidence.v1",
+            "source_revision": revision,
+            "input_board_sha256": input_digest,
+            "saved_board_sha256": digest,
+            "trace_sha256": launcher._digest(output / _TRACE_NAME),
+            "tool_calls": calls,
+            "failed_calls": failures,
+            "saved_board_only": True,
+            "approved_for_editing": False,
+            "attempt_reserved": False,
+            "executes_agent": False,
+            "counts_as_task_success": False,
+        }
+        with (output / "manifest.json").open("x", encoding="utf-8") as stream:
+            (output / "manifest.json").chmod(0o600)
+            json.dump(manifest, stream, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        return output
+    except BaseException:
+        shutil.rmtree(output)
+        raise
 
 
 def _session_exit_status(guard: PrivatePcbDispatch, state: Callable[[], object]) -> int:
@@ -161,7 +277,9 @@ def _verify_session(
         raise NativeWriteError("native transaction recovery required")
 
 
-def _serve(endpoint: Path, editor_pid: int, *, board: Path = _BOARD) -> int:
+def _serve(
+    endpoint: Path, editor_pid: int, *, board: Path = _BOARD, retain_evidence: bool = False
+) -> int:
     from kicad_mcp.config import reset_config
     from kicad_mcp.connection import reset_connection
     from kicad_mcp.evals.reference_ops_server import build_reference_ops_server
@@ -197,16 +315,38 @@ def _serve(endpoint: Path, editor_pid: int, *, board: Path = _BOARD) -> int:
             raise NativeWriteError("native tool boundary unavailable")
         server.allowed_tool_names = set(_NATIVE_TOOLS)
         server.execution_tool_names = set(_NATIVE_TOOLS)
+        trace = (
+            ReferenceOpsTrace(path=Path("/work/runtime") / _TRACE_NAME, attempt_id=_TRACE_ID)
+            if retain_evidence
+            else None
+        )
         guard = PrivatePcbDispatch(
-            verify=lambda: _verify_session(endpoint, editor_pid, identity, board=board)
+            verify=lambda: _verify_session(endpoint, editor_pid, identity, board=board),
+            trace=ReviewedOpsTraceMiddleware(trace) if trace is not None else None,
         )
         server.middleware.append(guard)
-    _ensure_thread_aware_stdout()
-    server.run(transport="stdio")
-    with contextlib.redirect_stdout(sys.stderr):
-        return _session_exit_status(
-            guard, lambda: get_live_edit_service().status_payload()["state"]
-        )
+    try:
+        _ensure_thread_aware_stdout()
+        server.run(transport="stdio")
+        with contextlib.redirect_stdout(sys.stderr):
+            status = _session_exit_status(
+                guard, lambda: get_live_edit_service().status_payload()["state"]
+            )
+            if status == 0 and retain_evidence:
+                from scripts.reference_native_pcb_handoff import _native_board_graph
+
+                before = launcher._digest(board)
+                _native_board_graph(board)
+                if launcher._digest(board) != before:
+                    return 2
+                with Path("/work/runtime/saved-board-proof.json").open(
+                    "x", encoding="utf-8"
+                ) as proof:
+                    json.dump({"saved_board_sha256": before}, proof)
+            return status
+    finally:
+        if trace is not None:
+            trace.close()
 
 
 def _child() -> int:
@@ -219,12 +359,16 @@ def _child() -> int:
                 return 2
             result = probe_live_gui(ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name)
             if result["gui_ready"] is True:
-                return _serve(endpoint, editor.pid)
+                return _serve(
+                    endpoint,
+                    editor.pid,
+                    retain_evidence=os.environ.get("KICAD_REFERENCE_RETAIN_EVIDENCE") == "1",
+                )
             time.sleep(1)
         return 2
 
 
-def serve_fixture(root: Path, revision: str) -> int:
+def serve_fixture(root: Path, revision: str, *, retain_evidence: bool = False) -> int:
     try:
         root, runtime, fixture = launcher._reviewed_inputs(root, revision)
     except launcher.NativePreflightError:
@@ -237,6 +381,8 @@ def serve_fixture(root: Path, revision: str) -> int:
         command = launcher.sandbox_command(root, runtime, scratch, temp_root)
         # Same reviewed mount policy, but stdout/stdin belong to the MCP wire.
         command[-1] = "scripts.reference_native_pcb_transport"
+        if retain_evidence:
+            command[-3:-3] = ["--setenv", "KICAD_REFERENCE_RETAIN_EVIDENCE", "1"]
         result = subprocess.run(  # nosec B603
             command,
             cwd=scratch,
@@ -246,6 +392,9 @@ def serve_fixture(root: Path, revision: str) -> int:
         )
         if launcher._digest(fixture) != original or not launcher._source_clean(root, revision):
             return 2
+        if result.returncode == 0 and retain_evidence:
+            output = _retain_saved_evidence(scratch, temp_root, revision, original)
+            print(f"Experimental saved evidence: {output}", file=sys.stderr)
         return result.returncode
 
 
@@ -255,9 +404,14 @@ def main() -> int:
             return _child()
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--approved-source-revision", required=True)
+        parser.add_argument("--retain-evidence", action="store_true")
         args = parser.parse_args()
         with _termination_guard():
-            return serve_fixture(Path(__file__).resolve().parents[1], args.approved_source_revision)
+            return serve_fixture(
+                Path(__file__).resolve().parents[1],
+                args.approved_source_revision,
+                retain_evidence=args.retain_evidence,
+            )
     except SessionTerminated:
         print("Experimental native PCB transport terminated", file=sys.stderr)
         return 2
