@@ -162,6 +162,9 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
     assert "PCB transfer quality gate: PASS" in verdict, verdict
     assert "Expected named pad nets: 4" in verdict, verdict
+    parity = await call_tool_text(server, "validate_footprints_vs_schematic", {})
+    assert "Status: PASS" in parity, parity
+    assert "Schematic refs with footprints: 2" in parity, parity
     board_text = before.decode("utf-8")
     r2 = entries["R2"]
     incomplete = board_text[: r2["start"]] + board_text[r2["end"] :]
@@ -171,6 +174,9 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
         assert "PCB transfer quality gate: FAIL" in verdict, verdict
         assert "Transfer coverage: 50.0%" in verdict, verdict
         assert "Missing footprint refs: R2" in verdict, verdict
+        parity = await call_tool_text(server, "validate_footprints_vs_schematic", {})
+        assert "Status: FAIL" in parity, parity
+        assert "Missing on board refs: R2" in parity, parity
     finally:
         board.write_bytes(before)
 
@@ -203,5 +209,7 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     assert "missing" in result.lower(), result
     verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
     assert "PCB transfer quality gate: BLOCKED" in verdict, verdict
+    parity = await call_tool_text(server, "validate_footprints_vs_schematic", {})
+    assert "Status: BLOCKED" in parity, parity
     assert board.read_bytes() == before
     assert (root.read_bytes(), child.read_bytes()) == source

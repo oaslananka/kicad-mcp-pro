@@ -858,18 +858,9 @@ def _board_footprint_references() -> tuple[set[str], str, str | None]:
     return set(_parse_board_footprint_blocks(board_text)), "file", None
 
 
-def _footprint_parity_outcome() -> GateOutcome:
-    from .schematic import parse_schematic_file, project_schematic_files
+def _flat_footprint_references(schematic_files: Sequence[Path]) -> set[str]:
+    from .schematic import parse_schematic_file
 
-    cfg = get_config()
-    if cfg.sch_file is None or cfg.pcb_file is None:
-        return GateOutcome(
-            name=_FOOTPRINT_PARITY_GATE,
-            status="BLOCKED",
-            summary="Both schematic and PCB files must be configured first.",
-        )
-
-    schematic_files = project_schematic_files()
     schematic_refs: set[str] = set()
     for sch_file in schematic_files:
         schematic = parse_schematic_file(sch_file)
@@ -880,7 +871,38 @@ def _footprint_parity_outcome() -> GateOutcome:
             and not str(symbol["reference"]).startswith("#")
             and str(symbol["footprint"]).strip()
         )
-    board_refs, source, error = _board_footprint_references()
+    return schematic_refs
+
+
+def _footprint_parity_outcome() -> GateOutcome:
+    from .schematic import project_schematic_files
+
+    cfg = get_config()
+    if cfg.sch_file is None or cfg.pcb_file is None:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary="Both schematic and PCB files must be configured first.",
+        )
+
+    try:
+        hierarchy = _hierarchy_sync_evidence()
+        if hierarchy is None:
+            schematic_files = project_schematic_files()
+            schematic_refs = _flat_footprint_references(schematic_files)
+            files_scanned = len(schematic_files)
+        else:
+            schematic_refs = {str(component["reference"]) for component in hierarchy.components}
+            files_scanned = len(hierarchy.revisions)
+        board_refs, source, error = _board_footprint_references()
+        if hierarchy is not None:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+    except (OSError, ValueError) as exc:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary=f"Could not verify parity inputs ({exc}).",
+        )
     if error is not None:
         return GateOutcome(
             name=_FOOTPRINT_PARITY_GATE,
@@ -892,7 +914,7 @@ def _footprint_parity_outcome() -> GateOutcome:
     missing_in_schematic = sorted(board_refs - schematic_refs)
     status: GateStatus = "PASS" if not missing_on_board and not missing_in_schematic else "FAIL"
     details = [
-        f"Schematic files scanned: {len(schematic_files)}",
+        f"Schematic files scanned: {files_scanned}",
         f"Schematic refs with footprints: {len(schematic_refs)}",
         f"PCB footprint refs ({source}): {len(board_refs)}",
         f"Missing on board: {len(missing_on_board)}",
