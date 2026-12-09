@@ -367,7 +367,7 @@ async def test_pcb_placement_quality_gate_passes_clean_intent_aware_board(
             name="Capacitor_SMD:C_0603",
             width_mm=2.0,
             height_mm=1.2,
-            net_name="3V3",
+            net_name="/3V3",
         ),
     )
     server = build_server("full")

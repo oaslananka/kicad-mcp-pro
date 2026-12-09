@@ -2513,7 +2513,8 @@ class _PlacementEvaluator:
         cap_pads = cap_entry.get("pad_positions_mm", ())
         matches: list[float] = []
         for left in ic_pads:
-            net = str(left["net"]).lstrip("/").upper()
+            net_name = str(left["net"])
+            net = net_name.lstrip("/").upper()
             if (
                 not net
                 or "GND" in net
@@ -2540,7 +2541,8 @@ class _PlacementEvaluator:
             ):
                 continue
             for right in cap_pads:
-                if net != str(right["net"]).lstrip("/").upper():
+                # Normalization classifies supply names, not electrical identity.
+                if net_name != str(right["net"]):
                     continue
                 matches.append(
                     math.hypot(
