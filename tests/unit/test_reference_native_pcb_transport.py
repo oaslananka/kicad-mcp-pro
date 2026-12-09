@@ -134,3 +134,30 @@ async def test_recovery_required_cannot_return_success() -> None:
     assert result.is_error
     assert (await guard(request("pcb_revert"), invoke)).is_error
     invoke.assert_awaited_once()
+
+
+@pytest.mark.parametrize("state", ["active", "recovery_required", "unknown"])
+def test_unfinished_transaction_is_not_clean_exit(state: str) -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    guard = PrivatePcbDispatch(verify=Mock())
+    assert transport._session_exit_status(guard, lambda: state) == 2
+
+
+@pytest.mark.asyncio
+async def test_invalidated_dispatch_is_not_clean_exit() -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    verify = Mock(side_effect=ValueError("peer gone"))
+    guard = PrivatePcbDispatch(verify=verify)
+    await guard(request("pcb_save"), AsyncMock())
+    assert transport._session_exit_status(guard, lambda: "idle") == 2
+
+
+def test_idle_verified_session_is_clean_exit() -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    verify = Mock()
+    guard = PrivatePcbDispatch(verify=verify)
+    assert transport._session_exit_status(guard, lambda: "idle") == 0
+    verify.assert_called_once()

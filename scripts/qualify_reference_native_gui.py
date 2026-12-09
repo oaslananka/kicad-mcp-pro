@@ -201,7 +201,9 @@ def _parse_blocked_result(value: object) -> dict[str, object]:
 
 def _parse_qualified_result(value: object, *, verify_write: bool) -> dict[str, object]:
     # Exact closed schema, including false booleans (not numeric substitutes).
-    version = value.get("kicad_cli_version") if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        return blocked("native_result_invalid")
+    version = value.get("kicad_cli_version")
     if not isinstance(version, str) or not re.fullmatch(r"10\.\d+\.\d+", version):
         return blocked("native_result_invalid")
     expected = qualified(version)

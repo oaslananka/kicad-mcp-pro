@@ -24,6 +24,7 @@ from mcp.server.context import CallNext, HandlerResult, ServerMiddleware, Server
 from mcp.types import CallToolResult, TextContent
 
 from scripts import qualify_reference_native_gui as launcher
+from scripts.check_reference_live_gui_readiness import probe_live_gui
 from scripts.reference_native_pcb_write import NativeWriteError, _require_private_editor
 
 _BOARD = Path("/work/project/fixture.kicad_pcb")
@@ -90,6 +91,17 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
             return result
 
 
+def _session_exit_status(guard: PrivatePcbDispatch, state: Callable[[], object]) -> int:
+    """A clean EOF is not success if the session or transaction is uncertain."""
+    if guard._invalid:
+        return 2
+    try:
+        guard._verify()
+        return 0 if state() == "idle" else 2
+    except Exception:  # noqa: BLE001 - fail closed without private diagnostics
+        return 2
+
+
 class SessionTerminated(BaseException):
     """Unwind the owned sandbox and temporary directory on SIGTERM."""
 
@@ -145,10 +157,11 @@ def _verify_session(endpoint: Path, editor_pid: int, identity: tuple[int, int]) 
         raise NativeWriteError("native transaction recovery required")
 
 
-def _serve(endpoint: Path, editor_pid: int) -> None:
+def _serve(endpoint: Path, editor_pid: int) -> int:
     from kicad_mcp.config import reset_config
     from kicad_mcp.connection import reset_connection
     from kicad_mcp.evals.reference_ops_server import build_reference_ops_server
+    from kicad_mcp.pcb.live_edit_runtime import get_live_edit_service
     from kicad_mcp.server import _ensure_thread_aware_stdout
 
     if not launcher._private_mounts(require_empty_socket=False):
@@ -176,15 +189,18 @@ def _serve(endpoint: Path, editor_pid: int) -> None:
         identity = _socket_identity(endpoint)
         _verify_session(endpoint, editor_pid, identity)
         server = build_reference_ops_server(phase_name="pcb")
-        if not _NATIVE_TOOLS <= server.execution_tool_names:
+        if server.execution_tool_names is None or not _NATIVE_TOOLS <= server.execution_tool_names:
             raise NativeWriteError("native tool boundary unavailable")
         server.allowed_tool_names = set(_NATIVE_TOOLS)
         server.execution_tool_names = set(_NATIVE_TOOLS)
-        server.middleware.append(
-            PrivatePcbDispatch(verify=lambda: _verify_session(endpoint, editor_pid, identity))
-        )
+        guard = PrivatePcbDispatch(verify=lambda: _verify_session(endpoint, editor_pid, identity))
+        server.middleware.append(guard)
     _ensure_thread_aware_stdout()
     server.run(transport="stdio")
+    with contextlib.redirect_stdout(sys.stderr):
+        return _session_exit_status(
+            guard, lambda: get_live_edit_service().status_payload()["state"]
+        )
 
 
 def _child() -> int:
@@ -195,12 +211,9 @@ def _child() -> int:
         for _ in range(10):
             if editor.poll() is not None:
                 return 2
-            result = launcher.probe_live_gui(
-                ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name
-            )
+            result = probe_live_gui(ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name)
             if result["gui_ready"] is True:
-                _serve(endpoint, editor.pid)
-                return 0
+                return _serve(endpoint, editor.pid)
             time.sleep(1)
         return 2
 
