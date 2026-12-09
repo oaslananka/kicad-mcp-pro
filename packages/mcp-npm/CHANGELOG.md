@@ -15,7 +15,7 @@ published.
 
 ### Miscellaneous Chores
 
-* **mcp-npm:** Synchronize kicad-mcp-pro versions
+* **mcp-npm:** Synchronize kicad-mcp-pro versions, including the updated server validation and project state handling ([b10972d](https://github.com/oaslananka/kicad-mcp-pro/commit/b10972d9a667b1d7847a3814ae7772dabc8cfc22))
 
 ## [4.28.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.27.1...mcp-npm-v4.28.0) (2026-12-08)
 

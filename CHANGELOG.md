@@ -14,6 +14,7 @@ published.
 
 
 ### Bug Fixes
+* **validation:** harden report and project state handling ([b10972d](https://github.com/oaslananka/kicad-mcp-pro/commit/b10972d9a667b1d7847a3814ae7772dabc8cfc22))
 
 * **pcb:** preserve native hierarchical instance identity during sync ([#2083](https://github.com/oaslananka/kicad-mcp-pro/issues/2083)) ([b303b1d](https://github.com/oaslananka/kicad-mcp-pro/commit/b303b1d1007033f71c12fd6c38fa1df431cca944))
 
