@@ -164,7 +164,17 @@ from .board_file import (
 )
 from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
-from .schematic import _iter_child_sheet_paths, _symbol_property_values, parse_schematic_file
+from .schematic import (
+    _iter_child_sheet_paths,
+    _symbol_property_values,
+    parse_schematic_file,
+)
+from .schematic_transfer import (
+    _hierarchy_sync_evidence,
+    _HierarchySyncEvidence,
+    _legacy_sync_placeholders,
+    _verify_erc_sheet_revisions,
+)
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
 
 if TYPE_CHECKING:
@@ -3810,10 +3820,8 @@ def _schematic_files_for_pcb_sync() -> list[Path]:
 def _placed_schematic_properties_for_sync(sch_file: Path) -> dict[str, dict[str, str]]:
     """Recover per-instance fields which kicad-sch-api does not expose yet."""
     content = sch_file.read_text(encoding="utf-8", errors="ignore")
-    version_match = re.search(r"\(kicad_sch\s+\(version\s+(\d+)\)", content)
     # KiCad's schematic reader treats "~" as empty only before 20250318.
-    # Modern schematics preserve it literally; PCB properties always do.
-    legacy_placeholders = version_match is not None and int(version_match.group(1)) < 20250318
+    legacy_placeholders = _legacy_sync_placeholders(content)
     result: dict[str, dict[str, str]] = {}
     for match in re.finditer(r"\(symbol\s+\(lib_id\s+", content):
         block, _ = _extract_block(content, match.start())
@@ -5328,9 +5336,18 @@ def _register_board_mutation_tools(
     return {"pcb_delete_items": delete, "pcb_move_footprint": move}
 
 
+def _pcb_sync_hierarchy_error(hierarchy: _HierarchySyncEvidence | None) -> str | None:
+    if hierarchy is not None:
+        try:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+        except (OSError, ValueError) as exc:
+            return f"PCB sync aborted: hierarchy changed ({exc})."
+    return None
+
+
 def _validate_pcb_sync_preconditions(
     payload: SyncPcbFromSchematicInput,
-) -> tuple[list[dict[str, Any]] | None, str | None, str]:
+) -> tuple[list[dict[str, Any]] | None, str | None, str, _HierarchySyncEvidence | None]:
     if _board_is_open() and not payload.allow_open_board:
         return (
             None,
@@ -5338,15 +5355,30 @@ def _validate_pcb_sync_preconditions(
             "Close the board first, or rerun with allow_open_board=True if you want "
             "KiCad to reload the updated file from disk.",
             "",
+            None,
         )
-    if blocking_lines := _pcb_sync_gate_failures(force=payload.force):
-        return None, "\n".join(blocking_lines), ""
     force_note = "Pre-sync gate was overridden by force=True." if payload.force else ""
-    components, issues = _collect_schematic_components()
+    try:
+        hierarchy = _hierarchy_sync_evidence()
+    except (OSError, ValueError) as exc:
+        return None, f"PCB sync aborted: hierarchy evidence unavailable ({exc}).", force_note, None
+    if blocking_lines := _pcb_sync_gate_failures(force=payload.force):
+        return None, "\n".join(blocking_lines), "", None
+    if error := _pcb_sync_hierarchy_error(hierarchy):
+        return None, error, force_note, None
+    if hierarchy is None:
+        components, issues = _collect_schematic_components()
+    else:
+        components, issues = hierarchy.components, []
     if issues:
-        return None, "PCB sync aborted:\n" + "\n".join(f"- {issue}" for issue in issues), force_note
+        return (
+            None,
+            "PCB sync aborted:\n" + "\n".join(f"- {issue}" for issue in issues),
+            force_note,
+            None,
+        )
     if not components:
-        return None, "No schematic symbols were found to sync.", force_note
+        return None, "No schematic symbols were found to sync.", force_note, None
     missing_assignments = [
         component["reference"]
         for component in components
@@ -5358,8 +5390,8 @@ def _validate_pcb_sync_preconditions(
             "footprint assignments:\n"
             + "\n".join(f"- {reference}" for reference in missing_assignments)
         )
-        return None, msg, force_note
-    return components, None, force_note
+        return None, msg, force_note, None
+    return components, None, force_note, hierarchy
 
 
 def _build_sync_additions(
@@ -5527,8 +5559,7 @@ def _pcb_sync_mismatched_assignments(
     existing: dict[str, dict[str, Any]],
 ) -> tuple[list[str], list[str]]:
     expected_names = {
-        str(component["reference"]): _split_footprint_assignment(str(component["footprint"]))[1]
-        for component in components
+        str(component["reference"]): str(component["footprint"]) for component in components
     }
     mismatched_references = [
         reference
@@ -5569,12 +5600,17 @@ def _pcb_sync_additions_for_board(
 
 
 def _pcb_sync_net_data(
-    components: list[dict[str, Any]], payload: SyncPcbFromSchematicInput
+    components: list[dict[str, Any]],
+    payload: SyncPcbFromSchematicInput,
+    hierarchy: _HierarchySyncEvidence | None = None,
 ) -> tuple[dict[tuple[str, str], str], str, dict[str, Any]]:
     net_map: dict[tuple[str, str], str] = {}
     net_note = ""
     if payload.use_net_names:
-        net_map, net_note = _export_schematic_net_map()
+        if hierarchy is None:
+            net_map, net_note = _export_schematic_net_map()
+        else:
+            net_map = hierarchy.nets
     return net_map, net_note, _schematic_pad_net_summary(components, net_map)
 
 
@@ -5658,7 +5694,7 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
             auto_place=auto_place,
             update_pad_nets=update_pad_nets,
         )
-        components, abort_reason, force_note = _validate_pcb_sync_preconditions(payload)
+        components, abort_reason, force_note, hierarchy = _validate_pcb_sync_preconditions(payload)
         if abort_reason is not None or components is None:
             return abort_reason or ""
 
@@ -5668,7 +5704,7 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         )
         existing = _parse_board_footprint_blocks(board_content)
         mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
-        net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload)
+        net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
         additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
         replacements = _pcb_sync_replacements(
             components, mismatched_references, existing, net_map, payload
@@ -5677,9 +5713,11 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         pad_net_updates, pad_net_changes = _build_sync_pad_net_updates(
             existing, set(replacements), net_map
         )
+
+        if error := _pcb_sync_hierarchy_error(hierarchy):
+            return error
         if not additions and not mismatches and not pad_net_changes:
             return "The PCB already contains all schematic footprint assignments."
-
         auto_place_note, reload_note = _apply_pcb_sync_changes(
             payload,
             additions,

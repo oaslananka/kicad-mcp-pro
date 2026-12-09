@@ -10,6 +10,30 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.28.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.1...mcp-server-v4.28.0) (2026-12-08)
+
+
+### Features
+
+* **cloud:** portable Doppler-selected production deployment ([#2052](https://github.com/oaslananka/kicad-mcp-pro/issues/2052)) ([92c20a1](https://github.com/oaslananka/kicad-mcp-pro/commit/92c20a15e3679f90f8d780726bb326b8ae26df5f))
+* **eval:** provide isolated external schematic MCP sessions ([#2050](https://github.com/oaslananka/kicad-mcp-pro/issues/2050)) ([d202a3e](https://github.com/oaslananka/kicad-mcp-pro/commit/d202a3e016d5cfba1fc873e2a6778c79e367bfbc))
+* **eval:** qualify disposable native PCB GUI in a bounded Linux sandbox ([#2048](https://github.com/oaslananka/kicad-mcp-pro/issues/2048)) ([332a75f](https://github.com/oaslananka/kicad-mcp-pro/commit/332a75f8cb4c8552bcd42d89664f5e28a7e0efa1))
+* **eval:** verify bounded native PCB write and saved-board readback ([#2049](https://github.com/oaslananka/kicad-mcp-pro/issues/2049)) ([0cfc77a](https://github.com/oaslananka/kicad-mcp-pro/commit/0cfc77a9befd837d6fdea18d6f5dc6c1a6828f90))
+* **validation:** add opt-in repeated PCB verification ([#2074](https://github.com/oaslananka/kicad-mcp-pro/issues/2074)) ([f65134e](https://github.com/oaslananka/kicad-mcp-pro/commit/f65134e5b8c233f124cfa9ab15c31f741105a7f6))
+
+
+### Bug Fixes
+
+* **apps:** unify project directory validation boundary ([#2078](https://github.com/oaslananka/kicad-mcp-pro/issues/2078)) ([8f6c227](https://github.com/oaslananka/kicad-mcp-pro/commit/8f6c22717d610c5db3ea0f867f3062f9b48477b5))
+* **schematic:** preserve shared connectivity when deleting symbols ([#2080](https://github.com/oaslananka/kicad-mcp-pro/issues/2080)) ([61bc18f](https://github.com/oaslananka/kicad-mcp-pro/commit/61bc18f1d5f808f440840ac4ae569c5c09b738f3))
+* **apps:** enforce selected project filesystem containment ([#2076](https://github.com/oaslananka/kicad-mcp-pro/issues/2076)) ([78817ec](https://github.com/oaslananka/kicad-mcp-pro/commit/78817ec546b6522a9343a0a0a2cb33f73cec89bf))
+* **ci:** automatically queue all protected dependency updates ([#2062](https://github.com/oaslananka/kicad-mcp-pro/issues/2062)) ([8ee0b9e](https://github.com/oaslananka/kicad-mcp-pro/commit/8ee0b9ed8c04ec617aea028d2b6df9767755b840))
+* **ci:** cancel superseded validation without weakening gates ([#2068](https://github.com/oaslananka/kicad-mcp-pro/issues/2068)) ([059187f](https://github.com/oaslananka/kicad-mcp-pro/commit/059187fbae6bfea255007fbbc5bb7d3f3e161ac8))
+* **ci:** require complete same-run coverage for Sonar and main releases ([#2064](https://github.com/oaslananka/kicad-mcp-pro/issues/2064)) ([0f237f9](https://github.com/oaslananka/kicad-mcp-pro/commit/0f237f92e5a6f9febe85230d7f2ab503fdb7dc4e))
+* **cloud:** restore dark-first appearance and persistent theme choice ([#2055](https://github.com/oaslananka/kicad-mcp-pro/issues/2055)) ([e9dc068](https://github.com/oaslananka/kicad-mcp-pro/commit/e9dc068e9ab9802e49125c54e3ae0e8c55f1957e))
+* **eval:** block unsupported Ops PCB benchmark preflight before IPC ([#2047](https://github.com/oaslananka/kicad-mcp-pro/issues/2047)) ([4a40cf8](https://github.com/oaslananka/kicad-mcp-pro/commit/4a40cf8dfeb3caf335e87813d975b4b6e7793d39))
+* **validation:** reject incomplete PCB evidence and scope refill advice ([#2070](https://github.com/oaslananka/kicad-mcp-pro/issues/2070)) ([c9c62bc](https://github.com/oaslananka/kicad-mcp-pro/commit/c9c62bcdc118fbfbd3bc0f2e84f35a3701b48136))
+
 ## [4.27.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.27.0...mcp-server-v4.27.1) (2026-12-05)
 
 
