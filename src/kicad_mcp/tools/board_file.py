@@ -375,7 +375,7 @@ def _board_identity_fields(block: str) -> tuple[str, bool]:
     if len(attributes) > 1:
         raise ValueError("Footprint has ambiguous attributes.")
     tokens = attributes[0][5:-1].split() if attributes else []
-    if any(not re.fullmatch(r"[A-Za-z0-9_]+", token) for token in tokens):
+    if any(not re.fullmatch(r"\w+", token, flags=re.ASCII) for token in tokens):
         raise ValueError("Footprint has malformed attributes.")
     board_only = "board_only" in tokens
     return references[0], board_only

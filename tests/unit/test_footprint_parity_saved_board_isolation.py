@@ -130,6 +130,8 @@ def test_parity_rejects_validly_balanced_non_pcb_documents(
         ("(attr board_only)", set(), None),
         ('(attr smd) (property "Value" "board_only")', {"H1"}, None),
         ('(attr "board_only")', set(), "malformed attributes"),
+        ("(attr board_önly)", set(), "malformed attributes"),
+        ("(attr board-only)", set(), "malformed attributes"),
         ("(attr board_only) (attr smd)", set(), "ambiguous attributes"),
         ('(property "Reference" "H2")', set(), "exactly one"),
     ],
