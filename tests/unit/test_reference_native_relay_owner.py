@@ -3,6 +3,8 @@
 import socket
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -110,6 +112,67 @@ def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_pee
                 finally:
                     relay.abort()
                     host.terminate()
+        finally:
+            relay.abort()
+    assert not relay.endpoint.exists()
+
+
+@pytest.mark.parametrize("late_event", ["abort", "host-loss"])
+def test_late_failure_during_native_finalize_never_accepts(tmp_path: Path, late_event: str) -> None:
+    tmp_path.chmod(0o700)
+    marker = tmp_path / "native-eof"
+    code = (
+        _NATIVE
+        + "\nfrom pathlib import Path\nimport time\nPath(sys.argv[1]).touch()\ntime.sleep(2)\n"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-I", "-c", code, str(marker)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+        bufsize=0,
+    ) as native:
+        relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
+        try:
+            with subprocess.Popen(
+                [sys.executable, "-I", "-c", _HOST, str(relay.endpoint), "hold"],
+                stdout=subprocess.PIPE,
+                start_new_session=True,
+            ) as host:
+                results: list[str] = []
+
+                def finalize() -> None:
+                    try:
+                        relay.finalize()
+                    except RelayProtocolError:
+                        results.append("rejected")
+                    else:
+                        results.append("accepted")
+
+                worker = threading.Thread(target=finalize)
+                try:
+                    relay.start(host)
+                    assert host.stdout is not None
+                    assert host.stdout.readline() == b"ready\n"
+                    worker.start()
+                    deadline = time.monotonic() + 4
+                    while not marker.exists() and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    assert marker.exists()
+                    if late_event == "host-loss":
+                        host.terminate()
+                        host.wait(timeout=3)
+                    else:
+                        relay.abort()
+                    worker.join(timeout=5)
+                    assert not worker.is_alive()
+                    assert results == ["rejected"]
+                    assert native.returncode != 0
+                finally:
+                    relay.abort()
+                    if host.poll() is None:
+                        host.terminate()
+                    worker.join(timeout=5)
         finally:
             relay.abort()
     assert not relay.endpoint.exists()

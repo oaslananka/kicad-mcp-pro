@@ -55,7 +55,6 @@ class OwnedRelay:
             raise RelayProtocolError("relay directory must be private")
         self.endpoint = endpoint
         self.native = native
-        self._timeout = timeout
         self._deadline = time.monotonic() + timeout
         self._protocol = RelayProtocol()
         self._client_frames = BoundedFrames()
@@ -65,6 +64,8 @@ class OwnedRelay:
         self._thread: threading.Thread | None = None
         self._error: Exception | None = None
         self._completed = False
+        self._accepted = False
+        self._decision_lock = threading.Lock()
         self._host: subprocess.Popen[bytes] | None = None
         self._host_start = 0
         self._listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -91,11 +92,14 @@ class OwnedRelay:
         self._thread = threading.Thread(target=self._run, name="native-fixture-relay")
         self._thread.start()
 
-    def _check_live(self) -> None:
+    def _check_controller(self) -> None:
         if self._abort.is_set() or time.monotonic() >= self._deadline:
             raise RelayProtocolError("relay cancelled or timed out")
         if self._host is None or self._host.poll() is not None:
             raise RelayProtocolError("relay host exited before freeze")
+
+    def _check_live(self) -> None:
+        self._check_controller()
         if self.native.poll() is not None:
             raise RelayProtocolError("native child exited before freeze")
 
@@ -168,17 +172,30 @@ class OwnedRelay:
                 self._client_frames.finish()
                 self._native_frames.finish()
                 self._protocol.seal()
-                self._check_live()
-                self.native.stdin.close()
-                remaining = self._deadline - time.monotonic()
-                if remaining <= 0 or self.native.wait(timeout=remaining) != 0:
-                    raise RelayProtocolError("native finalization failed")
-                if os.read(native_out, 1):
-                    raise RelayProtocolError("unexpected native output after freeze")
+                with self._decision_lock:
+                    self._check_live()
+                    self.native.stdin.close()
+                self._wait_after_freeze(incoming, native_out)
                 self._completed = True
                 return
             for fd in readable:
                 self._forward(fd, native_in if fd == incoming else incoming, client=fd == incoming)
+
+    def _wait_after_freeze(self, incoming: int, native_out: int) -> None:
+        """A native EOF is authorization to try sealing, not acceptance."""
+        while True:
+            self._check_controller()
+            code = self.native.poll()
+            if select.select([incoming], [], [], 0 if code is not None else _POLL)[0]:
+                raise RelayProtocolError("peer traffic or loss during native finalization")
+            if code is None:
+                continue
+            self._check_controller()
+            if code != 0:
+                raise RelayProtocolError("native finalization failed")
+            if os.read(native_out, 1):
+                raise RelayProtocolError("unexpected native output after freeze")
+            return
 
     def _remove_endpoint(self) -> None:
         with contextlib.suppress(FileNotFoundError):
@@ -213,7 +230,10 @@ class OwnedRelay:
             except Exception as exc:
                 self._error = exc
             finally:
-                self._remove_endpoint()
+                try:
+                    self._remove_endpoint()
+                except Exception as exc:
+                    self._error = exc
 
     def finalize(self) -> None:
         """Trusted caller freezes a completed exchange; errors never authorize EOF."""
@@ -221,12 +241,27 @@ class OwnedRelay:
             raise RelayProtocolError("relay not started")
         self._finalize.set()
         self._thread.join(max(0, self._deadline - time.monotonic()) + 14)
-        if self._thread.is_alive() or self._error is not None or not self._completed:
-            raise RelayProtocolError("trusted relay finalization failed") from self._error
+        with self._decision_lock:
+            if (
+                self._thread.is_alive()
+                or self._error is not None
+                or not self._completed
+                or self._abort.is_set()
+                or self._accepted
+            ):
+                raise RelayProtocolError("trusted relay finalization failed") from self._error
+            self._accepted = True
 
     def abort(self) -> None:
-        """Cancel without authorizing native EOF; stop the owned child first."""
-        self._abort.set()
+        """Reject acceptance until committed; never claim to revoke published bytes.
+
+        If cancellation races with a native seal, the caller must disregard
+        any unaccepted artifact, even when the native child had already saved it.
+        """
+        with self._decision_lock:
+            if self._accepted:
+                return
+            self._abort.set()
         if self._thread is None:
             self._listener.close()
             try:
