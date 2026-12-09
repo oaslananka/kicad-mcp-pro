@@ -15,12 +15,73 @@ from kicad_mcp.models.contract_verifier import extract_balanced_block
 from kicad_mcp.server import build_server
 from kicad_mcp.tools import pcb, schematic_transfer
 from kicad_mcp.tools.schematic import _symbol_library_file
+from kicad_mcp.utils.sexpr import iter_root_child_spans, iter_root_children
 from tests.conftest import call_tool_text
 from tests.integration.test_kicad_cli_smoke import _run_kicad_cli
 from tests.integration.test_native_voltage_sense_decoupling import _embedded_symbol
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "native_hierarchy"
 FOOTPRINT = "Resistor_SMD:R_0805_2012Metric"
+
+
+def _with_instance_dnp(content: str, reference: str, enabled: bool = True) -> str:
+    """Edit only the chosen path in this owned single-symbol fixture."""
+
+    def insert(node: str, tags: tuple[str, ...]) -> str:
+        if not tags:
+            flag = "yes" if enabled else "no"
+            return node[:-1] + f' (variant (name "lite") (dnp {flag})))'
+        spans = [
+            (start, end)
+            for tag, start, end in iter_root_child_spans(node)
+            if tag == tags[0] and (tag != "path" or f'(reference "{reference}")' in node[start:end])
+        ]
+        assert len(spans) == 1
+        start, end = spans[0]
+        return node[:start] + insert(node[start:end], tags[1:]) + node[end:]
+
+    return insert(content, ("symbol", "instances", "project", "path"))
+
+
+def _variant_assembly_refs(
+    executable: Path, root: Path, board: Path, variant: str | None
+) -> tuple[set[str], set[str]]:
+    outputs: list[set[str]] = []
+    selection = ["--variant", variant] if variant else []
+    for command, file, key in (
+        (
+            (
+                "sch",
+                "export",
+                "bom",
+                "--format-preset",
+                "CSV",
+                "--ref-range-delimiter",
+                "",
+                "--ref-delimiter",
+                ",",
+            ),
+            root,
+            "Refs",
+        ),
+        (("pcb", "export", "pos", "--format", "csv", "--units", "mm"), board, "Ref"),
+    ):
+        report = root.parent / f"variant-check-{key}.csv"
+        result = _run_kicad_cli(
+            executable,
+            *command,
+            *selection,
+            "--exclude-dnp",
+            "--output",
+            str(report),
+            str(file),
+        )
+        assert result.returncode == 0, result.stderr
+        with report.open(newline="", encoding="utf-8-sig") as stream:
+            outputs.append(
+                {ref.strip() for row in csv.DictReader(stream) for ref in row[key].split(",")}
+            )
+    return outputs[0], outputs[1]
 
 
 @pytest.mark.anyio
@@ -263,6 +324,135 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
             assert (root.read_bytes(), child.read_bytes()) == source
         finally:
             board.write_bytes(before)
+
+    # Native variants belong to an instance path, not the shared child symbol.
+    # A sync must never report successful no-op while the selected population
+    # disagrees. A legacy board lacking a trustworthy link may be refused;
+    # in that case it must remain byte-identical and explain the limitation.
+    try:
+        for excluded in ("R1", "R2"):
+            child.write_text(_with_instance_dnp(child_text, excluded), encoding="utf-8")
+            selected_source = (root.read_bytes(), child.read_bytes())
+            snapshot = board.read_bytes()
+            expected = {"R1", "R2"} - {excluded}
+            assert _variant_assembly_refs(executable, root, board, "lite")[0] == expected
+            result = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+            bom_refs, cpl_refs = _variant_assembly_refs(executable, root, board, "lite")
+            if "PCB sync aborted" in result:
+                assert "variant" in result.lower(), result
+                assert board.read_bytes() == snapshot
+            else:
+                assert bom_refs == cpl_refs == expected, result
+            assert _variant_assembly_refs(executable, root, board, None) == (
+                {"R1", "R2"},
+                {"R1", "R2"},
+            )
+            assert (root.read_bytes(), child.read_bytes()) == selected_source
+            current = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+            assert {
+                ref: (part["name"], part["pad_nets"], part["x_mm"], part["y_mm"], part["rotation"])
+                for ref, part in current.items()
+            } == {
+                ref: (part["name"], part["pad_nets"], part["x_mm"], part["y_mm"], part["rotation"])
+                for ref, part in entries.items()
+            }
+        # Establish a native-linked positive fixture from actual XML evidence.
+        # Native PCB paths omit the root UUID, then append the placed symbol UUID.
+        child.write_bytes(source[1])
+        links = {}
+        for component in netlist.findall("./components/comp"):
+            sheetpath = component.find("sheetpath")
+            stamp = component.findtext("tstamps")
+            assert sheetpath is not None and stamp and len(stamp.split()) == 1
+            links[component.attrib["ref"]] = sheetpath.attrib["tstamps"] + stamp
+        linked = before.decode("utf-8")
+        for ref, entry in sorted(entries.items(), key=lambda item: item[1]["start"], reverse=True):
+            block = entry["block"]
+            fields = dict(iter_root_children(block))
+            assert "path" not in fields
+            root_uuid = (
+                "" if "uuid" in fields else f'(uuid "20000000-0000-4000-8000-00000000000{ref[1:]}")'
+            )
+            replacement = block[:-1] + f'\n(path "{links[ref]}") {root_uuid}\n)'
+            linked = linked[: entry["start"]] + replacement + linked[entry["end"] :]
+        board.write_text(linked, encoding="utf-8")
+        linked_snapshot = board.read_bytes()
+        child.write_text(_with_instance_dnp(child_text, "R1"), encoding="utf-8")
+        source_with_variant = (root.read_bytes(), child.read_bytes())
+        # A wrong path must be refused even with force and must not change the board.
+        wrong = linked.replace(links["R1"], links["R2"])
+        board.write_text(wrong, encoding="utf-8")
+        wrong_snapshot = board.read_bytes()
+        result = await call_tool_text(
+            server, "pcb_sync_from_schematic", {"auto_place": False, "force": True}
+        )
+        assert "PCB sync aborted" in result and "variant" in result.lower(), result
+        assert board.read_bytes() == wrong_snapshot
+        assert (root.read_bytes(), child.read_bytes()) == source_with_variant
+        board.write_bytes(linked_snapshot)
+        # Positive path: explicit native identity, real selected outputs, idempotence.
+        for excluded in ("R1", "R2"):
+            child.write_text(_with_instance_dnp(child_text, excluded), encoding="utf-8")
+            selected_source = (root.read_bytes(), child.read_bytes())
+            expected = {"R1", "R2"} - {excluded}
+            result = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+            assert "Native variant DNP overrides updated" in result, result
+            assert _variant_assembly_refs(executable, root, board, "lite") == (expected, expected)
+            assert _variant_assembly_refs(executable, root, board, None) == (
+                {"R1", "R2"},
+                {"R1", "R2"},
+            )
+            current = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+            for ref, entry in current.items():
+                assert dict(iter_root_children(entry["block"]))["path"] == f'(path "{links[ref]}")'
+                assert tuple(
+                    entry[k] for k in ("name", "pad_nets", "x_mm", "y_mm", "rotation")
+                ) == tuple(
+                    entries[ref][k] for k in ("name", "pad_nets", "x_mm", "y_mm", "rotation")
+                )
+            snapshot = board.read_bytes()
+            repeat = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+            assert "already contains all schematic footprint assignments" in repeat, repeat
+            assert board.read_bytes() == snapshot
+            assert (root.read_bytes(), child.read_bytes()) == selected_source
+        # The explicit false override must populate a normally DNP footprint.
+        assert "(dnp no)" in child_text
+        default_dnp = child_text.replace("(dnp no)", "(dnp yes)", 1)
+        child.write_text(_with_instance_dnp(default_dnp, "R1", enabled=False), encoding="utf-8")
+        selected_source = (root.read_bytes(), child.read_bytes())
+        result = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+        assert "Native variant DNP overrides updated" in result, result
+        assert _variant_assembly_refs(executable, root, board, None) == (set(), set())
+        assert _variant_assembly_refs(executable, root, board, "lite") == ({"R1"}, {"R1"})
+        assert (root.read_bytes(), child.read_bytes()) == selected_source
+        # Inject a source edit after planning, before the real write transaction.
+        child.write_bytes(source[1])
+        snapshot = board.read_bytes()
+        original_transaction = pcb._transactional_board_write
+
+        def changed_source_transaction(mutator):
+            child.write_text(_with_instance_dnp(child_text, "R2"), encoding="utf-8")
+            return original_transaction(mutator)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(pcb, "_transactional_board_write", changed_source_transaction)
+            result = await call_tool_text(
+                server, "pcb_sync_from_schematic", {"auto_place": False, "force": True}
+            )
+            assert "Schematic changed" in result, result
+            assert "Native variant DNP overrides updated" not in result
+            assert board.read_bytes() == snapshot
+            assert child.read_text(encoding="utf-8") == _with_instance_dnp(child_text, "R2")
+        child.write_bytes(source[1])
+        result = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+        assert "Native variant DNP overrides updated" in result, result
+        assert _variant_assembly_refs(executable, root, board, "lite") == (
+            {"R1", "R2"},
+            {"R1", "R2"},
+        )
+    finally:
+        child.write_bytes(source[1])
+        board.write_bytes(before)
 
     # Simulate a syntactically valid but incomplete native export. All sheets
     # still exist in the XML; one instance and its nodes have been dropped.
