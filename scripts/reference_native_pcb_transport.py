@@ -10,13 +10,14 @@ import argparse
 import asyncio
 import contextlib
 import os
-import re
+import signal
 import subprocess  # nosec B404
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import FrameType
 from typing import Any
 
 from mcp.server.context import CallNext, HandlerResult, ServerMiddleware, ServerRequestContext
@@ -89,7 +90,38 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
             return result
 
 
-def _verify_session(endpoint: Path, editor_pid: int) -> None:
+class SessionTerminated(BaseException):
+    """Unwind the owned sandbox and temporary directory on SIGTERM."""
+
+
+@contextlib.contextmanager
+def _termination_guard() -> Iterator[None]:
+    def terminate(_signum: int, _frame: FrameType | None) -> None:
+        # A repeated signal must not interrupt the cleanup already in progress.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise SessionTerminated
+
+    previous = signal.signal(signal.SIGTERM, terminate)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _socket_identity(endpoint: Path) -> tuple[int, int]:
+    info = endpoint.lstat()
+    return info.st_dev, info.st_ino
+
+
+def _verify_socket(endpoint: Path, editor_pid: int, identity: tuple[int, int]) -> None:
+    if _socket_identity(endpoint) != identity:
+        raise NativeWriteError("private socket identity changed")
+    _require_private_editor(endpoint, editor_pid, _BOARD)
+    if _socket_identity(endpoint) != identity:
+        raise NativeWriteError("private socket identity changed")
+
+
+def _verify_session(endpoint: Path, editor_pid: int, identity: tuple[int, int]) -> None:
     from kicad_mcp.config import get_config
 
     if not launcher._private_mounts(require_empty_socket=False):
@@ -106,11 +138,11 @@ def _verify_session(endpoint: Path, editor_pid: int) -> None:
         or os.environ.get("KICAD_API_SOCKET") != f"ipc://{endpoint}"
     ):
         raise NativeWriteError("private PCB configuration changed")
-    before = endpoint.lstat()
-    _require_private_editor(endpoint, editor_pid, _BOARD)
-    after = endpoint.lstat()
-    if (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
-        raise NativeWriteError("private socket identity changed")
+    _verify_socket(endpoint, editor_pid, identity)
+    from kicad_mcp.pcb.live_edit_runtime import get_live_edit_service
+
+    if get_live_edit_service().status_payload()["recovery_required"] is True:
+        raise NativeWriteError("native transaction recovery required")
 
 
 def _serve(endpoint: Path, editor_pid: int) -> None:
@@ -141,14 +173,15 @@ def _serve(endpoint: Path, editor_pid: int) -> None:
         )
         reset_config()
         reset_connection()
-        _verify_session(endpoint, editor_pid)
+        identity = _socket_identity(endpoint)
+        _verify_session(endpoint, editor_pid, identity)
         server = build_reference_ops_server(phase_name="pcb")
         if not _NATIVE_TOOLS <= server.execution_tool_names:
             raise NativeWriteError("native tool boundary unavailable")
         server.allowed_tool_names = set(_NATIVE_TOOLS)
         server.execution_tool_names = set(_NATIVE_TOOLS)
         server.middleware.append(
-            PrivatePcbDispatch(verify=lambda: _verify_session(endpoint, editor_pid))
+            PrivatePcbDispatch(verify=lambda: _verify_session(endpoint, editor_pid, identity))
         )
     _ensure_thread_aware_stdout()
     server.run(transport="stdio")
@@ -158,58 +191,24 @@ def _child() -> int:
     if not launcher._private_mounts():
         return 2
     endpoint = launcher._system_temp_root() / "kicad/api.sock"
-    display = subprocess.Popen(  # nosec B603
-        ["/usr/bin/Xvfb", ":1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        time.sleep(1)
-        editor = subprocess.Popen(  # nosec B603
-            ["/usr/bin/pcbnew", str(_BOARD)],
-            env={**os.environ, "DISPLAY": ":1"},
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
-            for _ in range(10):
-                if editor.poll() is not None:
-                    return 2
-                result = launcher.probe_live_gui(
-                    ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name
-                )
-                if result["gui_ready"] is True:
-                    _serve(endpoint, editor.pid)
-                    return 0
-                time.sleep(1)
-            return 2
-        finally:
-            launcher._stop(editor)
-    finally:
-        launcher._stop(display)
+    with launcher._private_editor(_BOARD) as editor:
+        for _ in range(10):
+            if editor.poll() is not None:
+                return 2
+            result = launcher.probe_live_gui(
+                ipc_socket=f"ipc://{endpoint}", expected_board_name=_BOARD.name
+            )
+            if result["gui_ready"] is True:
+                _serve(endpoint, editor.pid)
+                return 0
+            time.sleep(1)
+        return 2
 
 
 def serve_fixture(root: Path, revision: str) -> int:
-    if (
-        not re.fullmatch(r"[0-9a-f]{40}", revision)
-        or sys.platform != "linux"
-        or any(not Path(name).is_file() for name in launcher._REQUIRED)
-    ):
-        return 2
-    root = root.resolve(strict=True)
-    runtime = Path(sys.base_prefix).resolve(strict=True)
-    if (
-        Path(sys.executable).absolute() != root / ".venv/bin/python"
-        or (root / ".venv").is_symlink()
-        or runtime.parent != Path.home() / ".local/share/uv/python"
-        or not re.fullmatch(r"cpython-3\.\d+\.\d+-linux-[a-z0-9_]+-gnu", runtime.name)
-        or (root / ".dev-tools/reference-agent-runs").exists()
-        or root.is_relative_to(runtime)
-        or not launcher._source_clean(root, revision)
-    ):
-        return 2
-    fixture = root / launcher._FIXTURE
-    if fixture.resolve(strict=True) != fixture or not fixture.is_file():
+    try:
+        root, runtime, fixture = launcher._reviewed_inputs(root, revision)
+    except launcher.NativePreflightError:
         return 2
     original = launcher._digest(fixture)
     temp_root = launcher._system_temp_root()
@@ -238,7 +237,11 @@ def main() -> int:
         parser = argparse.ArgumentParser(description=__doc__)
         parser.add_argument("--approved-source-revision", required=True)
         args = parser.parse_args()
-        return serve_fixture(Path(__file__).resolve().parents[1], args.approved_source_revision)
+        with _termination_guard():
+            return serve_fixture(Path(__file__).resolve().parents[1], args.approved_source_revision)
+    except SessionTerminated:
+        print("Experimental native PCB transport terminated", file=sys.stderr)
+        return 2
     except (OSError, ValueError, subprocess.SubprocessError):
         print("Experimental native PCB transport blocked", file=sys.stderr)
         return 2

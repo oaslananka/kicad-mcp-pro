@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -15,6 +16,7 @@ import subprocess  # nosec B404
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from scripts.check_reference_live_gui_readiness import probe_live_gui
@@ -279,28 +281,37 @@ def _prepare(root: Path, scratch: Path) -> None:
     (scratch / "project/fixture.kicad_pro").write_text("{}\n", encoding="utf-8")
 
 
-def qualify(root: Path, revision: str, *, verify_write: bool = False) -> dict[str, object]:
+class NativePreflightError(ValueError):
+    """Stable, path-free rejection from the shared disposable launcher."""
+
+
+def _reviewed_inputs(root: Path, revision: str) -> tuple[Path, Path, Path]:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        return blocked("reviewed_source_revision_required")
+        raise NativePreflightError("reviewed_source_revision_required")
     if sys.platform != "linux" or any(not Path(name).is_file() for name in _REQUIRED):
-        return blocked("native_linux_tooling_unavailable")
+        raise NativePreflightError("native_linux_tooling_unavailable")
+    root = root.resolve(strict=True)
+    runtime = Path(sys.base_prefix).resolve(strict=True)
+    # Mount only the Python runtime subtree, not an arbitrary home or system root.
+    if (
+        Path(sys.executable).absolute() != root / ".venv/bin/python"
+        or (root / ".venv").is_symlink()
+        or runtime.parent != Path.home() / ".local/share/uv/python"
+        or not re.fullmatch(r"cpython-3\.\d+\.\d+-linux-[a-z0-9_]+-gnu", runtime.name)
+        or (root / ".dev-tools/reference-agent-runs").exists()
+        or root.is_relative_to(runtime)
+        or not _source_clean(root, revision)
+    ):
+        raise NativePreflightError("reviewed_source_or_runtime_mismatch")
+    fixture = root / _FIXTURE
+    if fixture.resolve(strict=True) != fixture or not fixture.is_file():
+        raise NativePreflightError("reviewed_fixture_unavailable")
+    return root, runtime, fixture
+
+
+def qualify(root: Path, revision: str, *, verify_write: bool = False) -> dict[str, object]:
     try:
-        root = root.resolve(strict=True)
-        runtime = Path(sys.base_prefix).resolve(strict=True)
-        # Mount only the Python runtime subtree, not an arbitrary home or system root.
-        if (
-            Path(sys.executable).absolute() != root / ".venv/bin/python"
-            or (root / ".venv").is_symlink()
-            or runtime.parent != Path.home() / ".local/share/uv/python"
-            or not re.fullmatch(r"cpython-3\.\d+\.\d+-linux-[a-z0-9_]+-gnu", runtime.name)
-            or (root / ".dev-tools/reference-agent-runs").exists()
-            or root.is_relative_to(runtime)
-            or not _source_clean(root, revision)
-        ):
-            return blocked("reviewed_source_or_runtime_mismatch")
-        fixture = root / _FIXTURE
-        if fixture.resolve(strict=True) != fixture or not fixture.is_file():
-            return blocked("reviewed_fixture_unavailable")
+        root, runtime, fixture = _reviewed_inputs(root, revision)
         expected = _digest(fixture)
         temp_root = _system_temp_root()
         with tempfile.TemporaryDirectory(prefix="kicad-reference-native-", dir=temp_root) as folder:
@@ -317,6 +328,8 @@ def qualify(root: Path, revision: str, *, verify_write: bool = False) -> dict[st
             return _validate_saved_result(
                 result, expected, saved_digest, revision, verify_write=verify_write
             )
+    except NativePreflightError as exc:
+        return blocked(str(exc))
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_preflight_unavailable")
 
@@ -367,12 +380,37 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
             process.wait(timeout=3)
 
 
+@contextlib.contextmanager
+def _private_editor(board: Path) -> Iterator[subprocess.Popen[bytes]]:
+    """Own the two fixed native processes only inside the private boundary."""
+    if not _private_mounts():
+        raise NativePreflightError("native_mount_boundary_invalid")
+    display = subprocess.Popen(  # nosec B603
+        ["/usr/bin/Xvfb", ":1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        time.sleep(1)
+        editor = subprocess.Popen(  # nosec B603
+            ["/usr/bin/pcbnew", str(board)],
+            env={**os.environ, "DISPLAY": ":1"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            yield editor
+        finally:
+            _stop(editor)
+    finally:
+        _stop(display)
+
+
 def _child(*, verify_write: bool = False) -> dict[str, object]:
     try:
         if not _private_mounts():
             return blocked("native_mount_boundary_invalid")
         endpoint = "ipc://" + str(_system_temp_root() / "kicad/api.sock")
-        # KiCad requires HOME; measure the CLI only inside the private environment.
         version = subprocess.run(  # nosec B603
             ["/usr/bin/kicad-cli", "version"],
             capture_output=True,
@@ -384,27 +422,12 @@ def _child(*, verify_write: bool = False) -> dict[str, object]:
             return blocked("native_kicad_version_unsupported")
         board = Path("/work/project/fixture.kicad_pcb")
         before = _digest(board)
-        display = subprocess.Popen(  # nosec B603
-            ["/usr/bin/Xvfb", ":1", "-screen", "0", "1280x800x24", "-nolisten", "tcp"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        try:
-            time.sleep(1)
-            editor = subprocess.Popen(  # nosec B603
-                ["/usr/bin/pcbnew", str(board)],
-                env={**os.environ, "DISPLAY": ":1"},
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+        with _private_editor(board) as editor:
+            return _wait_for_editor(
+                editor, endpoint, board, before, version, verify_write=verify_write
             )
-            try:
-                return _wait_for_editor(
-                    editor, endpoint, board, before, version, verify_write=verify_write
-                )
-            finally:
-                _stop(editor)
-        finally:
-            _stop(display)
+    except NativePreflightError as exc:
+        return blocked(str(exc))
     except (OSError, subprocess.SubprocessError, ValueError):
         return blocked("native_launcher_failed")
 

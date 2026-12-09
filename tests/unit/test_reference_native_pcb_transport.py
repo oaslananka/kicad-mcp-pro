@@ -96,3 +96,41 @@ def test_invalid_source_pin_never_launches(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(transport.subprocess, "run", start)
     assert transport.serve_fixture(tmp_path, "bad") == 2
     start.assert_not_called()
+
+
+def test_sigterm_unwinds_and_restores_handler() -> None:
+    import signal
+
+    from scripts import reference_native_pcb_transport as transport
+
+    previous = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(transport.SessionTerminated):
+        with transport._termination_guard():
+            handler = signal.getsignal(signal.SIGTERM)
+            assert callable(handler)
+            handler(signal.SIGTERM, None)
+    assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def test_replaced_socket_rejected_before_peer_probe(monkeypatch, tmp_path) -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    endpoint = tmp_path / "api.sock"
+    endpoint.write_text("test", encoding="utf-8")
+    peer = Mock()
+    monkeypatch.setattr(transport, "_require_private_editor", peer)
+    with pytest.raises(transport.NativeWriteError, match="socket identity"):
+        transport._verify_socket(endpoint, 11, (0, 0))
+    peer.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_recovery_required_cannot_return_success() -> None:
+    verify = Mock()
+    guard = PrivatePcbDispatch(verify=verify)
+    invoke = AsyncMock(return_value=CallToolResult(content=[]))
+    verify.side_effect = [None, RuntimeError("transaction recovery required")]
+    result = await guard(request("pcb_push_commit"), invoke)
+    assert result.is_error
+    assert (await guard(request("pcb_revert"), invoke)).is_error
+    invoke.assert_awaited_once()
