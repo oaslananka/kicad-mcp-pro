@@ -38,6 +38,7 @@ def _single_field(node: str, tag: str) -> str:
 
 def _dnp_overrides(node: str) -> dict[str, bool]:
     variants: dict[str, bool] = {}
+    seen_names: set[str] = set()
     for kind, block in iter_root_children(node):
         if kind != "variant":
             continue
@@ -49,8 +50,12 @@ def _dnp_overrides(node: str) -> dict[str, bool]:
         if match is None:
             raise ValueError("Unsupported native variant override; only named DNP is qualified.")
         name, flag = match.groups()
-        if name in variants:
+        # KiCad's native variant names are case-insensitive. Do not let a
+        # case alias silently select a different DNP flag on native reload.
+        identity = name.casefold()
+        if identity in seen_names:
             raise ValueError("Duplicate native variant override.")
+        seen_names.add(identity)
         variants[name] = flag == "yes"
     return variants
 

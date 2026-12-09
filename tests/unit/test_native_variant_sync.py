@@ -238,3 +238,22 @@ def test_noncanonical_footprint_stamp_refused(tmp_path: Path) -> None:
         plan_native_dnp_updates(
             _source(tmp_path), [_component()], {"R1": _entry(stamp=FOOTPRINT.replace("-", ""))}
         )
+
+
+@pytest.mark.parametrize("location", ["schematic", "pcb"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("conflicting", [False, True])
+def test_native_variant_case_aliases_are_ambiguous(
+    tmp_path: Path, location: str, reverse: bool, conflicting: bool
+) -> None:
+    alias = '(variant (name "Lite") (dnp no))' if conflicting else DNP.replace("lite", "Lite")
+    records = [DNP, alias]
+    if reverse:
+        records.reverse()
+    duplicate = " ".join(records)
+    revisions = _source(tmp_path, duplicate if location == "schematic" else DNP)
+    entry = _entry(duplicate if location == "pcb" else "")
+    snapshot = entry["block"]
+    with pytest.raises(ValueError, match="Duplicate native variant override"):
+        plan_native_dnp_updates(revisions, [_component()], {"R1": entry})
+    assert entry["block"] == snapshot
