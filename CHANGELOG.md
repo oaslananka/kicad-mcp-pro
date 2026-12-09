@@ -24,6 +24,8 @@ published.
 
 ### Bug Fixes
 
+* **apps:** unify project directory validation boundary ([#2078](https://github.com/oaslananka/kicad-mcp-pro/issues/2078)) ([8f6c227](https://github.com/oaslananka/kicad-mcp-pro/commit/8f6c22717d610c5db3ea0f867f3062f9b48477b5))
+* **schematic:** preserve shared connectivity when deleting symbols ([#2080](https://github.com/oaslananka/kicad-mcp-pro/issues/2080)) ([61bc18f](https://github.com/oaslananka/kicad-mcp-pro/commit/61bc18f1d5f808f440840ac4ae569c5c09b738f3))
 * **apps:** enforce selected project filesystem containment ([#2076](https://github.com/oaslananka/kicad-mcp-pro/issues/2076)) ([78817ec](https://github.com/oaslananka/kicad-mcp-pro/commit/78817ec546b6522a9343a0a0a2cb33f73cec89bf))
 * **ci:** automatically queue all protected dependency updates ([#2062](https://github.com/oaslananka/kicad-mcp-pro/issues/2062)) ([8ee0b9e](https://github.com/oaslananka/kicad-mcp-pro/commit/8ee0b9ed8c04ec617aea028d2b6df9767755b840))
 * **ci:** cancel superseded validation without weakening gates ([#2068](https://github.com/oaslananka/kicad-mcp-pro/issues/2068)) ([059187f](https://github.com/oaslananka/kicad-mcp-pro/commit/059187fbae6bfea255007fbbc5bb7d3f3e161ac8))
