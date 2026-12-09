@@ -458,3 +458,73 @@ def test_file_rotation_preserves_child_without_explicit_placement() -> None:
     block = '(footprint "RF" (at 60 50 0) (property "Value" "unchanged"))'
     result = pcb._replace_root_at(block, x_mm=60, y_mm=50, rotation=90)
     assert '(property "Value" "unchanged")' in result
+
+
+def _native_unit(
+    unit: int = 1, *, footprint: str = "Lib:Part", on_board: bool = True
+) -> dict[str, object]:
+    return {
+        "unit": unit,
+        "footprint": footprint,
+        "on_board": on_board,
+        "properties": {"MPN": "ABC", "Reference": "U1"},
+        "x": float(unit * 10),
+        "y": 20.0,
+        "rotation": 90 if unit == 1 else 0,
+    }
+
+
+def test_native_hierarchy_sync_uses_instance_reference_and_all_units() -> None:
+    component = pcb._native_sync_component(
+        "U2", "Amplifier", "Lib:Part", [_native_unit(), _native_unit(2)]
+    )
+    assert component is not None
+    assert component["reference"] == "U2"
+    assert component["footprint"] == "Lib:Part"
+    assert component["properties"]["MPN"] == "ABC"
+    assert (component["x"], component["y"], component["rotation"]) == (15.0, 20.0, 90)
+
+
+def test_native_hierarchy_sync_excludes_explicitly_off_board_component() -> None:
+    assert pcb._native_sync_component("U2", "Amplifier", "", [_native_unit(on_board=False)]) is None
+
+
+@pytest.mark.parametrize(
+    ("symbols", "message"),
+    [
+        (
+            [_native_unit(), _native_unit(2, on_board=False)],
+            "Conflicting on-board flags",
+        ),
+        (
+            [_native_unit(), _native_unit(2, footprint="Other:Part")],
+            "Missing or conflicting footprint assignment",
+        ),
+        (
+            [_native_unit(footprint="")],
+            "Missing or conflicting footprint assignment",
+        ),
+    ],
+)
+def test_native_hierarchy_sync_rejects_ambiguous_component(
+    symbols: list[dict[str, object]], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        pcb._native_sync_component("U2", "Amplifier", "Lib:Part", symbols)
+
+
+def test_native_sync_rejects_duplicate_placed_uuid_across_files(tmp_path: Path) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    revisions = []
+    for filename in ("a.kicad_sch", "b.kicad_sch"):
+        path = tmp_path / filename
+        path.write_text(
+            '(kicad_sch (version 20260306) (symbol (lib_id "Device:R") '
+            '(at 10 20 0) (unit 1) (uuid "00000000-0000-4000-8000-000000000001") '
+            '(property "Reference" "R1") (property "Footprint" "Lib:Part")))',
+            encoding="utf-8",
+        )
+        revisions.append(SchematicFileRevision.capture(path))
+    with pytest.raises(ValueError, match="ambiguous placed symbol identity"):
+        pcb._native_sync_placed_symbols(revisions)
