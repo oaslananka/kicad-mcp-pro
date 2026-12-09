@@ -353,8 +353,15 @@ Matching test inclusions and source exclusions classify these files as tests
 without dropping them from analysis. The production coverage exclusions and
 quality gate thresholds remain unchanged. Coverage measures executed source
 code, not whether assertions in test files are themselves covered.
-Every actual scan generates both Cloud and Apps SDK LCOV from its exact
-checkout, even for changes outside those applications. Apps SDK coverage
+Every actual scan requires both Cloud and Apps SDK LCOV from its exact
+source checkout, even for changes outside those applications. The secretless
+JavaScript coverage job starts alongside Python coverage and the OS matrix.
+It seals both reports with the existing coverage manifest utility and uploads
+one immutable artifact within the current run. Sonar requires the producer to
+succeed, verifies the artifact ID, report hashes, checkout SHA, run ID and
+producer attempt before installing the two reports, and fails closed on missing
+or mismatched evidence. The scanner still installs locked Node dependencies\nfor TypeScript type inference, without repeating the coverage tests.\nFailed-job-only retries use the successful producer
+attempt; no cross-workflow reports or prior-commit coverage are accepted. Apps SDK coverage
 runs the compiled server over the real loopback HTTP/MCP smoke tests, using
 inline source maps to report original TypeScript lines and a test-only normal
 child-process exit to flush V8 coverage. Missing or empty coverage inputs
