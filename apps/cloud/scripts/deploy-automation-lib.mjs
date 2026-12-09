@@ -21,7 +21,12 @@ const INGRESS_GROUP=["KICAD_TUNNEL_SUBNET","KICAD_TUNNEL_APP_IP","TRUSTED_CLOUDF
 const DEFAULT_OCTETS=[29,30,31,28,27,26,25,24,23,22,21,20,19,18];
 
 const EXECUTABLES={doppler:"doppler",docker:"docker"};
-const PRINTABLE_ASCII=/^[ -~]*$/;
+const UNSAFE_ARG_CHARS=/[^A-Za-z0-9_.{} -]/g;
+
+/** Keep only the characters our fixed argument vocabulary and validated names use. */
+function cleanArgument(arg){
+  return typeof arg==="string"?arg.replace(UNSAFE_ARG_CHARS,""):null;
+}
 
 /** Make operator-supplied text safe for a log line (no control characters). */
 export function safeLine(text){
@@ -29,17 +34,19 @@ export function safeLine(text){
 }
 
 /**
- * Run an allow-listed executable without a shell. Arguments must be printable
- * ASCII; values for the child go through stdin.
+ * Run an allow-listed executable without a shell. Every argument is reduced to
+ * a conservative character set and rejected if that changes it; values for the
+ * child go through stdin.
  */
 export function runProcess(command,args,options={}){
   return new Promise(resolve=>{
     const executable=Object.hasOwn(EXECUTABLES,command)?EXECUTABLES[command]:null;
-    if(!executable||!Array.isArray(args)||!args.every(arg=>typeof arg==="string"&&PRINTABLE_ASCII.test(arg))){
+    const cleaned=Array.isArray(args)?args.map(cleanArgument):[];
+    if(!executable||!Array.isArray(args)||cleaned.some((arg,index)=>arg===null||arg!==args[index])){
       resolve({code:127,stdout:""});return;
     }
     let child;
-    try{child=spawn(executable,args,{stdio:["pipe","pipe","ignore"],windowsHide:true});}
+    try{child=spawn(executable,cleaned,{stdio:["pipe","pipe","ignore"],windowsHide:true});}
     catch{resolve({code:127,stdout:""});return;}
     const chunks=[];
     child.stdout.on("data",chunk=>chunks.push(chunk));
@@ -180,13 +187,17 @@ export async function applyDopplerPlan(plan,{run=runProcess}={}){
 
 // ---------------------------------------------------------------- Cloudflare
 const API="https://api.cloudflare.com/client/v4";
+const API_ORIGIN="https://api.cloudflare.com";
 const seg=encodeURIComponent;
 const ID=/^[A-Za-z0-9]{1,64}$/;
 const TUNNEL_NAME=/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
 function cloudflareClient(fetchImpl,apiToken){
   return async(method,path,body)=>{
-    const response=await fetchImpl(API+path,{method,
+    const target=new URL(API+path);
+    if(target.origin!==API_ORIGIN||!target.pathname.startsWith("/client/v4/"))
+      throw new Error("INVALID_API_URL");
+    const response=await fetchImpl(target.href,{method,
       headers:{Authorization:`Bearer ${apiToken}`,"Content-Type":"application/json"},
       ...(body===undefined?{}:{body:JSON.stringify(body)})});
     let payload=null;
