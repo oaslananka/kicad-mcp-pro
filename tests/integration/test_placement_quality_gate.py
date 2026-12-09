@@ -264,6 +264,50 @@ async def test_rf_keepout_uses_offset_rotated_courtyard(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("rotation", "x", "y", "overlaps"),
+    [
+        (0, 22.0, 13.0, True),
+        (0, 22.0, 23.0, False),
+        (0, 30.0, 23.0, True),
+        (0, 30.0, 9.0, False),
+        (90, 23.0, 28.0, True),
+        (90, 33.0, 28.0, False),
+        (90, 33.0, 20.0, True),
+        (90, 39.0, 20.0, False),
+    ],
+)
+async def test_rf_keepout_preserves_concave_courtyard_notches(
+    sample_project: Path, mock_kicad, rotation: int, x: float, y: float, overlaps: bool
+) -> None:
+    _ = mock_kicad
+    # A small original T-shaped contour, not a copy of a library footprint.
+    block = _footprint_block("U1", "RF", 30.0, 20.0, width_mm=4.0, height_mm=4.0)
+    block = block.replace(
+        "(fp_rect (start -2.00 -2.00) (end 2.00 2.00)",
+        "(fp_poly (pts (xy -9 -9) (xy 9 -9) (xy 9 -5) (xy 3 -5) "
+        "(xy 3 5) (xy -3 5) (xy -3 -5) (xy -9 -5))",
+    )
+    block = block.replace("(at 30.00 20.00 0)", f"(at 30.00 20.00 {rotation})")
+    assert "(fp_poly (pts" in block
+    _write_board(sample_project, block)
+    board = sample_project / "demo.kicad_pcb"
+    original = board.read_bytes()
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(
+        server,
+        "project_set_design_intent",
+        {"rf_keepout_regions": [{"name": "RF", "x_mm": x, "y_mm": y, "w_mm": 0.5, "h_mm": 0.5}]},
+    )
+    gate = await call_tool_payload(server, "pcb_placement_quality_gate", {})
+    assert isinstance(gate, dict)
+    assert gate["verdict"] == ("FAIL" if overlaps else "PASS"), gate
+    assert ("U1 overlaps RF keepout 'RF'" in gate["text"]) is overlaps
+    assert board.read_bytes() == original
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(("x", "overlaps"), [(30.0, True), (12.0, False)])
 async def test_rf_keepout_preserves_legacy_bounds_without_courtyard(
     sample_project: Path, mock_kicad, x: float, overlaps: bool

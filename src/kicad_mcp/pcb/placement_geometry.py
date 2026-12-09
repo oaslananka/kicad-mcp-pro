@@ -159,6 +159,18 @@ def _outline(items: list[tuple[str, str]]) -> list[Point]:
     raise _UnsupportedGeometryError("unsupported contour")
 
 
+def _front_placement(block: str) -> tuple[float, float, float]:
+    if _field(block, "layer") != '(layer "F.Cu")':
+        raise _UnsupportedGeometryError("footprint side")
+    at = re.fullmatch(
+        rf"\(at\s+({_NUMBER})\s+({_NUMBER})(?:\s+({_NUMBER}))?\s*\)",
+        _field(block, "at"),
+    )
+    if at is None:
+        raise _UnsupportedGeometryError("placement")
+    return float(at[1]), float(at[2]), float(at[3] or "0")
+
+
 def courtyard_rectangles(block: str) -> tuple[Rectangle, ...] | None:
     """Return padded local courtyard slabs for a qualified front, zero-angle footprint.
 
@@ -169,17 +181,49 @@ def courtyard_rectangles(block: str) -> tuple[Rectangle, ...] | None:
     if len(block) > _MAX_BLOCK_BYTES:
         return None
     try:
-        if _field(block, "layer") != '(layer "F.Cu")':
-            return None
-        at = re.fullmatch(
-            rf"\(at\s+({_NUMBER})\s+({_NUMBER})(?:\s+({_NUMBER}))?\s*\)",
-            _field(block, "at"),
-        )
-        if at is None or float(at[3] or "0") != 0:
+        if _front_placement(block)[2] != 0:
             return None
         items = _courtyard_items(block)
         padding = max(_stroke_padding(item) for _, item in items)
         return _slabs(_outline(items), padding)
+    except _UnsupportedGeometryError:
+        return None
+
+
+def _quarter_turn_rectangle(rect: Rectangle, angle: float) -> Rectangle:
+    x0, y0, x1, y1 = rect
+    match angle:
+        case 90:
+            return y0, -x1, y1, -x0
+        case 180:
+            return -x1, -y1, -x0, -y0
+        case 270:
+            return -y1, x0, -y0, x1
+        case _:
+            return rect
+
+
+def board_courtyard_rectangles(block: str) -> tuple[Rectangle, ...] | None:
+    """Board-coordinate contour slabs for front-side orthogonal quarter turns.
+
+    Unpadded centerline bounds preserve the RF gate's strict overlap
+    convention. This is not a copper-clearance or native DRC measurement.
+    """
+    if len(block) > _MAX_BLOCK_BYTES:
+        return None
+    try:
+        x, y, rotation = _front_placement(block)
+        angle = rotation % 360
+        if angle not in (0, 90, 180, 270):
+            return None
+        items = _courtyard_items(block)
+        for _, item in items:
+            _stroke_padding(item)
+        slabs = _slabs(_outline(items), 0.0)
+        return tuple(
+            (x + x0, y + y0, x + x1, y + y1)
+            for x0, y0, x1, y1 in (_quarter_turn_rectangle(rect, angle) for rect in slabs)
+        )
     except _UnsupportedGeometryError:
         return None
 
