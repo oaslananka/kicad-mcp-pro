@@ -180,6 +180,59 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     finally:
         board.write_bytes(before)
 
+    # Explicit board-only footprints are permitted only when they do not
+    # substitute for or collide with a required schematic reference.
+    hole = pcb._mounting_hole_block("H1", 80.0, 80.0, 3.2, 2.0)
+    mechanical_r2 = pcb._mounting_hole_block("R2", 80.0, 80.0, 3.2, 2.0)
+
+    def append_block(text: str, block: str) -> str:
+        return text.rstrip()[:-1] + "\n" + block + "\n)\n"
+
+    cases = [
+        ("unique mechanical", append_block(board_text, hole), "PASS", "PASS"),
+        (
+            "unflagged extra",
+            append_block(board_text, hole.replace("(attr board_only ", "(attr ")),
+            "FAIL",
+            "PASS",
+        ),
+        ("mechanical substitute", append_block(incomplete, mechanical_r2), "FAIL", "FAIL"),
+        (
+            "duplicate first",
+            board_text[: r2["start"]] + mechanical_r2 + "\n" + board_text[r2["start"] :],
+            "BLOCKED",
+            "BLOCKED",
+        ),
+        ("duplicate last", append_block(board_text, mechanical_r2), "BLOCKED", "BLOCKED"),
+    ]
+    for name, content, parity_status, transfer_status in cases:
+        board.write_text(content, encoding="utf-8")
+        snapshot = board.read_bytes()
+        try:
+            parity = await call_tool_text(server, "validate_footprints_vs_schematic", {})
+            assert f"Status: {parity_status}" in parity, (name, parity)
+            verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})
+            assert f"PCB transfer quality gate: {transfer_status}" in verdict, (name, verdict)
+            if name != "unflagged extra":
+                result = await call_tool_text(
+                    server,
+                    "pcb_sync_from_schematic",
+                    {
+                        "auto_place": False,
+                        "force": True,
+                        "replace_mismatched": True,
+                        "update_pad_nets": True,
+                    },
+                )
+                if name == "unique mechanical":
+                    assert "already contains all schematic footprint assignments" in result, result
+                else:
+                    assert "PCB sync aborted" in result, result
+            assert board.read_bytes() == snapshot, name
+            assert (root.read_bytes(), child.read_bytes()) == source
+        finally:
+            board.write_bytes(before)
+
     # Simulate a syntactically valid but incomplete native export. All sheets
     # still exist in the XML; one instance and its nodes have been dropped.
     components = netlist.find("components")

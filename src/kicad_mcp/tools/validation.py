@@ -853,21 +853,13 @@ def _gate_outcome_payload(outcome: GateOutcome) -> GateOutcomePayload:
 
 def _board_footprint_references() -> tuple[set[str], str, str | None]:
     """Compare the saved project PCB, never a potentially unrelated active GUI board."""
-    from ..utils.sexpr import _extract_block
-    from .board_file import _parse_board_footprint_blocks, _validate_board_text
+    from .board_file import _parse_unique_board_footprints
 
     try:
-        board_text = _get_pcb_file().read_text(encoding="utf-8")
-        _validate_board_text(board_text)
-        document = board_text.strip()
-        if not re.match(r"\(kicad_pcb(?=[\s)])", document):
-            raise ValueError("The configured file is not a KiCad PCB document.")
-        _, root_length = _extract_block(document, 0)
-        if root_length != len(document):
-            raise ValueError("The configured PCB must contain exactly one root expression.")
+        entries = _parse_unique_board_footprints(_get_pcb_file().read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return set(), "file", str(exc)
-    return set(_parse_board_footprint_blocks(board_text)), "file", None
+    return {ref for ref, entry in entries.items() if not entry["board_only"]}, "file", None
 
 
 def _flat_footprint_references(schematic_files: Sequence[Path]) -> set[str]:
@@ -949,7 +941,7 @@ def _footprint_parity_outcome() -> GateOutcome:
 def _collect_pcb_transfer_prerequisites() -> (
     tuple[set[str], dict[tuple[str, str], str], dict[str, Any]] | GateOutcome
 ):
-    from .board_file import _parse_board_footprint_blocks
+    from .board_file import _parse_unique_board_footprints
 
     collect_schematic_components, export_schematic_net_map = _pcb_transfer_helpers()
     cfg = get_config()
@@ -1000,7 +992,8 @@ def _collect_pcb_transfer_prerequisites() -> (
         )
 
     try:
-        board_text = cfg.pcb_file.read_text(encoding="utf-8", errors="ignore")
+        board_text = cfg.pcb_file.read_text(encoding="utf-8")
+        entries = _parse_unique_board_footprints(board_text)
         if hierarchy is not None:
             _verify_erc_sheet_revisions(hierarchy.revisions)
     except (OSError, ValueError) as exc:
@@ -1010,7 +1003,7 @@ def _collect_pcb_transfer_prerequisites() -> (
             summary=f"Could not verify transfer inputs ({exc}).",
         )
 
-    footprints = _parse_board_footprint_blocks(board_text)
+    footprints = {ref: entry for ref, entry in entries.items() if not entry["board_only"]}
     component_refs = {str(component["reference"]) for component in components}
     return component_refs, expected_map, footprints
 

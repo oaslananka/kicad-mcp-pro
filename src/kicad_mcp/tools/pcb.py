@@ -160,6 +160,7 @@ from .board_file import (
     _iter_blocks,
     _normalize_board_content,
     _parse_board_footprint_blocks,
+    _parse_unique_board_footprints,
     _placement_boxes_overlap,
     _validate_board_text,
 )
@@ -3377,10 +3378,15 @@ def _replace_board_blocks(
     content: str,
     replacements: dict[str, str],
     additions: list[str],
+    *,
+    unique_identity: bool = False,
 ) -> str:
     normalized = _normalize_board_content(content)
     if replacements:
-        parsed = _parse_board_footprint_blocks(normalized)
+        parser = (
+            _parse_unique_board_footprints if unique_identity else _parse_board_footprint_blocks
+        )
+        parsed = parser(normalized)
         pieces: list[str] = []
         cursor = 0
         for reference, entry in sorted(
@@ -5615,12 +5621,22 @@ def _apply_pcb_sync_changes(
     additions: list[str],
     replacements: dict[str, str],
     pad_net_updates: dict[str, str] | None = None,
+    *,
+    expected_content: str | None = None,
 ) -> tuple[str, str]:
     pad_net_updates = pad_net_updates or {}
     if not (additions or replacements or pad_net_updates):
         return "", ""
     blocks = {**pad_net_updates, **replacements}
-    _transactional_board_write(lambda current: _replace_board_blocks(current, blocks, additions))
+
+    def apply(current: str) -> str:
+        if expected_content is not None and current != expected_content:
+            raise ValueError("PCB changed after synchronization planning; retry.")
+        if expected_content is not None:
+            return _replace_board_blocks(current, blocks, additions, unique_identity=True)
+        return _replace_board_blocks(current, blocks, additions)
+
+    _transactional_board_write(apply)
     # Updating pad nets alone must not move footprints that are already placed.
     auto_place_note = (
         _auto_place_force_directed_board_file(grid_mm=1.0)
@@ -5633,6 +5649,19 @@ def _apply_pcb_sync_changes(
         else _MANUAL_BOARD_RELOAD_MESSAGE
     )
     return auto_place_note, reload_note
+
+
+def _sync_existing_footprints(
+    content: str, components: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    entries = _parse_unique_board_footprints(content)
+    required = {str(component["reference"]) for component in components}
+    conflicts = sorted(ref for ref in required & entries.keys() if entries[ref]["board_only"])
+    if conflicts:
+        raise ValueError(
+            "Board-only footprints collide with schematic references: " + ", ".join(conflicts[:20])
+        )
+    return entries
 
 
 def _register_schematic_sync_tools(mcp: FastMCP) -> None:
@@ -5681,11 +5710,12 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         if abort_reason is not None or components is None:
             return abort_reason or ""
 
-        board_file = _get_pcb_file_for_sync()
-        board_content = _normalize_board_content(
-            board_file.read_text(encoding="utf-8", errors="ignore")
-        )
-        existing = _parse_board_footprint_blocks(board_content)
+        try:
+            board_file = _get_pcb_file_for_sync()
+            board_content = _normalize_board_content(board_file.read_text(encoding="utf-8"))
+            existing = _sync_existing_footprints(board_content, components)
+        except (OSError, ValueError) as exc:
+            return f"PCB sync aborted: {exc}"
         mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
         net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
         additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
@@ -5706,6 +5736,7 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
             additions,
             replacements,
             pad_net_updates if payload.update_pad_nets else None,
+            expected_content=board_content,
         )
 
         return _format_pcb_sync_report(
