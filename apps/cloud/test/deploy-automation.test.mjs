@@ -11,7 +11,7 @@ const ORIGIN="https://cloud.example.com";
 function fakeRunner(names=[],subnets=[]){
   const calls=[];
   const run=async(command,args,options={})=>{
-    calls.push({command,args,input:options.input});
+    calls.push({command,args,input:options.input,env:options.env});
     if(command==="doppler"&&args[0]==="secrets"&&args.includes("--only-names"))
       return {code:0,stdout:JSON.stringify(names)};
     if(command==="docker"&&args[0]==="network"&&args[1]==="ls")
@@ -77,13 +77,15 @@ test("the report redacts secrets and the apply step sends values only on stdin",
     assert.ok(!text.includes(entry.value),entry.name+" must not be printed");
   assert.match(text,/BETTER_AUTH_SECRET.*generated/);
   const writes=[];
-  const writer=async(command,args,options={})=>{writes.push({command,args,input:options.input});return {code:0,stdout:""};};
+  const writer=async(command,args,options={})=>{writes.push({command,args,input:options.input,env:options.env});return {code:0,stdout:""};};
   await applyDopplerPlan(plan,{run:writer});
   assert.equal(writes.length,plan.entries.length);
   for(const w of writes){
     assert.equal(w.command,"doppler");
     assert.deepEqual(w.args.slice(0,3),["secrets","set",w.args[2]]);
     assert.ok(w.args.includes("--no-interactive"));
+    assert.ok(!w.args.includes("--project")&&!w.args.includes("--config"),"selectors are not arguments");
+    assert.deepEqual(w.env,{DOPPLER_PROJECT:"p",DOPPLER_CONFIG:"c"});
     assert.ok(!w.args.some(a=>String(a).includes(w.input)||String(a).includes("=")),"value is never an argument");
     assert.ok(w.input.length>0);
   }

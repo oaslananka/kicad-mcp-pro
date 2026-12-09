@@ -21,6 +21,15 @@ const INGRESS_GROUP=["KICAD_TUNNEL_SUBNET","KICAD_TUNNEL_APP_IP","TRUSTED_CLOUDF
 const DEFAULT_OCTETS=[29,30,31,28,27,26,25,24,23,22,21,20,19,18];
 
 const EXECUTABLES={doppler:"doppler",docker:"docker"};
+
+/**
+ * Doppler reads its project and config from these variables, so operator
+ * selections never become command-line arguments.
+ */
+function dopplerScope(project,config){
+  if(!SELECTOR.test(project??"")||!SELECTOR.test(config??""))throw new Error("INVALID_DOPPLER_SELECTOR");
+  return {DOPPLER_PROJECT:project,DOPPLER_CONFIG:config};
+}
 const UNSAFE_ARG_CHARS=/[^A-Za-z0-9_.{} -]/g;
 
 /** Keep only the characters our fixed argument vocabulary and validated names use. */
@@ -46,7 +55,8 @@ export function runProcess(command,args,options={}){
       resolve({code:127,stdout:""});return;
     }
     let child;
-    try{child=spawn(executable,cleaned,{stdio:["pipe","pipe","ignore"],windowsHide:true});}
+    const env={...process.env,...options.env};
+    try{child=spawn(executable,cleaned,{env,stdio:["pipe","pipe","ignore"],windowsHide:true});}
     catch{resolve({code:127,stdout:""});return;}
     const chunks=[];
     child.stdout.on("data",chunk=>chunks.push(chunk));
@@ -91,7 +101,7 @@ export function pickFreeSubnet(existing,{candidateOctets=DEFAULT_OCTETS}={}){
 }
 
 async function existingSecretNames(run,project,config){
-  const result=await run("doppler",["secrets","--only-names","--json","--project",project,"--config",config]);
+  const result=await run("doppler",["secrets","--only-names","--json"],{env:dopplerScope(project,config)});
   if(result.code!==0)throw new Error("DOPPLER_READ_FAILED");
   let parsed;
   try{parsed=JSON.parse(result.stdout);}catch{throw new Error("DOPPLER_READ_FAILED");}
@@ -176,8 +186,8 @@ export async function applyDopplerPlan(plan,{run=runProcess}={}){
   for(const entry of plan.entries){
     let result;
     try{
-      result=await run("doppler",["secrets","set",entry.name,"--project",plan.project,
-        "--config",plan.config,"--no-interactive","--silent"],{input:entry.value});
+      result=await run("doppler",["secrets","set",entry.name,"--no-interactive","--silent"],
+        {input:entry.value,env:dopplerScope(plan.project,plan.config)});
     }catch{
       throw new Error(`DOPPLER_WRITE_FAILED name=${entry.name}`);
     }
@@ -281,10 +291,10 @@ export async function provisionTunnel({apply=false,fetchImpl=fetch,store,...inpu
 
 /** Store the tunnel token in Doppler through stdin. */
 export function dopplerTokenStore({project,config,run=runProcess}){
-  if(!SELECTOR.test(project??"")||!SELECTOR.test(config??""))throw new Error("INVALID_DOPPLER_SELECTOR");
+  const scope=dopplerScope(project,config);
   return async token=>{
-    const result=await run("doppler",["secrets","set","KICAD_CLOUDFLARE_TUNNEL_TOKEN","--project",project,
-      "--config",config,"--no-interactive","--silent"],{input:token});
+    const result=await run("doppler",["secrets","set","KICAD_CLOUDFLARE_TUNNEL_TOKEN","--no-interactive","--silent"],
+      {input:token,env:scope});
     if(result.code!==0)throw new Error("DOPPLER_WRITE_FAILED name=KICAD_CLOUDFLARE_TUNNEL_TOKEN");
   };
 }
