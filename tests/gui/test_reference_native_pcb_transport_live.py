@@ -2,7 +2,7 @@
 
 Run from a clean Linux checkout and its pinned .venv:
 KICAD_MCP_NATIVE_REFERENCE_TRANSPORT=1 KICAD_MCP_NATIVE_REFERENCE_REVISION=<SHA>
-    .venv/bin/python -m pytest -o addopts='' -q tests/gui/test_reference_native_pcb_transport.py
+    .venv/bin/python -m pytest -q tests/gui/test_reference_native_pcb_transport_live.py
 """
 
 from __future__ import annotations
@@ -46,23 +46,27 @@ print(json.dumps({
 """
 
 
-def _run_native(args: list[str], profile: Path) -> subprocess.CompletedProcess[str]:
+def _native_env(profile: Path) -> dict[str, str]:
+    return {
+        "PATH": launcher._SYSTEM_PATH,
+        "LANG": launcher._SYSTEM_LANG,
+        "HOME": str(profile / "home"),
+        "KICAD_CONFIG_HOME": str(profile / "config"),
+        "KICAD_DOCUMENTS_HOME": str(profile / "docs"),
+        "XDG_CONFIG_HOME": str(profile / "config"),
+    }
+
+
+def _native_board_command(code: str, board: Path, profile: Path) -> str:
     return subprocess.run(  # nosec B603
-        args,
+        ["/usr/bin/python3", "-I", "-c", code, str(board)],
         cwd=profile,
-        env={
-            "PATH": launcher._SYSTEM_PATH,
-            "LANG": launcher._SYSTEM_LANG,
-            "HOME": str(profile / "home"),
-            "KICAD_CONFIG_HOME": str(profile / "config"),
-            "KICAD_DOCUMENTS_HOME": str(profile / "docs"),
-            "XDG_CONFIG_HOME": str(profile / "config"),
-        },
+        env=_native_env(profile),
         capture_output=True,
         text=True,
         check=True,
         timeout=30,
-    )
+    ).stdout
 
 
 def _prepare(source: Path, profile: Path) -> None:
@@ -82,17 +86,17 @@ def _prepare(source: Path, profile: Path) -> None:
         .replace("GND", "TEST_B"),
         encoding="utf-8",
     )
-    _run_native(
-        ["/usr/bin/kicad-cli", "sch", "upgrade", "--force", str(source / "main.kicad_sch")], profile
+    subprocess.run(  # nosec B603
+        ["/usr/bin/kicad-cli", "sch", "upgrade", "--force", str(source / "main.kicad_sch")],
+        cwd=profile,
+        env=_native_env(profile),
+        capture_output=True,
+        check=True,
+        timeout=30,
     )
-    _run_native(
-        [
-            "/usr/bin/python3",
-            "-I",
-            "-c",
-            "import pcbnew,sys; assert pcbnew.SaveBoard(sys.argv[1],pcbnew.BOARD())",
-            str(source / "main.kicad_pcb"),
-        ],
+    _native_board_command(
+        "import pcbnew,sys; assert pcbnew.SaveBoard(sys.argv[1],pcbnew.BOARD())",
+        source / "main.kicad_pcb",
         profile,
     )
     # Native KiCad 10.0.8-generated default fixture settings; no user data.
@@ -114,23 +118,29 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
         source = Path(folder)
         _prepare(source, profile)
         snapshot = read_project_snapshot(source)
-        command = [
-            str(_ROOT / ".venv/bin/python"),
-            "-m",
-            "scripts.reference_native_pcb_transport",
-            "--approved-source-revision",
-            revision,
-            "--retain-evidence",
-            "--fixture-project-dir",
-            str(source),
-            "--approved-project-digest",
-            snapshot.digest,
-        ]
         stderr = tmp_path / "transport.stderr"
+        # The exact checkout and interpreter are verified before starting the
+        # fixed launcher module. Neither fixture data nor the revision chooses
+        # an executable or a shell command.
+        launcher._reviewed_inputs(_ROOT, revision)
         with stderr.open("wb") as err:
             proc = await asyncio.create_subprocess_exec(
-                *command,
+                sys.executable,
+                "-m",
+                "scripts.reference_native_pcb_transport",
+                "--approved-source-revision",
+                revision,
+                "--retain-evidence",
+                "--fixture-project-dir",
+                str(source),
+                "--approved-project-digest",
+                snapshot.digest,
                 cwd=_ROOT,
+                env={
+                    "PATH": launcher._SYSTEM_PATH,
+                    "LANG": launcher._SYSTEM_LANG,
+                    "HOME": str(Path.home()),
+                },
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=err,
@@ -230,9 +240,7 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
         for name in ("main.kicad_sch", "child.kicad_sch"):
             assert dict(retained.files)[name] == dict(snapshot.files)[name]
         board = output / "project" / retained.board_name
-        state = json.loads(
-            _run_native(["/usr/bin/python3", "-I", "-c", _NATIVE_READ, str(board)], profile).stdout
-        )
+        state = json.loads(_native_board_command(_NATIVE_READ, board, profile))
         assert state["outline"] == [[10000000, 10000000, 50000000, 35000000]]
         assert [fp[:4] for fp in state["footprints"]] == [
             ["R1", 20000000, 20000000, 90.0],

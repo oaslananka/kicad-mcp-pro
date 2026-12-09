@@ -474,13 +474,7 @@ def serve_fixture(
             command[-3:-3] = ["--setenv", "KICAD_REFERENCE_RETAIN_EVIDENCE", "1"]
         if project is not None:
             command[-3:-3] = ["--setenv", "KICAD_REFERENCE_INITIAL_PROJECT_DIGEST", project.digest]
-        result = subprocess.run(  # nosec B603
-            command,
-            cwd=scratch,
-            env={"PATH": launcher._SYSTEM_PATH, "LANG": launcher._SYSTEM_LANG},
-            timeout=_SESSION_TIMEOUT,
-            check=False,
-        )
+        result = launcher.run_sandbox_process(command, scratch, timeout=_SESSION_TIMEOUT)
         if launcher._digest(fixture) != original or not launcher._source_clean(root, revision):
             return 2
         if project is not None and project_dir is not None:

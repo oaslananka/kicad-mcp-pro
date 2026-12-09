@@ -217,21 +217,30 @@ def _parse_qualified_result(value: object, *, verify_write: bool) -> dict[str, o
     return expected
 
 
+def run_sandbox_process(
+    command: list[str], scratch: Path, *, timeout: int, capture: bool = False
+) -> subprocess.CompletedProcess[str]:
+    """Run the internally assembled sandbox argv with no inherited credentials."""
+    if not command or command[0] != "/usr/bin/bwrap":
+        raise ValueError("unexpected sandbox executable")
+    # Only fixed argv assembled from verified local paths; no shell or inherited credentials.
+    return subprocess.run(  # nosec B603  # nosemgrep
+        command,
+        cwd=scratch,
+        env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG},
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.DEVNULL if capture else None,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def run_sandbox(
     command: list[str], scratch: Path, *, verify_write: bool = False
 ) -> dict[str, object]:
     try:
-        # Only fixed argv assembled from verified local paths; no shell or inherited credentials.
-        result = subprocess.run(  # nosec B603  # nosemgrep
-            command,
-            cwd=scratch,
-            env={"PATH": _SYSTEM_PATH, "LANG": _SYSTEM_LANG},
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=_TIMEOUT,
-            check=False,
-        )
+        result = run_sandbox_process(command, scratch, timeout=_TIMEOUT, capture=True)
     except subprocess.TimeoutExpired:
         return blocked("native_launcher_timeout")
     except OSError:
