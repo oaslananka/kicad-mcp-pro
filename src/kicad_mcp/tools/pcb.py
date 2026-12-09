@@ -5336,6 +5336,15 @@ def _register_board_mutation_tools(
     return {"pcb_delete_items": delete, "pcb_move_footprint": move}
 
 
+def _pcb_sync_hierarchy_error(hierarchy: _HierarchySyncEvidence | None) -> str | None:
+    if hierarchy is not None:
+        try:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+        except (OSError, ValueError) as exc:
+            return f"PCB sync aborted: hierarchy changed ({exc})."
+    return None
+
+
 def _validate_pcb_sync_preconditions(
     payload: SyncPcbFromSchematicInput,
 ) -> tuple[list[dict[str, Any]] | None, str | None, str, _HierarchySyncEvidence | None]:
@@ -5355,11 +5364,8 @@ def _validate_pcb_sync_preconditions(
         return None, f"PCB sync aborted: hierarchy evidence unavailable ({exc}).", force_note, None
     if blocking_lines := _pcb_sync_gate_failures(force=payload.force):
         return None, "\n".join(blocking_lines), "", None
-    if hierarchy is not None:
-        try:
-            _verify_erc_sheet_revisions(hierarchy.revisions)
-        except (OSError, ValueError) as exc:
-            return None, f"PCB sync aborted: hierarchy changed ({exc}).", force_note, None
+    if error := _pcb_sync_hierarchy_error(hierarchy):
+        return None, error, force_note, None
     if hierarchy is None:
         components, issues = _collect_schematic_components()
     else:
@@ -5594,12 +5600,17 @@ def _pcb_sync_additions_for_board(
 
 
 def _pcb_sync_net_data(
-    components: list[dict[str, Any]], payload: SyncPcbFromSchematicInput
+    components: list[dict[str, Any]],
+    payload: SyncPcbFromSchematicInput,
+    hierarchy: _HierarchySyncEvidence | None = None,
 ) -> tuple[dict[tuple[str, str], str], str, dict[str, Any]]:
     net_map: dict[tuple[str, str], str] = {}
     net_note = ""
     if payload.use_net_names:
-        net_map, net_note = _export_schematic_net_map()
+        if hierarchy is None:
+            net_map, net_note = _export_schematic_net_map()
+        else:
+            net_map = hierarchy.nets
     return net_map, net_note, _schematic_pad_net_summary(components, net_map)
 
 
@@ -5693,12 +5704,7 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         )
         existing = _parse_board_footprint_blocks(board_content)
         mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
-        if hierarchy is None:
-            net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload)
-        else:
-            net_map = hierarchy.nets if payload.use_net_names else {}
-            net_note = ""
-            pad_summary = _schematic_pad_net_summary(components, net_map)
+        net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
         additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
         replacements = _pcb_sync_replacements(
             components, mismatched_references, existing, net_map, payload
@@ -5708,11 +5714,8 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
             existing, set(replacements), net_map
         )
 
-        if hierarchy is not None:
-            try:
-                _verify_erc_sheet_revisions(hierarchy.revisions)
-            except (OSError, ValueError) as exc:
-                return f"PCB sync aborted: hierarchy changed ({exc})."
+        if error := _pcb_sync_hierarchy_error(hierarchy):
+            return error
         if not additions and not mismatches and not pad_net_changes:
             return "The PCB already contains all schematic footprint assignments."
         auto_place_note, reload_note = _apply_pcb_sync_changes(

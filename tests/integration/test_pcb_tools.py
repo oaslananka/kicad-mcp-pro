@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -1580,7 +1581,9 @@ async def test_pcb_check_creepage_clearance_reports_worst_pad_pair(mock_board) -
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("native_case", ["valid", "missing", "changed", "foreign"])
+@pytest.mark.parametrize(
+    "native_case", ["valid", "missing", "changed", "foreign", "changed_after_plan"]
+)
 async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
     sample_project,
     mock_kicad,
@@ -1679,6 +1682,22 @@ async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
         return 0, "", ""
 
     monkeypatch.setattr(schematic_transfer.export_support, "_run_cli", native_cli)
+    if native_case == "changed_after_plan":
+        from kicad_mcp.tools import pcb
+
+        original_plan = pcb._pcb_sync_additions_for_board
+
+        def changed_plan(
+            components: list[dict[str, Any]],
+            existing: dict[str, dict[str, Any]],
+            payload: pcb.SyncPcbFromSchematicInput,
+            net_map: dict[tuple[str, str], str],
+        ) -> list[str]:
+            additions = original_plan(components, existing, payload, net_map)
+            child.write_bytes(child.read_bytes() + b"\n")
+            return additions
+
+        monkeypatch.setattr(pcb, "_pcb_sync_additions_for_board", changed_plan)
     before = board.read_bytes()
     result = await call_tool_text(
         server, "pcb_sync_from_schematic", {"auto_place": False, "force": native_case != "valid"}
