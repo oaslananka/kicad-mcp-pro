@@ -32,6 +32,7 @@ _APPROVED_PROJECT_SUFFIXES = frozenset({".kicad_pro", ".kicad_sch", ".kicad_pcb"
 _APPROVED_PROJECT_METADATA = frozenset({".kicad-mcp/project_spec.json", ".kicad-mcp/variants.json"})
 _REFERENCE_APPROVAL_FILENAME = "reference-manufacturing-approval.json"
 _RELEASE_REPORT_NAME = "manufacturing_release_report.json"
+_ASSEMBLY_BOM_NAME = "bom.csv"
 _INVALID_APPROVED_PROJECT_FILES = "Manufacturing evidence approved project files are invalid."
 
 
@@ -338,7 +339,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
 
     @staticmethod
     def _existing_outputs(root: Path) -> bool:
-        for name in ("bom.csv", _RELEASE_REPORT_NAME):
+        for name in (_ASSEMBLY_BOM_NAME, _RELEASE_REPORT_NAME):
             target = root / name
             if target.exists() or target.is_symlink():
                 return True
@@ -358,7 +359,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
             candidates = discover_drill_output_files(root / "gerber")
         else:
             names = {
-                "bom": [root / "bom.csv"],
+                "bom": [root / _ASSEMBLY_BOM_NAME],
                 "pick": [root / "pos" / "board-pos.csv"],
                 "ipc": [root / "ipc2581" / "board.ipc2581"],
                 "odb": [root / "odb" / "board.odb"],
@@ -483,7 +484,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
             if not safe_export_tree(root / "pos"):
                 raise ValueError("Unsafe placement output directory.")
             reference_count = _assembly_reference_count(
-                root / "bom.csv", root / "pos" / "board-pos.csv"
+                root / _ASSEMBLY_BOM_NAME, root / "pos" / "board-pos.csv"
             )
         except (OSError, ValueError, csv.Error) as exc:
             return f"Manufacturing package export failed: {exc} No release report published."
