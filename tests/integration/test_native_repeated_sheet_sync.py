@@ -157,6 +157,37 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     assert board.read_bytes() == before
     assert (root.read_bytes(), child.read_bytes()) == source
 
+    # A shared placed symbol controls both annotated instances in the default
+    # population. Native BOM/CPL must omit both without dropping either footprint.
+    child_text = source[1].decode("utf-8")
+    assert child_text.count("(dnp no)") == 1
+    child.write_text(child_text.replace("(dnp no)", "(dnp yes)", 1), encoding="utf-8")
+    try:
+        updated = await call_tool_text(server, "pcb_sync_from_schematic", {"auto_place": False})
+        assert "Default DNP state updated on existing footprints: 2" in updated, updated
+        for command, file, key in (
+            (("sch", "export", "bom", "--format-preset", "CSV"), root, "Refs"),
+            (("pcb", "export", "pos", "--format", "csv", "--units", "mm"), board, "Ref"),
+        ):
+            report = project / f"unpopulated-{key}.csv"
+            native = _run_kicad_cli(
+                executable, *command, "--exclude-dnp", "--output", str(report), str(file)
+            )
+            assert native.returncode == 0, native.stderr
+            with report.open(newline="", encoding="utf-8-sig") as stream:
+                assert not {row[key] for row in csv.DictReader(stream)}
+        current = pcb._parse_board_footprint_blocks(board.read_text(encoding="utf-8"))
+        assert {ref: (part["name"], part["pad_nets"]) for ref, part in current.items()} == {
+            ref: (FOOTPRINT, {"1": "TEST_A", "2": "TEST_B"}) for ref in ("R1", "R2")
+        }
+        assert (root.read_bytes(), child.read_bytes()) == (
+            source[0],
+            child_text.replace("(dnp no)", "(dnp yes)", 1).encode("utf-8"),
+        )
+    finally:
+        child.write_bytes(source[1])
+        board.write_bytes(before)
+
     # The gate must use the same full hierarchy, including instances absent
     # from the board (not only those found by the physical-file collector).
     verdict = await call_tool_text(server, "pcb_transfer_quality_gate", {})

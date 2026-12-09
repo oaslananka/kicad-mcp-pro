@@ -233,6 +233,19 @@ class _HierarchySyncEvidence:
     revisions: list[SchematicFileRevision]
 
 
+def _sync_dnp_flag(block: str) -> bool:
+    """Read only the saved symbol's default population flag, not quoted fields or overrides."""
+    flags = [child for tag, child in iter_root_children(block) if tag == "dnp"]
+    if not flags:
+        return False
+    if len(flags) != 1:
+        raise ValueError("Ambiguous native schematic DNP flags.")
+    match = re.fullmatch(r"\(dnp\s+(yes|no)\s*\)", flags[0])
+    if match is None:
+        raise ValueError("Invalid native schematic DNP flag.")
+    return match.group(1) == "yes"
+
+
 def _native_sync_placed_symbols(
     revisions: list[SchematicFileRevision],
 ) -> dict[str, dict[str, Any]]:
@@ -254,6 +267,7 @@ def _native_sync_placed_symbols(
                 key: "" if legacy and value == "~" else value
                 for key, value in symbol["properties"].items()
             }
+            symbol["dnp"] = _sync_dnp_flag(block)
             symbol["on_board"] = (
                 re.fullmatch(r"\(on_board\s+no\s*\)", fields.get("on_board", "")) is None
             )
@@ -279,6 +293,9 @@ def _native_sync_component(
     assignments = {str(symbol["footprint"]) for symbol in symbols if symbol["footprint"]}
     if assignments != {footprint} or not footprint:
         raise ValueError(f"Missing or conflicting footprint assignment for {reference}.")
+    dnp_states = {symbol["dnp"] for symbol in symbols}
+    if len(dnp_states) != 1:
+        raise ValueError(f"Conflicting DNP flags for {reference}.")
     properties: dict[str, str] = {}
     for symbol in symbols:
         for name, field_value in symbol["properties"].items():
@@ -288,6 +305,7 @@ def _native_sync_component(
         "value": value,
         "footprint": footprint,
         "properties": properties,
+        "dnp": next(iter(dnp_states)),
         "x": sum(float(symbol["x"]) for symbol in symbols) / len(symbols),
         "y": sum(float(symbol["y"]) for symbol in symbols) / len(symbols),
         "rotation": int(symbols[0]["rotation"]),
@@ -341,7 +359,9 @@ def _native_sync_components(
     return components
 
 
-def _hierarchy_sync_evidence() -> _HierarchySyncEvidence | None:
+def _hierarchy_sync_evidence(
+    revisions: list[SchematicFileRevision] | None = None,
+) -> _HierarchySyncEvidence | None:
     """Require source-bound native instances for linked sheets; keep flat sync unchanged."""
     cfg = get_config()
     active = cfg.sch_file
@@ -350,7 +370,8 @@ def _hierarchy_sync_evidence() -> _HierarchySyncEvidence | None:
     root = cfg.project_file.with_suffix(".kicad_sch") if cfg.project_file else active
     if root.is_file() and root.resolve() != active.resolve():
         raise ValueError("Select the top-level schematic before PCB sync.")
-    revisions = _capture_erc_sheet_revisions(active)
+    if revisions is None:
+        revisions = _capture_erc_sheet_revisions(active)
     root_revision = next(revision for revision in revisions if revision.path == active.resolve())
     if not any(
         tag == "sheet" for tag, _ in iter_root_children(root_revision.content.decode("utf-8"))
