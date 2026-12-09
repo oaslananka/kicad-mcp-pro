@@ -10,6 +10,7 @@
 import {createHash,randomBytes} from "node:crypto";
 import {spawn} from "node:child_process";
 import {isIPv4} from "node:net";
+import {parseArgs} from "node:util";
 
 const SELECTOR=/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const SECRET_NAMES=new Set(["BETTER_AUTH_SECRET","KICAD_DB_PASSWORD"]);
@@ -19,11 +20,26 @@ const DEVICE_FLAGS=["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED",
 const INGRESS_GROUP=["KICAD_TUNNEL_SUBNET","KICAD_TUNNEL_APP_IP","TRUSTED_CLOUDFLARED_PEERS"];
 const DEFAULT_OCTETS=[29,30,31,28,27,26,25,24,23,22,21,20,19,18];
 
-/** Run a process without a shell. Values for the child go through stdin. */
+const EXECUTABLES={doppler:"doppler",docker:"docker"};
+const PRINTABLE_ASCII=/^[ -~]*$/;
+
+/** Make operator-supplied text safe for a log line (no control characters). */
+export function safeLine(text){
+  return String(text).replace(/[^ -~]/g,"?");
+}
+
+/**
+ * Run an allow-listed executable without a shell. Arguments must be printable
+ * ASCII; values for the child go through stdin.
+ */
 export function runProcess(command,args,options={}){
   return new Promise(resolve=>{
+    const executable=Object.hasOwn(EXECUTABLES,command)?EXECUTABLES[command]:null;
+    if(!executable||!Array.isArray(args)||!args.every(arg=>typeof arg==="string"&&PRINTABLE_ASCII.test(arg))){
+      resolve({code:127,stdout:""});return;
+    }
     let child;
-    try{child=spawn(command,args,{stdio:["pipe","pipe","ignore"],windowsHide:true});}
+    try{child=spawn(executable,args,{stdio:["pipe","pipe","ignore"],windowsHide:true});}
     catch{resolve({code:127,stdout:""});return;}
     const chunks=[];
     child.stdout.on("data",chunk=>chunks.push(chunk));
@@ -144,7 +160,7 @@ export async function planDopplerConfig({origin,project,config,host,run=runProce
       for(const name of skipped)lines.push(`  = ${name.padEnd(38)} kept (already set)`);
       for(const name of operatorMustProvide)lines.push(`  ! ${name.padEnd(38)} you must provide`);
       lines.push(`GitHub OAuth callback URL: ${githubCallback}`);
-      return lines.join("\n");
+      return lines.map(safeLine).join("\n");
     }};
 }
 
@@ -164,6 +180,7 @@ export async function applyDopplerPlan(plan,{run=runProcess}={}){
 
 // ---------------------------------------------------------------- Cloudflare
 const API="https://api.cloudflare.com/client/v4";
+const seg=encodeURIComponent;
 const ID=/^[A-Za-z0-9]{1,64}$/;
 const TUNNEL_NAME=/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
@@ -182,12 +199,7 @@ function cloudflareClient(fetchImpl,apiToken){
   };
 }
 
-/**
- * Create or reuse one dedicated, remotely managed Tunnel, route the public
- * hostname to the pinned application IP and keep the tunnel token in Doppler.
- */
-export async function provisionTunnel({origin,appIp,accountId,zoneId,apiToken,tunnelName,
-  apply=false,fetchImpl=fetch,store}){
+function validateTunnelInput({origin,appIp,accountId,zoneId,apiToken,tunnelName}){
   const url=validOrigin(origin);
   if(!isIPv4(appIp??""))throw new Error("INVALID_APP_IP");
   if(!ID.test(accountId??""))throw new Error("INVALID_ACCOUNT_ID");
@@ -196,44 +208,64 @@ export async function provisionTunnel({origin,appIp,accountId,zoneId,apiToken,tu
   const hostname=url.hostname;
   const name=tunnelName??`kicad-cloud-${hostname.replaceAll(".","-")}`;
   if(!TUNNEL_NAME.test(name))throw new Error("INVALID_TUNNEL_NAME");
+  return {hostname,name};
+}
+
+function inZone(hostname,zoneName){
+  return Boolean(zoneName)&&(hostname===zoneName||hostname.endsWith("."+zoneName));
+}
+
+/** Decide whether the hostname's DNS already points at the tunnel. */
+function dnsState(records,hostname,existing){
+  const sameName=Array.isArray(records)?records:[];
+  const target=existing?`${existing.id}.cfargotunnel.com`:null;
+  const matches=target!==null&&sameName.length===1&&sameName[0].type==="CNAME"&&sameName[0].content===target;
+  if(sameName.length&&!matches)throw new Error("DNS_RECORD_CONFLICT");
+  return {target,matches,hostname};
+}
+
+/**
+ * Create or reuse one dedicated, remotely managed Tunnel, route the public
+ * hostname to the pinned application IP and keep the tunnel token in Doppler.
+ */
+export async function provisionTunnel({apply=false,fetchImpl=fetch,store,...input}){
+  const {hostname,name}=validateTunnelInput(input);
+  const {appIp,accountId,zoneId,apiToken}=input;
   const api=cloudflareClient(fetchImpl,apiToken);
+  const account=`/accounts/${seg(accountId)}`;
+  const zonePath=`/zones/${seg(zoneId)}`;
 
-  const zone=await api("GET",`/zones/${zoneId}`);
-  const zoneName=String(zone?.name??"");
-  if(!zoneName||(hostname!==zoneName&&!hostname.endsWith("."+zoneName)))
-    throw new Error("HOSTNAME_NOT_IN_ZONE");
+  const zone=await api("GET",zonePath);
+  if(!inZone(hostname,String(zone?.name??"")))throw new Error("HOSTNAME_NOT_IN_ZONE");
 
-  const found=await api("GET",`/accounts/${accountId}/cfd_tunnel?name=${encodeURIComponent(name)}&is_deleted=false`);
+  const found=await api("GET",`${account}/cfd_tunnel?name=${seg(name)}&is_deleted=false`);
   const existing=(Array.isArray(found)?found:[]).find(tunnel=>tunnel?.name===name);
   if(existing&&existing.config_src!=="cloudflare")throw new Error("TUNNEL_NOT_REMOTELY_MANAGED");
 
-  const records=await api("GET",`/zones/${zoneId}/dns_records?name=${encodeURIComponent(hostname)}`);
-  const sameName=Array.isArray(records)?records:[];
-  const target=existing?`${existing.id}.cfargotunnel.com`:null;
-  const dnsOk=target!==null&&sameName.length===1&&sameName[0].type==="CNAME"&&sameName[0].content===target;
-  if(sameName.length&&!dnsOk)throw new Error("DNS_RECORD_CONFLICT");
+  const records=await api("GET",`${zonePath}/dns_records?name=${seg(hostname)}`);
+  const dns=dnsState(records,hostname,existing);
 
-  const service=`http://${appIp}:8787`;
+  const service=`http://${appIp}:8787`; // NOSONAR: private ingress network, never public
   const steps=[
     existing?`reuse tunnel ${name}`:`create tunnel ${name} (remotely managed)`,
     `route ${hostname} -> ${service}; every other host answers 404`,
-    dnsOk?`keep CNAME ${hostname} -> ${target}`
-      :`create CNAME ${hostname} -> ${target??"<new-tunnel-id>.cfargotunnel.com"} (proxied)`,
+    dns.matches?`keep CNAME ${hostname} -> ${dns.target}`
+      :`create CNAME ${hostname} -> ${dns.target??"<new-tunnel-id>.cfargotunnel.com"} (proxied)`,
     "store the tunnel token in Doppler as KICAD_CLOUDFLARE_TUNNEL_TOKEN"
   ];
   if(!apply)return {applied:false,plan:steps};
 
-  const tunnel=existing??await api("POST",`/accounts/${accountId}/cfd_tunnel`,
-    {name,config_src:"cloudflare"});
-  await api("PUT",`/accounts/${accountId}/cfd_tunnel/${tunnel.id}/configurations`,
+  const tunnel=existing??await api("POST",`${account}/cfd_tunnel`,{name,config_src:"cloudflare"});
+  const tunnelPath=`${account}/cfd_tunnel/${seg(tunnel.id)}`;
+  await api("PUT",`${tunnelPath}/configurations`,
     {config:{ingress:[{hostname,service},{service:"http_status:404"}]}});
-  if(!dnsOk)await api("POST",`/zones/${zoneId}/dns_records`,
+  if(!dns.matches)await api("POST",`${zonePath}/dns_records`,
     {type:"CNAME",name:hostname,content:`${tunnel.id}.cfargotunnel.com`,proxied:true,
      comment:"KiCad MCP Pro Cloud tunnel"});
-  const token=await api("GET",`/accounts/${accountId}/cfd_tunnel/${tunnel.id}/token`);
+  const token=await api("GET",`${tunnelPath}/token`);
   if(typeof token!=="string"||!token)throw new Error("TUNNEL_TOKEN_UNAVAILABLE");
   await store(token);
-  return {applied:true,plan:steps,tunnelId:tunnel.id,hostname,createdTunnel:!existing,createdDns:!dnsOk};
+  return {applied:true,plan:steps,tunnelId:tunnel.id,hostname,createdTunnel:!existing,createdDns:!dns.matches};
 }
 
 /** Store the tunnel token in Doppler through stdin. */
@@ -244,4 +276,60 @@ export function dopplerTokenStore({project,config,run=runProcess}){
       "--config",config,"--no-interactive","--silent"],{input:token});
     if(result.code!==0)throw new Error("DOPPLER_WRITE_FAILED name=KICAD_CLOUDFLARE_TUNNEL_TOKEN");
   };
+}
+
+// ---------------------------------------------------------------- CLI entry points
+// The command-line scripts only forward process state to these functions, so
+// they can be tested with injected dependencies. Both return an exit code.
+const INIT_USAGE="Usage: node scripts/init-doppler-config.mjs --origin https://HOST --project P --config C [--network NAME] [--apply]";
+const PROVISION_USAGE="Usage: CLOUDFLARE_API_TOKEN=... doppler run -p P -c C -- node scripts/provision-cloudflare-tunnel.mjs --account-id A --zone-id Z --doppler-project P --doppler-config C [--name TUNNEL] [--apply]";
+
+function failure(log,scope,error){
+  log(safeLine(`${scope}: ${error instanceof Error?error.message:"FAILED"}`),"error");
+  return 1;
+}
+
+export async function initDopplerCli({argv,platform,env,readHost,run=runProcess,log=()=>undefined}){
+  try{
+    const {values}=parseArgs({args:argv,strict:true,options:{origin:{type:"string"},project:{type:"string"},
+      config:{type:"string"},network:{type:"string"},apply:{type:"boolean",default:false}}});
+    if(!values.origin||!values.project||!values.config){log(INIT_USAGE,"error");return 2;}
+    if(platform!=="linux")throw new Error("LINUX_DEPLOY_TARGET_REQUIRED (run this on the target device)");
+    if(env.DOPPLER_TOKEN)
+      throw new Error("UNSET_DOPPLER_TOKEN (use your own `doppler login`, not a read-only service token)");
+    const plan=await planDopplerConfig({origin:values.origin,project:values.project,config:values.config,
+      host:readHost(),run,...(values.network?{network:values.network}:{})});
+    log(plan.describe());
+    if(!values.apply){
+      log("\nDry run: nothing was written. Re-run with --apply to store these values.");
+      return 0;
+    }
+    await applyDopplerPlan(plan,{run});
+    log(`\nStored ${plan.entries.length} value(s) in Doppler. Secret values were not printed.`);
+    log("Next: create the GitHub OAuth app with the callback URL above, store its id/secret in Doppler,");
+    log("then run scripts/provision-cloudflare-tunnel.mjs for the tunnel and DNS route.");
+    return 0;
+  }catch(error){return failure(log,"init-doppler-config",error);}
+}
+
+export async function provisionCli({argv,env,fetchImpl=fetch,run=runProcess,log=()=>undefined}){
+  try{
+    const {values}=parseArgs({args:argv,strict:true,options:{"account-id":{type:"string"},
+      "zone-id":{type:"string"},"doppler-project":{type:"string"},"doppler-config":{type:"string"},
+      name:{type:"string"},origin:{type:"string"},"app-ip":{type:"string"},
+      apply:{type:"boolean",default:false}}});
+    if(!values["account-id"]||!values["zone-id"]||!values["doppler-project"]||!values["doppler-config"]){
+      log(PROVISION_USAGE,"error");return 2;
+    }
+    const report=await provisionTunnel({
+      origin:values.origin??env.PUBLIC_ORIGIN,appIp:values["app-ip"]??env.KICAD_TUNNEL_APP_IP,
+      accountId:values["account-id"],zoneId:values["zone-id"],apiToken:env.CLOUDFLARE_API_TOKEN,
+      tunnelName:values.name,apply:values.apply,fetchImpl,
+      store:dopplerTokenStore({project:values["doppler-project"],config:values["doppler-config"],run})});
+    log(report.plan.map(line=>safeLine("  - "+line)).join("\n"));
+    log(report.applied
+      ?"\nApplied. The tunnel token is stored in Doppler and was not printed."
+      :"\nDry run: Cloudflare was only read. Re-run with --apply to make these changes.");
+    return 0;
+  }catch(error){return failure(log,"provision-cloudflare-tunnel",error);}
 }

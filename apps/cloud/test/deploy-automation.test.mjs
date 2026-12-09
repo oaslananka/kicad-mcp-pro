@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {
-  planDopplerConfig,applyDopplerPlan,pickFreeSubnet,provisionTunnel
-} from "./deploy-automation-lib.mjs";
+  planDopplerConfig,applyDopplerPlan,pickFreeSubnet,provisionTunnel,runProcess,safeLine,
+  dopplerTokenStore,initDopplerCli,provisionCli
+} from "../scripts/deploy-automation-lib.mjs";
 
 const HOST={hostname:"kicad-vps",machineId:"0123456789abcdef0123456789abcdef"};
 const ORIGIN="https://cloud.example.com";
@@ -60,9 +61,9 @@ test("existing Doppler values are never overwritten, rotated or re-generated",as
   const {run}=fakeRunner(["BETTER_AUTH_SECRET","KICAD_DB_PASSWORD","KICAD_TUNNEL_SUBNET","PUBLIC_ORIGIN"]);
   const plan=await planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run,
     random:size=>Buffer.alloc(size,1)});
-  const names=plan.entries.map(e=>e.name);
+  const names=new Set(plan.entries.map(e=>e.name));
   for(const kept of ["BETTER_AUTH_SECRET","KICAD_DB_PASSWORD","KICAD_TUNNEL_SUBNET","PUBLIC_ORIGIN"]){
-    assert.ok(!names.includes(kept),kept+" must be left untouched");
+    assert.ok(!names.has(kept),kept+" must be left untouched");
     assert.ok(plan.skipped.includes(kept));
   }
 });
@@ -83,7 +84,7 @@ test("the report redacts secrets and the apply step sends values only on stdin",
     assert.equal(w.command,"doppler");
     assert.deepEqual(w.args.slice(0,3),["secrets","set",w.args[2]]);
     assert.ok(w.args.includes("--no-interactive"));
-    assert.ok(!w.args.some(a=>String(a).includes(w.input)||/[=]/.test(String(a))),"value is never an argument");
+    assert.ok(!w.args.some(a=>String(a).includes(w.input)||String(a).includes("=")),"value is never an argument");
     assert.ok(w.input.length>0);
   }
   assert.equal(calls.filter(c=>c.args[1]==="set").length,0,"planning is read-only");
@@ -142,7 +143,7 @@ test("apply creates the tunnel, routes the hostname to the pinned app IP and sto
   assert.deepEqual(create.body,{name:"kicad-cloud-cloud-example-com",config_src:"cloudflare"});
   const put=cf.calls.find(c=>c.method==="PUT");
   assert.deepEqual(put.body.config.ingress,[
-    {hostname:"cloud.example.com",service:"http://172.29.0.2:8787"},
+    {hostname:"cloud.example.com",service:"http://172.29.0.2:8787"}, // NOSONAR: private ingress network
     {service:"http_status:404"}]);
   const dns=cf.calls.find(c=>c.method==="POST"&&c.path.endsWith("/dns_records"));
   assert.deepEqual(dns.body,{type:"CNAME",name:"cloud.example.com",
@@ -194,4 +195,113 @@ test("inputs are validated before any network request",async()=>{
       {zoneId:"a/b"},{apiToken:""},{tunnelName:"bad name!"}])
     await assert.rejects(provisionTunnel({...BASE,...patch,apply:false,fetchImpl:cf.fetchImpl}),/INVALID_|REQUIRED/);
   assert.equal(cf.calls.length,0);
+});
+
+// ------------------------------------------------------- hardening and CLIs
+test("runProcess only starts allow-listed tools with printable arguments",async()=>{
+  assert.deepEqual(await runProcess("rm",["-rf","/"]),{code:127,stdout:""});
+  assert.deepEqual(await runProcess("doppler",["secrets\nset"]),{code:127,stdout:""});
+  assert.deepEqual(await runProcess("doppler","not-an-array"),{code:127,stdout:""});
+  const missing=await runProcess("docker",["--version"]);
+  assert.ok(Number.isInteger(missing.code),"a missing binary yields an exit code, never an exception");
+});
+
+test("log lines never carry control characters",()=>{
+  assert.equal(safeLine("a\nb\u001b[31mc"),"a?b?[31mc");
+});
+
+test("planning surfaces a Doppler read failure and an unusable Docker with stable codes",async()=>{
+  const failing=async()=>({code:1,stdout:""});
+  await assert.rejects(planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run:failing}),/DOPPLER_READ_FAILED/);
+  const garbage=async()=>({code:0,stdout:"not json"});
+  await assert.rejects(planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run:garbage}),/DOPPLER_READ_FAILED/);
+  const noDocker=async(command,args)=>command==="doppler"?{code:0,stdout:"{}"}:{code:1,stdout:""};
+  await assert.rejects(planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run:noDocker}),/DOCKER_REQUIRED/);
+  const noInspect=async(command,args)=>command==="doppler"?{code:0,stdout:"{}"}
+    :args[1]==="ls"?{code:0,stdout:"abc"}:{code:1,stdout:""};
+  await assert.rejects(planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run:noInspect}),/DOCKER_REQUIRED/);
+  await assert.rejects(planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:{hostname:"h",machineId:"x"},
+    run:failing}),/INVALID_DEPLOY_TARGET/);
+});
+
+test("an object-shaped Doppler listing is understood and a partly set ingress group is left alone",async()=>{
+  const run=async command=>command==="doppler"?{code:0,stdout:JSON.stringify({KICAD_TUNNEL_APP_IP:{}})}:{code:0,stdout:""};
+  const plan=await planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run});
+  assert.ok(plan.skipped.includes("KICAD_TUNNEL_APP_IP"));
+  assert.ok(!plan.entries.some(e=>e.name==="KICAD_TUNNEL_SUBNET"),"never mix a new subnet with an old address");
+});
+
+test("a failed or throwing Doppler write is reported without the value",async()=>{
+  const {run}=fakeRunner([]);
+  const plan=await planDopplerConfig({origin:ORIGIN,project:"p",config:"c",host:HOST,run});
+  await assert.rejects(applyDopplerPlan(plan,{run:async()=>({code:1,stdout:""})}),/DOPPLER_WRITE_FAILED name=/);
+  await assert.rejects(applyDopplerPlan(plan,{run:async()=>{throw new Error("boom "+plan.entries[0].value);}}),
+    error=>/DOPPLER_WRITE_FAILED/.test(error.message)&&!error.message.includes(plan.entries[0].value));
+  const store=dopplerTokenStore({project:"p",config:"c",run:async()=>({code:1,stdout:""})});
+  await assert.rejects(store("TOKEN"),/DOPPLER_WRITE_FAILED name=KICAD_CLOUDFLARE_TUNNEL_TOKEN/);
+  assert.throws(()=>dopplerTokenStore({project:"bad project",config:"c"}),/INVALID_DOPPLER_SELECTOR/);
+});
+
+function collect(){
+  const lines=[];
+  return {lines,log:(line,level)=>lines.push({line,level})};
+}
+const LINUX_HOST=()=>HOST;
+
+test("init CLI: usage, platform and service-token guards run before any Doppler access",async()=>{
+  const out=collect();const {run,calls}=fakeRunner([]);
+  const base={platform:"linux",env:{},readHost:LINUX_HOST,run,log:out.log};
+  assert.equal(await initDopplerCli({...base,argv:[]}),2);
+  assert.equal(await initDopplerCli({...base,argv:["--bogus"]}),1);
+  const args=["--origin",ORIGIN,"--project","p","--config","c"];
+  assert.equal(await initDopplerCli({...base,platform:"win32",argv:args}),1);
+  assert.equal(await initDopplerCli({...base,env:{DOPPLER_TOKEN:"dp.st.x"},argv:args}),1);
+  assert.equal(calls.length,0);
+  assert.ok(out.lines.some(l=>/LINUX_DEPLOY_TARGET_REQUIRED/.test(l.line)));
+  assert.ok(out.lines.some(l=>/UNSET_DOPPLER_TOKEN/.test(l.line)));
+});
+
+test("init CLI: dry run writes nothing, --apply writes every planned value",async()=>{
+  const args=["--origin",ORIGIN,"--project","p","--config","c","--network","kicad_edge"];
+  const dry=collect();const first=fakeRunner([]);
+  assert.equal(await initDopplerCli({argv:args,platform:"linux",env:{},readHost:LINUX_HOST,run:first.run,log:dry.log}),0);
+  assert.equal(first.calls.filter(c=>c.args[1]==="set").length,0);
+  assert.ok(dry.lines.some(l=>/Dry run/.test(l.line)));
+  const applied=collect();const second=fakeRunner([]);
+  assert.equal(await initDopplerCli({argv:[...args,"--apply"],platform:"linux",env:{},readHost:LINUX_HOST,
+    run:second.run,log:applied.log}),0);
+  assert.ok(second.calls.filter(c=>c.args[1]==="set").length>5);
+  assert.ok(applied.lines.some(l=>/Stored \d+ value/.test(l.line)));
+});
+
+test("provision CLI: usage, dry run, apply and error reporting",async()=>{
+  const env={PUBLIC_ORIGIN:ORIGIN,KICAD_TUNNEL_APP_IP:"172.29.0.2",CLOUDFLARE_API_TOKEN:"CF-API-TOKEN"};
+  const args=["--account-id","acct1","--zone-id","zone1","--doppler-project","p","--doppler-config","c"];
+  const usage=collect();
+  assert.equal(await provisionCli({argv:[],env,log:usage.log}),2);
+  const dry=collect();const cfDry=fakeCloudflare();
+  assert.equal(await provisionCli({argv:args,env,fetchImpl:cfDry.fetchImpl,log:dry.log}),0);
+  assert.ok(cfDry.calls.every(c=>c.method==="GET"));
+  assert.ok(dry.lines.some(l=>/Dry run/.test(l.line)));
+  const applied=collect();const cfApply=fakeCloudflare();const stores=[];
+  const run=async(command,argv,options)=>{stores.push({argv,input:options.input});return {code:0,stdout:""};};
+  assert.equal(await provisionCli({argv:[...args,"--apply"],env,fetchImpl:cfApply.fetchImpl,run,log:applied.log}),0);
+  assert.equal(stores.length,1);
+  assert.equal(stores[0].input,"TUNNEL-TOKEN-VALUE");
+  assert.ok(!applied.lines.some(l=>l.line.includes("TUNNEL-TOKEN-VALUE")));
+  const failed=collect();
+  assert.equal(await provisionCli({argv:args,env:{...env,CLOUDFLARE_API_TOKEN:""},log:failed.log}),1);
+  assert.ok(failed.lines.some(l=>/CLOUDFLARE_API_TOKEN_REQUIRED/.test(l.line)&&l.level==="error"));
+});
+
+test("ID values are percent-encoded in request paths and a malformed API reply is an error",async()=>{
+  const cf=fakeCloudflare({failOn:"never"});
+  await provisionTunnel({...BASE,apply:false,fetchImpl:cf.fetchImpl});
+  assert.ok(cf.calls.every(c=>/^\/client\/v4\/(zones|accounts)\/[A-Za-z0-9]+/.test(c.path)));
+  const broken=async()=>({ok:true,status:200,json:async()=>{throw new Error("not json");}});
+  await assert.rejects(provisionTunnel({...BASE,apply:false,fetchImpl:broken}),/CLOUDFLARE_API_ERROR status=200 codes=none/);
+  const noToken=fakeCloudflare();
+  const original=noToken.fetchImpl;
+  const blank=async(url,init)=>String(url).endsWith("/token")?{ok:true,status:200,json:async()=>({success:true,errors:[],result:""})}:original(url,init);
+  await assert.rejects(provisionTunnel({...BASE,apply:true,fetchImpl:blank,store:async()=>{}}),/TUNNEL_TOKEN_UNAVAILABLE/);
 });

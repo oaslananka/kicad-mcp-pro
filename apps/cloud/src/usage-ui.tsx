@@ -37,7 +37,7 @@ function previousPeriod(period:string):string{
   return month===1?`${year-1}-12`:`${year}-${String(month-1).padStart(2,"0")}`;
 }
 
-function MonthlyCard({monthly}:{monthly:UsageMonthly[]}){
+function MonthlyCard({monthly}:Readonly<{monthly:UsageMonthly[]}>){
   const current=new Date().toISOString().slice(0,7);
   const byPeriod=new Map(monthly.map(entry=>[entry.period,entry]));
   const now=byPeriod.get(current)?.calls??0;
