@@ -7825,31 +7825,166 @@ def _shift_symbol_block(block: str, dx_mm: float, dy_mm: float) -> str:
     return at_pattern.sub(repl, block)
 
 
-def _symbol_connection_points(parsed: dict[str, Any]) -> set[tuple[float, float]]:
-    points = {_coord_pair_key(parsed["x"], parsed["y"])}
-    lib_id = str(parsed.get("lib_id", ""))
-    if lib_id.startswith(_POWER_LIB_PREFIX):
-        return points
-    try:
-        library, symbol_name = _split_lib_id(lib_id)
-        pin_positions = get_pin_positions(
-            library,
-            symbol_name,
-            float(parsed["x"]),
-            float(parsed["y"]),
-            int(parsed["rotation"]),
-            int(parsed["unit"]),
-        )
-    except Exception as exc:
-        logger.debug(
-            "schematic_symbol_connection_points_failed",
-            reference=str(parsed.get("reference", "")),
-            error=str(exc),
-        )
-        return points
+def _saved_pin_records(block: str) -> list[dict[str, Any]] | None:
+    """Read every immediate electrical pin; do not accept a partial parse."""
+    records: list[dict[str, Any]] = []
+    for kind, child in iter_root_children(block):
+        if kind != "pin":
+            continue
+        parsed = _extract_pin_records(child)
+        if len(parsed) != 1:
+            return None
+        records.extend(parsed)
+    return records
 
-    points.update(_coord_pair_key(x, y) for x, y in pin_positions.values())
-    return points
+
+def _saved_symbol_pin_groups(
+    definition: str, unit_number: int
+) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]] | None:
+    # Embedded symbol names are library-qualified but drawing-unit names
+    # need not be. Resolve unit/body suffixes rather than a name prefix.
+    common = _saved_pin_records(definition)
+    if common is None or _find_symbol_extends(definition) is not None:
+        return None
+    bodies: dict[int, list[dict[str, Any]]] = {}
+    for name, child in _extract_child_symbol_blocks(definition):
+        unit_body = re.search(r"_(\d+)_(\d+)$", name)
+        if unit_body is None:
+            return None
+        unit, body = (int(unit_body[1]), int(unit_body[2]))
+        if unit not in (0, unit_number):
+            continue
+        records = _saved_pin_records(child)
+        if records is None:
+            return None
+        if body == 0:
+            common.extend(records)
+        else:
+            bodies.setdefault(body, []).extend(records)
+    return common, bodies
+
+
+def _saved_symbol_pin_points(
+    block: str, placed: dict[str, Any], definition: str, *, deleting: bool
+) -> set[tuple[float, float]] | None:
+    groups = _saved_symbol_pin_groups(definition, placed["unit"])
+    if groups is None:
+        return None
+    common, bodies = groups
+    placement_nodes = dict(iter_root_children(block))
+    if not re.fullmatch(r"\(at\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\)", placement_nodes.get("at", "")):
+        return None
+    if placed["rotation"] not in (0, 90, 180, 270):
+        return None
+    mirror_node = placement_nodes.get("mirror", "")
+    mirror_match = re.fullmatch(r"\(mirror\s+([xy])\)", mirror_node)
+    if mirror_node and mirror_match is None:
+        return None
+    mirror = mirror_match[1] if mirror_match else ""
+    # A target with alternative body geometry is only prunable when all
+    # alternatives agree on every physical pin. For surviving symbols the
+    # union protects every possible connection point.
+    variants = [
+        {
+            (
+                pin["number"],
+                _place_pin(
+                    pin["x"], pin["y"], placed["x"], placed["y"], placed["rotation"], mirror
+                ),
+            )
+            for pin in common + records
+        }
+        for records in (list(bodies.values()) or [[]])
+    ]
+    if not all(variants):
+        return None
+    if deleting and any(variant != variants[0] for variant in variants[1:]):
+        return None
+    return {point for variant in variants for _, point in variant}
+
+
+_WIRE_PRUNING_INERT_NODES = frozenset(
+    {
+        "version",
+        "generator",
+        "generator_version",
+        "uuid",
+        "paper",
+        "title_block",
+        "lib_symbols",
+        "sheet_instances",
+        "symbol_instances",
+        "embedded_fonts",
+        "embedded_files",
+        "text",
+        "text_box",
+        "polyline",
+        "arc",
+        "circle",
+        "rectangle",
+        "image",
+    }
+)
+
+
+def _wire_pruning_anchor(kind: str, block: str) -> tuple[float, float] | None:
+    if kind in {"label", "global_label", "hierarchical_label"}:
+        label = _parse_label_block(block)
+        return _coord_pair_key(label["x"], label["y"]) if label is not None else None
+    at = re.search(r"\(at\s+([-\d.]+)\s+([-\d.]+)\)", block)
+    return _coord_pair_key(float(at[1]), float(at[2])) if at else None
+
+
+def _add_saved_symbol_wire_anchors(
+    block: str,
+    definitions: dict[str, str],
+    reference: str,
+    deleted: set[tuple[float, float]],
+    protected: set[tuple[float, float]],
+) -> bool:
+    placed = _parse_symbol_block(block)
+    if placed is None or placed["lib_id"] not in definitions:
+        return False
+    deleting = placed["reference"] == reference
+    points = _saved_symbol_pin_points(
+        block, placed, definitions[placed["lib_id"]], deleting=deleting
+    )
+    if points is None:
+        return False
+    (deleted if deleting else protected).update(points)
+    return True
+
+
+def _symbol_wire_anchors(
+    content: str, reference: str
+) -> tuple[set[tuple[float, float]], set[tuple[float, float]]] | None:
+    """Collect conservative anchors from saved geometry, not live library drift.
+
+    Unsupported bus/sheet geometry, missing symbol definitions or unparsed
+    electrical elements disable automatic wire pruning. Symbol deletion
+    itself can still proceed without deleting a possibly shared wire.
+    """
+    blocks = list(iter_root_children(content))
+    libraries = next((block for kind, block in blocks if kind == "lib_symbols"), "")
+    definitions = _library_symbol_blocks(libraries)
+    deleted: set[tuple[float, float]] = set()
+    protected: set[tuple[float, float]] = set()
+    for kind, block in blocks:
+        if kind in _WIRE_PRUNING_INERT_NODES:
+            continue
+        if kind == "symbol":
+            if not _add_saved_symbol_wire_anchors(
+                block, definitions, reference, deleted, protected
+            ):
+                return None
+        elif kind in {"label", "global_label", "hierarchical_label", "junction", "no_connect"}:
+            point = _wire_pruning_anchor(kind, block)
+            if point is None:
+                return None
+            protected.add(point)
+        elif kind != "wire" or _parse_wire_block(block) is None:
+            return None
+    return deleted, protected
 
 
 def _reload_schematic_via_ipc() -> str:
@@ -8311,7 +8446,7 @@ def _register_authoring(mcp: FastMCP) -> None:
         transactional_write=transactional_write,
         reload_schematic=_reload_schematic,
         find_placed_symbol_blocks=_find_placed_symbol_blocks,
-        symbol_connection_points=_symbol_connection_points,
+        symbol_wire_anchors=_symbol_wire_anchors,
         parse_symbol_block=_parse_symbol_block,
         coordinate_key=_coord_pair_key,
         parse_label_block=_parse_label_block,

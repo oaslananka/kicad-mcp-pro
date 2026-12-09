@@ -82,7 +82,7 @@ def test_registration_preserves_names_descriptions_and_schemas() -> None:
         "Remove a specific wire segment using its UUID or unique UUID prefix."
     )
     assert tools["sch_delete_symbol"].description == (
-        "Remove a placed symbol and any directly attached wire segments."
+        "Delete a symbol and prune exclusive wires; preserve shared or uncertain wiring."
     )
     assert tools["sch_delete_label"].description == (
         "Delete label(s) (local/global/hierarchical) matching ``name`` at the\n"

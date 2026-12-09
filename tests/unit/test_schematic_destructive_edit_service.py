@@ -6,7 +6,10 @@ from typing import Any
 
 import pytest
 
-from kicad_mcp.schematic.destructive_edit import SchematicDestructiveEditService
+from kicad_mcp.schematic.destructive_edit import (
+    SchematicDestructiveEditService,
+    prunable_symbol_wires,
+)
 
 
 class _TransactionRecorder:
@@ -104,7 +107,14 @@ def _service(
             transactional_write=tx,
             reload_schematic=lambda: "Reloaded schematic.",
             find_placed_symbol_blocks=find_symbols,
-            symbol_connection_points=lambda parsed: set(parsed.get("points", set())),
+            symbol_wire_anchors=lambda _current, ref: (
+                {
+                    point
+                    for _, _, _, parsed in (symbol_matches or {}).get(ref, [])
+                    for point in parsed.get("points", set())
+                },
+                set(),
+            ),
             parse_symbol_block=parse_symbol,
             coordinate_key=lambda x, y: (round(float(x), 4), round(float(y), 4)),
             parse_label_block=parse_label,
@@ -170,22 +180,23 @@ def test_delete_wire_preserves_transaction_time_missing_result() -> None:
 
 
 def test_delete_symbol_removes_matching_symbols_and_attached_wires() -> None:
-    current = "aa(symbol-r1)bb(wire-attached)cc(wire-other)dd"
+    current = '(kicad_sch (text "(wire attached)") (symbol r1) (wire attached) (wire other))'
     symbol = {"reference": "R1", "points": {(1.0, 2.0)}}
-    attached = {"x1": 1.0, "y1": 2.0, "x2": 5.0, "y2": 6.0}
-    other = {"x1": 7.0, "y1": 8.0, "x2": 9.0, "y2": 10.0}
+    attached = {"x1": 1.0, "y1": 2.0, "x2": 5.0, "y2": 2.0}
+    other = {"x1": 7.0, "y1": 8.0, "x2": 9.0, "y2": 8.0}
     service, transaction = _service(
         current=current,
-        symbol_matches={"R1": [("(symbol-r1)", 2, 13, symbol)]},
-        symbol_blocks={"(symbol-r1)": symbol},
-        wire_blocks={"(wire-attached)": attached, "(wire-other)": other},
+        symbol_matches={"R1": [("(symbol r1)", 0, 0, symbol)]},
+        symbol_blocks={"(symbol r1)": symbol},
+        wire_blocks={"(wire attached)": attached, "(wire other)": other},
+        wire_records=[attached, other],
     )
 
     assert service.delete_symbol("R1") == (
         "Reloaded schematic.\nDeleted 1 symbol block(s) for 'R1' and 1 directly connected wire(s)."
     )
     assert transaction.calls == [True]
-    assert transaction.updated == "aabbcc(wire-other)dd"
+    assert transaction.updated == '(kicad_sch (text "(wire attached)")   (wire other))'
 
 
 def test_delete_symbol_preserves_missing_reference_result() -> None:
@@ -367,3 +378,22 @@ def test_modify_label_preserves_centered_and_missing_results() -> None:
     missing, missing_tx = _service(current="plain")
     assert missing.modify_label("NOPE", 1.0, 2.0, "left") == ("No label 'NOPE' found near (1, 2).")
     assert missing_tx.calls == [False]
+
+
+@pytest.mark.parametrize(
+    ("segments", "protected", "expected"),
+    [
+        ([((0, 0), (10, 0))], set(), {((0, 0), (10, 0))}),
+        ([((0, 0), (10, 0))], {(10, 0)}, {((0, 0), (10, 0))}),
+        ([((0, 0), (10, 0))], {(0, 0)}, set()),
+        ([((0, 0), (10, 0))], {(5, 0)}, set()),
+        ([((0, 0), (10, 0)), ((0, 0), (0, 10))], set(), set()),
+        ([((0, 0), (10, 0)), ((5, 0), (5, 10))], set(), set()),
+        ([((0, 0), (10, 0)), ((0, -10), (0, 10))], set(), set()),
+        ([((0, 0), (10, 0)), ((10, 0), (10, 10))], set(), {((0, 0), (10, 0))}),
+        ([((0, 0), (10, 10))], set(), set()),
+        ([((0, 0), (10, 0)), ((10, 0), (0, 0))], set(), set()),
+    ],
+)
+def test_prune_only_exclusive_deleted_pin_leaves(segments, protected, expected) -> None:
+    assert prunable_symbol_wires(segments, {(0, 0)}, protected) == expected
