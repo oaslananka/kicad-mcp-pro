@@ -27,7 +27,7 @@ print(json.dumps({
     "tracks": len(list(board.GetTracks())),
     "zones": board.GetAreaCount(),
     "footprints": sorted([
-        [fp.GetReference(), str(fp.GetFPID().Format()), fp.GetValue(),
+        [fp.GetReference(), fp.GetFPID().GetUniStringLibId(), fp.GetValue(),
          sorted([[p.GetNumber(), p.GetNetname()] for p in fp.Pads()])]
         for fp in board.GetFootprints()
     ])
