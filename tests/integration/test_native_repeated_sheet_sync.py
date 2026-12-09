@@ -6,7 +6,6 @@ import csv
 import json
 import shutil
 from pathlib import Path
-from xml.etree import ElementTree as ET
 
 import pytest
 from defusedxml import ElementTree as SafeET
@@ -103,7 +102,8 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
         str(root),
     )
     assert result.returncode == 0, result.stderr
-    netlist = SafeET.parse(xml, forbid_dtd=True).getroot()
+    native_document = SafeET.parse(xml, forbid_dtd=True)
+    netlist = native_document.getroot()
     assert {
         c.attrib["ref"]: c.findtext("footprint") for c in netlist.findall("./components/comp")
     } == {"R1": FOOTPRINT, "R2": FOOTPRINT}
@@ -198,7 +198,7 @@ async def test_native_repeated_sheet_sync_transfers_every_instance(
     ) -> tuple[int, str, str]:
         if args[:3] != ("sch", "export", "netlist"):
             return original_cli(*args, timeout=timeout, retry=retry)
-        ET.ElementTree(netlist).write(args[args.index("--output") + 1], encoding="utf-8")
+        native_document.write(args[args.index("--output") + 1], encoding="utf-8")
         return 0, "", ""
 
     monkeypatch.setattr(schematic_transfer.export_support, "_run_cli", incomplete_cli)
