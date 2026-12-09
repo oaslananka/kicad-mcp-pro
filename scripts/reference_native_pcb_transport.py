@@ -191,15 +191,15 @@ def _retain_project(
         stream.write(xml.read_bytes())
         stream.flush()
         os.fsync(stream.fileno())
-    return dict(
-        saved_board_only=False,
-        saved_board_relative_path=(Path("project") / project.board_name).as_posix(),
-        input_project_digest=project.digest,
-        input_project_files=dict(project.manifest),
-        retained_project_digest=retained_snapshot.digest,
-        retained_project_files=dict(retained_snapshot.manifest),
-        initial_handoff_sha256=launcher._digest(output / _HANDOFF_NAME),
-    )
+    return {
+        "saved_board_only": False,
+        "saved_board_relative_path": (Path("project") / project.board_name).as_posix(),
+        "input_project_digest": project.digest,
+        "input_project_files": dict(project.manifest),
+        "retained_project_digest": retained_snapshot.digest,
+        "retained_project_files": dict(retained_snapshot.manifest),
+        "initial_handoff_sha256": launcher._digest(output / _HANDOFF_NAME),
+    }
 
 
 def _retain_saved_evidence(
@@ -463,6 +463,19 @@ def _stdio_sandbox_command(
     return command
 
 
+def _valid_fixture_input(
+    project_dir: Path | None, project_digest: str | None, temp_root: Path, retain_evidence: bool
+) -> bool:
+    if project_dir is None:
+        return project_digest is None
+    return (
+        project_digest is not None
+        and retain_evidence
+        and project_dir.parent == temp_root
+        and project_dir.resolve(strict=True) == project_dir
+    )
+
+
 def serve_fixture(
     root: Path,
     revision: str,
@@ -477,13 +490,7 @@ def serve_fixture(
         return 2
     original = launcher._digest(fixture)
     temp_root = launcher._system_temp_root()
-    if (project_dir is None) != (project_digest is None):
-        return 2
-    if project_dir is not None and (
-        not retain_evidence
-        or project_dir.parent != temp_root
-        or project_dir.resolve(strict=True) != project_dir
-    ):
+    if not _valid_fixture_input(project_dir, project_digest, temp_root, retain_evidence):
         return 2
     with tempfile.TemporaryDirectory(prefix="kicad-reference-stdio-", dir=temp_root) as folder:
         scratch = Path(folder)
@@ -497,9 +504,12 @@ def serve_fixture(
         result = launcher.run_sandbox_process(command, scratch, timeout=_SESSION_TIMEOUT)
         if launcher._digest(fixture) != original or not launcher._source_clean(root, revision):
             return 2
-        if project is not None and project_dir is not None:
-            if read_project_snapshot(project_dir) != project:
-                return 2
+        if (
+            project is not None
+            and project_dir is not None
+            and read_project_snapshot(project_dir) != project
+        ):
+            return 2
         if result.returncode == 0 and retain_evidence:
             input_digest = dict(project.manifest)[project.board_name] if project else original
             output = _retain_saved_evidence(
