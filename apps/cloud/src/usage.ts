@@ -162,7 +162,16 @@ export class PgUsage {
         "denied=usage_monthly.denied+EXCLUDED.denied,"+
         "error=usage_monthly.error+EXCLUDED.error,updated_at=now()",
         [ownerSub, clientId, tool, status]);
-    } catch {
+    } catch (error) {
+      // A routine release does not run database migrations. Until 025 is
+      // applied, keep the call row (the migration backfill rolls it up later).
+      if ((error as { code?: string } | null)?.code === "42P01") {
+        try {
+          await this.pool.query(
+            "INSERT INTO usage_tool_calls(owner_sub,client_id,tool,status) VALUES($1,$2,$3,$4)",
+            [ownerSub, clientId, tool, status]);
+        } catch { /* see below */ }
+      }
       // Telemetry must never turn a served tool call into a failed one.
     }
   }

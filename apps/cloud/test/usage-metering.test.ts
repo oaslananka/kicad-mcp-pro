@@ -57,6 +57,24 @@ test("each recorded call also advances a durable monthly counter in one statemen
   assert.deepEqual(seen[0]!.params,["owner-a","client-a","list_projects","success"]);
 });
 
+test("calls are still recorded when the monthly counter migration is not applied yet",async()=>{
+  const seen:Captured[]=[];
+  const pool={query:async(sql:string,params:unknown[])=>{
+    seen.push({sql,params});
+    if(/usage_monthly/.test(sql))throw Object.assign(new Error('relation "usage_monthly" does not exist'),{code:"42P01"});
+    return {rows:[],rowCount:1};
+  }};
+  await new PgUsage(pool as unknown as Pool).record("owner-a","client-a","list_projects","success");
+  assert.equal(seen.length,2,"falls back to the plain call row exactly once");
+  assert.match(seen[1]!.sql,/^INSERT INTO usage_tool_calls/);
+  assert.doesNotMatch(seen[1]!.sql,/usage_monthly/);
+  // Any other database failure is swallowed without a second attempt.
+  const failing:Captured[]=[];
+  const broken={query:async(sql:string,params:unknown[])=>{failing.push({sql,params});throw Object.assign(new Error("down"),{code:"57P01"});}};
+  await new PgUsage(broken as unknown as Pool).record("owner-a","client-a","list_projects","success");
+  assert.equal(failing.length,1);
+});
+
 test("monthly history is owner-scoped, bounded and newest first",async()=>{
   const {pool,seen}=fakePool([
     {period:"2026-12",calls:"40",success:"30",denied:"6",error:"4"},
