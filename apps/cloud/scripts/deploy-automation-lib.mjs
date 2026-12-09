@@ -12,7 +12,17 @@ import {spawn} from "node:child_process";
 import {isIPv4} from "node:net";
 import {parseArgs} from "node:util";
 
-const SELECTOR=/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
+const ALNUM="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/** Plain character-set check (no regular expression): first, then the rest, bounded length. */
+function isName(value,{first=ALNUM,rest=ALNUM,max}){
+  if(typeof value!=="string"||value.length===0||value.length>max)return false;
+  const chars=[...value];
+  return first.includes(chars[0])&&chars.slice(1).every(char=>rest.includes(char));
+}
+const isSelector=value=>isName(value,{rest:ALNUM+"_-",max:100});
+const isCloudflareId=value=>isName(value,{max:64});
+const isTunnelName=value=>isName(value,{rest:ALNUM+"._-",max:63});
 const SECRET_NAMES=new Set(["BETTER_AUTH_SECRET","KICAD_DB_PASSWORD"]);
 const OPERATOR_PROVIDED=["GITHUB_CLIENT_ID","GITHUB_CLIENT_SECRET","KICAD_CLOUDFLARE_TUNNEL_TOKEN"];
 const DEVICE_FLAGS=["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED",
@@ -27,7 +37,7 @@ const EXECUTABLES={doppler:"doppler",docker:"docker"};
  * selections never become command-line arguments.
  */
 function dopplerScope(project,config){
-  if(!SELECTOR.test(project??"")||!SELECTOR.test(config??""))throw new Error("INVALID_DOPPLER_SELECTOR");
+  if(!isSelector(project)||!isSelector(config))throw new Error("INVALID_DOPPLER_SELECTOR");
   return {DOPPLER_PROJECT:project,DOPPLER_CONFIG:config};
 }
 const SAFE_ARG_CHARS=new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.{} -");
@@ -129,7 +139,7 @@ async function dockerSubnets(run){
 export async function planDopplerConfig({origin,project,config,host,run=runProcess,
   random=randomBytes,network="kicad_private_ingress"}){
   validOrigin(origin);
-  if(!SELECTOR.test(project??"")||!SELECTOR.test(config??""))throw new Error("INVALID_DOPPLER_SELECTOR");
+  if(!isSelector(project)||!isSelector(config))throw new Error("INVALID_DOPPLER_SELECTOR");
   if(!/^[A-Za-z][A-Za-z0-9_.-]{0,62}$/.test(network))throw new Error("INVALID_TUNNEL_NETWORK");
   if(!host?.hostname||!/^[a-f0-9]{32}$/.test(String(host.machineId??"").trim()))
     throw new Error("INVALID_DEPLOY_TARGET");
@@ -199,8 +209,6 @@ export async function applyDopplerPlan(plan,{run=runProcess}={}){
 const API="https://api.cloudflare.com/client/v4";
 const API_ORIGIN="https://api.cloudflare.com";
 const seg=encodeURIComponent;
-const ID=/^[A-Za-z0-9]{1,64}$/;
-const TUNNEL_NAME=/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
 function cloudflareClient(fetchImpl,apiToken){
   return async(method,path,body)=>{
@@ -223,12 +231,12 @@ function cloudflareClient(fetchImpl,apiToken){
 function validateTunnelInput({origin,appIp,accountId,zoneId,apiToken,tunnelName}){
   const url=validOrigin(origin);
   if(!isIPv4(appIp??""))throw new Error("INVALID_APP_IP");
-  if(!ID.test(accountId??""))throw new Error("INVALID_ACCOUNT_ID");
-  if(!ID.test(zoneId??""))throw new Error("INVALID_ZONE_ID");
+  if(!isCloudflareId(accountId))throw new Error("INVALID_ACCOUNT_ID");
+  if(!isCloudflareId(zoneId))throw new Error("INVALID_ZONE_ID");
   if(!apiToken)throw new Error("CLOUDFLARE_API_TOKEN_REQUIRED");
   const hostname=url.hostname;
   const name=tunnelName??`kicad-cloud-${hostname.replaceAll(".","-")}`;
-  if(!TUNNEL_NAME.test(name))throw new Error("INVALID_TUNNEL_NAME");
+  if(!isTunnelName(name))throw new Error("INVALID_TUNNEL_NAME");
   return {hostname,name};
 }
 
