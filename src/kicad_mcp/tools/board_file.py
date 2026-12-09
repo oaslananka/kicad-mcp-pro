@@ -10,7 +10,7 @@ from typing import Any
 
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION
 from ..utils import telemetry as otel
-from ..utils.sexpr import _extract_block, iter_root_children
+from ..utils.sexpr import _extract_block, iter_root_child_spans, iter_root_children
 
 BOARD_FILE_VERSION = GENERATED_SEXPR_DIALECT_VERSION
 FLOAT_PATTERN = r"-?\d+(?:\.\d+)?"
@@ -346,6 +346,59 @@ def _parse_board_footprint_blocks(content: str) -> dict[str, dict[str, Any]]:
             elapsed_seconds=time.perf_counter() - started,
         )
         return footprints
+
+
+def _require_board_document(content: str) -> None:
+    """Validate the saved board root before reference-based engineering checks."""
+    _validate_board_text(content)
+    document = content.strip()
+    if not re.match(r"\(kicad_pcb(?=[\s)])", document):
+        raise ValueError("The configured file is not a KiCad PCB document.")
+    _, root_length = _extract_block(document, 0)
+    if root_length != len(document):
+        raise ValueError("The configured PCB must contain exactly one root expression.")
+
+
+def _board_identity_fields(block: str) -> tuple[str, bool]:
+    references = []
+    attributes = []
+    for kind, child in iter_root_children(block):
+        if kind == "property" and re.match(r'\(property\s+"Reference"(?=\s)', child):
+            match = re.match(rf'\(property\s+"Reference"\s+{STRING_PATTERN}', child)
+            if match is None:
+                raise ValueError("Invalid footprint Reference property.")
+            references.append(match.group(1))
+        elif kind == "attr":
+            attributes.append(child)
+    if len(references) != 1 or not references[0].strip():
+        raise ValueError("Footprint must have exactly one non-empty Reference property.")
+    if len(attributes) > 1:
+        raise ValueError("Footprint has ambiguous attributes.")
+    tokens = attributes[0][5:-1].split() if attributes else []
+    if any(not re.fullmatch(r"\w+", token, flags=re.ASCII) for token in tokens):
+        raise ValueError("Footprint has malformed attributes.")
+    board_only = "board_only" in tokens
+    return references[0], board_only
+
+
+def _parse_unique_board_footprints(content: str) -> dict[str, dict[str, Any]]:
+    """Use direct-root identity and reject ambiguity instead of overwriting references."""
+    _require_board_document(content)
+    entries: dict[str, dict[str, Any]] = {}
+    for kind, start, end in iter_root_child_spans(content):
+        if kind != "footprint":
+            continue
+        block = content[start:end]
+        reference, board_only = _board_identity_fields(block)
+        if reference in entries:
+            raise ValueError(f"Ambiguous duplicate footprint reference: {reference}.")
+        parsed = _build_footprint_entry(block, start, end - start)
+        if parsed is None or parsed[0] != reference:
+            raise ValueError(f"Could not verify footprint identity: {reference}.")
+        entry = parsed[1]
+        entry["board_only"] = board_only
+        entries[reference] = entry
+    return entries
 
 
 def _edge_cuts_bounds(content: str) -> tuple[float, float, float, float] | None:

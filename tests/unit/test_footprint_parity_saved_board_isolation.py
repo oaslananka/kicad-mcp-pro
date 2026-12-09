@@ -122,3 +122,58 @@ def test_parity_rejects_validly_balanced_non_pcb_documents(
     assert error is not None
     expected = "one root" if corruption == "extra_root" else "not a KiCad PCB"
     assert expected in error
+
+
+@pytest.mark.parametrize(
+    ("body", "expected", "error"),
+    [
+        ("(attr board_only)", set(), None),
+        ('(attr smd) (property "Value" "board_only")', {"H1"}, None),
+        ('(attr "board_only")', set(), "malformed attributes"),
+        ("(attr board_önly)", set(), "malformed attributes"),
+        ("(attr board-only)", set(), "malformed attributes"),
+        ("(attr board_only) (attr smd)", set(), "ambiguous attributes"),
+        ('(property "Reference" "H2")', set(), "exactly one"),
+    ],
+)
+def test_parity_uses_explicit_root_attributes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    expected: set[str],
+    error: str | None,
+) -> None:
+    board = tmp_path / "design.kicad_pcb"
+    board.write_text(
+        '(kicad_pcb (footprint "Mechanical:Hole" (property "Reference" "H1") ' + body + "))",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(validation, "_get_pcb_file", lambda: board)
+    refs, source, actual_error = validation._board_footprint_references()
+    assert refs == expected and source == "file"
+    if error is None:
+        assert actual_error is None
+    else:
+        assert actual_error is not None and error in actual_error
+
+
+def test_sync_rejects_board_changed_after_identity_planning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from kicad_mcp.tools import pcb
+
+    original = "(kicad_pcb (version 20260101))"
+    changed = "(kicad_pcb (version 20260101) (general))"
+    calls = []
+
+    def transactional(mutator):
+        calls.append("preflight")
+        mutator(changed)
+        pytest.fail("Stale board must not reach mutation")
+
+    monkeypatch.setattr(pcb, "_transactional_board_write", transactional)
+    with pytest.raises(ValueError, match="changed after synchronization planning"):
+        pcb._apply_pcb_sync_changes(
+            pcb.SyncPcbFromSchematicInput(), ["addition"], {}, expected_content=original
+        )
+    assert calls == ["preflight"]
