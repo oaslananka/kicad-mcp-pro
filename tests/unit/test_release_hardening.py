@@ -1207,7 +1207,15 @@ async def test_export_manufacturing_package_accepts_explicit_variant(
         output_path = Path(command[output_index])
         if output_path.suffix:
             output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text("generated\n", encoding="utf-8")
+            content = {
+                "bom": (
+                    "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                    "Manufacturer Part Number,Manufacturer,MFR\n"
+                    "R1,10k,Device:R,1,,,,,,,\n"
+                ),
+                "pos": "Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R,10,-10,90,top\n",
+            }.get(command[2], "generated\n")
+            output_path.write_text(content, encoding="utf-8")
         else:
             output_path.mkdir(parents=True, exist_ok=True)
             name = "board.drl" if command[2] == "drill" else "board-F_Cu.gbr"

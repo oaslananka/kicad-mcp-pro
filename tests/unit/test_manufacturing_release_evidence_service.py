@@ -551,3 +551,16 @@ def test_report_artifact_changed_during_validation_blocks(tmp_path: Path) -> Non
         module.ReleaseEvidenceService(run_cli=runner).create_evidence(context=context, dry_run=True)
     )
     assert payload["verdict"] == "release_blocked"
+
+
+def test_incomplete_package_cannot_fall_back_to_standalone_files(tmp_path: Path) -> None:
+    module = _module()
+    context = _context(tmp_path)
+    (context.output_dir / module.INCOMPLETE_PACKAGE_MARKER).mkdir()
+    payload = json.loads(
+        _successful_service(module).create_evidence(
+            context=context, dry_run=True, waive_missing_artifacts=True
+        )
+    )
+    assert payload["verdict"] == "release_blocked"
+    assert any("incomplete package" in reason for reason in payload["blocking_reasons"])

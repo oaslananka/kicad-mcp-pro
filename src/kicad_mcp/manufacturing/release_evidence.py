@@ -46,6 +46,7 @@ def sha256_file(path: Path) -> str:
 
 _REPORT_NAME = "manufacturing_release_report.json"
 _EXPORT_LOCK = ".manufacturing-package-in-progress"
+INCOMPLETE_PACKAGE_MARKER = ".manufacturing-package-incomplete"
 
 
 def _usable_artifact(path: Path, root: Path) -> bool:
@@ -105,6 +106,12 @@ def verified_release_files(output_dir: Path) -> list[Path]:
     lock = output_dir / _EXPORT_LOCK
     if lock.exists() or lock.is_symlink():
         raise ValueError("Manufacturing report unavailable: a package export is in progress.")
+    incomplete = output_dir / INCOMPLETE_PACKAGE_MARKER
+    if incomplete.exists() or incomplete.is_symlink():
+        raise ValueError(
+            "Manufacturing report unavailable: incomplete package export. "
+            "Archive the incomplete output directory before retrying."
+        )
     report = output_dir / _REPORT_NAME
     if not report.exists() and not report.is_symlink():
         return find_release_files(output_dir)

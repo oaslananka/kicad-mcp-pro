@@ -246,6 +246,16 @@ def _write_bom(path: Path, rows: list[dict[str, Any]], format_name: str) -> Path
     return path
 
 
+def require_verified_assembly_variant(name: str) -> None:
+    """Do not treat forwarding a native CLI variant name as proof of MCP overrides."""
+    selected = _ensure_variant(_load_state(), name)
+    if selected.get("overrides"):
+        raise ValueError(
+            f"Assembly population for variant '{name}' is not verified by native KiCad. "
+            "MCP variant overrides cannot be used for this manufacturing handoff."
+        )
+
+
 def variant_apply_to_kicad_cli_args(variant_name: str | None = None) -> list[str]:
     """Return ``kicad-cli`` arguments for the requested or active variant."""
     state = _load_state()

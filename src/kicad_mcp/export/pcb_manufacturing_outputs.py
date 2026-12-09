@@ -73,7 +73,11 @@ class ExportPcbManufacturingOutputsService:
         self,
         format: str = "csv",
         variant_name: str | None = None,
+        *,
+        assembly: bool = False,
     ) -> str:
+        if assembly and format != "csv":
+            raise ValueError("Manufacturing assembly requires CSV position output.")
         pcb_file = self.get_pcb_file()
         position_command = self.get_capabilities().position_command
         out_dir = self.ensure_output_dir("pos")
@@ -81,6 +85,11 @@ class ExportPcbManufacturingOutputsService:
         if not safe_export_tree(out_dir) or not safe_export_file(out_file):
             return "Pick and place export failed: unsafe output destination."
         variant_args = self.active_variant_args(variant_name)
+        position_args = []
+        if format in {"csv", "ascii"}:
+            position_args = ["--units", "mm" if assembly else "in"]
+            if assembly:
+                position_args.append("--exclude-dnp")
         code, _, stderr = self.run_cli_variants(
             [
                 [
@@ -88,6 +97,7 @@ class ExportPcbManufacturingOutputsService:
                     "export",
                     position_command,
                     *variant_args,
+                    *position_args,
                     "--format",
                     format,
                     "--output",
@@ -99,6 +109,7 @@ class ExportPcbManufacturingOutputsService:
                     "export",
                     position_command,
                     *variant_args,
+                    *position_args,
                     "--format",
                     format,
                     "--input",
@@ -111,7 +122,11 @@ class ExportPcbManufacturingOutputsService:
         if code != 0:
             return f"Pick and place export failed: {stderr or 'unknown error'}"
         files = sorted(out_dir.iterdir()) if out_dir.exists() else []
-        return self.format_file_list(files, f"Pick and place data exported to {out_dir}:")
+        result = self.format_file_list(files, f"Pick and place data exported to {out_dir}:")
+        if format in {"csv", "ascii"}:
+            description = "millimetres; DNP excluded" if assembly else "inches; DNP not excluded"
+            result += f"\nCoordinate units and population: {description}."
+        return result
 
     def export_ipc2581(self, variant_name: str | None = None) -> str:
         return self._export_single_file(_IPC2581, variant_name)
