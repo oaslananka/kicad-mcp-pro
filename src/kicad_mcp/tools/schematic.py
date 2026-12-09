@@ -7838,9 +7838,9 @@ def _saved_pin_records(block: str) -> list[dict[str, Any]] | None:
     return records
 
 
-def _saved_symbol_pin_points(
-    block: str, placed: dict[str, Any], definition: str, *, deleting: bool
-) -> set[tuple[float, float]] | None:
+def _saved_symbol_pin_groups(
+    definition: str, unit_number: int
+) -> tuple[list[dict[str, Any]], dict[int, list[dict[str, Any]]]] | None:
     # Embedded symbol names are library-qualified but drawing-unit names
     # need not be. Resolve unit/body suffixes rather than a name prefix.
     common = _saved_pin_records(definition)
@@ -7852,7 +7852,7 @@ def _saved_symbol_pin_points(
         if unit_body is None:
             return None
         unit, body = (int(unit_body[1]), int(unit_body[2]))
-        if unit not in (0, placed["unit"]):
+        if unit not in (0, unit_number):
             continue
         records = _saved_pin_records(child)
         if records is None:
@@ -7861,6 +7861,16 @@ def _saved_symbol_pin_points(
             common.extend(records)
         else:
             bodies.setdefault(body, []).extend(records)
+    return common, bodies
+
+
+def _saved_symbol_pin_points(
+    block: str, placed: dict[str, Any], definition: str, *, deleting: bool
+) -> set[tuple[float, float]] | None:
+    groups = _saved_symbol_pin_groups(definition, placed["unit"])
+    if groups is None:
+        return None
+    common, bodies = groups
     placement_nodes = dict(iter_root_children(block))
     if not re.fullmatch(r"\(at\s+[-\d.]+\s+[-\d.]+\s+[-\d.]+\)", placement_nodes.get("at", "")):
         return None
@@ -7925,6 +7935,26 @@ def _wire_pruning_anchor(kind: str, block: str) -> tuple[float, float] | None:
     return _coord_pair_key(float(at[1]), float(at[2])) if at else None
 
 
+def _add_saved_symbol_wire_anchors(
+    block: str,
+    definitions: dict[str, str],
+    reference: str,
+    deleted: set[tuple[float, float]],
+    protected: set[tuple[float, float]],
+) -> bool:
+    placed = _parse_symbol_block(block)
+    if placed is None or placed["lib_id"] not in definitions:
+        return False
+    deleting = placed["reference"] == reference
+    points = _saved_symbol_pin_points(
+        block, placed, definitions[placed["lib_id"]], deleting=deleting
+    )
+    if points is None:
+        return False
+    (deleted if deleting else protected).update(points)
+    return True
+
+
 def _symbol_wire_anchors(
     content: str, reference: str
 ) -> tuple[set[tuple[float, float]], set[tuple[float, float]]] | None:
@@ -7943,16 +7973,10 @@ def _symbol_wire_anchors(
         if kind in _WIRE_PRUNING_INERT_NODES:
             continue
         if kind == "symbol":
-            placed = _parse_symbol_block(block)
-            if placed is None or placed["lib_id"] not in definitions:
+            if not _add_saved_symbol_wire_anchors(
+                block, definitions, reference, deleted, protected
+            ):
                 return None
-            deleting = placed["reference"] == reference
-            points = _saved_symbol_pin_points(
-                block, placed, definitions[placed["lib_id"]], deleting=deleting
-            )
-            if points is None:
-                return None
-            (deleted if deleting else protected).update(points)
         elif kind in {"label", "global_label", "hierarchical_label", "junction", "no_connect"}:
             point = _wire_pruning_anchor(kind, block)
             if point is None:
