@@ -125,39 +125,43 @@ def _socket_identity(endpoint: Path) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
 
-def _verify_socket(endpoint: Path, editor_pid: int, identity: tuple[int, int]) -> None:
+def _verify_socket(
+    endpoint: Path, editor_pid: int, identity: tuple[int, int], *, board: Path = _BOARD
+) -> None:
     if _socket_identity(endpoint) != identity:
         raise NativeWriteError("private socket identity changed")
-    _require_private_editor(endpoint, editor_pid, _BOARD)
+    _require_private_editor(endpoint, editor_pid, board)
     if _socket_identity(endpoint) != identity:
         raise NativeWriteError("private socket identity changed")
 
 
-def _verify_session(endpoint: Path, editor_pid: int, identity: tuple[int, int]) -> None:
+def _verify_session(
+    endpoint: Path, editor_pid: int, identity: tuple[int, int], *, board: Path = _BOARD
+) -> None:
     from kicad_mcp.config import get_config
 
     if not launcher._private_mounts(require_empty_socket=False):
         raise NativeWriteError("private mount boundary invalid")
-    if _BOARD.is_symlink() or _BOARD.resolve(strict=True) != _BOARD:
+    if board.is_symlink() or board.resolve(strict=True) != board or board.parent != _BOARD.parent:
         raise NativeWriteError("private board path changed")
     cfg = get_config()
     if (
-        cfg.project_root != _BOARD.parent
-        or cfg.workspace != _BOARD.parent
-        or cfg.pcb_file != _BOARD
-        or cfg.project_file != _BOARD.with_suffix(".kicad_pro")
+        cfg.project_root != board.parent
+        or cfg.workspace != board.parent
+        or cfg.pcb_file != board
+        or cfg.project_file != board.with_suffix(".kicad_pro")
         or str(cfg.kicad_socket_path) != f"ipc://{endpoint}"
         or os.environ.get("KICAD_API_SOCKET") != f"ipc://{endpoint}"
     ):
         raise NativeWriteError("private PCB configuration changed")
-    _verify_socket(endpoint, editor_pid, identity)
+    _verify_socket(endpoint, editor_pid, identity, board=board)
     from kicad_mcp.pcb.live_edit_runtime import get_live_edit_service
 
     if get_live_edit_service().status_payload()["recovery_required"] is True:
         raise NativeWriteError("native transaction recovery required")
 
 
-def _serve(endpoint: Path, editor_pid: int) -> int:
+def _serve(endpoint: Path, editor_pid: int, *, board: Path = _BOARD) -> int:
     from kicad_mcp.config import reset_config
     from kicad_mcp.connection import reset_connection
     from kicad_mcp.evals.reference_ops_server import build_reference_ops_server
@@ -175,10 +179,10 @@ def _serve(endpoint: Path, editor_pid: int) -> int:
                 "KICAD_MCP_PROFILE": "pcb_layout",
                 "KICAD_MCP_OPERATING_MODE": "write",
                 "KICAD_MCP_TRANSPORT": "stdio",
-                "KICAD_MCP_PROJECT_DIR": str(_BOARD.parent),
-                "KICAD_MCP_PROJECT_FILE": str(_BOARD.with_suffix(".kicad_pro")),
-                "KICAD_MCP_PCB_FILE": str(_BOARD),
-                "KICAD_MCP_WORKSPACE_ROOT": str(_BOARD.parent),
+                "KICAD_MCP_PROJECT_DIR": str(board.parent),
+                "KICAD_MCP_PROJECT_FILE": str(board.with_suffix(".kicad_pro")),
+                "KICAD_MCP_PCB_FILE": str(board),
+                "KICAD_MCP_WORKSPACE_ROOT": str(board.parent),
                 "KICAD_MCP_KICAD_CLI": "/usr/bin/kicad-cli",
                 "KICAD_MCP_IPC_CONNECTION_TIMEOUT": "2",
                 "KICAD_MCP_TELEMETRY_ENABLED": "false",
@@ -187,13 +191,15 @@ def _serve(endpoint: Path, editor_pid: int) -> int:
         reset_config()
         reset_connection()
         identity = _socket_identity(endpoint)
-        _verify_session(endpoint, editor_pid, identity)
+        _verify_session(endpoint, editor_pid, identity, board=board)
         server = build_reference_ops_server(phase_name="pcb")
         if server.execution_tool_names is None or not _NATIVE_TOOLS <= server.execution_tool_names:
             raise NativeWriteError("native tool boundary unavailable")
         server.allowed_tool_names = set(_NATIVE_TOOLS)
         server.execution_tool_names = set(_NATIVE_TOOLS)
-        guard = PrivatePcbDispatch(verify=lambda: _verify_session(endpoint, editor_pid, identity))
+        guard = PrivatePcbDispatch(
+            verify=lambda: _verify_session(endpoint, editor_pid, identity, board=board)
+        )
         server.middleware.append(guard)
     _ensure_thread_aware_stdout()
     server.run(transport="stdio")
