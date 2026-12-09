@@ -24,6 +24,7 @@ from ..tools.export import (
     _format_file_list,
 )
 from ..tools.export_support import _get_pcb_file, _get_sch_file, _run_cli_variants
+from .reference_ipc_guard import guard_offline_reference_ipc
 
 ReferenceSnapshotGeneration = Literal["generation-1", "generation-2"]
 
@@ -455,16 +456,24 @@ def build_reference_manufacturing_server(*, defer_registration: bool = True) -> 
 
 def main() -> None:
     """Run the benchmark-only reference manufacturing server over stdio."""
-    with contextlib.redirect_stdout(sys.stderr):
-        reset_config()
-        cfg = get_config()
-        if cfg.transport != "stdio":
-            raise SystemExit("reference manufacturing benchmark server requires stdio transport")
-        if cfg.operating_mode != "manufacturing":
-            raise SystemExit("reference manufacturing benchmark server requires manufacturing mode")
-        server = build_reference_manufacturing_server(defer_registration=True)
-    _ensure_thread_aware_stdout()
-    server.run(transport="stdio")
+    try:
+        with guard_offline_reference_ipc():
+            with contextlib.redirect_stdout(sys.stderr):
+                reset_config()
+                cfg = get_config()
+                if cfg.transport != "stdio":
+                    raise SystemExit(
+                        "reference manufacturing benchmark server requires stdio transport"
+                    )
+                if cfg.operating_mode != "manufacturing":
+                    raise SystemExit(
+                        "reference manufacturing benchmark server requires manufacturing mode"
+                    )
+                server = build_reference_manufacturing_server(defer_registration=True)
+            _ensure_thread_aware_stdout()
+            server.run(transport="stdio")
+    except (ValueError, OSError) as exc:
+        raise SystemExit(str(exc)) from None
 
 
 if __name__ == "__main__":

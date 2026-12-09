@@ -116,6 +116,18 @@ def test_discover_kicad_cli_prefers_kipy_path_and_candidates(monkeypatch, tmp_pa
     assert discovery.discover_kicad_cli() == discovery.unavailable_windows_cli_path()
 
 
+def test_offline_cli_discovery_does_not_query_ipc(monkeypatch, tmp_path: Path) -> None:
+    import pytest
+
+    cli = tmp_path / "kicad-cli"
+    cli.write_text("", encoding="utf-8")
+    monkeypatch.setattr(
+        discovery, "_discover_via_kipy", lambda: pytest.fail("offline discovery attempted IPC")
+    )
+    monkeypatch.setattr(discovery.shutil, "which", lambda _: str(cli))
+    assert discovery.discover_kicad_cli(allow_ipc=False) == cli
+
+
 def test_get_cli_capabilities_and_recent_projects_cover_fallbacks(
     monkeypatch,
     tmp_path: Path,
