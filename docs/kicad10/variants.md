@@ -17,3 +17,14 @@ The `variant_*` tools build effective BOM variants from the active schematic and
 ## Notes
 
 When no valid `.kicad_pro` file is available, the tools fall back to the historical `.kicad-mcp/variants.json` sidecar so older or fixture-style environments still work safely.
+
+## Native KiCad DNP overrides (opt-in)
+
+By default `variant_set_component_override(...)` stores MCP project metadata. Native `kicad-cli --variant` exports do not read it, and the manufacturing handoff refuses it.
+
+Pass `native_kicad=True` to write the population flag where KiCad itself reads it: a named `(variant (name "...") (dnp yes|no))` on the one saved instance path of the reference (`enabled=False` means DNP). Only this flag is qualified:
+
+- Values and footprints are refused in this mode, and so are the variant name `default`, unknown references, multi-unit references, and duplicate or unsupported existing variant records.
+- Nothing is migrated: existing MCP metadata overrides stay as they are, and only the schematic file that holds the symbol changes, through the normal atomic schematic write.
+- Run `pcb_sync_from_schematic` afterwards to transport the override to the board footprint. Existing linked, single-unit hierarchical footprints are supported; other layouts are refused rather than guessed.
+- Writing `enabled=True` stores an explicit `(dnp no)` for that variant, which is how a part stays populated in a variant while it is DNP by default.

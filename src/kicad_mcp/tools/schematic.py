@@ -7680,6 +7680,23 @@ def set_symbol_dnp(reference: str, enabled: bool, reason: str | None = None) -> 
     return _set_symbol_dnp_text_fallback(reference, enabled, reason)
 
 
+def set_native_variant_dnp(reference: str, variant: str, dnp: bool) -> str:
+    """Write one named native DNP variant override on a single saved instance."""
+    from .native_variant_authoring import set_native_dnp_override
+
+    target = _resolve_symbol_schematic_file(reference)
+    project_name = (_hierarchy_root_file() or _get_schematic_file()).resolve().stem
+
+    def mutator(current: str) -> str:
+        return set_native_dnp_override(
+            current, project_name=project_name, reference=reference, variant=variant, dnp=dnp
+        )
+
+    _transactional_write_to_schematic_file(target, mutator)
+    state = "DNP" if dnp else "populated"
+    return f"Set {reference} native variant '{variant}' override to {state} in {target.name}."
+
+
 def _find_all_placed_symbol_blocks(
     content: str,
 ) -> list[tuple[str, int, int, dict[str, Any]]]:
