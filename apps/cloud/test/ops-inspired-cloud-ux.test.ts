@@ -20,13 +20,13 @@ test("signed-in workspace prioritizes Devices without removing old project deep 
   assert.match(html,/href="\/devices" aria-current="page"/);
 });
 
-test("Unified PCB Slate + Copper-Cyan palette uses calibrated semantic tokens across dark and light modes",()=>{
-  assert.match(uiCss,/--bg:#0b1117/);
-  assert.match(uiCss,/--surface:#111923/);
-  assert.match(uiCss,/--accent:#18b8d8/);
-  assert.match(uiCss,/--green:#34d399/);
-  assert.match(uiCss,/--amber:#f5b942/);
-  assert.match(uiCss,/--danger:#f87171/);
+test("Unified Obsidian + Copper palette uses calibrated semantic tokens across dark and light modes",()=>{
+  assert.match(uiCss,/--bg:#0e0d0b/);
+  assert.match(uiCss,/--surface:#171510/);
+  assert.match(uiCss,/--accent:#e0924a/);
+  assert.match(uiCss,/--green:#4cc38a/);
+  assert.match(uiCss,/--amber:#e9c24f/);
+  assert.match(uiCss,/--danger:#f2706a/);
   assert.match(uiCss,/@media\(prefers-color-scheme:light\)/);
 });
 

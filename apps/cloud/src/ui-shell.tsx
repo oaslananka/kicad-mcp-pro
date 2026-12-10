@@ -38,9 +38,7 @@ function WorkspaceNav({kind}:Readonly<{kind:PageKind}>){
     <nav className="sidebar-links" aria-label="Workspace">
       <span className="sidebar-section-label">WORKSPACE</span>
       <NavLink href="/devices" current={kind==="devices"}><Icon name="devices" size={17}/> Devices</NavLink>
-      <span className="sidebar-section-label">CONNECT</span>
       <NavLink href="/connections" current={kind==="connections"}><Icon name="connections" size={17}/> AI connections</NavLink>
-      <span className="sidebar-section-label">MONITOR</span>
       <NavLink href="/usage" current={kind==="usage"}><Icon name="usage" size={17}/> Activity</NavLink>
       <span className="sidebar-section-label">ACCOUNT</span>
       <NavLink href="/settings" current={kind==="settings"}><Icon name="settings" size={17}/> Settings</NavLink>
@@ -95,9 +93,9 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
       <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
       {appearance==="system"?<>
-        <meta name="theme-color" content="#0b1117" media="(prefers-color-scheme: dark)"/>
-        <meta name="theme-color" content="#f6f8fa" media="(prefers-color-scheme: light)"/>
-      </>:<meta name="theme-color" content={appearance==="light"?"#f6f8fa":"#0b1117"}/>}
+        <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
+        <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
+      </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
       <meta name="description" content={kind==="home"?publicDescription:"Manage KiCad MCP Cloud connections and access."}/>
       <meta name="robots" content={kind==="home"?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
       {kind==="home"?<>
@@ -139,10 +137,6 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
 }
 export function SettingsHome({identity}:{readonly identity?:string}){
   return <div className="page-stack settings-workspace">
-    <section className="card appearance-settings" aria-label="Appearance settings">
-      <div><h2>Appearance</h2><p>Choose your theme on this browser. No account setting is changed.</p></div>
-      <AppearancePicker returnTo="/settings"/>
-    </section>
     <section className="card detail-card" aria-label="Account security">
       <div className="card-kicker"><Icon name="shield" size={15}/> ACCOUNT &amp; SECURITY</div>
       <h2>You're in control of every connection.</h2>
@@ -172,6 +166,10 @@ export function SettingsHome({identity}:{readonly identity?:string}){
         <Icon name="arrow" size={17} className="tile-arrow"/>
       </a>
     </div>
+    <section className="card appearance-settings" aria-label="Appearance settings">
+      <div><h2>Appearance</h2><p>Choose your theme on this browser. No account setting is changed.</p></div>
+      <AppearancePicker returnTo="/settings"/>
+    </section>
     <p className="card-footnote-inline"><Icon name="lock" size={14}/>
       Native remote project editing is not enabled. Changes require explicit local owner approval.</p>
     <nav className="settings-support-links" aria-label="Help and policies">

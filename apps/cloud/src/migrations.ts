@@ -26,7 +26,8 @@ export const migrationFiles = [
   "021_connector_managed_native_operations.pgsql",
   "022_usage_and_owner_api.pgsql",
   "023_device_recovery.pgsql",
-  "024_initial_enrollment_receipts.pgsql"
+  "024_initial_enrollment_receipts.pgsql",
+  "025_usage_monthly.pgsql"
 ] as const;
 
 type Migration = {version:number;file:string;sql:string;checksum:string};

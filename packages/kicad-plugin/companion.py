@@ -35,14 +35,14 @@ from companion_core import (
 )
 from companion_tiling import TileResult, restore_editor, tile_editor
 
-BACKGROUND = "#0B1117"
-SURFACE = "#111923"
-FOREGROUND = "#F0F6FC"
-SECONDARY = "#B7C6D6"
-ACCENT = "#18B8D8"
-CONNECTED = "#34D399"
-WARNING = "#F5B942"
-PRIMARY = "#0369A1"
+BACKGROUND = "#0e0d0b"
+SURFACE = "#171510"
+FOREGROUND = "#f5f0e6"
+SECONDARY = "#cfc6b4"
+ACCENT = "#e0924a"
+CONNECTED = "#4cc38a"
+WARNING = "#e9c24f"
+PRIMARY = "#a8531a"
 
 
 def _text(
