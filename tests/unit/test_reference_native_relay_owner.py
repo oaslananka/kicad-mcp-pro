@@ -15,11 +15,15 @@ from scripts.reference_native_relay_owner import OwnedRelay
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials required")
 
 _NATIVE = """
-import json,os,sys
+import json,os,sys,time
+from pathlib import Path
 for line in sys.stdin:
     data=json.loads(line)
     if 'id' in data and (os.environ.get('KICAD_TEST_RELAY_MODE') != 'pending' or data['id'] == 1):
         print(json.dumps({'jsonrpc':'2.0','id':data['id'],'result':{}}),flush=True)
+if marker := os.environ.get('KICAD_TEST_RELAY_EOF_MARKER'):
+    Path(marker).touch()
+    time.sleep(2)
 """
 _HOST = """
 import json,socket,sys
@@ -42,7 +46,7 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
 def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
     tmp_path.chmod(0o700)
     with subprocess.Popen(
-        [sys.executable, "-I", "-c", _NATIVE],
+        ["/usr/bin/python3", "-I", "-c", _NATIVE],
         env={"KICAD_TEST_RELAY_MODE": mode},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -52,7 +56,7 @@ def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) 
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
         try:
             with subprocess.Popen(
-                [sys.executable, "-I", "-c", _HOST, str(relay.endpoint), mode],
+                ["/usr/bin/python3", "-I", "-c", _HOST, str(relay.endpoint), mode],
                 stdout=subprocess.PIPE,
                 start_new_session=True,
             ) as host:
@@ -82,7 +86,7 @@ def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) 
 def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_peer: bool) -> None:
     tmp_path.chmod(0o700)
     with subprocess.Popen(
-        [sys.executable, "-I", "-c", _NATIVE],
+        ["/usr/bin/python3", "-I", "-c", _NATIVE],
         env={},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -92,7 +96,7 @@ def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_pee
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=2)
         try:
             with subprocess.Popen(
-                [sys.executable, "-I", "-c", "import time;time.sleep(10)"],
+                ["/usr/bin/python3", "-I", "-c", "import time;time.sleep(10)"],
                 start_new_session=True,
             ) as host:
                 try:
@@ -118,13 +122,9 @@ def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_pee
 def test_late_failure_during_native_finalize_never_accepts(tmp_path: Path, late_event: str) -> None:
     tmp_path.chmod(0o700)
     marker = tmp_path / "native-eof"
-    code = (
-        _NATIVE
-        + "\nfrom pathlib import Path\nimport time\nPath(sys.argv[1]).touch()\ntime.sleep(2)\n"
-    )
     with subprocess.Popen(
-        [sys.executable, "-I", "-c", code, str(marker)],
-        env={},
+        ["/usr/bin/python3", "-I", "-c", _NATIVE],
+        env={"KICAD_TEST_RELAY_EOF_MARKER": str(marker)},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,
@@ -133,7 +133,7 @@ def test_late_failure_during_native_finalize_never_accepts(tmp_path: Path, late_
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
         try:
             with subprocess.Popen(
-                [sys.executable, "-I", "-c", _HOST, str(relay.endpoint), "hold"],
+                ["/usr/bin/python3", "-I", "-c", _HOST, str(relay.endpoint), "hold"],
                 stdout=subprocess.PIPE,
                 start_new_session=True,
             ) as host:
