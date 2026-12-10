@@ -57,7 +57,7 @@ jobs:
           [[ "$tagged_source" == "$EXPECTED_SOURCE" ]] || exit 1
           expected_version="$(python -c 'import json; print(json.load(open("packages/mcp-npm/package.json"))["version"])')" || exit 1
           [[ "$EXPECTED_TAG" == "mcp-npm-v$expected_version" ]] || exit 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
           version-file: uv.toml
@@ -70,7 +70,7 @@ jobs:
       - name: Verify publication README and metadata are synchronized
         working-directory: ${{ github.workspace }}
         run: uv run --all-extras python scripts/sync_mcp_metadata.py --check
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
           registry-url: https://registry.npmjs.org
