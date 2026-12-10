@@ -335,7 +335,11 @@ def variant_set_component_override(
         payload["footprint"] = footprint
     overrides[reference] = payload
     _save_state(state)
-    return f"Updated variant override for '{reference}' in variant '{variant}'."
+    return (
+        f"Updated variant override for '{reference}' in variant '{variant}'. "
+        "It is stored as MCP project metadata only: native KiCad exports "
+        "(kicad-cli --variant) do not see it, and the manufacturing handoff refuses it."
+    )
 
 
 @headless_compatible
@@ -460,7 +464,12 @@ def variant_get_component_status(variant: str, reference: str) -> str:
             f"Reference '{reference}' not found in schematic components. "
             f"Sample references: {base_names}"
         )
-    return json.dumps(components[reference], indent=2)
+    overridden = reference in _ensure_variant(state, variant).get("overrides", {})
+    status = dict(components[reference])
+    # Keep custom project metadata distinct from state native KiCad reads.
+    status["override_source"] = "mcp_project_metadata" if overridden else "schematic"
+    status["native_kicad_effective"] = not overridden
+    return json.dumps(status, indent=2)
 
 
 @headless_compatible
