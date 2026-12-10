@@ -51,8 +51,8 @@ test("device/client views retain actual empty states and explicit revocation act
   assert.match(active,/name="csrf" value="csrf"/);
 });
 
-test("Cloud UI stays first-party, accessible and responsive with the unified PCB Slate + Cyan theme",()=>{
-  assert.match(uiCss,/--accent:#18b8d8/);
+test("Cloud UI stays first-party, accessible and responsive with the unified Obsidian + Copper theme",()=>{
+  assert.match(uiCss,/--accent:#e0924a/);
   assert.doesNotMatch(uiCss,/--accent:#a99bff/);
   assert.match(uiCss,/prefers-color-scheme:light/);
   assert.match(uiCss,/\.overview-tiles\{display:block;/);

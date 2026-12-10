@@ -3847,16 +3847,42 @@ def _export_release_readiness_report(
         html_text = "\n".join(
             [
                 "<!doctype html>",
-                '<html><head><meta charset="utf-8">',
+                '<html lang="en"><head><meta charset="utf-8">',
+                '<meta name="viewport" content="width=device-width,initial-scale=1">',
+                '<meta name="color-scheme" content="light dark">',
                 "<title>Project release readiness</title>",
                 "<style>",
-                "body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;}"
-                "pre{white-space:pre-wrap;font-family:Consolas,Monaco,monospace;line-height:1.45;}"
-                "@media print{body{margin:1cm;}}"
+                ":root{color-scheme:light dark;--bg:#faf6ef;--surface:#fff;--line:#e2d8c6;"
+                "--text:#1c1710;--muted:#6a5f4b;--accent:#a8531a}"
+                "@media(prefers-color-scheme:dark){:root{--bg:#0e0d0b;--surface:#171510;"
+                "--line:#2c2820;--text:#f5f0e6;--muted:#a0977f;--accent:#e0924a}}"
+                "*{box-sizing:border-box}"
+                "body{margin:0;padding:clamp(1rem,4vw,3rem);background:var(--bg);color:var(--text);"
+                "font:15px/1.6 'IBM Plex Sans',Segoe UI,system-ui,Arial,sans-serif;"
+                "-webkit-font-smoothing:antialiased}"
+                "main{max-width:880px;margin:0 auto}"
+                "header{display:flex;align-items:center;gap:.9rem;margin-bottom:1.4rem}"
+                ".mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;"
+                "border:1px solid var(--accent);color:var(--accent);font-weight:760}"
+                ".eyebrow{margin:0;font-size:.68rem;font-weight:750;letter-spacing:.14em;"
+                "text-transform:uppercase;color:var(--muted)}"
+                "h1{margin:0;font-size:1.35rem;letter-spacing:-.03em}"
+                "pre{margin:0;padding:clamp(1rem,3vw,1.75rem);white-space:pre-wrap;overflow-wrap:anywhere;"
+                "background:var(--surface);border:1px solid var(--line);border-radius:14px;"
+                "font:13px/1.65 'JetBrains Mono',Consolas,Monaco,monospace;"
+                "box-shadow:0 18px 38px -28px rgba(28,23,16,.35)}"
+                "footer{margin-top:1rem;color:var(--muted);font-size:.78rem}"
+                "@media print{body{margin:0;padding:1cm;background:#fff;color:#000}"
+                "pre{box-shadow:none;border-color:#999;background:#fff}}"
                 "</style>",
-                "</head><body>",
+                "</head><body><main>",
+                '<header><span class="mark" aria-hidden="true">K</span><div>'
+                '<p class="eyebrow">KiCad MCP Pro</p>'
+                "<h1>Project release readiness</h1></div></header>",
                 f"<pre>{escape(payload.text)}</pre>",
-                "</body></html>",
+                "<footer>Generated report. Human approval is still required before manufacturing "
+                "release.</footer>",
+                "</main></body></html>",
             ]
         )
         target.write_text(html_text, encoding="utf-8")

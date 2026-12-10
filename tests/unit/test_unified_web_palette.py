@@ -11,10 +11,10 @@ LOCAL = ROOT / "src/kicad_mcp/web/dashboard.py"
 def test_cloud_and_local_pcb_slate_palette_preserve_accessible_focus() -> None:
     cloud = CLOUD.read_text(encoding="utf-8")
     local = LOCAL.read_text(encoding="utf-8")
-    assert re.search(r"--accent:\s*#18b8d8\s*;", cloud, flags=re.I)
-    assert re.search(r"--bg:\s*#0b1117\s*;", cloud, flags=re.I)
-    assert re.search(r"--accent:\s*#18b8d8\s*;", local, flags=re.I)
-    assert re.search(r"--bg:\s*#0b1117\s*;", local, flags=re.I)
+    assert re.search(r"--accent:\s*#e0924a\s*;", cloud, flags=re.I)
+    assert re.search(r"--bg:\s*#0e0d0b\s*;", cloud, flags=re.I)
+    assert re.search(r"--accent:\s*#e0924a\s*;", local, flags=re.I)
+    assert re.search(r"--bg:\s*#0e0d0b\s*;", local, flags=re.I)
     for source in (cloud, local):
         assert "#00daf3" not in source.lower()
         assert "#00d8f5" not in source.lower()

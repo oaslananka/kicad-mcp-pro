@@ -25,7 +25,7 @@ import {deviceProjectsClient} from "./device-projects-client.js";
 import {pairingLoginContinuationClient} from "./pairing-login-continuation.js";
 import {copyValueClient} from "./copy-value.js";
 import {ownerApiResponse,cliApproveResponse,type PgOwnerApiAccess} from "./owner-api.js";
-import {extractToolCall,callStatusFromResponse,type PgUsage} from "./usage.js";
+import {matchToolCalls,type PgUsage} from "./usage.js";
 import type {TrustedOAuthReadIdentity} from "./connector-read-gate.js";
 import type {PreparedOwnerSummary,SummaryReadResult,PreparedOwnerDrc,DrcReadResult,
   PreparedOwnerInspection,InspectionReadResult,
@@ -1007,10 +1007,9 @@ async function handleRequest(
       // Observation-only telemetry: exactly one record per deterministically
       // attributable tools/call request/response pair. An SSE or unmatchable
       // body records nothing; a recording failure never affects the response.
-      const toolCall=extractToolCall(bytes.toString("utf8"));
-      if(services.usage&&toolCall&&actor.sub){
-        const status=callStatusFromResponse(outBody.toString("utf8"),toolCall.id);
-        if(status)void services.usage.record(actor.sub,actor.clientId,toolCall.tool,status);
+      if(services.usage&&actor.sub){
+        for(const call of matchToolCalls(bytes.toString("utf8"),outBody.toString("utf8")))
+          void services.usage.record(actor.sub,actor.clientId,call.tool,call.status);
       }
       const outHeaders = Object.fromEntries(output.headers);
       delete outHeaders["set-cookie"];

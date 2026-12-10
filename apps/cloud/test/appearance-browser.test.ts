@@ -34,7 +34,7 @@ test("real browser preserves explicit theme across reload and honors system only
       const background=()=>page.locator("body").evaluate(el=>getComputedStyle(el).backgroundColor);
       const overflow=()=>page.locator("html").evaluate(el=>el.scrollWidth-el.clientWidth);
       assert.equal(await theme(),"dark");
-      assert.equal(await background(),"rgb(11, 17, 23)");
+      assert.equal(await background(),"rgb(14, 13, 11)");
       const picker=page.locator(".appearance-picker");
       const choose=async(name:string)=>{
         await picker.locator("summary").click();
@@ -45,7 +45,7 @@ test("real browser preserves explicit theme across reload and honors system only
       };
       await choose("Light");
       assert.equal(await theme(),"light");
-      assert.equal(await background(),"rgb(246, 248, 250)");
+      assert.equal(await background(),"rgb(250, 246, 239)");
       await page.reload();
       assert.equal(await theme(),"light");
       await page.goto(origin+"/sign-in");
@@ -54,15 +54,15 @@ test("real browser preserves explicit theme across reload and honors system only
       assert.equal(await theme(),"light");
       await choose("System");
       assert.equal(new URL(page.url()).pathname,"/settings");
-      assert.equal(await background(),"rgb(246, 248, 250)");
+      assert.equal(await background(),"rgb(250, 246, 239)");
       await page.emulateMedia({colorScheme:"dark"});
-      assert.equal(await background(),"rgb(11, 17, 23)");
+      assert.equal(await background(),"rgb(14, 13, 11)");
       await choose("Dark");
       await page.goto(origin);
       await page.emulateMedia({colorScheme:"light"});
       await page.reload();
       assert.equal(await theme(),"dark");
-      assert.equal(await background(),"rgb(11, 17, 23)");
+      assert.equal(await background(),"rgb(14, 13, 11)");
       assert.ok(await overflow()<=1,"page must not overflow");
       await context.close();
     }
