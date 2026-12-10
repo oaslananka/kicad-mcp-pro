@@ -45,10 +45,15 @@ def _with_override(path: str, variant: str, dnp: bool) -> str:
             continue
         name = re.match(r'\(variant\s+\(name\s+"([^"]*)"', path[start:end])
         if name is not None and name.group(1).casefold() == identity:
+            # Drop the separating whitespace too, so a rewrite never accumulates it.
+            while start > 0 and path[start - 1].isspace():
+                start -= 1
             path = path[:start] + path[end:]
     flag = "yes" if dnp else "no"
     addition = f"(variant (name {_sexpr_string(variant)}) (dnp {flag}))"
-    return f"{path[:-1].rstrip()} {addition})"
+    # Keep the closing indentation KiCad wrote, so only the new node is added.
+    body = path[:-1].rstrip()
+    return f"{body} {addition}{path[len(body) : -1]})"
 
 
 def set_native_dnp_override(

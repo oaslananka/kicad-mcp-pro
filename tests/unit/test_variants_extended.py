@@ -140,3 +140,57 @@ async def test_variant_override_reports_it_is_not_native_kicad_state(
     )
     assert untouched["override_source"] == "schematic"
     assert untouched["native_kicad_effective"] is True
+
+
+def _native_variant_project(sample_project: Path, project_name: str) -> Path:
+    _write_variant_schematic(sample_project)
+    schematic = sample_project / "demo.kicad_sch"
+    schematic.write_text(
+        schematic.read_text(encoding="utf-8").replace("KiCadMCP", project_name),
+        encoding="utf-8",
+    )
+    return schematic
+
+
+@pytest.mark.anyio
+async def test_native_override_writes_only_the_selected_instance(sample_project: Path) -> None:
+    schematic = _native_variant_project(sample_project, "demo")
+    server = create_server()
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(server, "variant_create", {"name": "lite"})
+    before = schematic.read_text(encoding="utf-8")
+
+    reply = await call_tool_text(
+        server,
+        "variant_set_component_override",
+        {"variant": "lite", "reference": "R2", "enabled": False, "native_kicad": True},
+    )
+
+    after = schematic.read_text(encoding="utf-8")
+    assert "native variant 'lite' override to DNP" in reply
+    assert after.count('(variant (name "lite") (dnp yes))') == 1
+    assert after.replace(' (variant (name "lite") (dnp yes))', "", 1).split() == before.split()
+    # Native writes never touch the MCP metadata the manufacturing gate inspects.
+    assert not _load_state()["variants"]["lite"].get("overrides")
+
+
+@pytest.mark.anyio
+async def test_native_override_refuses_unqualified_requests_without_writing(
+    sample_project: Path,
+) -> None:
+    schematic = _native_variant_project(sample_project, "someone-else")
+    server = create_server()
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(server, "variant_create", {"name": "lite"})
+    before = schematic.read_bytes()
+    base = {"variant": "lite", "reference": "R2", "enabled": False, "native_kicad": True}
+
+    for arguments, message in (
+        ({**base, "value": "1k"}, "population flag"),
+        ({**base, "footprint": "Lib:X"}, "population flag"),
+        ({**base, "variant": "default"}, "default"),
+        # The instance belongs to a different project, so no saved path matches.
+        (base, "exactly one saved instance"),
+    ):
+        assert message in await call_tool_text(server, "variant_set_component_override", arguments)
+        assert schematic.read_bytes() == before
