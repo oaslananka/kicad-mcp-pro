@@ -5,6 +5,7 @@ variant_export_manufacturing_package, variant_export_schematic.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ from kicad_mcp.tools.variants import (
     _variant_names,
 )
 from tests.conftest import call_tool_text
+from tests.unit.test_variant_diff import _write_variant_schematic
+
+pytestmark = pytest.mark.mcp_mode("write")
 
 
 @pytest.mark.anyio
@@ -101,3 +105,38 @@ async def test_variant_dnp_status(sample_project: Path) -> None:
         server, "variant_get_component_status", {"variant": "dnp_test", "reference": "R1"}
     )
     assert "false" in result.lower() or "dnp" in result.lower()
+
+
+@pytest.mark.anyio
+async def test_variant_override_reports_it_is_not_native_kicad_state(
+    sample_project: Path,
+) -> None:
+    """MCP overrides are project metadata; native kicad-cli exports never see them."""
+    _write_variant_schematic(sample_project)
+    server = create_server()
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(server, "variant_create", {"name": "lite"})
+
+    reply = await call_tool_text(
+        server,
+        "variant_set_component_override",
+        {"variant": "lite", "reference": "R1", "enabled": False},
+    )
+    assert "MCP project metadata" in reply
+    assert "native KiCad" in reply
+
+    overridden = json.loads(
+        await call_tool_text(
+            server, "variant_get_component_status", {"variant": "lite", "reference": "R1"}
+        )
+    )
+    assert overridden["override_source"] == "mcp_project_metadata"
+    assert overridden["native_kicad_effective"] is False
+
+    untouched = json.loads(
+        await call_tool_text(
+            server, "variant_get_component_status", {"variant": "lite", "reference": "R2"}
+        )
+    )
+    assert untouched["override_source"] == "schematic"
+    assert untouched["native_kicad_effective"] is True
