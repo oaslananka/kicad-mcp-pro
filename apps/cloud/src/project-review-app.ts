@@ -181,4 +181,4 @@ async function connectToHost():Promise<void>{
     status.textContent="This host cannot display the interactive view. Use the text tool result instead.";
   }
 }
-void connectToHost();
+void connectToHost(); // NOSONAR: the bundle is an inline classic script (IIFE); top-level await needs a module script
