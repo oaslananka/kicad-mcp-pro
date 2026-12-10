@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.28.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.1...mcp-server-v4.28.2) (2026-12-09)
+
+
+### Performance Improvements
+
+* **ci:** parallelize sealed JavaScript coverage before Sonar ([#2082](https://github.com/oaslananka/kicad-mcp-pro/issues/2082)) ([a143c6f](https://github.com/oaslananka/kicad-mcp-pro/commit/a143c6fdbe50fa22c6aaf858d1718d103ce0405a))
+
 ## [4.28.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.0...mcp-server-v4.28.1) (2026-12-09)
 
 
