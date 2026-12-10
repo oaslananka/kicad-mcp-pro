@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -22,7 +21,11 @@ import pytest
 from kicad_mcp.models.contract_verifier import extract_balanced_block
 from scripts import qualify_reference_native_gui as launcher
 from scripts.reference_native_pcb_handoff import read_project_snapshot
-from scripts.reference_native_pcb_transport import _NATIVE_TOOLS
+from scripts.reference_native_pcb_transport import (
+    _NATIVE_TOOLS,
+    _session_root_identity,
+    verify_session_evidence,
+)
 from tests.integration.test_native_voltage_sense_decoupling import _embedded_symbol
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -108,15 +111,37 @@ def _prepare(source: Path, profile: Path) -> None:
     reason="explicit Linux private native reference transport acceptance required",
 )
 @pytest.mark.asyncio
-async def test_private_reference_transport_layout_and_retention(tmp_path: Path) -> None:
+@pytest.mark.parametrize("rules_mode", ["default", "pinned", "invalid"])
+async def test_private_reference_transport_layout_and_retention(
+    tmp_path: Path, rules_mode: str
+) -> None:
+    pinned_rules = rules_mode != "default"
+    invalid_rules = rules_mode == "invalid"
     revision = os.environ.get("KICAD_MCP_NATIVE_REFERENCE_REVISION", "")
     assert launcher._source_clean(_ROOT, revision)
     temp = launcher._system_temp_root()
     profile = tmp_path / "profile"
     profile.mkdir(mode=0o700)
-    with tempfile.TemporaryDirectory(prefix="reference-native-input-", dir=temp) as folder:
+    with (
+        tempfile.TemporaryDirectory(prefix="reference-native-input-", dir=temp) as folder,
+        tempfile.TemporaryDirectory(prefix="kicad-reference-session-", dir=temp) as session,
+    ):
         source = Path(folder)
+        evidence_root = Path(session)
+        identity = _session_root_identity(evidence_root, temp, empty=True)
         _prepare(source, profile)
+        if pinned_rules:
+            (source / "main.kicad_dru").write_text(
+                "(version 1)\n"
+                '(rule "Board minimum track width"\n'
+                "  (condition \"A.Type == 'track'\")\n"
+                + (
+                    "  (constraint track_width (min BAD)))\n"
+                    if invalid_rules
+                    else "  (constraint track_width (min 0.4000mm) (opt 0.4000mm)))\n"
+                ),
+                encoding="utf-8",
+            )
         snapshot = read_project_snapshot(source)
         stderr = tmp_path / "transport.stderr"
         # The exact checkout and interpreter are verified before starting the
@@ -135,6 +160,8 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
                 str(source),
                 "--approved-project-digest",
                 snapshot.digest,
+                "--session-evidence-root",
+                str(evidence_root),
                 cwd=_ROOT,
                 env={
                     "PATH": launcher._SYSTEM_PATH,
@@ -185,8 +212,10 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
                 await rpc("notifications/initialized", {}, notify=True)
                 inventory = await rpc("tools/list", {})
                 assert isinstance(inventory, dict)
-                assert {tool["name"] for tool in inventory["tools"]} == _NATIVE_TOOLS
+                assert {tool["name"] for tool in inventory["tools"]} == _NATIVE_TOOLS | {"run_drc"}
+                await call("run_drc", {}, denied=True)
                 await call("pcb_sync_from_schematic", {}, denied=True)
+                await call("pcb_set_design_rules", {"min_trace_width_mm": 0.2}, denied=True)
                 for name in ("pcb_move_component", "pcb_place_component"):
                     missing = await call(
                         name, {"reference": "NO_SUCH_REF", "x_mm": 20, "y_mm": 20}, denied=True
@@ -217,6 +246,37 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
                     },
                 )
                 await call("pcb_save", {})
+                first_drc = await call("run_drc", {"save_report": True}, denied=invalid_rules)
+                assert isinstance(first_drc, dict)
+                if invalid_rules:
+                    assert "Native custom rule loading could not be verified" in str(first_drc)
+                else:
+                    assert first_drc["structuredContent"]["verdict"] == "FAIL"
+                    assert first_drc["structuredContent"]["metadata"]["unconnected_items"] == 1
+                await call(
+                    "pcb_add_track",
+                    {
+                        "x1_mm": 21,
+                        "y1_mm": 25,
+                        "x2_mm": 24,
+                        "y2_mm": 25,
+                        "width_mm": 0.25,
+                        "layer": "F_Cu",
+                    },
+                )
+                await call("run_drc", {}, denied=True)
+                await call("pcb_revert", {})
+                await call("pcb_begin_commit", {})
+                await call("run_drc", {}, denied=True)
+                await call("pcb_drop_commit", {})
+                await call("pcb_revert", {})
+                final_drc = await call("run_drc", {"save_report": True}, denied=invalid_rules)
+                assert isinstance(final_drc, dict)
+                if invalid_rules:
+                    assert "Native custom rule loading could not be verified" in str(final_drc)
+                else:
+                    assert final_drc["structuredContent"]["verdict"] == "FAIL"
+                    assert final_drc["structuredContent"]["metadata"]["unconnected_items"] == 1
             finally:
                 proc.stdin.close()
                 await proc.stdin.wait_closed()
@@ -227,20 +287,50 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
                     await proc.wait()
                     raise
         assert status == 0, stderr.read_text(encoding="utf-8")[-2000:]
-        paths = re.findall(
-            r"Experimental saved evidence: (/tmp/kicad-reference-evidence-[A-Za-z0-9_-]+)",
-            stderr.read_text(encoding="utf-8"),
+        output = verify_session_evidence(
+            evidence_root,
+            temp,
+            identity,
+            revision,
+            snapshot,
+            None if invalid_rules else final_drc["_meta"]["saved_drc"],
         )
-        assert len(paths) == 1
-        output = Path(paths[0])
-        assert output.parent == temp and output.resolve(strict=True) == output
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["source_revision"] == revision
         assert manifest["input_project_digest"] == snapshot.digest
         assert not manifest["counts_as_task_success"] and not manifest["attempt_reserved"]
-        assert manifest["tool_calls"] == 8 and manifest["failed_calls"] == 2
+        assert manifest["tool_calls"] == 18 and manifest["failed_calls"] == (
+            7 if invalid_rules else 5
+        )
         retained = read_project_snapshot(output / "project")
         assert retained.digest == manifest["retained_project_digest"]
+        if invalid_rules:
+            assert "saved_drc" not in manifest
+            assert not (output / "drc_report.json").exists()
+        else:
+            assert manifest["saved_drc"] == final_drc["_meta"]["saved_drc"]
+            assert manifest["saved_drc"]["project_digest"] == retained.digest
+            assert (
+                launcher._digest(output / "drc_report.json")
+                == manifest["saved_drc"]["report_sha256"]
+            )
+            drc_report = json.loads((output / "drc_report.json").read_text())
+            assert len(drc_report["unconnected_items"]) == 1
+            widths = [
+                v
+                for v in drc_report["violations"]
+                if v["type"] == "track_width" and not v.get("excluded")
+            ]
+            assert len(widths) == (2 if pinned_rules else 0)
+        if pinned_rules:
+            assert dict(retained.files)["main.kicad_dru"] == dict(snapshot.files)["main.kicad_dru"]
+            assert (
+                manifest["input_project_files"]["main.kicad_dru"]
+                == manifest["retained_project_files"]["main.kicad_dru"]
+            )
+
+        if not invalid_rules:
+            assert drc_report == final_drc["structuredContent"]["evidence"][0]["violations"]
         assert dict(retained.manifest) == manifest["retained_project_files"]
         assert read_project_snapshot(source) == snapshot
         for name in ("main.kicad_sch", "child.kicad_sch"):
@@ -264,10 +354,20 @@ async def test_private_reference_transport_layout_and_retention(tmp_path: Path) 
         events = [
             json.loads(line) for line in (output / "ops-mcp-trace.jsonl").read_text().splitlines()
         ]
-        assert len(events) == 16
+        assert len(events) == 36
+        expected_failures = (
+            [
+                ("run_drc", "failed"),
+                ("pcb_move_component", "failed"),
+                ("pcb_place_component", "failed"),
+            ]
+            + ([("run_drc", "failed")] if invalid_rules else [])
+            + [("run_drc", "failed"), ("run_drc", "failed")]
+            + ([("run_drc", "failed")] if invalid_rules else [])
+        )
         assert [
             (event["name"], event["status"]) for event in events if event["status"] == "failed"
-        ] == [("pcb_move_component", "failed"), ("pcb_place_component", "failed")]
+        ] == expected_failures
         assert (
             launcher._digest(output / "initial-handoff.xml") == manifest["initial_handoff_sha256"]
         )

@@ -170,3 +170,34 @@ def test_post_save_project_normalization_is_bounded(tmp_path: Path, change: str)
 )
 def test_normalization_never_hides_settings_changes(original: bytes, changed: bytes) -> None:
     assert not handoff._native_settings_match(original, changed, "main.kicad_pcb")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_pinned_root_rules_are_copied_and_immutable(tmp_path: Path) -> None:
+    source = _project(tmp_path / "source")
+    before = handoff.read_project_snapshot(source)
+    rule = source / "main.kicad_dru"
+    rule.write_text('(version 1)\n(rule "width" (constraint track_width (min 0.4mm)))\n')
+    snapshot = handoff.read_project_snapshot(source)
+    assert snapshot.digest != before.digest
+    staged = tmp_path / "staged"
+    staged.mkdir(mode=0o700)
+    handoff.stage_pinned_project(source, staged, snapshot.digest)
+    assert handoff.read_project_snapshot(staged) == snapshot
+    assert (staged / rule.name).read_bytes() == rule.read_bytes()
+    assert handoff.verify_staged_sources(staged, snapshot) == snapshot
+    (staged / rule.name).write_text(rule.read_text().replace("0.4mm", "0.2mm"))
+    with pytest.raises(handoff.NativeWriteError, match="changed"):
+        handoff.verify_staged_sources(staged, snapshot, allow_native_normalization=True)
+    (staged / rule.name).unlink()
+    with pytest.raises(handoff.NativeWriteError, match="inventory"):
+        handoff.verify_staged_sources(staged, snapshot)
+    assert handoff.read_project_snapshot(source) == snapshot
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="private native launcher is Linux-only")
+def test_unrelated_rules_are_not_accepted(tmp_path: Path) -> None:
+    source = _project(tmp_path / "source")
+    (source / "child.kicad_dru").write_text("(version 1)")
+    with pytest.raises(handoff.NativeWriteError):
+        handoff.read_project_snapshot(source)
