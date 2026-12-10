@@ -1,7 +1,7 @@
 """Actual local pipes and sockets, without a provider or a KiCad editor."""
 
 import socket
-import subprocess
+import subprocess  # nosec B404 -- fixed local fixture children, never a shell
 import sys
 import threading
 import time
@@ -42,24 +42,39 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
 """
 
 
-@pytest.mark.parametrize("mode", ["hold", "disconnect", "pending"])
-def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
-    tmp_path.chmod(0o700)
-    with subprocess.Popen(
-        ["/usr/bin/python3", "-I", "-c", _NATIVE],
-        env={"KICAD_TEST_RELAY_MODE": mode},
-        stdin=subprocess.PIPE,
+_IDLE = "import time;time.sleep(10)"
+
+
+def _fixture_child(
+    script: str, *args: str, env: dict[str, str] | None = None
+) -> subprocess.Popen[bytes]:
+    """Launch only a reviewed, repository-defined stdlib fixture, never caller code."""
+    if script not in (_NATIVE, _HOST, _IDLE):
+        raise ValueError("unexpected relay fixture program")
+    # B603: fixed absolute interpreter, allowlisted literal program, no shell;
+    # only test-owned data arguments and an explicit environment.
+    return subprocess.Popen(  # nosec B603
+        ["/usr/bin/python3", "-I", "-c", script, *args],
+        env=env if env is not None else {},
+        stdin=subprocess.PIPE if script == _NATIVE else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         start_new_session=True,
         bufsize=0,
-    ) as native:
+    )
+
+
+def test_fixture_child_rejects_unreviewed_code() -> None:
+    with pytest.raises(ValueError, match="unexpected relay fixture program"):
+        _fixture_child("unexpected")
+
+
+@pytest.mark.parametrize("mode", ["hold", "disconnect", "pending"])
+def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
+    tmp_path.chmod(0o700)
+    with _fixture_child(_NATIVE, env={"KICAD_TEST_RELAY_MODE": mode}) as native:
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
         try:
-            with subprocess.Popen(
-                ["/usr/bin/python3", "-I", "-c", _HOST, str(relay.endpoint), mode],
-                stdout=subprocess.PIPE,
-                start_new_session=True,
-            ) as host:
+            with _fixture_child(_HOST, str(relay.endpoint), mode) as host:
                 try:
                     relay.start(host)
                     assert host.stdout is not None
@@ -85,20 +100,10 @@ def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) 
 @pytest.mark.parametrize("wrong_peer", [True, False])
 def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_peer: bool) -> None:
     tmp_path.chmod(0o700)
-    with subprocess.Popen(
-        ["/usr/bin/python3", "-I", "-c", _NATIVE],
-        env={},
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-        bufsize=0,
-    ) as native:
+    with _fixture_child(_NATIVE) as native:
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=2)
         try:
-            with subprocess.Popen(
-                ["/usr/bin/python3", "-I", "-c", "import time;time.sleep(10)"],
-                start_new_session=True,
-            ) as host:
+            with _fixture_child(_IDLE) as host:
                 try:
                     relay.start(host)
                     if wrong_peer:
@@ -122,21 +127,10 @@ def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_pee
 def test_late_failure_during_native_finalize_never_accepts(tmp_path: Path, late_event: str) -> None:
     tmp_path.chmod(0o700)
     marker = tmp_path / "native-eof"
-    with subprocess.Popen(
-        ["/usr/bin/python3", "-I", "-c", _NATIVE],
-        env={"KICAD_TEST_RELAY_EOF_MARKER": str(marker)},
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-        bufsize=0,
-    ) as native:
+    with _fixture_child(_NATIVE, env={"KICAD_TEST_RELAY_EOF_MARKER": str(marker)}) as native:
         relay = OwnedRelay(native, tmp_path / "relay.sock", timeout=10)
         try:
-            with subprocess.Popen(
-                ["/usr/bin/python3", "-I", "-c", _HOST, str(relay.endpoint), "hold"],
-                stdout=subprocess.PIPE,
-                start_new_session=True,
-            ) as host:
+            with _fixture_child(_HOST, str(relay.endpoint), "hold") as host:
                 results: list[str] = []
 
                 def finalize() -> None:
