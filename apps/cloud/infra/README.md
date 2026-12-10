@@ -1,6 +1,6 @@
 # Production infrastructure
 
-For a NEW server/domain, start with [Portable Doppler-first deployment](PORTABLE-DEPLOY.md).
+For a NEW server/domain, start with the [Quick start](QUICKSTART.md), then the [Portable Doppler-first deployment](PORTABLE-DEPLOY.md) contract.
 For the CURRENT verified production VPS, follow [Production deployment](PRODUCTION-DEPLOY.md).
 Never run the fresh-install workflow against the existing app/database.
 

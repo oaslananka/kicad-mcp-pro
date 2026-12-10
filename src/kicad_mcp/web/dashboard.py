@@ -12,39 +12,40 @@ Single-file single-page application with hash-routed views:
 from .. import __version__
 
 DASHBOARD_HTML = r"""<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark light">
+<script>try{var t=localStorage.getItem("kmcp-theme");if(t==="light"||t==="system"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 <title>KiCad MCP Pro Dashboard</title>
 <style>
   :root {
     color-scheme: dark light;
-    --bg-canvas: #0b1117;
-    --bg: #0b1117;
-    --surface: #111923;
-    --surface-2: #182330;
-    --surface-hover: #1e2c3d;
-    --surface-active: #243549;
-    --border: #243242;
-    --border-strong: #3b4f66;
-    --text: #f0f6fc;
-    --text-muted: #b7c6d6;
-    --text-dim: #8498ad;
-    --accent: #18b8d8;
-    --accent-hover: #3ccce8;
-    --accent-subtle: rgba(24, 184, 216, 0.12);
-    --accent-border: rgba(24, 184, 216, 0.34);
-    --on-accent: #061520;
-    --success: #34d399;
-    --success-subtle: rgba(52, 211, 153, 0.14);
-    --warning: #f5b942;
-    --warning-subtle: rgba(245, 185, 66, 0.14);
-    --error: #f87171;
-    --error-subtle: rgba(248, 113, 113, 0.14);
-    --error-strong: #b91c1c;
-    --info: #18b8d8;
+    --bg-canvas: #0e0d0b;
+    --bg: #0e0d0b;
+    --surface: #171510;
+    --surface-2: #211e17;
+    --surface-hover: #26221a;
+    --surface-active: #2e291f;
+    --border: #2c2820;
+    --border-strong: #7a725f;
+    --text: #f5f0e6;
+    --text-muted: #cfc6b4;
+    --text-dim: #a0977f;
+    --accent: #e0924a;
+    --accent-hover: #eca862;
+    --accent-subtle: rgba(224,146,74, 0.12);
+    --accent-border: rgba(224,146,74, 0.34);
+    --on-accent: #1c1004;
+    --success: #4cc38a;
+    --success-subtle: rgba(76,195,138, 0.14);
+    --warning: #e9c24f;
+    --warning-subtle: rgba(233,194,79, 0.14);
+    --error: #f2706a;
+    --error-subtle: rgba(242,112,106, 0.14);
+    --error-strong: #b3261e;
+    --info: #e0924a;
     --sidebar-w: 232px;
     --radius-sm: 6px;
     --radius-md: 10px;
@@ -52,32 +53,59 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --font-sans: 'IBM Plex Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Menlo, Consolas, monospace;
   }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg-canvas: #faf6ef;
+    --bg: #faf6ef;
+    --surface: #ffffff;
+    --surface-2: #f3ede2;
+    --surface-hover: #ece4d5;
+    --surface-active: #e2d8c6;
+    --border: #e2d8c6;
+    --border-strong: #8a7d66;
+    --text: #1c1710;
+    --text-muted: #3f372a;
+    --text-dim: #6a5f4b;
+    --accent: #a8531a;
+    --accent-hover: #8a4213;
+    --accent-subtle: rgba(168,83,26, 0.10);
+    --accent-border: rgba(168,83,26, 0.32);
+    --on-accent: #ffffff;
+    --success: #12795a;
+    --success-subtle: rgba(18,121,90, 0.10);
+    --warning: #9a6700;
+    --warning-subtle: rgba(154,103,0, 0.10);
+    --error: #b3261e;
+    --error-subtle: rgba(179,38,30, 0.10);
+    --error-strong: #991b1b;
+    --info: #a8531a;
+  }
   @media (prefers-color-scheme: light) {
-    :root {
-      --bg-canvas: #f6f8fa;
-      --bg: #f6f8fa;
+    :root[data-theme="system"] {
+      --bg-canvas: #faf6ef;
+      --bg: #faf6ef;
       --surface: #ffffff;
-      --surface-2: #eef2f6;
-      --surface-hover: #e2e8f0;
-      --surface-active: #d8e1eb;
-      --border: #d8e1eb;
-      --border-strong: #6e8196;
-      --text: #0f1722;
-      --text-muted: #334457;
-      --text-dim: #526477;
-      --accent: #0369a1;
-      --accent-hover: #075985;
-      --accent-subtle: rgba(3, 105, 161, 0.10);
-      --accent-border: rgba(3, 105, 161, 0.32);
+      --surface-2: #f3ede2;
+      --surface-hover: #ece4d5;
+      --surface-active: #e2d8c6;
+      --border: #e2d8c6;
+      --border-strong: #8a7d66;
+      --text: #1c1710;
+      --text-muted: #3f372a;
+      --text-dim: #6a5f4b;
+      --accent: #a8531a;
+      --accent-hover: #8a4213;
+      --accent-subtle: rgba(168,83,26, 0.10);
+      --accent-border: rgba(168,83,26, 0.32);
       --on-accent: #ffffff;
-      --success: #0f766e;
-      --success-subtle: rgba(15, 118, 110, 0.10);
-      --warning: #b45309;
-      --warning-subtle: rgba(180, 83, 9, 0.10);
-      --error: #b91c1c;
-      --error-subtle: rgba(185, 28, 28, 0.10);
+      --success: #12795a;
+      --success-subtle: rgba(18,121,90, 0.10);
+      --warning: #9a6700;
+      --warning-subtle: rgba(154,103,0, 0.10);
+      --error: #b3261e;
+      --error-subtle: rgba(179,38,30, 0.10);
       --error-strong: #991b1b;
-      --info: #0369a1;
+      --info: #a8531a;
     }
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -171,8 +199,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     display: flex; align-items: center; gap: 8px; transition: transform 0.15s ease, background 0.15s ease;
   }
   .nav-support:hover { text-decoration: none; transform: translateY(-1px); }
-  .nav-support.github { border-color: rgba(255, 140, 207, 0.35); color: #c9b8e9; background: rgba(255, 140, 207, 0.08); }
-  .nav-support.github:hover { background: rgba(255, 140, 207, 0.16); }
+  .nav-support.github { border-color: rgba(224, 146, 74, 0.35); color: #eca862; background: rgba(224, 146, 74, 0.08); }
+  .nav-support.github:hover { background: rgba(224, 146, 74, 0.16); }
   .nav-support.coffee { border-color: #d1b700; color: #171717; background: #e1c678; }
   .nav-support.coffee:hover { background: #ead38c; }
 
@@ -337,10 +365,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   #log-container .line.expanded .detail { display: block; }
   #log-container .line.debug { color: var(--text-dim); }
-  #log-container .line.info { color: #7dd3fc; }
+  #log-container .line.info { color: #9adcd6; }
   #log-container .line.warning { color: var(--warning); }
   #log-container .line.error { color: var(--error); }
-  #log-container .line.critical { color: #f87171; font-weight: bold; }
+  #log-container .line.critical { color: #f2706a; font-weight: bold; }
 
   /* Tools catalog */
   .tool-search { margin-bottom: 14px; }
@@ -561,6 +589,124 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   @media(prefers-reduced-motion:reduce){.gp-card,.nav-item,.card{transition:none}}
 
+  /* Premium layer: same depth, glow and motion language as KiCad MCP Cloud. */
+  :root {
+    --ease: cubic-bezier(.2,.8,.2,1);
+    --hair: rgba(255,238,210,.075);
+    --hl: inset 0 1px 0 rgba(255,255,255,.055);
+    --surface-grad: linear-gradient(180deg, rgba(255,255,255,.032), rgba(255,255,255,0) 72%);
+    --elev: 0 1px 2px rgba(0,0,0,.24), 0 18px 38px -24px rgba(0,0,0,.7);
+    --elev-hover: 0 1px 2px rgba(0,0,0,.28), 0 26px 48px -24px rgba(0,0,0,.8);
+    --glow: rgba(224,146,74,.17);
+    --dot: rgba(224,196,150,.07);
+    --page-wash: radial-gradient(1100px 520px at 82% -12%, rgba(224,146,74,.11), transparent 64%), radial-gradient(780px 420px at -8% 4%, rgba(92,200,192,.055), transparent 62%);
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --hair: rgba(28,23,16,.07);
+    --hl: inset 0 1px 0 #ffffff;
+    --surface-grad: linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,0) 72%);
+    --elev: 0 1px 2px rgba(28,23,16,.06), 0 16px 32px -22px rgba(28,23,16,.24);
+    --elev-hover: 0 1px 2px rgba(28,23,16,.08), 0 24px 44px -22px rgba(28,23,16,.3);
+    --glow: rgba(168,83,26,.13);
+    --dot: rgba(28,23,16,.05);
+    --page-wash: radial-gradient(1100px 520px at 82% -12%, rgba(168,83,26,.09), transparent 64%), radial-gradient(780px 420px at -8% 4%, rgba(18,121,90,.05), transparent 62%);
+  }
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="system"] {
+      --hair: rgba(28,23,16,.07);
+      --hl: inset 0 1px 0 #ffffff;
+      --surface-grad: linear-gradient(180deg, rgba(255,255,255,.95), rgba(255,255,255,0) 72%);
+      --elev: 0 1px 2px rgba(28,23,16,.06), 0 16px 32px -22px rgba(28,23,16,.24);
+      --elev-hover: 0 1px 2px rgba(28,23,16,.08), 0 24px 44px -22px rgba(28,23,16,.3);
+      --glow: rgba(168,83,26,.13);
+      --dot: rgba(28,23,16,.05);
+      --page-wash: radial-gradient(1100px 520px at 82% -12%, rgba(168,83,26,.09), transparent 64%), radial-gradient(780px 420px at -8% 4%, rgba(18,121,90,.05), transparent 62%);
+    }
+  }
+  body {
+    background: var(--page-wash), radial-gradient(var(--dot) 1px, transparent 1.3px) 0 0/24px 24px, var(--bg-canvas);
+    background-attachment: fixed; font-variant-numeric: tabular-nums;
+  }
+  .sidebar {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 240px), var(--surface);
+    border-right-color: var(--hair);
+  }
+  .sidebar .brand-icon {
+    width: 34px; height: 34px; border-radius: 10px; border-color: var(--accent-border);
+    background: linear-gradient(150deg, var(--accent-subtle), transparent 80%), var(--surface);
+    box-shadow: var(--hl), 0 0 0 4px color-mix(in srgb, var(--accent) 6%, transparent), 0 10px 22px -12px var(--glow);
+  }
+  .nav-label { letter-spacing: .14em; font-weight: 760; }
+  .nav-item { transition: background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease; }
+  .nav-item:hover { transform: translateX(1px); }
+  .nav-item.active {
+    background: linear-gradient(90deg, var(--accent-subtle), transparent 130%);
+    box-shadow: inset 3px 0 var(--accent), 0 8px 22px -14px var(--glow);
+  }
+  .main { animation: kmc-rise .42s var(--ease) both; }
+  @keyframes kmc-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .view h2 { font-size: 22px; letter-spacing: -.03em; }
+  .card, .gp-card, .wizard-body {
+    background: var(--surface-grad), var(--surface); border-radius: 14px;
+    box-shadow: var(--hl), var(--elev);
+    transition: border-color .15s ease, box-shadow .28s var(--ease), transform .28s var(--ease);
+  }
+  .card:hover, .gp-card:hover { box-shadow: var(--hl), var(--elev-hover); }
+  .tool-card { background: var(--surface-grad), var(--surface); box-shadow: var(--hl); border-radius: 12px; }
+  .tool-card:hover { box-shadow: var(--hl), var(--elev); }
+  .btn { border-radius: 10px; box-shadow: var(--hl); }
+  .btn:hover { transform: translateY(-1px); }
+  .btn-primary {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #ffffff), var(--accent));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 24px -12px var(--glow);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(180deg, color-mix(in srgb, var(--accent-hover) 88%, #ffffff), var(--accent-hover));
+  }
+  input, textarea, select { border-radius: 10px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: 0 0 0 4px var(--accent-subtle); }
+  .local-workspace-intro {
+    position: relative; overflow: hidden; isolation: isolate; border-radius: 18px;
+    background: radial-gradient(760px 320px at 100% 0, var(--glow), transparent 64%), var(--surface-grad), var(--surface);
+    box-shadow: var(--hl), var(--elev);
+  }
+  .local-workspace-intro::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(90deg, var(--hair) 1px, transparent 1px);
+    background-size: 40px 40px;
+    -webkit-mask-image: linear-gradient(110deg, transparent 38%, #000); mask-image: linear-gradient(110deg, transparent 38%, #000);
+  }
+  .local-workspace-intro h2 { font-size: clamp(24px, 2.6vw, 34px); letter-spacing: -.045em; }
+  .gp-number { background: linear-gradient(145deg, var(--accent-subtle), transparent), var(--surface-2); box-shadow: var(--hl); }
+  .local-choice { background: var(--surface-grad), var(--surface); box-shadow: var(--hl); }
+  .status-dot { box-shadow: 0 0 0 3px var(--surface), 0 0 10px currentColor; }
+  .status-dot.ok { color: var(--success); }
+  .status-dot.degraded, .status-dot.warn { color: var(--warning); }
+  .status-dot.error { color: var(--error); }
+  .live-badge { border-radius: 999px; }
+  .live-badge::before { animation: kmc-pulse 2.4s ease-in-out infinite; }
+  @keyframes kmc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+  #log-container {
+    background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 40%), #06090e;
+    border-radius: 14px; box-shadow: var(--hl), inset 0 2px 14px rgba(0,0,0,.4);
+  }
+  @media (prefers-color-scheme: light) { #log-container { background: #0e0d0b; } }
+  .tool-detail pre, .wizard-result, .card .row .value { font-variant-ligatures: none; }
+  .msg { border-radius: 10px; box-shadow: var(--hl); }
+  #externalLinkMessage { border-radius: 14px; backdrop-filter: blur(10px); }
+  .theme-switch { margin-top: auto; padding-top: 10px; }
+  .theme-switch + .nav-support-group { margin-top: 0; }
+  .theme-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+  .theme-opt { min-height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--text-dim); font: 600 11px var(--font-sans); cursor: pointer; transition: background .15s ease, color .15s ease; }
+  .theme-opt:hover { color: var(--text); }
+  .theme-opt[aria-pressed="true"] { background: var(--accent-subtle); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-border); }
+  @media (prefers-reduced-motion: reduce) {
+    .main, .live-badge::before { animation: none; }
+    .nav-item:hover, .btn:hover { transform: none; }
+  }
+  @media (prefers-contrast: more) { body { background-image: none; } }
+
 </style>
 </head>
 <body>
@@ -624,6 +770,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <span>Agent Setup</span>
       <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="margin-left:auto;"><path d="M6 3h7v7M13 3 7 9"/></svg>
     </a>
+  </div>
+  <div class="theme-switch" role="group" aria-label="Theme">
+    <span class="nav-label">Theme</span>
+    <div class="theme-options">
+      <button type="button" class="theme-opt" data-theme-choice="dark">Dark</button>
+      <button type="button" class="theme-opt" data-theme-choice="light">Light</button>
+      <button type="button" class="theme-opt" data-theme-choice="system">Auto</button>
+    </div>
   </div>
   <div class="nav-support-group">
     <div class="nav-label">Support</div>
@@ -2353,6 +2507,26 @@ refreshStatus();
 statusInterval = setInterval(() => { if (!document.hidden) refreshStatus(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshStatus(); });
 connectSSE();
+</script>
+<script>
+(function () {
+  var root = document.documentElement;
+  function sync() {
+    var cur = root.getAttribute("data-theme") || "dark";
+    document.querySelectorAll("[data-theme-choice]").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-theme-choice") === cur ? "true" : "false");
+    });
+  }
+  document.querySelectorAll("[data-theme-choice]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var v = b.getAttribute("data-theme-choice");
+      root.setAttribute("data-theme", v);
+      try { localStorage.setItem("kmcp-theme", v); } catch (e) {}
+      sync();
+    });
+  });
+  sync();
+})();
 </script>
 </body>
 </html>"""

@@ -1,44 +1,44 @@
-/* Unified PCB Slate + Copper-Cyan documentation visual system (Dark & Light, WCAG 2.1 AA). */
+/* Unified Obsidian + Copper documentation visual system (Dark & Light, WCAG 2.1 AA). */
 :root {
   --md-text-font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --md-code-font: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: #0369a1;
-  --md-primary-fg-color--light: #0284c7;
-  --md-primary-fg-color--dark: #075985;
-  --md-accent-fg-color: #0369a1;
-  --md-typeset-a-color: #0369a1;
-  --md-default-bg-color: #f6f8fa;
-  --md-default-fg-color: #0f1722;
-  --md-default-fg-color--light: #526477;
+  --md-primary-fg-color: #a8531a;
+  --md-primary-fg-color--light: #0f766e;
+  --md-primary-fg-color--dark: #8a4213;
+  --md-accent-fg-color: #a8531a;
+  --md-typeset-a-color: #a8531a;
+  --md-default-bg-color: #faf6ef;
+  --md-default-fg-color: #1c1710;
+  --md-default-fg-color--light: #6a5f4b;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: #18b8d8;
-  --md-primary-fg-color--light: #3ccce8;
-  --md-primary-fg-color--dark: #0e94b0;
-  --md-primary-bg-color: #061520;
-  --md-accent-fg-color: #3ccce8;
-  --md-typeset-a-color: #3ccce8;
-  --md-default-bg-color: #0b1117;
-  --md-default-fg-color: #f0f6fc;
-  --md-default-fg-color--light: #b7c6d6;
-  --md-code-bg-color: #111923;
+  --md-primary-fg-color: #e0924a;
+  --md-primary-fg-color--light: #eca862;
+  --md-primary-fg-color--dark: #b8742f;
+  --md-primary-bg-color: #1c1004;
+  --md-accent-fg-color: #eca862;
+  --md-typeset-a-color: #eca862;
+  --md-default-bg-color: #0e0d0b;
+  --md-default-fg-color: #f5f0e6;
+  --md-default-fg-color--light: #cfc6b4;
+  --md-code-bg-color: #171510;
 }
 
 .md-header,
 .md-tabs {
-  background-color: #0b1117;
-  color: #f0f6fc;
-  border-bottom: 1px solid #243242;
+  background-color: #0e0d0b;
+  color: #f5f0e6;
+  border-bottom: 1px solid #2c2820;
 }
 
 [data-md-color-scheme="default"] .md-header,
 [data-md-color-scheme="default"] .md-tabs {
-  background-color: #0f1722;
-  color: #f0f6fc;
+  background-color: #1c1710;
+  color: #f5f0e6;
 }
 
 .md-header__button.md-logo img,
@@ -50,19 +50,19 @@
 
 [data-md-color-scheme="slate"] .md-nav__link--active,
 [data-md-color-scheme="slate"] .md-nav__link:hover {
-  color: #3ccce8;
+  color: #eca862;
 }
 
 .md-typeset .kmcp-home-hero {
   padding: clamp(1.5rem, 4vw, 2.7rem);
-  border: 1px solid #d8e1eb;
+  border: 1px solid #e2d8c6;
   border-radius: 0.875rem;
   background: #ffffff;
 }
 
 .md-typeset .kmcp-home-eyebrow {
   margin: 0 0 0.55rem;
-  color: #0369a1;
+  color: #a8531a;
   font-size: 0.69rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -72,7 +72,7 @@
 .md-typeset .kmcp-home-hero h1 {
   max-width: 24ch;
   margin: 0;
-  color: #0f1722;
+  color: #1c1710;
   font-size: clamp(1.7rem, 3.1vw, 2.3rem);
   font-weight: 750;
   line-height: 1.18;
@@ -82,7 +82,7 @@
 .md-typeset .kmcp-home-hero p.kmcp-home-lead {
   max-width: 62ch;
   margin: 1rem 0 1.25rem;
-  color: #334457;
+  color: #3f372a;
   font-size: 0.88rem;
   line-height: 1.65;
 }
@@ -101,10 +101,10 @@
   justify-content: center;
   min-height: 2.5rem;
   padding: 0.55rem 1rem;
-  border: 1px solid #6e8196;
+  border: 1px solid #8a7d66;
   border-radius: 0.5rem;
-  color: #0f1722;
-  background: #f6f8fa;
+  color: #1c1710;
+  background: #faf6ef;
   font-size: 0.78rem;
   font-weight: 700;
   text-decoration: none;
@@ -112,21 +112,21 @@
 }
 
 .md-typeset .kmcp-home-button--primary {
-  border-color: #0369a1;
-  background: #0369a1;
+  border-color: #a8531a;
+  background: #a8531a;
   color: #ffffff;
 }
 
 .md-typeset .kmcp-home-button:hover {
-  border-color: #0369a1;
-  background: #eef2f6;
-  color: #0369a1;
+  border-color: #a8531a;
+  background: #f3ede2;
+  color: #a8531a;
   text-decoration: none;
 }
 
 .md-typeset .kmcp-home-button--primary:hover {
-  border-color: #075985;
-  background: #075985;
+  border-color: #8a4213;
+  background: #8a4213;
   color: #ffffff;
 }
 
@@ -150,30 +150,30 @@
   display: block;
   min-height: 8.1rem;
   padding: 1.1rem;
-  border: 1px solid #d8e1eb;
+  border: 1px solid #e2d8c6;
   border-radius: 0.625rem;
   background: #ffffff;
-  color: #0f1722;
+  color: #1c1710;
   text-decoration: none;
   transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .md-typeset .kmcp-home-card:hover {
-  border-color: #0369a1;
-  background: #eef2f6;
+  border-color: #a8531a;
+  background: #f3ede2;
   text-decoration: none;
 }
 
 .md-typeset .kmcp-home-card strong {
   display: block;
   margin-bottom: 0.4rem;
-  color: #0f1722;
+  color: #1c1710;
   font-size: 0.86rem;
 }
 
 .md-typeset .kmcp-home-card span {
   display: block;
-  color: #334457;
+  color: #3f372a;
   font-size: 0.74rem;
   line-height: 1.58;
 }
@@ -211,63 +211,63 @@
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-hero {
-  border-color: #243242;
-  background: #111923;
+  border-color: #2c2820;
+  background: #171510;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-eyebrow {
-  color: #18b8d8;
+  color: #e0924a;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-hero h1 {
-  color: #f0f6fc;
+  color: #f5f0e6;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-hero p.kmcp-home-lead {
-  color: #b7c6d6;
+  color: #cfc6b4;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-card {
-  border-color: #243242;
-  background: #111923;
-  color: #f0f6fc;
+  border-color: #2c2820;
+  background: #171510;
+  color: #f5f0e6;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-card:hover {
-  border-color: #18b8d8;
-  background: #182330;
+  border-color: #e0924a;
+  background: #211e17;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-card strong {
-  color: #f0f6fc;
+  color: #f5f0e6;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-card span {
-  color: #b7c6d6;
+  color: #cfc6b4;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-button {
-  border-color: #3b4f66;
-  background: #182330;
-  color: #f0f6fc;
+  border-color: #7a725f;
+  background: #211e17;
+  color: #f5f0e6;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-button--primary {
-  border-color: #18b8d8;
-  background: #18b8d8;
-  color: #061520;
+  border-color: #e0924a;
+  background: #e0924a;
+  color: #1c1004;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-button:hover {
-  border-color: #18b8d8;
+  border-color: #e0924a;
   background: #1e2c3d;
-  color: #f0f6fc;
+  color: #f5f0e6;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .kmcp-home-button--primary:hover {
-  border-color: #3ccce8;
-  background: #3ccce8;
-  color: #061520;
+  border-color: #eca862;
+  background: #eca862;
+  color: #1c1004;
 }
 
 @media screen and (max-width: 68em) {
@@ -301,4 +301,123 @@
   .md-typeset .kmcp-home-card {
     transition: none;
   }
+}
+
+/* Premium layer: depth, glow and motion shared with KiCad MCP Cloud. */
+[data-md-color-scheme="slate"] {
+  --kmcp-hair: rgba(255, 255, 255, 0.07);
+  --kmcp-hl: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --kmcp-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.032), rgba(255, 255, 255, 0) 72%);
+  --kmcp-elev: 0 1px 2px rgba(0, 0, 0, 0.24), 0 18px 38px -24px rgba(0, 0, 0, 0.7);
+  --kmcp-glow: rgba(224,146,74, 0.17);
+  --kmcp-wash: radial-gradient(1100px 520px at 82% -12%, rgba(224,146,74, 0.11), transparent 64%), radial-gradient(780px 420px at -8% 4%, rgba(92,200,192, 0.055), transparent 62%);
+}
+
+[data-md-color-scheme="default"] {
+  --kmcp-hair: rgba(28,23,16, 0.07);
+  --kmcp-hl: inset 0 1px 0 #ffffff;
+  --kmcp-grad: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 72%);
+  --kmcp-elev: 0 1px 2px rgba(28,23,16, 0.06), 0 16px 32px -22px rgba(28,23,16, 0.24);
+  --kmcp-glow: rgba(168,83,26, 0.13);
+  --kmcp-wash: radial-gradient(1100px 520px at 82% -12%, rgba(168,83,26, 0.09), transparent 64%), radial-gradient(780px 420px at -8% 4%, rgba(154,103,0, 0.045), transparent 62%);
+}
+
+body {
+  background: var(--kmcp-wash), var(--md-default-bg-color);
+  background-attachment: fixed;
+}
+
+.md-header {
+  background-color: color-mix(in srgb, var(--md-default-bg-color) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(1.3);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: 0 1px 0 var(--kmcp-hair);
+}
+
+[data-md-color-scheme="default"] .md-header {
+  background-color: rgba(28,23,16, 0.9);
+}
+
+.md-typeset h1 {
+  font-weight: 740;
+  letter-spacing: -0.04em;
+}
+
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.md-typeset .kmcp-home-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 1.25rem;
+  background: radial-gradient(760px 320px at 100% 0, var(--kmcp-glow), transparent 64%), var(--kmcp-grad), var(--md-default-bg-color);
+  box-shadow: var(--kmcp-hl), var(--kmcp-elev);
+}
+
+.md-typeset .kmcp-home-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: linear-gradient(var(--kmcp-hair) 1px, transparent 1px), linear-gradient(90deg, var(--kmcp-hair) 1px, transparent 1px);
+  background-size: 40px 40px;
+  -webkit-mask-image: linear-gradient(110deg, transparent 38%, #000);
+  mask-image: linear-gradient(110deg, transparent 38%, #000);
+}
+
+.md-typeset .kmcp-home-button {
+  border-radius: 0.65rem;
+  box-shadow: var(--kmcp-hl);
+  transition: transform 150ms ease, box-shadow 280ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 150ms ease;
+}
+
+.md-typeset .kmcp-home-button:hover {
+  transform: translateY(-1px);
+}
+
+.md-typeset .kmcp-home-button--primary {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 24px -12px var(--kmcp-glow);
+}
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 0.75rem;
+  box-shadow: var(--kmcp-hl);
+}
+
+.md-typeset pre > code,
+.md-typeset .highlight {
+  border-radius: 0.65rem;
+}
+
+.md-typeset .highlight {
+  box-shadow: var(--kmcp-hl), inset 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.md-typeset table:not([class]) {
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: var(--kmcp-hl), var(--kmcp-elev);
+}
+
+.md-typeset img {
+  border-radius: 0.75rem;
+}
+
+.md-nav__link {
+  transition: color 150ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-typeset .kmcp-home-button { transition: none; }
+  .md-typeset .kmcp-home-button:hover { transform: none; }
+}
+
+@media (prefers-contrast: more) {
+  body { background-image: none; }
 }
