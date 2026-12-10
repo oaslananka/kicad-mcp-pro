@@ -207,7 +207,7 @@ def _run_owned_exchange(
                 native.wait(timeout=5)
 
 
-def _native_command(
+def _native_options(
     revision: str, source: Path, digest: str, evidence_root: Path, temp_root: Path
 ) -> list[str]:
     """Keep validated data in single option-value tokens, not independent switches."""
@@ -221,9 +221,6 @@ def _native_command(
     ):
         raise ValueError("invalid native fixture or evidence path")
     return [
-        "./.venv/bin/python",
-        "-m",
-        "scripts.reference_native_pcb_transport",
         "--retain-evidence",
         f"--approved-source-revision={revision}",
         f"--fixture-project-dir={source}",
@@ -268,9 +265,15 @@ def probe(
         ).strip()
         if version != f"codex-cli {_HOST_VERSION}":
             raise ValueError("unqualified Codex version")
-        # Exact reviewed interpreter and source; native isolation is independent of Codex.
+        # The executable/module are fixed; only validated option-value tokens vary.
+        # Native isolation is independent of Codex.
         with subprocess.Popen(  # nosec B603  # nosemgrep
-            _native_command(revision, source, digest, evidence_root, temp),
+            [
+                "./.venv/bin/python",
+                "-m",
+                "scripts.reference_native_pcb_transport",
+                *_native_options(revision, source, digest, evidence_root, temp),
+            ],
             cwd=root,
             env={
                 "PATH": "/usr/bin:/bin",
