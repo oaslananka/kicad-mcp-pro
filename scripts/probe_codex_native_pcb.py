@@ -157,18 +157,22 @@ def _run_owned_exchange(
 ) -> dict[str, str]:
     owner: OwnedRelay | None = None
     try:
+        if not command or command[0] != "/usr/bin/bwrap":
+            raise ValueError("unexpected host executable")
         owner = OwnedRelay(native, host_dir / "relay.sock", timeout=120)
         # Fixed bubblewrap host with a fingerprinted binary and no provider mount.
-        with subprocess.Popen(  # nosec B603  # nosemgrep
-            command,
-            cwd=host_dir,
-            env={},
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            bufsize=0,
-        ) as host:
+        with (
+            subprocess.Popen(  # nosec B603  # nosemgrep
+                ["/usr/bin/bwrap", *command[1:]],
+                cwd=host_dir,
+                env={},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                bufsize=0,
+            ) as host
+        ):
             rpc = None
             try:
                 owner.start(host)
@@ -241,7 +245,7 @@ def probe(
         # Exact reviewed interpreter and source; native isolation is independent of Codex.
         with subprocess.Popen(  # nosec B603  # nosemgrep
             [
-                str(root / ".venv/bin/python"),
+                "./.venv/bin/python",
                 "-m",
                 "scripts.reference_native_pcb_transport",
                 "--approved-source-revision",

@@ -18,7 +18,7 @@ _NATIVE = """
 import json,sys
 for line in sys.stdin:
     data=json.loads(line)
-    if 'id' in data:
+    if 'id' in data and (sys.argv[1:] != ['pending'] or data['id'] == 1):
         print(json.dumps({'jsonrpc':'2.0','id':data['id'],'result':{}}),flush=True)
 """
 _HOST = """
@@ -41,13 +41,8 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
 @pytest.mark.parametrize("mode", ["hold", "disconnect", "pending"])
 def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
     tmp_path.chmod(0o700)
-    code = (
-        _NATIVE
-        if mode != "pending"
-        else _NATIVE.replace("if 'id' in data:", "if data.get('id') == 1:")
-    )
     with subprocess.Popen(
-        [sys.executable, "-I", "-c", code],
+        [sys.executable, "-I", "-c", _NATIVE, mode],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,

@@ -100,3 +100,14 @@ def test_runner_sigterm_unwinds_and_restores_handler(monkeypatch) -> None:
     assert runner.main() == 2
     assert cleaned == [True]
     assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def test_unexpected_host_executable_is_rejected_before_launch(tmp_path: Path) -> None:
+    from scripts.probe_codex_native_pcb import _run_owned_exchange
+
+    native = Mock()
+    native.poll.return_value = None
+    with pytest.raises(ValueError, match="unexpected host executable"):
+        _run_owned_exchange(native, tmp_path, ["/unexpected"])
+    native.terminate.assert_called_once()
+    native.wait.assert_called_once()
