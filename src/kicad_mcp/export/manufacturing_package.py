@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,8 +14,11 @@ from typing import Any
 
 import anyio
 
+from ..manufacturing.release_evidence import INCOMPLETE_PACKAGE_MARKER
 from ..utils.metadata_write import atomic_metadata_write
+from .bom import ASSEMBLY_BOM_COLUMNS
 from .inventory import discover_drill_output_files, discover_gerber_output_files
+from .output_safety import safe_export_file, safe_export_tree
 
 GateEvaluator = Callable[[], list[Any]]
 GateRenderer = Callable[[list[Any], str], str]
@@ -27,6 +32,7 @@ _APPROVED_PROJECT_SUFFIXES = frozenset({".kicad_pro", ".kicad_sch", ".kicad_pcb"
 _APPROVED_PROJECT_METADATA = frozenset({".kicad-mcp/project_spec.json", ".kicad-mcp/variants.json"})
 _REFERENCE_APPROVAL_FILENAME = "reference-manufacturing-approval.json"
 _RELEASE_REPORT_NAME = "manufacturing_release_report.json"
+_ASSEMBLY_BOM_NAME = "bom.csv"
 _INVALID_APPROVED_PROJECT_FILES = "Manufacturing evidence approved project files are invalid."
 
 
@@ -69,6 +75,70 @@ def _verify_project_state_digest(
     if expected_state != f"sha256:{tree.hexdigest()}":
         return "Manufacturing evidence approved project state digest mismatch."
     return None
+
+
+def _assembly_rows(path: Path, columns: set[str]) -> list[dict[str, str]]:
+    if not safe_export_file(path) or not path.is_file():
+        raise ValueError("Missing or unsafe assembly artifact.")
+    # Bound assembly evidence before CSV parsing; empty/truncated rows fail closed.
+    if path.stat().st_size > 16 * 1024 * 1024:
+        raise ValueError("Assembly evidence exceeds the CSV size limit.")
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        if (
+            reader.fieldnames is None
+            or len(reader.fieldnames) != len(columns)
+            or set(reader.fieldnames) != columns
+        ):
+            raise ValueError(f"Unexpected assembly CSV columns: {path.name}.")
+        rows = list(reader)
+    if not rows or any(set(row) != columns or None in row.values() for row in rows):
+        raise ValueError(f"Empty or incomplete assembly CSV: {path.name}.")
+    return rows
+
+
+def _assembly_bom_references(path: Path) -> set[str]:
+    refs: set[str] = set()
+    for row in _assembly_rows(path, set(ASSEMBLY_BOM_COLUMNS)):
+        names = [ref.strip() for ref in row["Refs"].split(",")]
+        if (
+            not all(names)
+            or len(set(names)) != len(names)
+            or refs.intersection(names)
+            or row["Qty"] != str(len(names))
+            or row["DNP"].strip()
+        ):
+            raise ValueError("Ambiguous or unpopulated BOM references.")
+        refs.update(names)
+    return refs
+
+
+def _assembly_cpl_references(path: Path) -> set[str]:
+    refs: set[str] = set()
+    for row in _assembly_rows(path, {"Ref", "Val", "Package", "PosX", "PosY", "Rot", "Side"}):
+        ref = row["Ref"].strip()
+        if (
+            not ref
+            or ref in refs
+            or row["Side"] not in {"top", "bottom"}
+            or not all(math.isfinite(float(row[key])) for key in ("PosX", "PosY", "Rot"))
+        ):
+            raise ValueError("Ambiguous or invalid placement row.")
+        refs.add(ref)
+    return refs
+
+
+def _assembly_reference_count(bom: Path, cpl: Path) -> int:
+    bom_refs = _assembly_bom_references(bom)
+    cpl_refs = _assembly_cpl_references(cpl)
+    if bom_refs != cpl_refs:
+        raise ValueError(
+            "BOM/CPL population mismatch: "
+            f"BOM-only {sorted(bom_refs - cpl_refs)[:20]}, "
+            f"CPL-only {sorted(cpl_refs - bom_refs)[:20]}. "
+            "Resolve intentional exclusions before assembly handoff."
+        )
+    return len(bom_refs)
 
 
 @dataclass(frozen=True)
@@ -269,7 +339,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
 
     @staticmethod
     def _existing_outputs(root: Path) -> bool:
-        for name in ("bom.csv", _RELEASE_REPORT_NAME):
+        for name in (_ASSEMBLY_BOM_NAME, _RELEASE_REPORT_NAME):
             target = root / name
             if target.exists() or target.is_symlink():
                 return True
@@ -289,8 +359,8 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
             candidates = discover_drill_output_files(root / "gerber")
         else:
             names = {
-                "bom": [root / "bom.csv"],
-                "pick": list((root / "pos").glob("*.csv")),
+                "bom": [root / _ASSEMBLY_BOM_NAME],
+                "pick": [root / "pos" / "board-pos.csv"],
                 "ipc": [root / "ipc2581" / "board.ipc2581"],
                 "odb": [root / "odb" / "board.odb"],
             }
@@ -376,6 +446,16 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
                 "Manufacturing package export blocked: existing manufacturing outputs. "
                 "Archive them before retrying; no existing artifacts were changed."
             )
+        # Leave a durable refusal marker before the first export. The transient
+        # lock alone cannot distinguish a failed handoff from standalone files.
+        incomplete = root / INCOMPLETE_PACKAGE_MARKER
+        try:
+            incomplete.mkdir()
+        except FileExistsError:
+            return (
+                "Manufacturing package export blocked: incomplete package export. "
+                "Archive the incomplete output directory before retrying."
+            )
         results: list[str] = []
         paths: list[Path] = []
         for step in self._steps():
@@ -400,6 +480,14 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
         report_target = root / _RELEASE_REPORT_NAME
         if report_target.exists() or report_target.is_symlink():
             return "Manufacturing package export blocked: existing release report appeared."
+        try:
+            if not safe_export_tree(root / "pos"):
+                raise ValueError("Unsafe placement output directory.")
+            reference_count = _assembly_reference_count(
+                root / _ASSEMBLY_BOM_NAME, root / "pos" / "board-pos.csv"
+            )
+        except (OSError, ValueError, csv.Error) as exc:
+            return f"Manufacturing package export failed: {exc} No release report published."
         artifacts = self._manufacturing_artifacts(root, paths)
         report_path = self._write_handoff_report(
             out_dir=root,
@@ -409,6 +497,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
             outcomes=outcomes,
             results=results,
             artifacts=artifacts,
+            reference_count=reference_count,
         )
         results.append(
             "\n".join(
@@ -421,6 +510,7 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
                 ]
             )
         )
+        incomplete.rmdir()
         await report_progress(100, 100, "Manufacturing package complete.")
         return "\n\n".join(results)
 
@@ -445,12 +535,18 @@ class ExportManufacturingPackageService(ManufacturingApprovalService):
         outcomes: list[Any],
         results: list[str],
         artifacts: list[dict[str, Any]],
+        reference_count: int,
     ) -> Path:
         report_path = out_dir / _RELEASE_REPORT_NAME
         payload = {
             "schema_version": "manufacturing_release.v1",
             "created_at_utc": datetime.now(UTC).isoformat(),
             "variant": variant_name or "default",
+            "assembly": {
+                "coordinate_units": "mm",
+                "population": "exclude_dnp",
+                "reference_count": reference_count,
+            },
             "approval_evidence_path": str(evidence_path),
             "approval_evidence": evidence,
             "quality_gate": [

@@ -54,7 +54,7 @@ try{
       assert.ok(metrics.title?.length,`${kind} must have a page title`);
       assert.ok(metrics.horizontalOverflow<=1,`${kind} overflows at ${width}: ${metrics.horizontalOverflow}px`);
       if(kind==="account"||kind==="connections"||kind==="devices"){
-        assert.equal(await page.locator('nav[aria-label="Workspace"] a').count(),3);
+        assert.equal(await page.locator('nav[aria-label="Workspace"] a').count(),4);
         assert.equal(await page.locator('nav[aria-label="Workspace"] a[aria-current="page"]').count(),1);
         const menu=await page.locator('nav[aria-label="Workspace"]').evaluate(el=>({scroll:el.scrollWidth,visible:el.clientWidth}));
         assert.ok(menu.scroll<=menu.visible+1,`${kind} workspace menu clipped at ${width}px`);

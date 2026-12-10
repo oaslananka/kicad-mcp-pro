@@ -853,21 +853,13 @@ def _gate_outcome_payload(outcome: GateOutcome) -> GateOutcomePayload:
 
 def _board_footprint_references() -> tuple[set[str], str, str | None]:
     """Compare the saved project PCB, never a potentially unrelated active GUI board."""
-    from ..utils.sexpr import _extract_block
-    from .board_file import _parse_board_footprint_blocks, _validate_board_text
+    from .board_file import _parse_unique_board_footprints
 
     try:
-        board_text = _get_pcb_file().read_text(encoding="utf-8")
-        _validate_board_text(board_text)
-        document = board_text.strip()
-        if not re.match(r"\(kicad_pcb(?=[\s)])", document):
-            raise ValueError("The configured file is not a KiCad PCB document.")
-        _, root_length = _extract_block(document, 0)
-        if root_length != len(document):
-            raise ValueError("The configured PCB must contain exactly one root expression.")
+        entries = _parse_unique_board_footprints(_get_pcb_file().read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return set(), "file", str(exc)
-    return set(_parse_board_footprint_blocks(board_text)), "file", None
+    return {ref for ref, entry in entries.items() if not entry["board_only"]}, "file", None
 
 
 def _flat_footprint_references(schematic_files: Sequence[Path]) -> set[str]:
@@ -949,7 +941,7 @@ def _footprint_parity_outcome() -> GateOutcome:
 def _collect_pcb_transfer_prerequisites() -> (
     tuple[set[str], dict[tuple[str, str], str], dict[str, Any]] | GateOutcome
 ):
-    from .board_file import _parse_board_footprint_blocks
+    from .board_file import _parse_unique_board_footprints
 
     collect_schematic_components, export_schematic_net_map = _pcb_transfer_helpers()
     cfg = get_config()
@@ -1000,7 +992,8 @@ def _collect_pcb_transfer_prerequisites() -> (
         )
 
     try:
-        board_text = cfg.pcb_file.read_text(encoding="utf-8", errors="ignore")
+        board_text = cfg.pcb_file.read_text(encoding="utf-8")
+        entries = _parse_unique_board_footprints(board_text)
         if hierarchy is not None:
             _verify_erc_sheet_revisions(hierarchy.revisions)
     except (OSError, ValueError) as exc:
@@ -1010,7 +1003,7 @@ def _collect_pcb_transfer_prerequisites() -> (
             summary=f"Could not verify transfer inputs ({exc}).",
         )
 
-    footprints = _parse_board_footprint_blocks(board_text)
+    footprints = {ref: entry for ref, entry in entries.items() if not entry["board_only"]}
     component_refs = {str(component["reference"]) for component in components}
     return component_refs, expected_map, footprints
 
@@ -2520,7 +2513,8 @@ class _PlacementEvaluator:
         cap_pads = cap_entry.get("pad_positions_mm", ())
         matches: list[float] = []
         for left in ic_pads:
-            net = str(left["net"]).lstrip("/").upper()
+            net_name = str(left["net"])
+            net = net_name.lstrip("/").upper()
             if (
                 not net
                 or "GND" in net
@@ -2547,7 +2541,8 @@ class _PlacementEvaluator:
             ):
                 continue
             for right in cap_pads:
-                if net != str(right["net"]).lstrip("/").upper():
+                # Normalization classifies supply names, not electrical identity.
+                if net_name != str(right["net"]):
                     continue
                 matches.append(
                     math.hypot(
@@ -2623,26 +2618,34 @@ class _PlacementEvaluator:
             decoupling_distance_violations.extend(self._evaluate_decoupling_pair(pair, ic_entry))
         return decoupling_distance_violations, checked_decoupling_pairs
 
-    def _evaluate_keepouts(self) -> tuple[list[str], int]:
-        from .board_file import _placement_boxes_overlap
+    def _rf_courtyard_boxes(self) -> dict[str, tuple[tuple[float, float, float, float], ...]]:
+        from ..pcb.placement_geometry import board_courtyard_rectangles
 
+        boxes = {}
+        for reference, entry in self.footprints.items():
+            if entry["x_mm"] is None or entry["y_mm"] is None:
+                continue
+            contour = None
+            if entry.get("courtyard_bounds_mm") is None:
+                # Recover supported concave contours without filling their notches.
+                contour = board_courtyard_rectangles(str(entry.get("block", "")))
+            boxes[reference] = contour or (self._courtyard_bounds(entry),)
+        return boxes
+
+    def _evaluate_keepouts(self) -> tuple[list[str], int]:
         keepout_violations: list[str] = []
         checked_keepouts = 0
+        if not self.intent.rf_keepout_regions:
+            return keepout_violations, checked_keepouts
+        boxes = self._rf_courtyard_boxes()
         for region in self.intent.rf_keepout_regions:
             checked_keepouts += 1
-            for reference, entry in self.footprints.items():
-                if entry["x_mm"] is None or entry["y_mm"] is None:
-                    continue
-                if _placement_boxes_overlap(
-                    float(entry["x_mm"]),
-                    float(entry["y_mm"]),
-                    float(entry["width_mm"]),
-                    float(entry["height_mm"]),
-                    region.x_mm,
-                    region.y_mm,
-                    region.w_mm,
-                    region.h_mm,
-                    0.0,
+            x0, x1 = region.x_mm - region.w_mm / 2, region.x_mm + region.w_mm / 2
+            y0, y1 = region.y_mm - region.h_mm / 2, region.y_mm + region.h_mm / 2
+            for reference, contours in boxes.items():
+                if any(
+                    fx0 < x1 and x0 < fx1 and fy0 < y1 and y0 < fy1
+                    for fx0, fy0, fx1, fy1 in contours
                 ):
                     keepout_violations.append(f"{reference} overlaps RF keepout '{region.name}'.")
         return keepout_violations, checked_keepouts
@@ -3844,16 +3847,42 @@ def _export_release_readiness_report(
         html_text = "\n".join(
             [
                 "<!doctype html>",
-                '<html><head><meta charset="utf-8">',
+                '<html lang="en"><head><meta charset="utf-8">',
+                '<meta name="viewport" content="width=device-width,initial-scale=1">',
+                '<meta name="color-scheme" content="light dark">',
                 "<title>Project release readiness</title>",
                 "<style>",
-                "body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;}"
-                "pre{white-space:pre-wrap;font-family:Consolas,Monaco,monospace;line-height:1.45;}"
-                "@media print{body{margin:1cm;}}"
+                ":root{color-scheme:light dark;--bg:#faf6ef;--surface:#fff;--line:#e2d8c6;"
+                "--text:#1c1710;--muted:#6a5f4b;--accent:#a8531a}"
+                "@media(prefers-color-scheme:dark){:root{--bg:#0e0d0b;--surface:#171510;"
+                "--line:#2c2820;--text:#f5f0e6;--muted:#a0977f;--accent:#e0924a}}"
+                "*{box-sizing:border-box}"
+                "body{margin:0;padding:clamp(1rem,4vw,3rem);background:var(--bg);color:var(--text);"
+                "font:15px/1.6 'IBM Plex Sans',Segoe UI,system-ui,Arial,sans-serif;"
+                "-webkit-font-smoothing:antialiased}"
+                "main{max-width:880px;margin:0 auto}"
+                "header{display:flex;align-items:center;gap:.9rem;margin-bottom:1.4rem}"
+                ".mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;"
+                "border:1px solid var(--accent);color:var(--accent);font-weight:760}"
+                ".eyebrow{margin:0;font-size:.68rem;font-weight:750;letter-spacing:.14em;"
+                "text-transform:uppercase;color:var(--muted)}"
+                "h1{margin:0;font-size:1.35rem;letter-spacing:-.03em}"
+                "pre{margin:0;padding:clamp(1rem,3vw,1.75rem);white-space:pre-wrap;overflow-wrap:anywhere;"
+                "background:var(--surface);border:1px solid var(--line);border-radius:14px;"
+                "font:13px/1.65 'JetBrains Mono',Consolas,Monaco,monospace;"
+                "box-shadow:0 18px 38px -28px rgba(28,23,16,.35)}"
+                "footer{margin-top:1rem;color:var(--muted);font-size:.78rem}"
+                "@media print{body{margin:0;padding:1cm;background:#fff;color:#000}"
+                "pre{box-shadow:none;border-color:#999;background:#fff}}"
                 "</style>",
-                "</head><body>",
+                "</head><body><main>",
+                '<header><span class="mark" aria-hidden="true">K</span><div>'
+                '<p class="eyebrow">KiCad MCP Pro</p>'
+                "<h1>Project release readiness</h1></div></header>",
                 f"<pre>{escape(payload.text)}</pre>",
-                "</body></html>",
+                "<footer>Generated report. Human approval is still required before manufacturing "
+                "release.</footer>",
+                "</main></body></html>",
             ]
         )
         target.write_text(html_text, encoding="utf-8")

@@ -160,23 +160,29 @@ from .board_file import (
     _iter_blocks,
     _normalize_board_content,
     _parse_board_footprint_blocks,
+    _parse_unique_board_footprints,
     _placement_boxes_overlap,
+    _set_footprint_dnp,
     _validate_board_text,
 )
 from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
+from .native_variant_sync import apply_native_dnp_updates, plan_native_dnp_updates
 from .schematic import (
+    SchematicFileRevision,
     _iter_child_sheet_paths,
     _symbol_property_values,
     parse_schematic_file,
 )
-from .schematic_transfer import _export_schematic_net_map as _shared_export_schematic_net_map
 from .schematic_transfer import (
+    _capture_erc_sheet_revisions,
     _hierarchy_sync_evidence,
     _HierarchySyncEvidence,
     _legacy_sync_placeholders,
+    _sync_dnp_flag,
     _verify_erc_sheet_revisions,
 )
+from .schematic_transfer import _export_schematic_net_map as _shared_export_schematic_net_map
 from .schematic_transfer import _parse_netlist_text as _parse_netlist_text
 
 if TYPE_CHECKING:
@@ -3377,10 +3383,15 @@ def _replace_board_blocks(
     content: str,
     replacements: dict[str, str],
     additions: list[str],
+    *,
+    unique_identity: bool = False,
 ) -> str:
     normalized = _normalize_board_content(content)
     if replacements:
-        parsed = _parse_board_footprint_blocks(normalized)
+        parser = (
+            _parse_unique_board_footprints if unique_identity else _parse_board_footprint_blocks
+        )
+        parsed = parser(normalized)
         pieces: list[str] = []
         cursor = 0
         for reference, entry in sorted(
@@ -3686,6 +3697,7 @@ def _render_board_footprint_block(
     rotation: int,
     pad_nets: dict[str, str],
     properties: dict[str, str] | None = None,
+    dnp: bool | None = None,
 ) -> str:
     library, footprint = _split_footprint_assignment(footprint_assignment)
     path = _footprint_file(library, footprint)
@@ -3701,6 +3713,8 @@ def _render_board_footprint_block(
     block = _replace_property_value(block, "Reference", reference)
     block = _replace_property_value(block, "Value", value)
     block = _apply_schematic_footprint_fields(block, properties or {})
+    if dnp is not None:
+        block = _set_footprint_dnp(block, dnp)
     block = mark_library_keepout_intent(block)
     block = _assign_pad_nets(block, pad_nets)
     block = _rotate_footprint_child_angles(block, rotation)
@@ -3800,31 +3814,38 @@ def _schematic_files_for_pcb_sync() -> list[Path]:
     return unique
 
 
-def _placed_schematic_properties_for_sync(sch_file: Path) -> dict[str, dict[str, str]]:
-    """Recover per-instance fields which kicad-sch-api does not expose yet."""
-    content = sch_file.read_text(encoding="utf-8", errors="ignore")
-    # KiCad's schematic reader treats "~" as empty only before 20250318.
+def _placed_schematic_sync_metadata(
+    sch_file: Path,
+) -> tuple[dict[str, dict[str, str]], dict[str, set[bool]]]:
+    """Recover saved fields and default DNP state unavailable in the schematic backend."""
+    content = sch_file.read_text(encoding="utf-8")
     legacy_placeholders = _legacy_sync_placeholders(content)
     result: dict[str, dict[str, str]] = {}
-    for match in re.finditer(r"\(symbol\s+\(lib_id\s+", content):
-        block, _ = _extract_block(content, match.start())
-        if not block:
+    population: dict[str, set[bool]] = {}
+    for tag, block in iter_root_children(content):
+        if tag != "symbol":
             continue
-        properties = _symbol_property_values(block)
+        properties = {
+            name: value
+            for kind, child in iter_root_children(block)
+            if kind == "property"
+            for name, value in _symbol_property_values(child).items()
+        }
         reference = properties.get("Reference", "")
         if reference:
             values = result.setdefault(reference, {})
             for name, value in properties.items():
                 values.setdefault(name, "" if legacy_placeholders and value == "~" else value)
-    return result
+            population.setdefault(reference, set()).add(_sync_dnp_flag(block))
+    return result, population
 
 
-def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
+def _group_schematic_sync_components() -> tuple[dict[str, dict[str, Any]], list[str]]:
     grouped: dict[str, dict[str, Any]] = {}
     issues: list[str] = []
     for sch_file in _schematic_files_for_pcb_sync():
         data = parse_schematic_file(sch_file)
-        placed_properties = _placed_schematic_properties_for_sync(sch_file)
+        placed_properties, population = _placed_schematic_sync_metadata(sch_file)
         for symbol in data["symbols"]:
             reference = str(symbol["reference"])
             component = grouped.setdefault(
@@ -3834,10 +3855,15 @@ def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
                     "value": str(symbol["value"]),
                     "footprints": set(),
                     "properties": {},
+                    "dnp_states": set(),
                     "positions": [],
                     "rotations": [],
                 },
             )
+            if reference not in population:
+                issues.append(f"{reference} has no saved population metadata.")
+                continue
+            component["dnp_states"].update(population[reference])
             instance_fields = placed_properties.get(reference, {})
             component_fields = cast(dict[str, str], component["properties"])
             for name, field_value in instance_fields.items():
@@ -3847,13 +3873,21 @@ def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
                 component["footprints"].add(footprint)
             component["positions"].append((float(symbol["x"]), float(symbol["y"])))
             component["rotations"].append(int(symbol["rotation"]))
+    return grouped, issues
 
+
+def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
+    grouped, issues = _group_schematic_sync_components()
     components: list[dict[str, Any]] = []
     for reference, component in grouped.items():
         footprints = cast(set[str], component["footprints"])
         if len(footprints) > 1:
             footprint_list = ", ".join(sorted(footprints))
             issues.append(f"{reference} has conflicting footprint assignments: {footprint_list}")
+            continue
+        dnp_states = cast(set[bool], component["dnp_states"])
+        if len(dnp_states) != 1:
+            issues.append(f"{reference} has missing or conflicting DNP flags.")
             continue
         positions = cast(list[tuple[float, float]], component["positions"])
         rotations = cast(list[int], component["rotations"])
@@ -3863,6 +3897,7 @@ def _collect_schematic_components() -> tuple[list[dict[str, Any]], list[str]]:
                 "value": str(component["value"]),
                 "footprint": next(iter(footprints), ""),
                 "properties": dict(component["properties"]),
+                "dnp": next(iter(dnp_states)),
                 "x": sum(position[0] for position in positions) / len(positions),
                 "y": sum(position[1] for position in positions) / len(positions),
                 "rotation": rotations[0] if rotations else 0,
@@ -5319,17 +5354,21 @@ def _register_board_mutation_tools(
     return {"pcb_delete_items": delete, "pcb_move_footprint": move}
 
 
-def _pcb_sync_hierarchy_error(hierarchy: _HierarchySyncEvidence | None) -> str | None:
-    if hierarchy is not None:
+def _pcb_sync_source_error(
+    revisions: list[SchematicFileRevision] | None, *, hierarchical: bool
+) -> str | None:
+    if revisions is not None:
         try:
-            _verify_erc_sheet_revisions(hierarchy.revisions)
+            _verify_erc_sheet_revisions(revisions)
         except (OSError, ValueError) as exc:
-            return f"PCB sync aborted: hierarchy changed ({exc})."
+            scope = "hierarchy" if hierarchical else "schematic"
+            return f"PCB sync aborted: {scope} changed ({exc})."
     return None
 
 
 def _validate_pcb_sync_preconditions(
     payload: SyncPcbFromSchematicInput,
+    source_revisions: list[SchematicFileRevision] | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None, str, _HierarchySyncEvidence | None]:
     if _board_is_open() and not payload.allow_open_board:
         return (
@@ -5342,15 +5381,19 @@ def _validate_pcb_sync_preconditions(
         )
     force_note = "Pre-sync gate was overridden by force=True." if payload.force else ""
     try:
-        hierarchy = _hierarchy_sync_evidence()
+        hierarchy = _hierarchy_sync_evidence(source_revisions)
     except (OSError, ValueError) as exc:
         return None, f"PCB sync aborted: hierarchy evidence unavailable ({exc}).", force_note, None
     if blocking_lines := _pcb_sync_gate_failures(force=payload.force):
         return None, "\n".join(blocking_lines), "", None
-    if error := _pcb_sync_hierarchy_error(hierarchy):
+    revisions = hierarchy.revisions if hierarchy is not None else source_revisions
+    if error := _pcb_sync_source_error(revisions, hierarchical=hierarchy is not None):
         return None, error, force_note, None
     if hierarchy is None:
-        components, issues = _collect_schematic_components()
+        try:
+            components, issues = _collect_schematic_components()
+        except (OSError, ValueError) as exc:
+            return None, f"PCB sync aborted: {exc}", force_note, None
     else:
         components, issues = hierarchy.components, []
     if issues:
@@ -5397,6 +5440,7 @@ def _build_sync_additions(
                 rotation=int(component["rotation"]),
                 pad_nets=pad_nets,
                 properties=cast(dict[str, str], component["properties"]),
+                dnp=component.get("dnp"),
             )
         )
     return additions
@@ -5434,6 +5478,29 @@ def _build_sync_pad_net_updates(
     return updates, changes
 
 
+def _apply_sync_population_updates(
+    components: list[dict[str, Any]],
+    existing: dict[str, dict[str, Any]],
+    replaced: set[str],
+    updates: dict[str, str],
+) -> list[str]:
+    """Compose DNP changes with opt-in pad updates without replacing placed footprints."""
+    changes: list[str] = []
+    for component in components:
+        reference = str(component["reference"])
+        if reference not in existing or reference in replaced:
+            continue
+        block = updates.get(reference, str(existing[reference]["block"]))
+        desired = component.get("dnp")
+        if desired is None:
+            continue
+        updated = _set_footprint_dnp(block, desired)
+        if updated != block:
+            updates[reference] = updated
+            changes.append(f"{reference}: {'DNP' if desired else 'Populate'}")
+    return changes
+
+
 def _build_sync_replacements(
     mismatched_references: list[str],
     components_by_reference: dict[str, dict[str, Any]],
@@ -5465,6 +5532,7 @@ def _build_sync_replacements(
             rotation=int(existing_entry["rotation"]),
             pad_nets=pad_nets,
             properties=cast(dict[str, str], component["properties"]),
+            dnp=component.get("dnp"),
         )
     return replacements
 
@@ -5493,11 +5561,10 @@ def _format_pcb_sync_report(
     pad_summary: dict[str, Any],
     mismatches: list[str],
     payload: SyncPcbFromSchematicInput,
-    net_note: str,
-    force_note: str,
-    auto_place_note: str,
-    reload_note: str,
+    notes: tuple[str, ...],
     pad_net_changes: list[str] | None = None,
+    population_changes: list[str] | None = None,
+    variant_changes: list[str] | None = None,
 ) -> str:
     lines = [
         f"Schematic components considered: {len(components)}",
@@ -5526,14 +5593,13 @@ def _format_pcb_sync_report(
         if not payload.replace_mismatched:
             lines.append("Rerun with replace_mismatched=True to replace those footprints in place.")
     _append_sync_pad_net_changes(lines, pad_net_changes, payload.update_pad_nets)
-    if net_note:
-        lines.append(net_note)
-    if force_note:
-        lines.append(force_note)
-    if auto_place_note:
-        lines.append(auto_place_note)
-    if reload_note:
-        lines.append(reload_note)
+    if population_changes:
+        lines.append(f"Default DNP state updated on existing footprints: {len(population_changes)}")
+        lines.extend(f"- {change}" for change in population_changes[:20])
+    if variant_changes:
+        lines.append(f"Native variant DNP overrides updated: {len(variant_changes)}")
+        lines.extend(f"- {ref}" for ref in variant_changes[:20])
+    lines.extend(note for note in notes if note)
     return "\n".join(lines)
 
 
@@ -5615,12 +5681,25 @@ def _apply_pcb_sync_changes(
     additions: list[str],
     replacements: dict[str, str],
     pad_net_updates: dict[str, str] | None = None,
+    *,
+    expected_content: str | None = None,
+    source_revisions: list[SchematicFileRevision] | None = None,
 ) -> tuple[str, str]:
     pad_net_updates = pad_net_updates or {}
     if not (additions or replacements or pad_net_updates):
         return "", ""
     blocks = {**pad_net_updates, **replacements}
-    _transactional_board_write(lambda current: _replace_board_blocks(current, blocks, additions))
+
+    def apply(current: str) -> str:
+        if source_revisions is not None:
+            _verify_erc_sheet_revisions(source_revisions)
+        if expected_content is not None and current != expected_content:
+            raise ValueError("PCB changed after synchronization planning; retry.")
+        if expected_content is not None:
+            return _replace_board_blocks(current, blocks, additions, unique_identity=True)
+        return _replace_board_blocks(current, blocks, additions)
+
+    _transactional_board_write(apply)
     # Updating pad nets alone must not move footprints that are already placed.
     auto_place_note = (
         _auto_place_force_directed_board_file(grid_mm=1.0)
@@ -5633,6 +5712,82 @@ def _apply_pcb_sync_changes(
         else _MANUAL_BOARD_RELOAD_MESSAGE
     )
     return auto_place_note, reload_note
+
+
+def _sync_existing_footprints(
+    content: str, components: list[dict[str, Any]]
+) -> dict[str, dict[str, Any]]:
+    entries = _parse_unique_board_footprints(content)
+    required = {str(component["reference"]) for component in components}
+    conflicts = sorted(ref for ref in required & entries.keys() if entries[ref]["board_only"])
+    if conflicts:
+        raise ValueError(
+            "Board-only footprints collide with schematic references: " + ", ".join(conflicts[:20])
+        )
+    return entries
+
+
+def _sync_pcb_from_saved_sources(
+    payload: SyncPcbFromSchematicInput,
+    components: list[dict[str, Any]],
+    source_revisions: list[SchematicFileRevision],
+    hierarchy: _HierarchySyncEvidence | None,
+    force_note: str,
+) -> str:
+    """Plan and apply a synchronization against the checked source snapshots."""
+    try:
+        board_file = _get_pcb_file_for_sync()
+        board_content = _normalize_board_content(board_file.read_text(encoding="utf-8"))
+        existing = _sync_existing_footprints(board_content, components)
+        variant_updates = plan_native_dnp_updates(source_revisions, components, existing)
+    except (OSError, ValueError) as exc:
+        return f"PCB sync aborted: {exc}"
+    mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
+    net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
+    additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
+    replacements = _pcb_sync_replacements(
+        components, mismatched_references, existing, net_map, payload
+    )
+
+    pad_net_updates, pad_net_changes = _build_sync_pad_net_updates(
+        existing, set(replacements), net_map
+    )
+
+    updates = pad_net_updates if payload.update_pad_nets else {}
+    population_changes = _apply_sync_population_updates(
+        components, existing, set(replacements), updates
+    )
+
+    for ref, wanted in variant_updates.items():
+        updates[ref] = apply_native_dnp_updates(
+            updates.get(ref, str(existing[ref]["block"])), wanted
+        )
+    if error := _pcb_sync_source_error(source_revisions, hierarchical=hierarchy is not None):
+        return error
+    if not (additions or mismatches or pad_net_changes or population_changes or variant_updates):
+        return "The PCB already contains all schematic footprint assignments."
+    auto_place_note, reload_note = _apply_pcb_sync_changes(
+        payload,
+        additions,
+        replacements,
+        updates,
+        expected_content=board_content,
+        source_revisions=source_revisions,
+    )
+
+    return _format_pcb_sync_report(
+        components=components,
+        existing=existing,
+        additions=additions,
+        replacements=replacements,
+        pad_summary=pad_summary,
+        mismatches=mismatches,
+        payload=payload,
+        notes=(net_note, force_note, auto_place_note, reload_note),
+        pad_net_changes=pad_net_changes,
+        population_changes=population_changes,
+        variant_changes=list(variant_updates),
+    )
 
 
 def _register_schematic_sync_tools(mcp: FastMCP) -> None:
@@ -5677,50 +5832,19 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
             auto_place=auto_place,
             update_pad_nets=update_pad_nets,
         )
-        components, abort_reason, force_note, hierarchy = _validate_pcb_sync_preconditions(payload)
+        try:
+            active = get_config().sch_file
+            source_revisions = _capture_erc_sheet_revisions(active) if active else []
+        except (OSError, ValueError) as exc:
+            return f"PCB sync aborted: schematic evidence unavailable ({exc})."
+        components, abort_reason, force_note, hierarchy = _validate_pcb_sync_preconditions(
+            payload, source_revisions
+        )
         if abort_reason is not None or components is None:
             return abort_reason or ""
 
-        board_file = _get_pcb_file_for_sync()
-        board_content = _normalize_board_content(
-            board_file.read_text(encoding="utf-8", errors="ignore")
-        )
-        existing = _parse_board_footprint_blocks(board_content)
-        mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
-        net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
-        additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
-        replacements = _pcb_sync_replacements(
-            components, mismatched_references, existing, net_map, payload
-        )
-
-        pad_net_updates, pad_net_changes = _build_sync_pad_net_updates(
-            existing, set(replacements), net_map
-        )
-
-        if error := _pcb_sync_hierarchy_error(hierarchy):
-            return error
-        if not additions and not mismatches and not pad_net_changes:
-            return "The PCB already contains all schematic footprint assignments."
-        auto_place_note, reload_note = _apply_pcb_sync_changes(
-            payload,
-            additions,
-            replacements,
-            pad_net_updates if payload.update_pad_nets else None,
-        )
-
-        return _format_pcb_sync_report(
-            components=components,
-            existing=existing,
-            additions=additions,
-            replacements=replacements,
-            pad_summary=pad_summary,
-            mismatches=mismatches,
-            payload=payload,
-            net_note=net_note,
-            force_note=force_note,
-            auto_place_note=auto_place_note,
-            reload_note=reload_note,
-            pad_net_changes=pad_net_changes,
+        return _sync_pcb_from_saved_sources(
+            payload, components, source_revisions, hierarchy, force_note
         )
 
 

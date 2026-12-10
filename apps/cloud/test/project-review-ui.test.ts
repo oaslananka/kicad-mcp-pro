@@ -24,6 +24,11 @@ test("portable MCP App presents an accessible, host-adaptive project review",()=
   assert.match(script,/new App\(/);
   assert.match(script,/\.ontoolresult\s*=/);
   assert.match(script,/\.callServerTool\(/);
+  assert.match(script,/onhostcontextchanged/,"host theme, styles and safe areas are honoured");
+  assert.match(script,/applyDocumentTheme/);
+  assert.match(template,/data-theme="light"/);
+  assert.match(template,/--safe-top/);
+  assert.doesNotMatch(template,/color-border-default/,"use spec variable names");
   assert.match(script,/\.textContent\s*=/);
   assert.match(script,/readAttemptReady===true/);
   assert.match(script,/MCP read tools can be requested/);
@@ -69,6 +74,7 @@ function createReviewHarness(){
   class AppStub {
     ontoolresult?: (result:Snapshot)=>void;
     connect(){return Promise.resolve();}
+    getHostContext(){return undefined;}
     async callServerTool(call:ServerCall){
       calls.push(call);
       return await request(call);
@@ -81,7 +87,7 @@ function createReviewHarness(){
   const compiled=transformSync(script,{loader:"ts",format:"cjs"}).code;
   runInNewContext(compiled,{
     require(id:string){
-      if(id==="@modelcontextprotocol/ext-apps")return {App:CaptureApp};
+      if(id==="@modelcontextprotocol/ext-apps")return {App:CaptureApp,applyDocumentTheme(){},applyHostStyleVariables(){},applyHostFonts(){}};
       throw new Error("unexpected import");
     },
     document:{getElementById:(id:string)=>nodes[id]}

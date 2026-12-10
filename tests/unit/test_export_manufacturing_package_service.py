@@ -73,7 +73,15 @@ def _service(tmp_path: Path):  # type: ignore[no-untyped-def]
         }
         path = output_root / filenames[label]
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"{label}:{variant_name}\n", encoding="utf-8")
+        content = {
+            "bom": (
+                "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                "Manufacturer Part Number,Manufacturer,MFR\n"
+                "R1,10k,Device:R,1,,,,,,,\n"
+            ),
+            "pick": "Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R,10,-10,90,top\n",
+        }.get(label, f"{label}:{variant_name}\n")
+        path.write_text(content, encoding="utf-8")
         headings = {
             "gerber": "Gerber export completed",
             "drill": "Drill export completed",
@@ -229,6 +237,11 @@ async def test_package_preserves_explicit_variant_progress_report_and_artifacts(
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["schema_version"] == "manufacturing_release.v1"
     assert report["variant"] == "lite"
+    assert report["assembly"] == {
+        "coordinate_units": "mm",
+        "population": "exclude_dnp",
+        "reference_count": 1,
+    }
     assert report["approval_evidence_path"] == str(evidence_path)
     assert report["approval_evidence"]["approved_by"] == "Test Reviewer"
     assert report["quality_gate"] == []
@@ -560,6 +573,7 @@ async def test_package_does_not_treat_supported_optional_failure_as_success(tmp_
     assert not calls["odb"]
     assert not (output / "manufacturing_release_report.json").exists()
     assert not (output / ".manufacturing-package-in-progress").exists()
+    assert (output / ".manufacturing-package-incomplete").is_dir()
 
 
 @pytest.mark.anyio
@@ -608,3 +622,118 @@ async def test_package_rejects_invalid_variant_before_outputs(tmp_path: Path) ->
     assert "invalid variant selection: unknown variant" in result
     assert not output.exists()
     assert all(not calls[name] for name in ("gerber", "drill", "bom", "pick", "ipc", "odb"))
+
+
+@pytest.mark.parametrize(
+    ("bom", "cpl"),
+    [
+        (
+            (
+                "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                "Manufacturer Part Number,Manufacturer,MFR\n"
+                "R1,10k,Device:R,1,,,,,,,\n"
+            ),
+            "R2,10k,R,10,-10,90,top\n",
+        ),
+        (
+            (
+                "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                "Manufacturer Part Number,Manufacturer,MFR\n"
+                "R1,10k,Device:R,1,,,,,,,\n"
+            ),
+            "R1,10k,R,NaN,-10,90,top\n",
+        ),
+        (
+            (
+                "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                "Manufacturer Part Number,Manufacturer,MFR\n"
+                "R1,10k,Device:R,1,DNP,,,,,,\n"
+            ),
+            "R1,10k,R,10,-10,90,top\n",
+        ),
+        (
+            (
+                "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                "Manufacturer Part Number,Manufacturer,MFR\n"
+                ""
+            ),
+            "",
+        ),
+    ],
+)
+def test_assembly_evidence_rejects_invalid_population_or_coordinates(
+    tmp_path: Path, bom: str, cpl: str
+) -> None:
+    module = _service_module()
+    b = tmp_path / "bom.csv"
+    p = tmp_path / "board-pos.csv"
+    b.write_text(bom, encoding="utf-8")
+    p.write_text("Ref,Val,Package,PosX,PosY,Rot,Side\n" + cpl, encoding="utf-8")
+    with pytest.raises(ValueError):
+        module._assembly_reference_count(b, p)
+
+
+@pytest.mark.anyio
+async def test_package_refuses_mismatched_assembly_before_release_report(tmp_path: Path) -> None:
+    service, _, output = _service(tmp_path)
+    _bound_approval(tmp_path)
+    original = service.export_pick_and_place
+
+    def mismatched(variant: str | None) -> str:
+        reply = original(variant)
+        (output / "pos" / "board-pos.csv").write_text(
+            "Ref,Val,Package,PosX,PosY,Rot,Side\nR2,10k,R,10,-10,90,top\n",
+            encoding="utf-8",
+        )
+        return reply
+
+    object.__setattr__(service, "export_pick_and_place", mismatched)
+    result, progress, _ = await _run_export(service, approval_evidence_path="approval.json")
+    assert "BOM/CPL population mismatch" in result
+    assert "No release report published" in result
+    assert not (output / "manufacturing_release_report.json").exists()
+    assert not any(message == "Manufacturing package complete." for _, _, message in progress)
+    from kicad_mcp.manufacturing.release_evidence import verified_release_files
+
+    assert (output / ".manufacturing-package-incomplete").is_dir()
+    with pytest.raises(ValueError, match="incomplete package export"):
+        verified_release_files(output)
+
+
+@pytest.mark.parametrize("condition", ["missing", "oversized", "duplicate_header", "wrong_header"])
+def test_assembly_rows_refuse_unsafe_or_invalid_input(tmp_path: Path, condition: str) -> None:
+    module = _service_module()
+    path = tmp_path / "assembly.csv"
+    if condition == "oversized":
+        with path.open("wb") as stream:
+            stream.truncate(16 * 1024 * 1024 + 1)
+    elif condition == "duplicate_header":
+        path.write_text("Ref,Ref\nR1,R2\n", encoding="utf-8")
+    elif condition == "wrong_header":
+        path.write_text("Ref,Other\nR1,10k\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="assembly artifact|size limit|CSV columns"):
+        module._assembly_rows(path, {"Ref", "Value"})
+
+
+@pytest.mark.anyio
+async def test_package_refuses_existing_incomplete_marker_without_exports(tmp_path: Path) -> None:
+    service, calls, output = _service(tmp_path)
+    _bound_approval(tmp_path)
+    (output / ".manufacturing-package-incomplete").mkdir(parents=True)
+    result, _, _ = await _run_export(service, approval_evidence_path="approval.json")
+    assert "incomplete package export" in result
+    assert not calls["gerber"]
+
+
+@pytest.mark.anyio
+async def test_package_refuses_unsafe_placement_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, output = _service(tmp_path)
+    _bound_approval(tmp_path)
+    module = _service_module()
+    monkeypatch.setattr(module, "safe_export_tree", lambda path: path != output / "pos")
+    result, _, _ = await _run_export(service, approval_evidence_path="approval.json")
+    assert "Unsafe placement output directory" in result
+    assert (output / ".manufacturing-package-incomplete").is_dir()
+    assert not (output / "manufacturing_release_report.json").exists()

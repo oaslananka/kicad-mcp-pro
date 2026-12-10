@@ -1,74 +1,75 @@
-// Shared first-party design tokens (PCB Slate + Copper-Cyan, Dark & Light). No font, script or image CDN is required.
+import {premiumCss} from "./ui-premium.js";
+// Shared first-party design tokens (Obsidian + Copper, Dark & Light). No font, script or image CDN is required.
 const lightPalette = `
     color-scheme:light;
-    --bg:#f6f8fa;
+    --bg:#faf6ef;
     --surface:#ffffff;
-    --surface-raised:#eef2f6;
-    --surface-soft:#f1f5f9;
-    --surface-glass:rgba(246,248,250,0.92);
-    --line:#d8e1eb;
-    --line-strong:#6e8196;
-    --text:#0f1722;
-    --text-secondary:#334457;
-    --muted:#526477;
-    --muted-soft:#5b6e82;
-    --accent:#0369a1;
-    --accent-hover:#075985;
-    --accent-soft:rgba(3,105,161,0.10);
-    --accent-border:rgba(3,105,161,0.32);
+    --surface-raised:#f3ede2;
+    --surface-soft:#f5efe4;
+    --surface-glass:rgba(250,246,239,0.92);
+    --line:#e2d8c6;
+    --line-strong:#8a7d66;
+    --text:#1c1710;
+    --text-secondary:#3f372a;
+    --muted:#6a5f4b;
+    --muted-soft:#716650;
+    --accent:#a8531a;
+    --accent-hover:#8a4213;
+    --accent-soft:rgba(168,83,26,0.10);
+    --accent-border:rgba(168,83,26,0.32);
     --on-accent:#ffffff;
-    --blue:#0284c7;
-    --blue-strong:#0369a1;
-    --green:#0f766e;
-    --green-soft:rgba(15,118,110,0.10);
-    --green-border:rgba(15,118,110,0.30);
-    --amber:#b45309;
-    --amber-soft:rgba(180,83,9,0.10);
-    --amber-border:rgba(180,83,9,0.30);
-    --danger:#b91c1c;
-    --danger-soft:rgba(185,28,28,0.10);
-    --danger-border:rgba(185,28,28,0.30);
-    --positive-bg:rgba(15,118,110,0.10);
-    --warning-bg:rgba(180,83,9,0.10);
-    --danger-bg:rgba(185,28,28,0.10);
-    --shadow:0 10px 24px -8px rgba(15,23,34,0.12);
-    --shadow-sm:0 1px 4px rgba(15,23,34,0.06);
+    --blue:#0f766e;
+    --blue-strong:#a8531a;
+    --green:#12795a;
+    --green-soft:rgba(18,121,90,0.10);
+    --green-border:rgba(18,121,90,0.30);
+    --amber:#9a6700;
+    --amber-soft:rgba(154,103,0,0.10);
+    --amber-border:rgba(154,103,0,0.30);
+    --danger:#b3261e;
+    --danger-soft:rgba(179,38,30,0.10);
+    --danger-border:rgba(179,38,30,0.30);
+    --positive-bg:rgba(18,121,90,0.10);
+    --warning-bg:rgba(154,103,0,0.10);
+    --danger-bg:rgba(179,38,30,0.10);
+    --shadow:0 10px 24px -8px rgba(28,23,16,0.12);
+    --shadow-sm:0 1px 4px rgba(28,23,16,0.06);
 `;
 export const uiCss = `
 :root{
   color-scheme:dark;
-  --bg:#0b1117;
-  --surface:#111923;
-  --surface-raised:#182330;
-  --surface-soft:#141d29;
-  --surface-glass:rgba(11,17,23,0.92);
-  --line:#243242;
-  --line-strong:#3b4f66;
-  --text:#f0f6fc;
-  --text-secondary:#b7c6d6;
-  --muted:#8498ad;
-  --muted-soft:#7b90a6;
-  --accent:#18b8d8;
-  --accent-hover:#3ccce8;
-  --accent-soft:rgba(24,184,216,0.12);
-  --accent-border:rgba(24,184,216,0.34);
+  --bg:#0e0d0b;
+  --surface:#171510;
+  --surface-raised:#211e17;
+  --surface-soft:#1b1913;
+  --surface-glass:rgba(14,13,11,0.92);
+  --line:#2c2820;
+  --line-strong:#7a725f;
+  --text:#f5f0e6;
+  --text-secondary:#cfc6b4;
+  --muted:#a0977f;
+  --muted-soft:#968d77;
+  --accent:#e0924a;
+  --accent-hover:#eca862;
+  --accent-soft:rgba(224,146,74,0.12);
+  --accent-border:rgba(224,146,74,0.34);
   --primary:var(--accent);
   --primary-hover:var(--accent-hover);
-  --on-accent:#061520;
-  --blue:#38bdf8;
-  --blue-strong:#7dd3fc;
-  --green:#34d399;
-  --green-soft:rgba(52,211,153,0.14);
-  --green-border:rgba(52,211,153,0.32);
-  --amber:#f5b942;
-  --amber-soft:rgba(245,185,66,0.14);
-  --amber-border:rgba(245,185,66,0.32);
-  --danger:#f87171;
-  --danger-soft:rgba(248,113,113,0.14);
-  --danger-border:rgba(248,113,113,0.34);
-  --positive-bg:rgba(52,211,153,0.14);
-  --warning-bg:rgba(245,185,66,0.14);
-  --danger-bg:rgba(248,113,113,0.14);
+  --on-accent:#1c1004;
+  --blue:#6cc9c1;
+  --blue-strong:#9adcd6;
+  --green:#4cc38a;
+  --green-soft:rgba(76,195,138,0.14);
+  --green-border:rgba(76,195,138,0.32);
+  --amber:#e9c24f;
+  --amber-soft:rgba(233,194,79,0.14);
+  --amber-border:rgba(233,194,79,0.32);
+  --danger:#f2706a;
+  --danger-soft:rgba(242,112,106,0.14);
+  --danger-border:rgba(242,112,106,0.34);
+  --positive-bg:rgba(76,195,138,0.14);
+  --warning-bg:rgba(233,194,79,0.14);
+  --danger-bg:rgba(242,112,106,0.14);
   --radius:10px;
   --radius-sm:6px;
   --radius-lg:14px;
@@ -207,7 +208,7 @@ h3{font-size:15px;line-height:1.4;font-weight:650;margin:0 0 5px}
 .button.reject:hover{background:var(--surface-raised);border-color:var(--line-strong)}
 .button.disabled{color:var(--muted);background:var(--surface-soft);border-color:var(--line);cursor:not-allowed;opacity:.6}
 .button.danger{background:var(--danger-bg);color:var(--danger);border-color:var(--danger-border);font-weight:600}
-.button.danger:hover{background:rgba(248,113,113,0.22);border-color:var(--danger)}
+.button.danger:hover{background:rgba(242,112,106,0.22);border-color:var(--danger)}
 .action-row,.form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px}
 .text-link,.mini-link{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:13px;font-weight:650;color:var(--accent)}
 
@@ -1165,7 +1166,7 @@ body{line-height:1.5;letter-spacing:-.007em}
 @media(max-width:520px){.workspace-app .project-action-dialog{padding:18px}.workspace-app .project-dialog-actions .button,.workspace-app .project-dialog-actions button{min-height:44px}}
 
 
-/* PCB Slate + Copper-Cyan device-first workspace: semantic colors, legible cards, no new runtime. */
+/* Obsidian + Copper device-first workspace: semantic colors, legible cards, no new runtime. */
 .workspace-app .site-main{
   background:var(--bg)
 }
@@ -1328,4 +1329,4 @@ body{line-height:1.5;letter-spacing:-.007em}
   .header-inner:has(.appearance-picker){flex-wrap:wrap}
   .header-inner:has(.appearance-picker) .header-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 }
-`;
+`+premiumCss;

@@ -10,7 +10,7 @@ const migrations=[
   "007_device_pairing.pgsql","008_device_credentials.pgsql",
   "009_device_handshake.pgsql","010_connector_sessions.pgsql",
   "011_pairing_review_budget.pgsql","012_pairing_device_budget.pgsql",
-  "020_connector_write_proof_reservations.pgsql","022_usage_and_owner_api.pgsql"
+  "020_connector_write_proof_reservations.pgsql","022_usage_and_owner_api.pgsql","025_usage_monthly.pgsql"
 ];
 type FixtureIds={
   oldSession:string;currentSession:string;oldHandshake:string;

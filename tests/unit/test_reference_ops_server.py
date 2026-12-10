@@ -188,7 +188,10 @@ def test_guarded_runtime_never_autodiscovers_host_socket() -> None:
         # A settings refresh must not silently revert to KiPy's default socket.
         reset_config()
         assert str(get_config().kicad_socket_path) == endpoint
+        # KiPy's default discovery reads its own alias, not the MCP-prefixed setting.
+        assert os.environ["KICAD_API_SOCKET"] == endpoint
     assert "KICAD_MCP_KICAD_SOCKET_PATH" not in os.environ
+    assert "KICAD_API_SOCKET" not in os.environ
 
 
 @pytest.mark.parametrize("defer_registration", [False, True])

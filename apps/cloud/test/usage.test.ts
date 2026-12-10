@@ -63,7 +63,7 @@ test("usage extraction only records deterministic tool-call outcomes", () => {
 });
 
 test("usage recorder stores bounded observations and aggregates honestly", { skip: !url }, async () => {
-  await inIsolatedDatabase(url!, ["022_usage_and_owner_api.pgsql"], async db => {
+  await inIsolatedDatabase(url!, ["022_usage_and_owner_api.pgsql","025_usage_monthly.pgsql"], async db => {
     const usage = new PgUsage(db);
     // Bounded, validated inputs only.
     await usage.record("owner-a", "client-a", "list_projects", "success");
