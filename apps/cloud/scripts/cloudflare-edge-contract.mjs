@@ -4,9 +4,12 @@
  * "PREREQUISITES_MET" is not deployment approval or semantic WAF proof.
  */
 const DEVICE_ENDPOINTS=[
-  {path:"/api/v1/pairing/device/challenge",method:"POST"},
-  {path:"/api/v1/pairing/device/redeem",method:"POST"},
-  {path:"/api/v1/connector/ws",method:"GET"}
+  {path:"/api/v1/pairing/device/challenge",method:"POST",missing:"CHALLENGE_EDGE_RULE_MISSING"},
+  {path:"/api/v1/pairing/device/redeem",method:"POST",missing:"REDEEM_EDGE_RULE_MISSING"},
+  {path:"/api/v1/connector/ws",method:"GET",missing:"WSS_EDGE_RULE_MISSING"},
+  {path:"/api/v1/pairing/device/status",method:"POST",missing:"STATUS_EDGE_RULE_MISSING"},
+  {path:"/api/v1/pairing/device/project",method:"POST",missing:"PROJECT_EDGE_RULE_MISSING"},
+  {path:"/api/v1/pairing/device/inventory",method:"POST",missing:"INVENTORY_EDGE_RULE_MISSING"}
 ];
 // This is the private *inside-Docker* hop. Public access remains HTTPS.
 const TUNNEL_TARGET=["http:","","app:8787"].join("/");
@@ -70,12 +73,7 @@ function checkRateRules(s,issues){
   for(const end of DEVICE_ENDPOINTS){
     const valid=rate.rules.some(rule=>
       matchingEdgePolicy(rule,s.hostname,end));
-    if(!valid){
-      let code="WSS_EDGE_RULE_MISSING";
-      if(end.path.endsWith("/challenge"))code="CHALLENGE_EDGE_RULE_MISSING";
-      else if(end.path.endsWith("/redeem"))code="REDEEM_EDGE_RULE_MISSING";
-      issues.add(code);
-    }
+    if(!valid)issues.add(end.missing);
   }
 }
 function checkProvenance(s,issues){

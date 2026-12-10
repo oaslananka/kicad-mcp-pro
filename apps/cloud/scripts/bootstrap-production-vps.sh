@@ -3,6 +3,16 @@
 # Requires operator-provisioned Docker, Doppler CLI and a config-scoped service token.
 # Never called by CI or the existing VPS release timer.
 set -euo pipefail
+# Re-enter through the fixed launcher, which retains the kernel lock FD.
+lease_script=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/production-deployment-lease.py
+if [[ "${1:-}" != --held-production-lease ]]; then
+  exec /usr/bin/python3 "$lease_script" bootstrap "$@"
+fi
+shift
+assert_deployment_lease() {
+  /usr/bin/python3 "$lease_script" assert
+}
+assert_deployment_lease
 mode=${1:-preflight}
 [[ "$mode" == preflight || "$mode" == install || "$mode" == preflight-pr || "$mode" == install-pr ]] || {
   echo 'Usage: bootstrap-production-vps.sh [preflight|install|preflight-pr PR_NUMBER HEAD_SHA|install-pr PR_NUMBER HEAD_SHA]' >&2; exit 2
@@ -146,6 +156,7 @@ assert_reviewed_source_still_current() {
 assert_reviewed_source_still_current
 # Build before allocating the dedicated ingress network. If PR/main changes
 # while building, stop without leaving a half-provisioned network or database.
+assert_deployment_lease
 docker build --pull=false --build-arg "APP_REVISION=$revision" -t kicad-mcp-pro-cloud:production .
 assert_reviewed_source_still_current
 scripts/doppler-runtime.sh node scripts/portable-config.mjs target
@@ -154,7 +165,9 @@ if [[ "$latest_fingerprint" != "$config_fingerprint" ]]; then
   echo 'Doppler configuration changed during image build; abort before network/database start' >&2
   exit 1
 fi
+assert_deployment_lease
 docker network create --driver bridge --subnet "$subnet" "$network" >/dev/null
+assert_deployment_lease
 scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml up -d db
 healthy=false
 for _ in $(seq 1 30); do
@@ -165,8 +178,11 @@ done
 [[ "$healthy" == true ]] || { echo 'Database did not become healthy; installation incomplete' >&2; exit 1; }
 # This is a newly created database. Existing databases require separate
 # backup, review and operator-authorized migration, not this installer.
+assert_deployment_lease
 scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml run --rm app node dist/migrations-cli.js --apply
+assert_deployment_lease
 scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml up -d app
+assert_deployment_lease
 scripts/doppler-runtime.sh docker compose -f infra/compose.cloudflare.yml up -d cloudflared
 # Cloudflare Tunnel, DNS and TLS may need a short time to become usable.
 # Bounded readiness never masks a wrong domain, route or revision.

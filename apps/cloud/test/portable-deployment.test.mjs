@@ -106,6 +106,7 @@ test("production compose accepts configurable external network and forwards mana
   assert.equal(config.services.app.environment.MANAGEMENT_CLIENT_ID,"owner-ui");
   assert.equal(config.services.app.environment.ALLOWED_ORIGINS,base.PUBLIC_ORIGIN);
   assert.equal(config.services.app.ports,undefined);
+  assert.deepEqual(config.services.app.healthcheck.test,["CMD","node","healthcheck.mjs"]);
 });
 test("managed Cloudflare tunnel is opt-in, bound to dedicated network and publishes no ports",()=>{
   const output=execFileSync("/usr/bin/docker",["compose","-f","infra/compose.cloudflare.yml","config","--format","json"],
@@ -152,10 +153,44 @@ test("protected production watcher keeps selected ingress across deploy and roll
   assert.equal(isolated.status,0,isolated.stderr);
   assert.deepEqual(isolated.stdout.trim().split("\n"),
     ["-f","infra/compose.production.yml","-f","infra/compose.isolated-ingress.candidate.yml"]);
-  const invalid=validate("unreviewed");
-  assert.notEqual(invalid.status,0);
+  for(const mode of ["unreviewed","direct-egress-review"]){
+    assert.notEqual(validate(mode).status,0);
+  }
 });
 
+
+test("legacy production updates refuse unknown network attachments or restart policy",()=>{
+  const verify=(mode,network,inventory,inspectExit="0")=>spawnSync("/usr/bin/bash",["-c",
+    'set -euo pipefail; source scripts/production-compose-files.sh; '+
+    'docker(){ [[ "$1" == inspect && "$2" == --type && "$3" == container ]] || return 99; printf "%s\n" "$MOCK_INVENTORY"; return "$MOCK_INSPECT_EXIT"; }; '+
+    'verify_production_app_topology "$MOCK_NETWORK"'],
+    {cwd:root,env:{...base,KICAD_CLOUD_PRODUCTION_INGRESS:mode,MOCK_NETWORK:network,
+      MOCK_INVENTORY:inventory,MOCK_INSPECT_EXIT:inspectExit},encoding:"utf8"});
+  const database="kicad-cloud_database",shared="fixture-ingress";
+  const isolated="kicad_cloud_ingress_private",egress="kicad_cloud_connector_egress";
+  const legacy="unless-stopped 0";
+  const sharedInventory=[legacy,shared,database].join("\n");
+  const isolatedInventory=[legacy,egress,database,isolated].join("\n");
+  assert.equal(verify("shared",shared,sharedInventory).status,0);
+  assert.equal(verify("isolated",shared,isolatedInventory).status,0);
+  for(const [mode,network,inventory,exit] of [
+    ["shared",shared,sharedInventory+"\nextra-network"],
+    ["shared",shared,[legacy,shared].join("\n")],
+    ["shared",shared,isolatedInventory],
+    ["isolated",shared,sharedInventory],
+    ["isolated",shared,isolatedInventory+"\napp-egress"],
+    ["isolated",shared,isolatedInventory.replace(legacy,"no 0")],
+    ["shared",shared,sharedInventory.replace(legacy,"always 0")],
+    ["shared",shared,sharedInventory.replace(legacy,"unless-stopped 1")],
+    ["shared",database,sharedInventory],
+    ["shared",shared,sharedInventory,"1"],
+    ["direct-egress-review",shared,isolatedInventory],
+    ["shared",shared,""]
+  ]){
+    const result=verify(mode,network,inventory,exit);
+    assert.notEqual(result.status,0,JSON.stringify({mode,inventory,exit}));
+  }
+});
 
 test("deployment is bound to the exact Linux host before any mutation",{skip:process.platform!=="linux"},()=>{
   const result=cli("target");
@@ -165,4 +200,46 @@ test("deployment is bound to the exact Linux host before any mutation",{skip:pro
     assert.notEqual(invalid.status,0);
     assert.doesNotMatch(invalid.stderr,/not-a-secret-test-fixture/);
   }
+});
+
+test("direct egress review model is separate from production and binds only private ingress",()=>{
+  const overlay="infra/compose.direct-egress.review.yml";
+  const output=execFileSync("/usr/bin/docker",["compose","--profile","review-only",
+    "-f","infra/compose.production.yml","-f","infra/compose.isolated-ingress.candidate.yml",
+    "-f",overlay,"config","--format","json"],{cwd:root,env:{...base,
+      KICAD_INGRESS_APP_IP:addresses.app,KICAD_INGRESS_PROXY_IP:addresses.peer,
+      KICAD_INGRESS_SUBNET:addresses.subnet,KICAD_TUNNEL_TOKEN_FILE:"/tmp/kicad-review-fixture-only",
+      TRUSTED_CLOUDFLARED_PEERS:""},encoding:"utf8"});
+  const config=JSON.parse(output);
+  assert.equal(config.name,"kicad-cloud-direct-egress-review");
+  assert.deepEqual(Object.keys(config.services.app.networks).sort(),["app_egress","database","ingress_private"]);
+  assert.deepEqual(Object.keys(config.services.cloudflared_kicad.networks).sort(),["connector_egress","ingress_private"]);
+  assert.deepEqual(Object.keys(config.services.db.networks),["database"]);
+  assert.equal(config.services.app.environment.HOST,addresses.app);
+  assert.equal(config.services.app.networks.ingress_private.ipv4_address,addresses.app);
+  assert.equal(config.services.cloudflared_kicad.networks.ingress_private.ipv4_address,addresses.peer);
+  assert.equal(config.services.app.networks.app_egress.gw_priority,1);
+  assert.equal(config.services.cloudflared_kicad.networks.connector_egress.gw_priority,1);
+  assert.equal(config.networks.ingress_private.internal,true);
+  assert.equal(config.networks.ingress_private.driver_opts["com.docker.network.bridge.gateway_mode_ipv4"],"isolated");
+  assert.equal(config.networks.database.internal,true);
+  assert.equal(config.networks.app_egress.internal??false,false);
+  assert.equal(config.networks.connector_egress.internal??false,false);
+  for(const net of Object.values(config.networks)){
+    assert.equal(net.external??false,false);
+    assert.equal(net.attachable??false,false);
+    assert.ok(net.name.startsWith(config.name+"_"));
+  }
+  assert.equal(config.volumes.production_database.name,config.name+"_production_database");
+  for(const service of Object.values(config.services)){
+    assert.deepEqual(service.profiles,["review-only"]);
+    assert.equal(service.ports,undefined);
+    assert.equal(service.restart,"no");
+  }
+  assert.ok(config.services.app.healthcheck.test.join(" ").includes("process.env.HOST"));
+  for(const flag of ["PAIRING_DEVICE_API_ENABLED","CONNECTOR_WS_ENABLED","CONNECTOR_OPERATOR_ONESHOT_ENABLED","CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED"]){
+    assert.equal(config.services.app.environment[flag],"false");
+  }
+  assert.equal(config.services.app.environment.TRUSTED_CLOUDFLARED_PEERS,"");
+  assert.equal(config.services.app.environment.AUTH_MODE,"external");
 });

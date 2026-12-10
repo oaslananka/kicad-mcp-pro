@@ -72,6 +72,11 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Validate Cloud types, build and tests
         run: npm run check
+      - name: Verify dual-family firewall transaction in disposable kernel namespace
+        timeout-minutes: 2
+        run: |
+          sudo -n /usr/bin/unshare --net -- /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            /usr/bin/bash scripts/ci-firewall-kernel.sh "$(command -v node)"
       # The production image has a stricter build context than npm in CI.
       # Fail before deployment if a required build helper is excluded.
       - name: Build Cloud production container (no publish)
@@ -80,7 +85,27 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/ci-db-restore-drill.sh "kicad-cloud-ci:$GITHUB_SHA"
       - name: Validate Cloudflare edge contracts
-        run: node --test scripts/test-cloudflare-edge.mjs
+        run: node --test test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
+
+  # Dedicated hosted VM: do not replace Docker on a job with active DB services.
+  docker-lifecycle-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Build reviewed host inventory and firewall modules
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      - name: Verify actual Docker startup and restart under observed policy
+        run: bash scripts/ci-docker-review-runtime.sh github-hosted-disposable "$(command -v node)"
 
   # This inexpensive parallel lane protects the still-supported Node 24 LTS path.
   # Keep the primary Cloud job on Node 26 (the pinned production default).
@@ -115,7 +140,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run check
-          node --test scripts/test-cloudflare-edge.mjs
+          node --test test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
       - name: Verify retained Node 24 Apps SDK compatibility
         working-directory: integrations/chatgpt-app/apps-sdk
         run: |

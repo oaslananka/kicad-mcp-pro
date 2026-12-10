@@ -14,7 +14,11 @@ case "$1" in
       python3 ../../scripts/cloud_deploy.py --verify-only --sha "$revision"
       scripts/doppler-runtime.sh node scripts/portable-config.mjs target
       scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint >/dev/null
-      scripts/doppler-runtime.sh docker compose -f infra/compose.production.yml config --quiet
+      source scripts/production-compose-files.sh
+      select_production_compose_files
+      configured_network=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs network)
+      verify_production_app_topology "$configured_network"
+      scripts/doppler-runtime.sh docker compose "${production_compose_files[@]}" config --quiet
       echo 'Existing-host preflight passed; no deployment requested'
     else
       exec bash scripts/bootstrap-production-vps.sh preflight

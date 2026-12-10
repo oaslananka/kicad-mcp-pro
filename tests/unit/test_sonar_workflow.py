@@ -108,7 +108,13 @@ def test_cloud_coverage_is_generated_on_the_parallel_exact_checkout() -> None:
     assert "test/portable-deployment.test.mjs" in script
     assert "scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs" in script
     assert "Missing deployment coverage record:" in script
-    assert "sed 's|^SF:scripts/|SF:apps/cloud/scripts/|'" in script
+    assert "s|^SF:scripts/|SF:apps/cloud/scripts/|" in script
+    assert "--test-coverage-include='infra/edge-worker/*.mjs'" in script
+    assert "test/device-edge-coverage.test.mjs" in script
+    assert "test/cloudflare-edge.test.mjs" in script
+    assert "scripts/test-edge-worker-candidate.mjs" in script
+    assert "SF:infra/edge-worker/candidate.mjs" in script
+    assert "s|^SF:infra/|SF:apps/cloud/infra/|" in script
     assert "127.0.0.1::5432" in script
     assert "read -r POSTGRES_PASSWORD < <(openssl rand -hex 16)" in script
     assert "-e POSTGRES_USER=kicad_test -e POSTGRES_PASSWORD " in script

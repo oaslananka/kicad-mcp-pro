@@ -1,34 +1,6 @@
-import {execFileSync} from "node:child_process";
-import {inspectIngressTopology,type DockerContainerSnapshot,type DockerNetworkSnapshot}
-  from "./ingress-topology.js";
+import {inspectIngressTopology} from "./ingress-topology.js";
+import {readIngressContainer,readIngressNetwork} from "./ingress-inventory.js";
 
-// This read-only CLI is intended for the authorized operator's VPS host.
-// Never mounts /var/run/docker.sock into the production application container.
-function dockerRead<T>(args:string[]):T{
-  const result=execFileSync("/usr/bin/docker",args,{
-    encoding:"utf8",timeout:5_000,maxBuffer:256*1024,
-    stdio:["ignore","pipe","pipe"]
-  });
-  return JSON.parse(result) as T;
-}
-// Inspect ONLY the minimum fields required. Docker Config.Env may contain
-// credentials and must never be copied into this utility, even transiently.
-const containerFormat='{"Id":{{json .Id}},"Name":{{json .Name}},'+
-  '"HostConfig":{"NetworkMode":{{json .HostConfig.NetworkMode}},'+
-  '"PortBindings":{{json .HostConfig.PortBindings}},'+
-  '"Privileged":{{json .HostConfig.Privileged}},'+
-  '"CapAdd":{{json .HostConfig.CapAdd}},'+
-  '"CapDrop":{{json .HostConfig.CapDrop}}},'+
-  '"NetworkSettings":{"Networks":{{json .NetworkSettings.Networks}}}}';
-const networkFormat='{"Name":{{json .Name}},"Driver":{{json .Driver}},'+
-  '"Internal":{{json .Internal}},"Attachable":{{json .Attachable}},'+
-  '"Containers":{{json .Containers}}}';
-function container(name:string):DockerContainerSnapshot{
-  return dockerRead(["inspect","--type","container","--format",containerFormat,name]);
-}
-function network(name:string):DockerNetworkSnapshot{
-  return dockerRead(["network","inspect","--format",networkFormat,name]);
-}
 const args=process.argv.slice(2);
 const expected=["--app","--proxy","--network","--expected-peer"];
 const values=new Map<string,string>();
@@ -46,15 +18,11 @@ if(invalid){
 }else{
   try{
     const app=values.get("--app")!,proxy=values.get("--proxy")!;
-    const appSnapshot=container(app);
-    const proxySnapshot=container(proxy);
-    if(appSnapshot.Name!=="/"+app&&appSnapshot.Name!==app)
-      throw new Error("INVENTORY_IDENTITY_MISMATCH");
-    if(proxySnapshot.Name!=="/"+proxy&&proxySnapshot.Name!==proxy)
-      throw new Error("INVENTORY_IDENTITY_MISMATCH");
+    const appSnapshot=readIngressContainer(app);
+    const proxySnapshot=readIngressContainer(proxy);
     const networkNames=[...new Set(Object.keys(appSnapshot.NetworkSettings.Networks)
       .concat(values.get("--network")!))];
-    const networks=networkNames.map(network);
+    const networks=networkNames.map(name=>readIngressNetwork(name));
     const result=inspectIngressTopology({
       app:appSnapshot,proxy:proxySnapshot,networks,
       privateNetwork:values.get("--network")!,

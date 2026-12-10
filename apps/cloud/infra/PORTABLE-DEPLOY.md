@@ -85,6 +85,328 @@ DNS changes when using the same dedicated Tunnel. A mismatched device or
 shared ingress is rejected before Docker mutation. Never reuse the old
 host's bootstrap token; provision a separately revocable read-only token.
 
+## Device ingress is a separate acceptance gate
+
+The disabled-device baseline deliberately supports account sign-in without
+opening the signed device API. The offline Worker candidate and edge
+inventory checker cover all five device POST paths (challenge, status,
+redeem, project and inventory) and the exact Connector WebSocket GET path.
+Both per-source and per-location aggregate budgets are required by the
+Worker; missing or failing bindings deny forwarding. This is not an
+approved deployment configuration.
+
+Cloudflare's [Rate Limiting binding documentation](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+describes approximate limits per location, not a global hard quota.
+Keep the existing application quotas and signed-device checks.
+[Cloudflare HTTP header documentation](https://developers.cloudflare.com/fundamentals/reference/http-headers/)
+also describes same-zone Worker subrequest source attribution; local tests
+cannot prove that a forwarded client address survives the real edge.
+Require live provenance and route-normalization tests, a passing private
+ingress topology check, separate accepted edge protection, and actual
+owner-authorized enrollment before enabling any device pilot. Do not
+replace a shared zone's existing security rule, attach a Worker route,
+or change the topology merely because an offline candidate passes.
+
+### Isolated application egress design (not yet a production profile)
+
+The existing review-only Compose overlay shares an outbound bridge between
+the app and cloudflared. That does **not** satisfy the current topology
+checker, which requires every application network to be internal.
+Do not change the checker to accept that shared outbound bridge.
+
+A separate egress gateway is a candidate that retains the stricter boundary:
+
+- A fixed-address internal ingress bridge contains only the app and the
+  dedicated Tunnel connector. Bind the app listener to its ingress address,
+  not every interface. Adapt readiness probes to that exact address.
+- The app's database network and its separate egress-client network are both
+  internal. The egress gateway alone joins the latter and a dedicated
+  outbound bridge; the Tunnel has its own separate outbound bridge.
+- Node 24 and 26 support
+  [environment-configured HTTP(S) proxies](https://nodejs.org/api/http.html#built-in-proxy-support).
+  Use verified TLS end to end; do not intercept TLS, trust arbitrary
+  destinations or permit access to private addresses. Audit dynamic OAuth
+  client metadata, DNS rebinding, redirects, timeouts and resource limits
+  before selecting a maintained gateway implementation.
+- The topology checker must still pass. Separately verify membership of
+  every internal bridge, no direct app egress, denial from the egress side
+  to the app listener, no published ports and real OAuth round trips.
+  The gateway is a distinct trust boundary; Docker admin access remains
+  outside the container isolation guarantee.
+
+An MSI disposable network experiment confirmed the current topology checker
+passes with internal app networks, fixed ingress peers and separate
+outbound networks. The app could reach public Google OIDC discovery over
+a restricted CONNECT fixture while direct Internet access, an unapproved
+destination and access to the listener from the app egress interface were
+denied. The fixture was removed. This is a feasibility observation, not a
+test of a production gateway, actual OAuth callback, or live Cloudflare
+source-header provenance. The current production profile stays unchanged.
+
+### CIMD compatibility and direct-egress review alternative
+
+Do not assume the restricted CONNECT experiment supports the full OAuth
+client registration flow. The currently pinned Better Auth CIMD Node
+transport resolves DNS itself, validates all addresses, and uses a
+one-use HTTPS agent with the validated address pinned. Node's
+environment proxy support applies to the global agent, not automatically
+to this custom transport. On MSI the actual installed CIMD transport
+failed DNS resolution (EAI_AGAIN) inside the proxy-only network, whereas
+ordinary fetch through that same fixture passed. No CONNECT request was
+observed for the CIMD fetch. Replacing the pinned lookup with unrestricted
+proxy resolution would undermine its SSRF protection.
+
+A second disposable Docker experiment used an isolated private ingress
+bridge, a fixed ingress-only app listener, and one separate outbound
+bridge per app and Tunnel peer. The real installed CIMD HTTPS transport
+successfully retrieved Google OIDC discovery with certificate validation;
+a private destination was rejected by the transport. Requests to both
+app addresses from an unrelated bridge and to the outbound listener
+from within the app were denied. Each outbound bridge had exactly one
+member; the ingress bridge had exactly two. No host ports or production
+credentials were used. The strict existing topology checker correctly
+returned APP_HAS_NONPRIVATE_NETWORK. That verdict is not overridden.
+
+The offline `compose.direct-egress.review.yml` overlay models this
+alternative, applied after the base and existing isolated candidate
+only for synthetic Compose configuration inspection. It has a distinct
+project/volume/network namespace and review-only service profiles,
+explicitly disabled device flags and a private-address readiness probe.
+The normal deployment selector does not select it. It is **not** a
+production deployment option. Docker's documented
+[bridge isolation](https://docs.docker.com/engine/network/drivers/bridge/)
+and [isolated gateway mode](https://docs.docker.com/engine/network/port-publishing/)
+are necessary but not sufficient for acceptance. Require a reviewed
+security contract for direct application egress, including host firewall
+and bridge membership changes, full OAuth/CIMD client registration and
+actual edge provenance. The alternative does not enforce a destination
+allowlist at the network layer. Do not weaken the strict existing gate
+or enable pilots based on the feasibility experiment.
+
+The separate read-only direct-egress reviewer is available from the Cloud
+workspace after installing development dependencies:
+
+```sh
+node --import tsx src/direct-egress-review-cli.ts \
+  --app APP --proxy PROXY --db DB --network PRIVATE_NETWORK \
+  --database-network DATABASE_NETWORK --app-egress APP_EGRESS \
+  --proxy-egress PROXY_EGRESS --expected-app APP_IP --expected-peer PEER_IP
+```
+
+Supply exact container/network names and pinned IPv4 addresses. The
+reviewer reads a restricted Docker inspection projection and observes
+the app port's actual IPv4/IPv6 TCP listening sockets; it does not read
+container environment values. It checks the isolated ingress gateway,
+separate singleton egress bridges, DB network membership, listener
+binding and container hardening. A verdict of
+`REVIEW_PREREQUISITES_MET` is structural evidence only. The original
+strict ingress preflight must still refuse the direct-egress model.
+An MSI disposable fixture verified the review verdict, rejection when
+an extra container joined the app outbound bridge, and recovery after
+the fixture member was removed. Neither this observation nor the review
+command verifies host firewall/destination restrictions, real Cloudflare
+header provenance, deployment drift after inspection, or a complete
+owner-authorized OAuth/Connector journey.
+
+### Scoped application egress firewall policy
+
+Docker's [iptables backend](https://docs.docker.com/engine/network/firewall-iptables/)
+processes `DOCKER-USER` before Docker's forwarding rules and after DNAT.
+Host-bound traffic requires separate INPUT filtering. A disposable MSI
+experiment verified an actual routed synthetic private endpoint was
+reachable before the fixture rule, inaccessible after it, and that the
+specific private-destination DROP counter increased. The installed CIMD
+transport still reached public Google OIDC discovery over verified HTTPS.
+All fixture firewall hooks, networks, container, and target namespace
+were removed; no production rules were changed.
+
+The pure `src/app-egress-policy.ts` builder supplies review-only rule
+groups for an explicitly selected ingress, database, and app outbound
+bridge, a distinct approved IPv4 uplink, and canonical on-link IPv4
+ranges. It rejects incomplete or unsafe selectors. Destination denials
+include private, shared, link-local and other special-use ranges (see the
+[IANA registry](https://www.iana.org/assignments/iana-ipv4-special-registry/))
+and the supplied locally routed ranges, before permitting TCP/443 to
+the approved uplink with RETURN to Docker policy. It never grants a
+global ACCEPT. It also models host INPUT denials, cross-bridge forwarding
+denials for the app's internal bridges, and IPv6 denials for app bridges.
+The Tunnel outbound bridge is deliberately outside these app rules.
+
+A subsequent full-plan MSI fixture generated these rule groups from
+the compiled builder under the unprivileged developer account. The
+privileged fixture applied only hooks for uniquely named disposable
+bridges and an exclusively owned chain. All groups were installed.
+The fixed ingress peer and internal database TCP fixture remained
+reachable, actual CIMD HTTPS discovery passed, a previously reachable
+routed private test endpoint was denied (7 packets on its DROP rule),
+and host gateway access was denied (10 packets on its INPUT DROP rule).
+IPv6 was disabled on all fixture bridges and IPv6 deny hooks were
+installed; active IPv6 forwarding was not exercised. The database was
+a synthetic TCP service, not a real PostgreSQL or production session.
+Exact temporary hooks, chain, containers, bridges and target network
+namespace were removed. This proves the combined policy in the
+observed fixture, not durable enforcement or production acceptance.
+
+The companion `src/app-egress-firewall-review.ts` reviewer compares
+sanitized ordered filter rule tokens against the generated policy.
+It requires unconditional DOCKER-USER dispatch at the start of each
+FORWARD chain, exact owned-chain contents, and the expected IPv4/IPv6
+hooks ahead of other rules. Recompute the policy from independently
+verified current selectors rather than trusting an old plan. The
+builder explicitly includes the TCP match emitted by iptables -S.
+In a disposable MSI network namespace the compiled reviewer accepted
+actual kernel rule inventory, rejected loss of terminal DROP, an early
+RETURN, a changed local prefix, and loss of all fixture hooks. It
+accepted the reinstalled fixture policy and the namespace was removed.
+This simulates policy loss and reinstallation, not a Docker daemon or
+host restart, or actual application startup gating. The reviewer is
+not yet wired to production deployment and cannot establish firewall
+backend completeness, route or DNS integrity, or absence of bypasses
+outside the supplied filter inventory.
+
+The read-only `src/app-egress-firewall-inventory.ts` adapter obtains
+the reported Docker firewall driver from the local Unix socket and
+bounded IPv4/IPv6 filter listings with fixed `iptables -t filter -S`
+and `ip6tables -t filter -S` commands. It preserves rule order, parses
+quoted comments without shell evaluation, distinguishes an empty owned
+chain from an absent one, and rejects incomplete or conflicting
+listings. It does not request elevated privileges or apply changes.
+The two listings are not one atomic snapshot; this adapter does not
+prove effective backend parity, policy routing, NAT/raw tables or
+exclusive workload state. A separate trusted executor must establish
+those constraints and repeat the review before starting the app.
+The disposable direct-egress Compose overlay explicitly disables
+automatic restart for every review service; this does not change
+production restart settings or prove daemon/host restart acceptance.
+
+The review-only `src/app-egress-firewall-transaction.ts` planner
+renders initial installation and exact removal transactions for
+`iptables-restore --noflush` and `ip6tables-restore --noflush`
+([restore documentation](https://manpages.debian.org/trixie/iptables/iptables-restore.8.en.html)).
+Both families must be tested before either is committed. Each family
+has its own commit boundary, so there is no cross-family atomicity.
+The planner accepts an already exact policy without another install,
+refuses partial policies or explicit conflicting hooks in the supplied
+inventory, and produces removal only when the caller establishes that
+the workload is stopped. It never requests a whole-table flush or
+changes built-in chain policies.
+
+An isolated MSI namespace test exercised both real restore tools with
+the compiled planner: dry-run, per-family installation, repeated
+review, partial policy refusal, exact removal and a conflicting hook.
+The original unrelated rules were unchanged after removal. The
+namespace was deleted. The stopped-workload input was simulated; the
+planner does not establish process state or execute privileged
+commands. The snapshot covers only the named filter chains, not every
+possible rule or concurrent administrator mutation. A production
+executor must independently establish exclusive ownership, fresh
+inventory, stopped workload, and verified post-commit rules in both
+families before starting the app. If a family commit fails, keep the
+workload stopped and reconcile the partial state; do not blindly
+remove protection or overwrite unrelated rules.
+
+This is a rule plan, not an installer or a complete egress guarantee.
+
+The `src/app-egress-startup.ts` sequencing contract now exercises that
+plan through a trusted host port. Both family transactions are tested
+before either commit. It re-observes the stopped workload, disabled
+automatic restart, selectors and ordered firewall inventory immediately
+before committing and after each family. It refuses unexpected state
+changes and never removes partial protection automatically. An exact
+already-installed policy requires no writes. `POLICY_VERIFIED` describes
+the observed policy at that point only; it is not permission to start the
+app, proof of a deployment lease, or durable runtime enforcement.
+The production host adapter and startup integration remain separate
+acceptance work. Synthetic port tests do not execute privileged commands.
+
+The read-only `src/app-egress-workload-state.ts` adapter observes exactly
+three independently selected immutable Docker container IDs over the
+local daemon socket. It requires every workload to be created or exited,
+with no running, paused, restarting or dead state and no remaining PID.
+Every restart policy must explicitly be disabled. It never reads the
+container environment, starts a container or changes its restart policy.
+A disposable no-network fixture on Docker 29.1.3 verified the actual
+created, running, exited and restart-enabled states; all fixture
+containers were removed. Sequential observations do not establish an
+exclusive lease, network topology, or permission to start the workload.
+
+Docker 29.1.3 reports empty network membership for created containers even
+when they are configured to join the bridge. The read-only
+`src/app-egress-startup-membership.ts` check compares four exact network
+identities and the configured attachments of all local containers,
+including stopped ones. It refuses a foreign attachment, unexpected live
+endpoint, missing workload or identity drift, and bounds the inventory
+to 256 containers. A disposable four-bridge fixture verified expected
+stopped attachments, refusal of an extra stopped container invisible
+to network inspect, recovery after removal, and refusal of a live
+endpoint. All fixture resources were removed. This checks planned
+membership only, not bridge driver, route policy, fixed runtime addresses,
+or listener state. Sequential inventory remains subject to the trusted
+exclusive deployment lease; the strict running topology review is unchanged.
+
+The read-only `src/app-egress-bridge-state.ts` adapter checks the four
+independently selected immutable Docker network identities against local
+Linux bridge interfaces. It requires IPv4-only, local, non-attachable
+bridge networks, isolated ingress, internal database and NAT egress;
+unexpected options, live endpoints, shared bridge names, non-bridge
+interfaces or existing bridge ports are rejected. The Docker bridge name
+option and default name are checked against kernel link inventory, not
+accepted as caller-provided firewall selectors. An actual Docker 29.1.3
+four-network fixture verified both explicit and default names, rejected
+wrong identity and swapped roles, and was removed afterward.
+This is a bounded pre-start observation only. Route and uplink review,
+the exclusive lease and real startup enforcement remain necessary.
+See https://docs.docker.com/engine/network/drivers/bridge/ and
+https://docs.docker.com/engine/network/port-publishing/ for driver modes.
+
+The read-only `src/app-egress-route-state.ts` review accepts the ordinary
+Linux IPv4 policy, or the exact peer-only Tailscale Linux policy observed
+on the candidate host (rules 5210/5230/5250/5270 and table 52).
+The overlay table may contain only individual CGNAT peer destinations
+through an independently observed, active `tailscale0` tun interface.
+Exit nodes, advertised subnet routes, unknown rules/tables, multipath,
+unsupported uplinks and policy drift still block. One ordinary Ethernet
+uplink and one gateway default route are required. Every explicit IPv4
+destination, including inactive link routes, remains in the deny
+inventory. Bridge garbage-collection countdowns alone are excluded
+from repeat comparisons; route/rule and other link changes still block.
+See https://man7.org/linux/man-pages/man8/ip-rule.8.html and
+https://tailscale.com/docs/reference/troubleshooting/network-configuration/tailscale-ip-routes.
+An actual stopped three-container/four-bridge fixture passed the combined
+read-only preflight with the host's peer-only routing unchanged.
+Generated firewall policy retained CGNAT denial, the ordinary uplink,
+and terminal DROP. No firewall was applied and no fixture started.
+All fixture resources were removed.
+
+The host-local read-only `observeStartupPreflight` composition in
+`src/app-egress-preflight.ts` binds three immutable workload IDs to the
+four network roles, then observes stopped state, configured membership,
+bridge identities and route inventory, with a minimum container hardening
+check before network review. It derives the app policy
+selectors only from observed values; two successful observations must
+agree on those selectors and the proxy bridge name. It returns a
+bounded blocker stage instead of command diagnostics. The earlier real fixture
+blocked at routes/POLICY_ROUTING before the exact peer-only policy
+was supported. The subsequent fixture passed all read-only stages;
+no fixture container started and all seven resources were removed. This result
+does not establish exclusive ownership, hardening, immutable runtime
+state, firewall enforcement or permission to start. The controller
+must still provide an exclusive lease and real startup enforcement.
+
+
+
+
+
+
+The operator must independently verify actual bridge identity, routing
+(including policy routes and all reachable local prefixes), Docker DNS
+forwarding behavior, IPv6 state and effective rule order. Production
+requires atomic installation and rollback, enforcement before app start,
+revalidation on host/Docker restart and network or route drift, and
+negative probes for every boundary. Do not install a plan from unverified
+selectors, persist experimental rules, or enable the device pilot on
+the strength of these tests.
+
 ## One-time external preparation (not automatic account mutations)
 
 1. Control the target VPS (Linux/systemd, Docker Engine + Compose, Git, Node 24,
@@ -308,3 +630,281 @@ https://developers.cloudflare.com/tunnel/get-started/ ;
 https://docs.docker.com/reference/compose-file/networks/ .
 
 For a host move, preserve the accepted private /29 subnet and app/Cloudflare peer addresses if unused on the destination; the remotely managed Tunnel origin may then remain unchanged. Verify the host routes and Docker networks before allocation. The gateway and duplicate app/peer addresses are rejected. Never attach unrelated containers to this network.
+
+
+The pre-start hardening reader checks immutable IDs and projected host
+configuration only. No privileged containers, published ports, host/shared
+namespaces, additional devices or added capabilities are accepted. App
+and connector additionally require read-only rootfs and dropped ALL
+capabilities. All three require no-new-privileges (bare or explicit true
+Docker representation). Database image defaults for rootfs and capabilities
+remain allowed. This is minimum host isolation, not complete image,
+mount, or secret-source attestation. An actual four-created-container,
+four-bridge fixture verified the integrated positive preflight and
+rejected an unsafe workload at the hardening stage. All eight resources
+were removed; no fixture started.
+
+
+The host-only `prepareHostStartupFirewall` adapter in
+`src/app-egress-host-startup.ts` connects the existing read-only preflight
+and firewall inventory to the dual-family transaction sequencer. It uses
+fixed restore executables, a five-second xtables wait, bounded input and
+process execution, and noflush; both families are dry-run before either
+commit. The trusted deployment controller must already hold an exclusive
+lease across all relevant lifecycle and firewall writers. The adapter
+checks that lease before and after every observation and restore, but
+does not acquire it, authorize a startup, or release it. No application
+endpoint or deployment script invokes the adapter. A lost lease or
+partial restore blocks without automatic removal. Tests exercise command
+arguments, blocked preconditions, drift, lost lease and idempotence using
+a simulated writer. Actual isolated kernel execution remains required
+before deployment: the unprivileged user/network namespace probe was
+denied on the test host. Do not substitute production firewall changes
+for the isolated acceptance test.
+
+The review controller can use `prepareCoordinatedHostFirewall` with
+explicit inventory I/O from an independently trusted private Linux runtime
+working directory. No lock pathname can be supplied to the controller. It holds a real cooperative flock on a retained descriptor
+throughout the synchronous preparation. The lock uses the existing
+watcher's filename, requires a private directory (0700), an owned
+regular single-link file (0600), and checks inode identity throughout.
+It rejects contention, unsafe paths and stale leases. The lock is
+released by closing the descriptor even on error; the file is not
+unlinked. Separate-process contention tests run on Linux with a
+disposable directory. The existing production watcher is unchanged;
+its directory, ownership and permissions must be reconciled before
+any shared-lock integration. This does not exclude non-cooperating
+Docker or firewall writers and is not permission to start workloads.
+The integrated test uses a real kernel lock but simulated firewall
+writes. No live deployment lock or firewall was modified.
+
+The Cloud CI hosted Ubuntu VM now requests a fresh network namespace for
+a bounded dual-family transaction fixture. The test refuses the runner's
+main network namespace and requires only the loopback device before
+writing synthetic filter rules. It runs the same fixed restore executor,
+real cooperative lock, exact inventory parser and idempotence checks,
+using synthetic preflight inputs and no Docker socket or production
+credentials. This checks the kernel transaction, not a real workload
+or full deployment. No local host privilege or network policy change
+is required; the hosted result must be verified before claiming success.
+
+The hosted kernel transaction passed on the preceding reviewed revision.
+Its next acceptance fixture creates only veth pairs and two child network
+namespaces inside the fresh test namespace. Synthetic listeners (including
+a locally terminated public-range address) prove a real TCP/443 allow
+path; reserved IPv4, other port, local host input and IPv6 are rejected
+with corresponding kernel counters. No physical interface or Internet
+connection exists in the fixture. It is not proof of Docker topology or
+application lifecycle. The hosted runner's previously observed Docker API
+1.48 is older than the actual deployment inventory contract; do not relax
+that contract to accept a synthetic lifecycle as production proof.
+
+
+The hosted packet fixture passed on revision 32545d6, including every
+positive/negative rule counter. A separate disposable hosted Docker
+lifecycle job uses the pinned stable Docker 29.10.1 package from Docker's
+signed Ubuntu repository (verified key fingerprint), rather than changing
+the older engine under the existing PostgreSQL CI service. It requires
+an empty daemon, creates only three synthetic pinned-image workloads
+and four review bridges, uses the actual preflight and host firewall
+executor under one cooperative lease, starts database/peer before app,
+checks policy and runtime topology, and stops/repeats with identical IDs.
+It tests private app and database connections and removes its resources.
+It has no production credentials and never runs on the production host.
+The fixture leaves scoped filter protection in place until the disposable
+VM is discarded. Its result must be verified; it does not qualify
+production image mounts, restart after host reboot, cloud edge trust or
+real owner enrollment.
+
+The first hosted Docker lifecycle attempt installed the pinned engine,
+passed the actual initial protected start/private connectivity and stopped
+all three workloads with the policy intact. The second preflight returned
+routes/DRIFT and prevented restart. The fixture now allows at most four
+fresh read-only observations, only for that specific post-stop drift,
+under the same lease; all other failures remain terminal. The original
+selectors must match and the normal firewall preparation still runs
+before a restart. Changed inventory property paths are logged to diagnose
+persistent drift without discarding new configuration differences. This
+does not change the production route reader or retry firewall writes.
+
+
+The hosted Docker lifecycle run on e0ce246 passed both cycles and removed
+all seven resources. A post-stop route flag transition was observed once;
+a fresh observation matched the initial selectors. The reusable
+host-only `startReviewedWorkloads` controller now owns the ordered
+database/peer/app start, requires exact workload attestation and policy
+before and after start, and verifies runtime before returning. On a
+failed or ambiguous start it stops only attempted IDs in reverse order
+under the same lease, verifies stopped state, and never removes firewall
+protection. A lost lease or failed stop reports recovery required. The
+hosted fixture now invokes this controller and adds an intentional
+runtime rejection with actual stop/recovery and a subsequent restart.
+The controller has explicit trusted I/O; no production entrypoint or
+automatic restart authorization is added. Hosted recovery acceptance
+must pass before further integration.
+
+
+The reviewed lifecycle controller passed the intentional runtime rejection
+on 4bb5b3a: all attempted workloads stopped, filter rules remained and
+the second start passed. The hosted fixture now builds the actual Cloud
+Dockerfile at its checked-out revision and uses PostgreSQL 17 with a new
+dedicated local fixture volume. It checks exact container image/user/mount
+identity, starts PostgreSQL before the private Cloud listener, applies
+the actual migration manifest over the private database connection,
+checks private health and protected-resource discovery with the expected
+Host and exact image revision, and verifies the existing migration
+history read-only after restart. The synthetic peer remains distinct
+from a real Cloudflare Tunnel; AUTH_MODE is external and enrollment,
+WSS and native write stay off. The eight owned resources are cleaned up.
+This is a hosted application-image acceptance fixture, not a production
+Compose cutover, real OAuth approval, enrollment or reboot proof.
+
+The actual Cloud/PostgreSQL image lifecycle passed on bd42284 (Cloud CI
+47966825899, lifecycle job 147142634773), including both protected starts,
+migration history after restart, private health/discovery, intentional
+runtime rejection and cleanup of all eight resources. This does not
+authorize production Compose or real owner enrollment.
+
+The offline edge candidate rejects mapped unspecified IPv4 addresses
+and never follows or returns upstream redirects. The default Worker
+entrypoint uses manual redirect handling; unexpected 3xx responses fail
+closed. Tests exercise the real forwarding entrypoint, including signed
+body and header preservation. The Cloudflare documentation distinguishes
+same-zone Worker source attribution from direct edge requests; live
+provenance acceptance is still required. The current Free zone's existing
+credential-leak protection must remain intact. No route or plan change
+is required for these offline checks.
+
+
+The Docker image and production Compose now share the same image-local
+healthcheck. The review-only overlay retains its separate explicit probe. The legacy wildcard listener
+uses loopback; a pinned IPv4 listener is probed only if its exact address
+belongs to a local interface. DNS names and nonlocal addresses fail
+closed. The configured public Host is preserved without traversing
+Cloudflare. The actual Cloud/PostgreSQL lifecycle fixture uses the image
+healthcheck without a fixture-specific override and executes it after
+each successful application start. This removes a readiness mismatch
+without selecting the direct-egress review profile in production.
+
+
+The fa9f63a hosted image readiness/lifecycle test passed. The same
+disposable fixture now tests the actual built-in identity and device
+pairing HTTP endpoints with random fixture-only credentials and an
+ephemeral Ed25519 key. Only the synthetic isolated TCP peer is trusted.
+It requires the genuine verification URL and signed-out sign-in page,
+signed pending status both before and after restart, and rejects an
+invalid signature, anonymous browser approval, pre-approval redemption,
+missing source header and forged source from the application itself.
+Untrusted WebSocket upgrades must be rejected, and the fixture database
+must contain zero enrolled credentials. Device API and WSS are enabled
+only in this disposable CI fixture; no real provider login, session
+fabrication, owner approval, successful enrollment, Cloudflare
+provenance or Online acceptance is implied. Production flags remain OFF.
+
+
+The legacy production image watcher now checks the complete existing app
+network membership and exact restart policy before building and again
+before tagging or recreating the app. Existing-host preflight uses the
+same check and selected Compose files. Only the legacy shared/isolated
+topologies are accepted by this path; extra or missing attachments,
+disabled/changed restart policy, and failed inventory reads stop the
+legacy update. This prevents accidentally replacing a reviewed separate
+egress topology through the older Compose lifecycle. It is not a
+production direct-egress controller or approval to cut over.
+
+The hosted lifecycle review now uses one independently selected network
+membership contract before and after startup. Stopped containers can have
+empty endpoint NetworkID fields; running containers must report the exact
+selected immutable network IDs. The running review checks both container
+attachments (including unrelated stopped containers) and the exact live
+members of all four networks, repeating network and container inventory
+checks to reject observed drift. The real image fixture applies this
+check before and after its private application requests. A matching
+network name alone is insufficient. This is a bounded observation under
+the cooperative lease, not continuous monitoring or production permission.
+
+
+The d45b211/8c94687 hosted runs passed the first running membership,
+private health/migrations and structural filter checks but the latter
+identified HTTP 500 at the signed-out pairing page. The earlier fixture
+started Better Auth before applying its fresh schema, unlike the
+production bootstrap. The disposable app command now checks the actual
+migration manifest, applies it only for an empty fixture database,
+verifies complete history, then imports the actual application entrypoint.
+Subsequent starts use read-only migration checks; the hosted fixture
+requires exactly one initial application of the schema. This is a
+fixture-only startup correction, not production automatic migration or
+proof that the browser failure is resolved before the hosted run passes.
+
+The 9e1ba90 hosted fixture passed both actual start cycles with the
+schema prepared before identity initialization, including signed pending
+pairing, sign-in page, immutable network membership and recovery. The
+host lifecycle port now owns the fixed local Docker start/stop commands,
+scoped firewall preparation, exact policy verification and running
+membership checks around the application acceptance callback. It binds
+the independently reviewed policy selectors before any firewall writes
+and rejects unselected workload IDs or a lost cooperative lease.
+The disposable fixture exercises this same port. Workload image/mount
+attestation and real application readiness remain trusted caller
+responsibilities; production entrypoint, shared lock migration, reboot
+and actual edge/owner acceptance are still required.
+
+The dfbf365 host lifecycle port passed the actual disposable Docker
+acceptance. Workload attestation is now mandatory inside that port:
+independently supplied image IDs, user, exact persistent mount
+source/destination/access, local volume driver, tmpfs settings, state
+and disabled restart policy are checked before and after starts. A
+paused, restarting or dead container is not a running acceptance.
+The fixture derives its database mountpoint from the newly created
+local volume and checks its driver, scope and options separately.
+The bind-mount metadata check permits only the exact reviewed
+read-only private bind. It does not verify the source file contents,
+host inode, image signatures or full command/environment provenance.
+Those remain separate production prerequisites. No live activation.
+
+The legacy watcher and bootstrap now enter through a fixed Linux
+Python lease launcher, retaining the same kernel lock filename as the
+TypeScript reviewed host lifecycle. For one deployment user, use the
+same private mode-0700 runtime directory (XDG_RUNTIME_DIR, or
+/run/user/<uid>), mode-0600 regular single-link lock, and no /tmp
+fallback. The launcher passes the held descriptor to the selected
+shell entrypoint; mutation boundaries recheck its identity and lock.
+A busy watcher skips; a busy bootstrap refuses. A missing/unsafe
+runtime or replaced lock fails closed, without automatic repair.
+Preflight may create only the private coordination lock.
+
+This is a same-user cooperative contract, not cross-UID/root or
+host-wide exclusion. Existing legacy watcher cutover must be deliberate:
+stop the old timer and verify the running service has exited before
+switching to the new launcher. Check the old lock inode/ownership/mode;
+an insecure legacy file must be reviewed and corrected by the operator,
+not deleted/recreated while another process could hold it. A reviewed
+host process must use the same UID/runtime directory and independently
+established privileges; separate root and user locks do not coordinate.
+The direct-egress production entrypoint and boot/restart guard remain
+unimplemented. No live timer, lock or container changes are part of
+these offline tests.
+
+
+The disposable hosted lifecycle acceptance now also restarts the actual
+Docker service between its two stopped-workload cycles. The dedicated
+runner must contain only the three owned containers and the four reviewed
+networks plus Docker defaults. It checks the old/new daemon PID, exact
+container IDs and image/mount/state attestation, and unchanged StartedAt
+and FinishedAt values before/after the daemon restart. The second
+startup still requires fresh exact preflight and reviewed firewall
+preparation, followed by deliberate runtime-rejection recovery and the
+signed pending device journey. The hosted-only wrapper passes the checked
+runner markers into its sanitized root environment. This tests daemon
+restart, not a full machine reboot, live production entrypoint, external
+OAuth or real Cloudflare acceptance. No production Docker service restart.
+
+
+The host port additionally requires an independently selected execution
+contract: image entrypoint, ordered command arguments and working directory.
+The disposable fixture derives defaults from the selected immutable image
+and applies its explicit create-time command overrides, not observed
+container defaults. Missing execution metadata or a changed command
+blocks attestation. The bounded inspect projection does not read environment
+variables or print command arguments. Environment identity, bind source
+file identity and actual production controller integration remain separate.

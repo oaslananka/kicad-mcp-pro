@@ -52,9 +52,18 @@ test("online, offline, revoked and unverified status are honest",()=>{
 });
 
 test("disabled enrollment does not present a fake Add a device action",()=>{
- const html=renderDevicesPage([],undefined,false);
- assert.doesNotMatch(html,/class="device-add-button"/);
- assert.match(html,/not enabled on this deployment/);
+ for(const devices of [[],[device("Previously paired computer","disconnected")]]){
+  const html=renderDevicesPage(devices,undefined,false);
+  assert.doesNotMatch(html,/class="device-add-button"|Copy PowerShell setup command|Copy macOS and Linux setup command|id="connect-computer"/);
+  assert.match(html,/not enabled on this deployment/);
+  assert.match(html,/Reinstalling the Connector will not enable device enrollment/);
+  assert.match(html,/one-command setup/);
+  assert.equal((html.match(/id="registered-projects"/g)??[]).length,1);
+  if(devices.length){
+   assert.match(html,/Previously paired computer/);
+   assert.match(html,/action="\/devices\/revoke"/);
+  }
+ }
 });
 test("first and returning devices offer one setup command per platform",()=>{
  for(const devices of [[],[device("Paired computer","connected")]]){
@@ -64,6 +73,7 @@ test("first and returning devices offer one setup command per platform",()=>{
   assert.match(html,/Copy PowerShell setup command/);
   assert.match(html,/Copy macOS and Linux setup command/);
   assert.match(html,/Keep the terminal open/);
+  assert.match(html,/live connection and tool activity logs/);
   assert.match(html,/Editing depends on/);
   assert.doesNotMatch(html,/cloud setup --browse|cloud connect --|--project-dir/);
  }
