@@ -221,7 +221,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: true
           prune-cache: true
@@ -253,7 +253,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -311,12 +311,12 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -864,7 +864,7 @@ jobs:
             --sha "$SOURCE_SHA" --run-id "$SOURCE_RUN_ID" --attempt "$SOURCE_ATTEMPT"
       - name: Set up verified coverage XML parser
         if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       - name: Normalize Sonar coverage source paths
         if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
         run: |
@@ -911,7 +911,7 @@ jobs:
       # Keep TypeScript semantic analysis on the same locked dependencies.
       - name: Set up pinned Sonar Node
         if: needs.sonar-js-coverage.outputs.run_analysis == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
           cache: npm
@@ -1010,7 +1010,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -1018,7 +1018,7 @@ jobs:
           version-file: uv.toml
       - run: uv sync --all-extras --frozen
         if: env.skip_ci != 'true'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1086,7 +1086,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1118,7 +1118,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1151,7 +1151,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1183,7 +1183,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: true
           prune-cache: true
@@ -1272,7 +1272,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
           version-file: uv.toml

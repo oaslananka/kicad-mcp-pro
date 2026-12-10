@@ -16,6 +16,8 @@ def test_missing_schematic_and_pcb_targets_are_errors() -> None:
         ("sch_add_symbol", "Symbol 'Device:NoSuchPart' was not found in the library."),
         ("sch_delete_symbol", "Reference 'R999' was not found in the schematic."),
         ("pcb_move_footprint", "Footprint 'NOPE' was not found on the active board."),
+        ("pcb_move_component", "Footprint 'NOPE' was not found on the active board."),
+        ("pcb_place_component", "Footprint 'NOPE' was not found on the active board."),
         ("pcb_set_footprint_layer", "Footprint 'NOPE' was not found on the active board."),
     ):
         assert _tool_failure_message(tool, message) == message
