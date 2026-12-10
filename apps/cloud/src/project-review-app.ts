@@ -169,13 +169,15 @@ async function connectToHost():Promise<void>{
   try{
     await app.connect();
     applyHostContext(app.getHostContext());
-  }catch{
+  }catch(error){
     projectGeneration++;
     projectId=undefined;
     refresh.disabled=true;
     checkEditor.disabled=true;
     editorStatus.hidden=true;
     details.hidden=true;
+    // Only the error class is recorded; messages can carry host-specific detail.
+    status.dataset.hostError=error instanceof Error?error.name:"unknown";
     status.textContent="This host cannot display the interactive view. Use the text tool result instead.";
   }
 }
