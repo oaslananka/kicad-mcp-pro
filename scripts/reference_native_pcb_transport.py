@@ -37,6 +37,8 @@ from kicad_mcp.export.output_safety import require_safe_export_file
 from scripts import qualify_reference_native_gui as launcher
 from scripts.check_reference_live_gui_readiness import probe_live_gui
 from scripts.reference_native_pcb_handoff import (
+    _DRU_SUFFIX,
+    _PRO_SUFFIX,
     PinnedProject,
     _read_project_file,
     _unique_json_object,
@@ -77,6 +79,8 @@ _TRACE_NAME = "ops-mcp-trace.jsonl"
 _HANDOFF_NAME = "initial-handoff.xml"
 _DRC_TOOL = "run_drc"
 _DRC_NAME = "drc_report.json"
+_MANIFEST_NAME = "manifest.json"
+_REDIRECTED_VALIDATION = "redirected validation directory"
 _MAX_DRC_BYTES = 16 * 1024 * 1024
 _READ_TOOLS = frozenset(
     {
@@ -121,7 +125,7 @@ def _check_snapshot_rules(snapshot: PinnedProject, temp_root: Path) -> bool:
     )
 
     files = dict(snapshot.files)
-    rule_name = Path(snapshot.board_name).with_suffix(".kicad_dru").name
+    rule_name = Path(snapshot.board_name).with_suffix(_DRU_SUFFIX).name
     if rule_name not in files:
         return True
     if temp_root.resolve(strict=True) != temp_root:
@@ -129,7 +133,7 @@ def _check_snapshot_rules(snapshot: PinnedProject, temp_root: Path) -> bool:
     with tempfile.TemporaryDirectory(prefix="rule-probe-", dir=temp_root) as folder:
         root = Path(folder)
         board = root / snapshot.board_name
-        for name in (snapshot.board_name, board.with_suffix(".kicad_pro").name, rule_name):
+        for name in (snapshot.board_name, board.with_suffix(_PRO_SUFFIX).name, rule_name):
             with (root / name).open("xb") as stream:
                 stream.write(files[name])
         try:
@@ -186,6 +190,20 @@ class SavedDrcValidation:
             and self.capture() == self.saved
         )
 
+    def prepare_drc(self) -> CallToolResult | None:
+        self.proof = None
+        if not self.ready():
+            return _denied("Save or revert to the verified saved board before DRC")
+        if self.report.parent.resolve(strict=True) != self.report.parent:
+            raise NativeWriteError(_REDIRECTED_VALIDATION)
+        require_safe_export_file(self.report)
+        self.report.unlink(missing_ok=True)
+        if self.rule_check is not None and not self.rule_check():
+            return _denied("Native custom rule loading could not be verified")
+        if not self.ready():
+            raise NativeWriteError("saved project changed during rule verification")
+        return None
+
     def finish_drc(self, result: HandlerResult) -> CallToolResult:
         self.proof = None
         if not self.ready():
@@ -210,7 +228,7 @@ class SavedDrcValidation:
         ):
             return _denied("Saved PCB validation report unavailable or incomplete")
         if self.report.parent.resolve(strict=True) != self.report.parent:
-            raise NativeWriteError("redirected validation directory")
+            raise NativeWriteError(_REDIRECTED_VALIDATION)
         require_safe_export_file(self.report)
         if not self.report.is_file() or self.report.stat().st_size > _MAX_DRC_BYTES:
             return _denied("Saved PCB validation report unavailable or oversized")
@@ -282,17 +300,9 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
         validation = self._validation
         if validation is not None:
             if name == _DRC_TOOL:
-                validation.proof = None
-                if not validation.ready():
-                    return _denied("Save or revert to the verified saved board before DRC")
-                if validation.report.parent.resolve(strict=True) != validation.report.parent:
-                    raise NativeWriteError("redirected validation directory")
-                require_safe_export_file(validation.report)
-                validation.report.unlink(missing_ok=True)
-                if validation.rule_check is not None and not validation.rule_check():
-                    return _denied("Native custom rule loading could not be verified")
-                if not validation.ready():
-                    raise NativeWriteError("saved project changed during rule verification")
+                denied = validation.prepare_drc()
+                if denied is not None:
+                    return denied
             elif isinstance(name, str):
                 validation.begin(name)
         result = await call_next(context)
@@ -308,6 +318,50 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
         return result
 
 
+def _completed_saved_state(
+    name: str, saved: bool, clean: bool, fresh_drc: bool
+) -> tuple[bool, bool, bool]:
+    if name == _DRC_TOOL:
+        if not (saved and clean):
+            raise ValueError("DRC completed without verified save")
+        return saved, clean, True
+    if name == "pcb_save":
+        return True, True, fresh_drc
+    if name == "pcb_revert":
+        return saved, saved, fresh_drc
+    return saved, clean, fresh_drc
+
+
+def _iter_saved_events(content: bytes, allowed: frozenset[str]) -> Iterator[ReferenceAgentLogEvent]:
+    for line in content.splitlines():
+        event = ReferenceAgentLogEvent.model_validate_json(line)
+        if event.name not in allowed:
+            raise ValueError("unexpected experimental tool")
+        yield event
+
+
+def _verify_final_saved_state(
+    events: Iterator[ReferenceAgentLogEvent], retained_drc: bool
+) -> tuple[tuple[str, str], ...]:
+    saved = clean = fresh_drc = False
+    observed: list[tuple[str, str]] = []
+    for event in events:
+        if event.event_type == "tool_call":
+            clean = clean and event.name in _READ_TOOLS
+            fresh_drc = fresh_drc and event.name in _READ_TOOLS and event.name != _DRC_TOOL
+        elif event.event_type == "tool_result":
+            observed.append((event.name, event.status))
+            if event.status == "completed":
+                saved, clean, fresh_drc = _completed_saved_state(
+                    event.name, saved, clean, fresh_drc
+                )
+    if not saved or not clean:
+        raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
+    if fresh_drc != retained_drc:
+        raise ValueError("DRC proof does not match final trace state")
+    return tuple(observed)
+
+
 def _verify_saved_trace(
     content: bytes,
     *,
@@ -321,37 +375,9 @@ def _verify_saved_trace(
     calls, failures = _verify_events(
         content, attempt_id=_TRACE_ID, phase=ReferenceAgentPhase.for_name("pcb")
     )
-    saved = False
-    clean = False
-    fresh_drc = False
-    observed: list[tuple[str, str]] = []
-    for line in content.splitlines():
-        event = ReferenceAgentLogEvent.model_validate_json(line)
-        if event.name not in _NATIVE_TOOLS and not (allow_drc and event.name == _DRC_TOOL):
-            raise ValueError("unexpected experimental tool")
-        if event.event_type == "tool_call":
-            if event.name not in _READ_TOOLS:
-                clean = False
-                fresh_drc = False
-            elif event.name == _DRC_TOOL:
-                fresh_drc = False
-        if event.event_type == "tool_result":
-            observed.append((event.name, event.status))
-        if (event.event_type, event.status) != ("tool_result", "completed"):
-            continue
-        if event.name == _DRC_TOOL:
-            if not (saved and clean):
-                raise ValueError("DRC completed without verified save")
-            fresh_drc = True
-        elif event.name == "pcb_save":
-            saved = clean = True
-        elif event.name == "pcb_revert":
-            clean = saved
-    if not saved or not clean:
-        raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
-    if fresh_drc != retained_drc:
-        raise ValueError("DRC proof does not match final trace state")
-    if expected_results is not None and tuple(observed) != expected_results:
+    allowed = _NATIVE_TOOLS | {_DRC_TOOL} if allow_drc else _NATIVE_TOOLS
+    observed = _verify_final_saved_state(_iter_saved_events(content, allowed), retained_drc)
+    if expected_results is not None and observed != expected_results:
         raise ValueError("trace does not match fixed exchange")
     return calls, failures
 
@@ -390,6 +416,32 @@ def _retain_project(
         "retained_project_files": dict(retained_snapshot.manifest),
         "initial_handoff_sha256": launcher._digest(output / _HANDOFF_NAME),
     }
+
+
+def _retain_drc(
+    output: Path, scratch: Path, saved_project: PinnedProject | None, drc: object
+) -> None:
+    if (
+        saved_project is None
+        or not isinstance(drc, dict)
+        or set(drc) != {"project_digest", "report_sha256"}
+        or drc["project_digest"] != saved_project.digest
+    ):
+        raise ValueError("DRC proof does not match retained project")
+    report = scratch / "project/validation" / _DRC_NAME
+    if report.parent.resolve(strict=True) != report.parent:
+        raise ValueError(_REDIRECTED_VALIDATION)
+    require_safe_export_file(report)
+    if not report.is_file() or report.stat().st_size > _MAX_DRC_BYTES:
+        raise ValueError("invalid retained DRC report")
+    data = report.read_bytes()
+    if len(data) > _MAX_DRC_BYTES or hashlib.sha256(data).hexdigest() != drc["report_sha256"]:
+        raise ValueError("retained DRC report digest mismatch")
+    with (output / _DRC_NAME).open("xb") as stream:
+        (output / _DRC_NAME).chmod(0o600)
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
 
 
 def _retain_saved_evidence(
@@ -453,35 +505,12 @@ def _retain_saved_evidence(
         }
         if project is not None and saved_project is not None:
             manifest.update(_retain_project(output, scratch, project, saved_project, digest))
-        drc = native_proof.get("saved_drc")
         if "saved_drc" in native_proof:
-            if (
-                saved_project is None
-                or not isinstance(drc, dict)
-                or set(drc) != {"project_digest", "report_sha256"}
-                or drc["project_digest"] != saved_project.digest
-            ):
-                raise ValueError("DRC proof does not match retained project")
-            report = scratch / "project/validation" / _DRC_NAME
-            if report.parent.resolve(strict=True) != report.parent:
-                raise ValueError("redirected validation directory")
-            require_safe_export_file(report)
-            if not report.is_file() or report.stat().st_size > _MAX_DRC_BYTES:
-                raise ValueError("invalid retained DRC report")
-            data = report.read_bytes()
-            if (
-                len(data) > _MAX_DRC_BYTES
-                or hashlib.sha256(data).hexdigest() != drc["report_sha256"]
-            ):
-                raise ValueError("retained DRC report digest mismatch")
-            with (output / _DRC_NAME).open("xb") as stream:
-                (output / _DRC_NAME).chmod(0o600)
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
+            drc = native_proof["saved_drc"]
+            _retain_drc(output, scratch, saved_project, drc)
             manifest["saved_drc"] = drc
-        with (output / "manifest.json").open("x", encoding="utf-8") as stream:
-            (output / "manifest.json").chmod(0o600)
+        with (output / _MANIFEST_NAME).open("x", encoding="utf-8") as stream:
+            (output / _MANIFEST_NAME).chmod(0o600)
             json.dump(manifest, stream, sort_keys=True)
             stream.write("\n")
             stream.flush()
@@ -511,6 +540,27 @@ def _session_root_identity(root: Path, temp_root: Path, *, empty: bool) -> tuple
     return info.st_dev, info.st_ino
 
 
+def _checked_retained_file(fd: int, name: str, limit: int, digest: object) -> bytes:
+    data = _read_project_file(fd, name, limit)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("retained evidence digest mismatch")
+    return data
+
+
+def _verify_retained_trace(
+    fd: int,
+    manifest: dict[str, Any],
+    retained_drc: bool,
+    expected_results: tuple[tuple[str, str], ...] | None,
+) -> None:
+    content = _checked_retained_file(fd, _TRACE_NAME, 8 * 1024 * 1024, manifest.get("trace_sha256"))
+    counts = _verify_saved_trace(
+        content, allow_drc=True, retained_drc=retained_drc, expected_results=expected_results
+    )
+    if counts != (manifest.get("tool_calls"), manifest.get("failed_calls")):
+        raise ValueError("retained trace counts mismatch")
+
+
 def _read_retained_evidence(
     output: Path,
     expected_drc: dict[str, str] | None,
@@ -523,33 +573,21 @@ def _read_retained_evidence(
         info = os.fstat(fd)
         if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
             raise ValueError("non-private evidence package")
-        names = {"manifest.json", "project", _HANDOFF_NAME, _TRACE_NAME}
+        names = {_MANIFEST_NAME, "project", _HANDOFF_NAME, _TRACE_NAME}
         if expected_drc is not None:
             names.add(_DRC_NAME)
         if set(os.listdir(fd)) != names:
             raise ValueError("unexpected evidence inventory")
         manifest = json.loads(
-            _read_project_file(fd, "manifest.json", 128 * 1024),
+            _read_project_file(fd, _MANIFEST_NAME, 128 * 1024),
             object_pairs_hook=_unique_json_object,
         )
         if not isinstance(manifest, dict):
             raise ValueError("invalid evidence manifest")
-        for name, key, limit in (
-            (_TRACE_NAME, "trace_sha256", 8 * 1024 * 1024),
-            (_HANDOFF_NAME, "initial_handoff_sha256", 16 * 1024 * 1024),
-        ):
-            data = _read_project_file(fd, name, limit)
-            if hashlib.sha256(data).hexdigest() != manifest.get(key):
-                raise ValueError("retained evidence digest mismatch")
-            if name == _TRACE_NAME:
-                counts = _verify_saved_trace(
-                    data,
-                    allow_drc=True,
-                    retained_drc=expected_drc is not None,
-                    expected_results=expected_results,
-                )
-                if counts != (manifest.get("tool_calls"), manifest.get("failed_calls")):
-                    raise ValueError("retained trace counts mismatch")
+        _verify_retained_trace(fd, manifest, expected_drc is not None, expected_results)
+        _checked_retained_file(
+            fd, _HANDOFF_NAME, 16 * 1024 * 1024, manifest.get("initial_handoff_sha256")
+        )
         if expected_drc is not None:
             report = _read_project_file(fd, _DRC_NAME, _MAX_DRC_BYTES)
             if hashlib.sha256(report).hexdigest() != expected_drc.get("report_sha256"):
@@ -680,7 +718,7 @@ def _verify_session(
         cfg.project_root != board.parent
         or cfg.workspace != board.parent
         or cfg.pcb_file != board
-        or cfg.project_file != board.with_suffix(".kicad_pro")
+        or cfg.project_file != board.with_suffix(_PRO_SUFFIX)
         or str(cfg.kicad_socket_path) != f"ipc://{endpoint}"
         or os.environ.get("KICAD_API_SOCKET") != f"ipc://{endpoint}"
     ):
@@ -690,6 +728,23 @@ def _verify_session(
 
     if get_live_edit_service().status_payload()["recovery_required"] is True:
         raise NativeWriteError("native transaction recovery required")
+
+
+def _write_saved_board_proof(board: Path, validation: SavedDrcValidation | None) -> int:
+    from scripts.reference_native_pcb_handoff import _native_board_graph
+
+    before = launcher._digest(board)
+    _native_board_graph(board)
+    if launcher._digest(board) != before:
+        return 2
+    with Path("/work/runtime/saved-board-proof.json").open("x", encoding="utf-8") as proof:
+        payload: dict[str, object] = {"saved_board_sha256": before}
+        if validation is not None and validation.proof is not None:
+            if not validation.ready():
+                return 2
+            payload["saved_drc"] = validation.proof
+        json.dump(payload, proof)
+    return 0
 
 
 def _serve(
@@ -718,7 +773,7 @@ def _serve(
                 "KICAD_MCP_OPERATING_MODE": "write",
                 "KICAD_MCP_TRANSPORT": "stdio",
                 "KICAD_MCP_PROJECT_DIR": str(board.parent),
-                "KICAD_MCP_PROJECT_FILE": str(board.with_suffix(".kicad_pro")),
+                "KICAD_MCP_PROJECT_FILE": str(board.with_suffix(_PRO_SUFFIX)),
                 "KICAD_MCP_PCB_FILE": str(board),
                 "KICAD_MCP_WORKSPACE_ROOT": str(board.parent),
                 "KICAD_MCP_KICAD_CLI": "/usr/bin/kicad-cli",
@@ -750,7 +805,7 @@ def _serve(
         identity = _socket_identity(endpoint)
         _verify_session(endpoint, editor_pid, identity, board=board)
         server = build_reference_ops_server(phase_name="pcb")
-        if server.execution_tool_names is None or not allowed <= server.execution_tool_names:
+        if server.execution_tool_names is None or not allowed.issubset(server.execution_tool_names):
             raise NativeWriteError("native tool boundary unavailable")
         server.allowed_tool_names = set(allowed)
         server.execution_tool_names = set(allowed)
@@ -782,21 +837,7 @@ def _serve(
                 guard, lambda: get_live_edit_service().status_payload()["state"]
             )
             if status == 0 and retain_evidence:
-                from scripts.reference_native_pcb_handoff import _native_board_graph
-
-                before = launcher._digest(board)
-                _native_board_graph(board)
-                if launcher._digest(board) != before:
-                    return 2
-                with Path("/work/runtime/saved-board-proof.json").open(
-                    "x", encoding="utf-8"
-                ) as proof:
-                    payload: dict[str, object] = {"saved_board_sha256": before}
-                    if validation is not None and validation.proof is not None:
-                        if not validation.ready():
-                            return 2
-                        payload["saved_drc"] = validation.proof
-                    json.dump(payload, proof)
+                return _write_saved_board_proof(board, validation)
             return status
     finally:
         if trace is not None:
@@ -870,6 +911,27 @@ def _valid_fixture_input(
     )
 
 
+def _publish_fixture_evidence(
+    scratch: Path,
+    temp_root: Path,
+    revision: str,
+    original: str,
+    project: PinnedProject | None,
+    evidence_root: Path | None,
+    evidence_identity: tuple[int, int] | None,
+) -> int:
+    if evidence_root is not None and (
+        _session_root_identity(evidence_root, temp_root, empty=True) != evidence_identity
+    ):
+        return 2
+    input_digest = dict(project.manifest)[project.board_name] if project else original
+    output = _retain_saved_evidence(
+        scratch, evidence_root or temp_root, revision, input_digest, project=project
+    )
+    print(f"Experimental saved evidence: {output}", file=sys.stderr)
+    return 0
+
+
 def serve_fixture(
     root: Path,
     revision: str,
@@ -911,17 +973,9 @@ def serve_fixture(
         ):
             return 2
         if result.returncode == 0 and retain_evidence:
-            input_digest = dict(project.manifest)[project.board_name] if project else original
-            if (
-                evidence_root is not None
-                and _session_root_identity(evidence_root, temp_root, empty=True)
-                != evidence_identity
-            ):
-                return 2
-            output = _retain_saved_evidence(
-                scratch, evidence_root or temp_root, revision, input_digest, project=project
+            return _publish_fixture_evidence(
+                scratch, temp_root, revision, original, project, evidence_root, evidence_identity
             )
-            print(f"Experimental saved evidence: {output}", file=sys.stderr)
         return result.returncode
 
 

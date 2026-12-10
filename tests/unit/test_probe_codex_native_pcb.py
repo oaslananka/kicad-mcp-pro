@@ -111,3 +111,42 @@ def test_unexpected_host_executable_is_rejected_before_launch(tmp_path: Path) ->
         _run_owned_exchange(native, tmp_path, ["/unexpected"])
     native.terminate.assert_called_once()
     native.wait.assert_called_once()
+
+
+@pytest.mark.parametrize("bad", ["none", "revision", "digest", "relative", "alias", "same"])
+def test_native_command_binds_values_to_fixed_options(tmp_path: Path, bad: str) -> None:
+    from scripts.probe_codex_native_pcb import _native_command
+
+    source = tmp_path / "source"
+    evidence = tmp_path / "evidence"
+    source.mkdir()
+    evidence.mkdir()
+    revision = "a" * 40
+    digest = "sha256:" + "b" * 64
+    if bad == "revision":
+        revision = "--retain-evidence"
+    elif bad == "digest":
+        digest = "--approved-project-digest"
+    elif bad == "relative":
+        source = Path("--help")
+    elif bad == "alias":
+        alias = tmp_path / "alias"
+        alias.mkdir()
+        source = alias / ".." / "source"
+    elif bad == "same":
+        evidence = source
+
+    if bad != "none":
+        with pytest.raises(ValueError):
+            _native_command(revision, source, digest, evidence, tmp_path)
+    else:
+        assert _native_command(revision, source, digest, evidence, tmp_path) == [
+            "./.venv/bin/python",
+            "-m",
+            "scripts.reference_native_pcb_transport",
+            "--retain-evidence",
+            f"--approved-source-revision={revision}",
+            f"--fixture-project-dir={source}",
+            f"--approved-project-digest={digest}",
+            f"--session-evidence-root={evidence}",
+        ]

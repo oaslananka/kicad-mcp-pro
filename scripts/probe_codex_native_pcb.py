@@ -26,6 +26,7 @@ from scripts.reference_native_pcb_transport import (
 )
 from scripts.reference_native_relay_owner import OwnedRelay
 
+_BWRAP = "/usr/bin/bwrap"
 _HOST_VERSION = "0.172.0"
 _FIXED_CALLS: tuple[tuple[str, dict[str, Any], bool], ...] = (
     ("run_drc", {}, True),
@@ -37,7 +38,7 @@ _FIXED_CALLS: tuple[tuple[str, dict[str, Any], bool], ...] = (
 
 def _host_command(codex: Path, bridge: Path, host: Path) -> list[str]:
     return [
-        "/usr/bin/bwrap",
+        _BWRAP,
         "--unshare-all",
         "--die-with-parent",
         "--clearenv",
@@ -157,13 +158,13 @@ def _run_owned_exchange(
 ) -> dict[str, str]:
     owner: OwnedRelay | None = None
     try:
-        if not command or command[0] != "/usr/bin/bwrap":
+        if not command or command[0] != _BWRAP:
             raise ValueError("unexpected host executable")
         owner = OwnedRelay(native, host_dir / "relay.sock", timeout=120)
         # Fixed bubblewrap host with a fingerprinted binary and no provider mount.
         with (
             subprocess.Popen(  # nosec B603  # nosemgrep
-                ["/usr/bin/bwrap", *command[1:]],
+                [_BWRAP, *command[1:]],
                 cwd=host_dir,
                 env={},
                 stdin=subprocess.PIPE,
@@ -206,6 +207,31 @@ def _run_owned_exchange(
                 native.wait(timeout=5)
 
 
+def _native_command(
+    revision: str, source: Path, digest: str, evidence_root: Path, temp_root: Path
+) -> list[str]:
+    """Keep validated data in single option-value tokens, not independent switches."""
+    if not re.fullmatch(r"[0-9a-f]{40}", revision) or not re.fullmatch(
+        r"sha256:[0-9a-f]{64}", digest
+    ):
+        raise ValueError("invalid source or project digest")
+    if source == evidence_root or any(
+        path.parent != temp_root or not path.is_absolute() or path.resolve(strict=True) != path
+        for path in (source, evidence_root)
+    ):
+        raise ValueError("invalid native fixture or evidence path")
+    return [
+        "./.venv/bin/python",
+        "-m",
+        "scripts.reference_native_pcb_transport",
+        "--retain-evidence",
+        f"--approved-source-revision={revision}",
+        f"--fixture-project-dir={source}",
+        f"--approved-project-digest={digest}",
+        f"--session-evidence-root={evidence_root}",
+    ]
+
+
 def probe(
     revision: str,
     source: Path,
@@ -244,20 +270,7 @@ def probe(
             raise ValueError("unqualified Codex version")
         # Exact reviewed interpreter and source; native isolation is independent of Codex.
         with subprocess.Popen(  # nosec B603  # nosemgrep
-            [
-                "./.venv/bin/python",
-                "-m",
-                "scripts.reference_native_pcb_transport",
-                "--approved-source-revision",
-                revision,
-                "--retain-evidence",
-                "--fixture-project-dir",
-                str(source),
-                "--approved-project-digest",
-                digest,
-                "--session-evidence-root",
-                str(evidence_root),
-            ],
+            _native_command(revision, source, digest, evidence_root, temp),
             cwd=root,
             env={
                 "PATH": "/usr/bin:/bin",

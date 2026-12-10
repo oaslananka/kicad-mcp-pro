@@ -14,6 +14,7 @@ import stat
 import struct
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 _CHUNK = 65536
@@ -70,35 +71,51 @@ def relay_bytes(
             os.set_blocking(pipe, blocking)
 
 
+@dataclass(slots=True)
+class _PumpState:
+    outbound: bytes = b""
+    inbound: bytes = b""
+    input_open: bool = True
+    peer_open: bool = True
+    write_closed: bool = False
+
+    def read_ready(self, fd: int, input_fd: int, readable: list[int]) -> None:
+        if fd in readable:
+            self.inbound = os.read(fd, _CHUNK)
+            self.peer_open = bool(self.inbound)
+            if not self.peer_open and self.outbound:
+                raise OSError("bridge peer closed with undelivered bytes")
+        if input_fd in readable and self.peer_open:
+            self.outbound = os.read(input_fd, _CHUNK)
+            self.input_open = bool(self.outbound)
+
+    def write_ready(self, conn: socket.socket, output_fd: int, writable: list[int]) -> None:
+        fd = conn.fileno()
+        if fd in writable and self.peer_open:
+            self.outbound = self.outbound[os.write(fd, self.outbound) :]
+        if output_fd in writable:
+            self.inbound = self.inbound[os.write(output_fd, self.inbound) :]
+        if self.peer_open and not self.input_open and not self.outbound and not self.write_closed:
+            conn.shutdown(socket.SHUT_WR)
+            self.write_closed = True
+
+
 def _pump(conn: socket.socket, input_fd: int, output_fd: int, deadline: float) -> None:
     fd = conn.fileno()
-    outbound = inbound = b""
-    input_open = peer_open = True
-    write_closed = False
-    while peer_open or inbound:
+    state = _PumpState()
+    while state.peer_open or state.inbound:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("bridge deadline exceeded")
-        reads = ([input_fd] if input_open and peer_open and not outbound else []) + (
-            [fd] if peer_open and not inbound else []
+        reads = (
+            [input_fd] if state.input_open and state.peer_open and not state.outbound else []
+        ) + ([fd] if state.peer_open and not state.inbound else [])
+        writes = ([fd] if state.outbound and state.peer_open else []) + (
+            [output_fd] if state.inbound else []
         )
-        writes = ([fd] if outbound and peer_open else []) + ([output_fd] if inbound else [])
         readable, writable, _ = select.select(reads, writes, [], min(remaining, 0.25))
-        if fd in readable:
-            inbound = os.read(fd, _CHUNK)
-            peer_open = bool(inbound)
-            if not peer_open and outbound:
-                raise OSError("bridge peer closed with undelivered bytes")
-        if input_fd in readable and peer_open:
-            outbound = os.read(input_fd, _CHUNK)
-            input_open = bool(outbound)
-        if fd in writable and peer_open:
-            outbound = outbound[os.write(fd, outbound) :]
-        if output_fd in writable:
-            inbound = inbound[os.write(output_fd, inbound) :]
-        if peer_open and not input_open and not outbound and not write_closed:
-            conn.shutdown(socket.SHUT_WR)
-            write_closed = True
+        state.read_ready(fd, input_fd, readable)
+        state.write_ready(conn, output_fd, writable)
 
 
 def main() -> int:
