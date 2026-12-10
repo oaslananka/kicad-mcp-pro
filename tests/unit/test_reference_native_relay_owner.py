@@ -15,10 +15,10 @@ from scripts.reference_native_relay_owner import OwnedRelay
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials required")
 
 _NATIVE = """
-import json,sys
+import json,os,sys
 for line in sys.stdin:
     data=json.loads(line)
-    if 'id' in data and (sys.argv[1:] != ['pending'] or data['id'] == 1):
+    if 'id' in data and (os.environ.get('KICAD_TEST_RELAY_MODE') != 'pending' or data['id'] == 1):
         print(json.dumps({'jsonrpc':'2.0','id':data['id'],'result':{}}),flush=True)
 """
 _HOST = """
@@ -42,7 +42,8 @@ with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
 def test_owned_relay_explicit_finalize_or_disconnect(tmp_path: Path, mode: str) -> None:
     tmp_path.chmod(0o700)
     with subprocess.Popen(
-        [sys.executable, "-I", "-c", _NATIVE, mode],
+        [sys.executable, "-I", "-c", _NATIVE],
+        env={"KICAD_TEST_RELAY_MODE": mode},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,
@@ -82,6 +83,7 @@ def test_owned_relay_rejects_foreign_peer_or_times_out(tmp_path: Path, wrong_pee
     tmp_path.chmod(0o700)
     with subprocess.Popen(
         [sys.executable, "-I", "-c", _NATIVE],
+        env={},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,
@@ -122,6 +124,7 @@ def test_late_failure_during_native_finalize_never_accepts(tmp_path: Path, late_
     )
     with subprocess.Popen(
         [sys.executable, "-I", "-c", code, str(marker)],
+        env={},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         start_new_session=True,
