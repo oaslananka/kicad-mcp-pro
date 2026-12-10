@@ -221,7 +221,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: true
           prune-cache: true
@@ -253,7 +253,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -311,12 +311,12 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -688,19 +688,22 @@ jobs:
           fi
           exit 1
 
-  sonarcloud:
-    name: SonarCloud Scan
-    needs: [changes, release-metadata, coverage]
-    outputs:
-      main_quality_verified: ${{ steps.main-sonar-evidence.outputs.verified }}
+  sonar-js-coverage:
+    name: Sonar JavaScript Coverage
+    needs: [changes, release-metadata]
     if: >-
       ${{ !cancelled() &&
       needs.release-metadata.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: read
+    outputs:
+      run_coverage: ${{ steps.sonar-mode.outputs.run_coverage }}
+      run_analysis: ${{ steps.sonar-mode.outputs.run_analysis }}
+      no_op_reason: ${{ steps.sonar-mode.outputs.no_op_reason }}
+      artifact_id: ${{ steps.js-coverage-upload.outputs.artifact-id }}
+      attempt: ${{ github.run_attempt }}
     steps:
       - name: Determine Sonar execution mode
         id: sonar-mode
@@ -749,15 +752,82 @@ jobs:
             echo "run_analysis=$run_analysis"
             echo "no_op_reason=$no_op_reason"
           } >> "$GITHUB_OUTPUT"
-      - name: Record intentional Sonar no-op
-        if: steps.sonar-mode.outputs.run_analysis != 'true'
+      - name: Checkout code
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # Sonar analyzes the entire repository, not only the changed paths.
+      # Never omit Cloud LCOV from an actual scan, even on dependency-only merges.
+      - name: Generate same-checkout Cloud coverage
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        uses: ./.github/actions/cloud-coverage
+      - name: Generate same-checkout Apps SDK coverage
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        shell: bash
+        working-directory: integrations/chatgpt-app/apps-sdk
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          bash test/ci-sonar-coverage.sh
+      - name: Seal JavaScript coverage reports
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/ci_coverage_artifact.py create --report-set javascript \
+            --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Upload sealed JavaScript coverage
+        id: js-coverage-upload
+        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sonar-js-coverage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-js-coverage-manifest.json
+            apps/cloud/coverage/lcov-sonar.info
+            integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+          if-no-files-found: error
+          retention-days: 3
+
+  sonarcloud:
+    name: SonarCloud Scan
+    needs: [changes, release-metadata, coverage, sonar-js-coverage]
+    outputs:
+      main_quality_verified: ${{ steps.main-sonar-evidence.outputs.verified }}
+    if: >-
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require successful JavaScript coverage producer
         env:
-          NO_OP_REASON: ${{ steps.sonar-mode.outputs.no_op_reason }}
+          PRODUCER_RESULT: ${{ needs.sonar-js-coverage.result }}
+          RUN_COVERAGE: ${{ needs.sonar-js-coverage.outputs.run_coverage }}
+          RUN_ANALYSIS: ${{ needs.sonar-js-coverage.outputs.run_analysis }}
+          ARTIFACT_ID: ${{ needs.sonar-js-coverage.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PRODUCER_RESULT" = success
+          case "$RUN_COVERAGE:$RUN_ANALYSIS" in
+            true:true|true:false) [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] ;;
+            false:false) test -z "$ARTIFACT_ID" ;;
+            *) exit 1 ;;
+          esac
+      - name: Record intentional Sonar no-op
+        if: needs.sonar-js-coverage.outputs.run_analysis != 'true'
+        env:
+          NO_OP_REASON: ${{ needs.sonar-js-coverage.outputs.no_op_reason }}
         run: |
           echo "SonarCloud analysis intentionally not run: ${NO_OP_REASON:-not applicable}"
           printf 'SonarCloud analysis not performed: %s\n' "$NO_OP_REASON" >> "$GITHUB_STEP_SUMMARY"
       - name: Require successful upstream coverage gate
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
         env:
           COVERAGE_JOB_RESULT: ${{ needs.coverage.result }}
           COVERAGE_ARTIFACT_ID: ${{ needs.coverage.outputs.sonar_coverage_artifact_id }}
@@ -767,7 +837,7 @@ jobs:
           test "$COVERAGE_JOB_RESULT" = success
           [[ "$COVERAGE_ARTIFACT_ID" =~ ^[0-9]+$ ]]
       - name: Checkout code
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
@@ -776,14 +846,14 @@ jobs:
       # Keep artifact ID and the producer attempt together for strict verification.
       - name: Download same-run coverage report
         if: >-
-          steps.sonar-mode.outputs.run_coverage == 'true' &&
+          needs.sonar-js-coverage.outputs.run_coverage == 'true' &&
           needs.coverage.outputs.sonar_coverage_artifact_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.coverage.outputs.sonar_coverage_artifact_id }}
       - name: Verify exact-run and exact-SHA coverage report
         if: >-
-          steps.sonar-mode.outputs.run_coverage == 'true' &&
+          needs.sonar-js-coverage.outputs.run_coverage == 'true' &&
           needs.coverage.outputs.sonar_coverage_artifact_id != ''
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -793,31 +863,70 @@ jobs:
           python3 scripts/ci_coverage_artifact.py verify \
             --sha "$SOURCE_SHA" --run-id "$SOURCE_RUN_ID" --attempt "$SOURCE_ATTEMPT"
       - name: Set up verified coverage XML parser
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       - name: Normalize Sonar coverage source paths
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
         run: |
           # The integrity-verified coverage.xml is untouched. Multiple
           # coverage.py source roots can contain an ambiguous __init__.py;
           # the scanner reads only a repo-relative, line-identical copy.
           uv --no-config run --no-project --with 'defusedxml==0.7.1' \
             python3 scripts/normalize_sonar_coverage.py
-      # Sonar analyzes the entire repository, not only the changed paths.
-      # Never omit Cloud LCOV from an actual scan, even on dependency-only merges.
-      - name: Generate same-checkout Cloud coverage
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
-        uses: ./.github/actions/cloud-coverage
+      # Only immutable, same-run LCOV reports cross this job boundary.
+      - name: Download sealed JavaScript coverage
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.sonar-js-coverage.outputs.artifact_id }}
+          path: ${{ runner.temp }}/sonar-js-coverage
+          merge-multiple: true
+      - name: Verify and install exact-run JavaScript coverage
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+          SOURCE_ATTEMPT: ${{ needs.sonar-js-coverage.outputs.attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          cd "$RUNNER_TEMP/sonar-js-coverage"
+          python3 "$GITHUB_WORKSPACE/scripts/ci_coverage_artifact.py" verify --report-set javascript \
+            --sha "$SOURCE_SHA" --run-id "$SOURCE_RUN_ID" --attempt "$SOURCE_ATTEMPT"
+          for report in apps/cloud/coverage/lcov-sonar.info integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info; do
+            install -D "$report" "$GITHUB_WORKSPACE/$report"
+          done
       - name: Require complete coverage inputs
-        if: steps.sonar-mode.outputs.run_coverage == 'true'
+        if: needs.sonar-js-coverage.outputs.run_coverage == 'true'
         shell: bash
         run: |
           set -euo pipefail
           test -s coverage-sonar.xml
           test -s apps/cloud/coverage/lcov-sonar.info
           grep -qE '^DA:[0-9]+,[1-9][0-9]*' apps/cloud/coverage/lcov-sonar.info
+          test -s integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+          grep -Fxq 'SF:integrations/chatgpt-app/apps-sdk/src/server.ts' integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+          grep -qE '^DA:[0-9]+,[1-9][0-9]*' integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info
+      # Keep TypeScript semantic analysis on the same locked dependencies.
+      - name: Set up pinned Sonar Node
+        if: needs.sonar-js-coverage.outputs.run_analysis == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            apps/cloud/package-lock.json
+            integrations/chatgpt-app/apps-sdk/package-lock.json
+      - name: Restore locked TypeScript analysis dependencies
+        if: needs.sonar-js-coverage.outputs.run_analysis == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix apps/cloud ci --ignore-scripts --no-audit --no-fund
+          npm --prefix integrations/chatgpt-app/apps-sdk ci --ignore-scripts --no-audit --no-fund
       - name: SonarCloud Scan
-        if: steps.sonar-mode.outputs.run_analysis == 'true'
+        if: needs.sonar-js-coverage.outputs.run_analysis == 'true'
         # YAML joins the following escaped newline into the original 40-hex
         # public Action pin. This prevents Codacy's loose secret regex from
         # mistaking a pinned SonarSource commit for an API key. Actionlint and
@@ -834,7 +943,7 @@ jobs:
       - name: Confirm analyzed main revision
         id: main-sonar-evidence
         if: >-
-          steps.sonar-mode.outputs.run_analysis == 'true' &&
+          needs.sonar-js-coverage.outputs.run_analysis == 'true' &&
           github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         shell: bash
@@ -849,7 +958,7 @@ jobs:
       # main-branch maintainability debt block production release publishing.
       - name: Require zero new SonarCloud PR Code Smells
         if: >-
-          steps.sonar-mode.outputs.run_analysis == 'true' &&
+          needs.sonar-js-coverage.outputs.run_analysis == 'true' &&
           github.event_name == 'pull_request'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -901,7 +1010,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         if: env.skip_ci != 'true'
         with:
           enable-cache: true
@@ -909,7 +1018,7 @@ jobs:
           version-file: uv.toml
       - run: uv sync --all-extras --frozen
         if: env.skip_ci != 'true'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -977,7 +1086,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1009,7 +1118,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1042,7 +1151,7 @@ jobs:
         if: env.skip_ci != 'true'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: env.skip_ci != 'true'
         with:
           node-version-file: .node-version
@@ -1074,7 +1183,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: true
           prune-cache: true
@@ -1163,7 +1272,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           enable-cache: false
           version-file: uv.toml

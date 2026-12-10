@@ -210,4 +210,21 @@ def test_manufacturing_variant_pins_effective_selection(
         "kicad_mcp.tools.export.variant_apply_to_kicad_cli_args",
         lambda requested: args,
     )
+    verified = []
+    monkeypatch.setattr("kicad_mcp.tools.export.require_verified_assembly_variant", verified.append)
     assert _resolve_manufacturing_variant(None) == expected
+    assert verified == [expected]
+
+
+@pytest.mark.parametrize("name", ["default", "lite"])
+def test_manufacturing_variant_refuses_unverified_overrides(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    from kicad_mcp.tools import variants
+
+    state = {"variants": {name: {"overrides": {"R1": {"enabled": False}}}}}
+    monkeypatch.setattr(variants, "_load_state", lambda: state)
+    with pytest.raises(ValueError, match="not verified by native KiCad"):
+        variants.require_verified_assembly_variant(name)
+    state["variants"][name]["overrides"].clear()
+    variants.require_verified_assembly_variant(name)

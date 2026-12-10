@@ -133,3 +133,14 @@ def test_manifest_rejects_tampered_handoff_report(tmp_path: Path) -> None:
     with pytest.raises(module.ReleaseManifestPrerequisiteError, match="report"):
         service.create_manifest(intent=intent, context=context)
     assert not (context.output_dir / "manifest.json").exists()
+
+
+def test_manifest_rejects_incomplete_package(tmp_path: Path) -> None:
+    module = _module()
+    context = _context(tmp_path)
+    context.output_dir.mkdir()
+    (context.output_dir / "board-F_Cu.gbr").write_text("gerber", encoding="utf-8")
+    (context.output_dir / ".manufacturing-package-incomplete").mkdir()
+    with pytest.raises(module.ReleaseManifestPrerequisiteError, match="incomplete package"):
+        module.ReleaseManifestService().create_manifest(intent=FakeIntent({}), context=context)
+    assert not (context.output_dir / "manifest.json").exists()

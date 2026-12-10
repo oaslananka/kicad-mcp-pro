@@ -112,7 +112,19 @@ def _fake_export_cli(
 
         if output_path.suffix:
             if output_path.suffix == ".csv":
-                output_path.write_text("ref,value\nR1,10k\n", encoding="utf-8")
+                if first[:3] == ["sch", "export", "bom"]:
+                    assert "--exclude-dnp" in first
+                    content = (
+                        "Refs,Value,Footprint,Qty,DNP,LCSC,LCSC Part,MPN,"
+                        "Manufacturer Part Number,Manufacturer,MFR\n"
+                        "R1,10k,Device:R,1,,,,,,,\n"
+                    )
+                else:
+                    assert first[:3] == ["pcb", "export", "pos"]
+                    assert first[first.index("--units") + 1] == "mm"
+                    assert "--exclude-dnp" in first
+                    content = "Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,R,10,-10,90,top\n"
+                output_path.write_text(content, encoding="utf-8")
             else:
                 output_path.write_text("generated\n", encoding="utf-8")
         else:

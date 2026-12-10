@@ -1,5 +1,8 @@
 # Portable, Doppler-first Cloud deployment
 
+Short path: [QUICKSTART.md](QUICKSTART.md) prepares Doppler and the Cloudflare Tunnel with
+dry-run-first helpers. This runbook remains the full contract.
+
 **Scope:** one owner-controlled Linux device or VPS and one configured HTTPS
 hostname; existing production remains intact. A green test/CI run means this
 installer is source-validated, **not** that an arbitrary new VPS, provider

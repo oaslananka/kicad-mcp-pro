@@ -51,7 +51,7 @@ from .export_support import (
     _run_cli_variants,
 )
 from .progress import _report_progress
-from .variants import variant_apply_to_kicad_cli_args
+from .variants import require_verified_assembly_variant, variant_apply_to_kicad_cli_args
 
 # Public compatibility for tests and downstream monkeypatches.  These aliases
 # point at Python's process/time modules, so monkeypatching
@@ -175,7 +175,9 @@ def _active_variant_args(variant_name: str | None = None) -> list[str]:
 def _resolve_manufacturing_variant(variant_name: str | None) -> str:
     """Pin the actual variant, including the synthetic baseline, for the handoff."""
     args = variant_apply_to_kicad_cli_args(variant_name)
-    return args[1] if args else "default"
+    name = args[1] if args else "default"
+    require_verified_assembly_variant(name)
+    return name
 
 
 def build_gerber_service() -> ExportGerberService:
@@ -270,9 +272,13 @@ def register(mcp: FastMCP, *, include_low_level_exports: bool = True) -> None:
         resolve_variant=_resolve_manufacturing_variant,
         export_gerber=lambda variant_name: gerber_service.export(variant_name=variant_name),
         export_drill=lambda variant_name: drill_service.export(variant_name=variant_name),
-        export_bom=lambda variant_name: bom_service.export(variant_name=variant_name),
+        export_bom=lambda variant_name: bom_service.export(
+            variant_name=variant_name, assembly=True
+        ),
         export_pick_and_place=lambda variant_name: (
-            pcb_manufacturing_outputs_service.export_pick_and_place(variant_name=variant_name)
+            pcb_manufacturing_outputs_service.export_pick_and_place(
+                variant_name=variant_name, assembly=True
+            )
         ),
         export_ipc2581=lambda variant_name: pcb_manufacturing_outputs_service.export_ipc2581(
             variant_name=variant_name

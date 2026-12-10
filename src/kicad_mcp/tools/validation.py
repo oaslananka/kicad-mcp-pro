@@ -25,6 +25,11 @@ from .. import __version__
 from ..config import get_config
 from ..discovery import CliCapabilities, get_cli_capabilities, is_numbered_duplicate_kicad_file
 from ..errors import UnsafePathError
+from ..export.output_safety import (
+    publish_staged_export,
+    require_safe_export_file,
+    staged_export_file,
+)
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
 from ..path_safety import assert_within, resolve_child_sheet, resolve_under
@@ -67,7 +72,14 @@ from . import validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
 from .gates import GateOutcome, GateStatus, _combined_status
 from .metadata import headless_compatible
-from .schematic_transfer import _collect_schematic_components, _export_schematic_net_map
+from .schematic_transfer import (
+    _SCHEMATIC_SUFFIX,
+    _capture_erc_sheet_revisions,
+    _collect_schematic_components,
+    _export_schematic_net_map,
+    _hierarchy_sync_evidence,
+    _verify_erc_sheet_revisions,
+)
 
 if TYPE_CHECKING:
     from .design_intent_state import DecouplingPairIntent, ProjectDesignIntent
@@ -784,36 +796,43 @@ def _run_drc_report(report_name: str) -> tuple[Path, dict[str, object] | None, s
 def _run_erc_report(report_name: str) -> tuple[Path, dict[str, object] | None, str | None]:
     sch_file = _get_sch_file()
     out_file = _ensure_output_dir() / report_name
-    code, _, stderr = _run_cli_variants(
-        [
-            [
-                "sch",
-                "erc",
-                "--output",
-                str(out_file),
-                "--format",
-                "json",
-                "--severity-all",
-                "--exit-code-violations",
-                str(sch_file),
-            ],
-            [
-                "sch",
-                "erc",
-                "--input",
-                str(sch_file),
-                "--output",
-                str(out_file),
-                "--format",
-                "json",
-                "--severity-all",
-                "--exit-code-violations",
-            ],
-        ]
-    )
-    if not out_file.exists():
-        return out_file, None, stderr if code != 0 else "ERC report was not produced."
-    return out_file, _load_report(out_file), None
+    try:
+        with staged_export_file(out_file) as staged:
+            code, _, stderr = _run_cli_variants(
+                [
+                    [
+                        "sch",
+                        "erc",
+                        "--output",
+                        str(staged),
+                        "--format",
+                        "json",
+                        "--severity-all",
+                        "--exit-code-violations",
+                        str(sch_file),
+                    ],
+                    [
+                        "sch",
+                        "erc",
+                        "--input",
+                        str(sch_file),
+                        "--output",
+                        str(staged),
+                        "--format",
+                        "json",
+                        "--severity-all",
+                        "--exit-code-violations",
+                    ],
+                ]
+            )
+            require_safe_export_file(staged)
+            if not staged.is_file():
+                return out_file, None, stderr if code != 0 else "ERC report was not produced."
+            report = _load_report(staged)
+            publish_staged_export(staged, out_file)
+            return out_file, report, None
+    except (OSError, ValueError) as exc:
+        return out_file, None, f"ERC report unavailable: {exc}"
 
 
 def _format_gate(outcome: GateOutcome) -> str:
@@ -834,35 +853,18 @@ def _gate_outcome_payload(outcome: GateOutcome) -> GateOutcomePayload:
 
 def _board_footprint_references() -> tuple[set[str], str, str | None]:
     """Compare the saved project PCB, never a potentially unrelated active GUI board."""
-    from ..utils.sexpr import _extract_block
-    from .board_file import _parse_board_footprint_blocks, _validate_board_text
+    from .board_file import _parse_unique_board_footprints
 
     try:
-        board_text = _get_pcb_file().read_text(encoding="utf-8")
-        _validate_board_text(board_text)
-        document = board_text.strip()
-        if not re.match(r"\(kicad_pcb(?=[\s)])", document):
-            raise ValueError("The configured file is not a KiCad PCB document.")
-        _, root_length = _extract_block(document, 0)
-        if root_length != len(document):
-            raise ValueError("The configured PCB must contain exactly one root expression.")
+        entries = _parse_unique_board_footprints(_get_pcb_file().read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return set(), "file", str(exc)
-    return set(_parse_board_footprint_blocks(board_text)), "file", None
+    return {ref for ref, entry in entries.items() if not entry["board_only"]}, "file", None
 
 
-def _footprint_parity_outcome() -> GateOutcome:
-    from .schematic import parse_schematic_file, project_schematic_files
+def _flat_footprint_references(schematic_files: Sequence[Path]) -> set[str]:
+    from .schematic import parse_schematic_file
 
-    cfg = get_config()
-    if cfg.sch_file is None or cfg.pcb_file is None:
-        return GateOutcome(
-            name=_FOOTPRINT_PARITY_GATE,
-            status="BLOCKED",
-            summary="Both schematic and PCB files must be configured first.",
-        )
-
-    schematic_files = project_schematic_files()
     schematic_refs: set[str] = set()
     for sch_file in schematic_files:
         schematic = parse_schematic_file(sch_file)
@@ -873,7 +875,38 @@ def _footprint_parity_outcome() -> GateOutcome:
             and not str(symbol["reference"]).startswith("#")
             and str(symbol["footprint"]).strip()
         )
-    board_refs, source, error = _board_footprint_references()
+    return schematic_refs
+
+
+def _footprint_parity_outcome() -> GateOutcome:
+    from .schematic import project_schematic_files
+
+    cfg = get_config()
+    if cfg.sch_file is None or cfg.pcb_file is None:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary="Both schematic and PCB files must be configured first.",
+        )
+
+    try:
+        hierarchy = _hierarchy_sync_evidence()
+        if hierarchy is None:
+            schematic_files = project_schematic_files()
+            schematic_refs = _flat_footprint_references(schematic_files)
+            files_scanned = len(schematic_files)
+        else:
+            schematic_refs = {str(component["reference"]) for component in hierarchy.components}
+            files_scanned = len(hierarchy.revisions)
+        board_refs, source, error = _board_footprint_references()
+        if hierarchy is not None:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+    except (OSError, ValueError) as exc:
+        return GateOutcome(
+            name=_FOOTPRINT_PARITY_GATE,
+            status="BLOCKED",
+            summary=f"Could not verify parity inputs ({exc}).",
+        )
     if error is not None:
         return GateOutcome(
             name=_FOOTPRINT_PARITY_GATE,
@@ -885,7 +918,7 @@ def _footprint_parity_outcome() -> GateOutcome:
     missing_in_schematic = sorted(board_refs - schematic_refs)
     status: GateStatus = "PASS" if not missing_on_board and not missing_in_schematic else "FAIL"
     details = [
-        f"Schematic files scanned: {len(schematic_files)}",
+        f"Schematic files scanned: {files_scanned}",
         f"Schematic refs with footprints: {len(schematic_refs)}",
         f"PCB footprint refs ({source}): {len(board_refs)}",
         f"Missing on board: {len(missing_on_board)}",
@@ -908,10 +941,9 @@ def _footprint_parity_outcome() -> GateOutcome:
 def _collect_pcb_transfer_prerequisites() -> (
     tuple[set[str], dict[tuple[str, str], str], dict[str, Any]] | GateOutcome
 ):
-    from .board_file import _parse_board_footprint_blocks
+    from .board_file import _parse_unique_board_footprints
 
     collect_schematic_components, export_schematic_net_map = _pcb_transfer_helpers()
-
     cfg = get_config()
     if cfg.sch_file is None or cfg.pcb_file is None:
         return GateOutcome(
@@ -921,8 +953,12 @@ def _collect_pcb_transfer_prerequisites() -> (
         )
 
     try:
-        components, issues = collect_schematic_components()
-    except ValueError as exc:
+        hierarchy = _hierarchy_sync_evidence()
+        if hierarchy is None:
+            components, issues = collect_schematic_components()
+        else:
+            components, issues = hierarchy.components, []
+    except (OSError, ValueError) as exc:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
             status="BLOCKED",
@@ -936,7 +972,12 @@ def _collect_pcb_transfer_prerequisites() -> (
             details=issues[:12],
         )
 
-    expected_map, note = export_schematic_net_map()
+    try:
+        expected_map, note = (
+            export_schematic_net_map() if hierarchy is None else (hierarchy.nets, "")
+        )
+    except UnsafePathError as exc:
+        return GateOutcome(name=_PCB_TRANSFER_GATE, status="BLOCKED", summary=str(exc))
     if note:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
@@ -951,15 +992,18 @@ def _collect_pcb_transfer_prerequisites() -> (
         )
 
     try:
-        board_text = cfg.pcb_file.read_text(encoding="utf-8", errors="ignore")
-    except OSError as exc:
+        board_text = cfg.pcb_file.read_text(encoding="utf-8")
+        entries = _parse_unique_board_footprints(board_text)
+        if hierarchy is not None:
+            _verify_erc_sheet_revisions(hierarchy.revisions)
+    except (OSError, ValueError) as exc:
         return GateOutcome(
             name=_PCB_TRANSFER_GATE,
             status="BLOCKED",
-            summary=f"Could not read the PCB file ({exc}).",
+            summary=f"Could not verify transfer inputs ({exc}).",
         )
 
-    footprints = _parse_board_footprint_blocks(board_text)
+    footprints = {ref: entry for ref, entry in entries.items() if not entry["board_only"]}
     component_refs = {str(component["reference"]) for component in components}
     return component_refs, expected_map, footprints
 
@@ -1064,8 +1108,6 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
             for (ref, pad_number), net_name in expected_map.items()
             if ref == reference and net_name
         )
-        if not expected_for_ref:
-            continue
         entry = footprints.get(reference)
         if entry is None:
             missing_refs.append(reference)
@@ -1081,86 +1123,6 @@ def _evaluate_pcb_transfer_gate() -> GateOutcome:
         mismatches.extend(ref_mismatches)
 
     return _build_pcb_transfer_outcome(total_expected_pads, matched_pads, missing_refs, mismatches)
-
-
-_SCHEMATIC_SUFFIX = ".kicad_sch"
-_MAX_ERC_SHEETS = 128
-_MAX_ERC_SHEET_BYTES = 64 * 1024 * 1024
-
-
-def _erc_child_filenames(content: bytes) -> list[str]:
-    """Read actual root sheet nodes, not sheet-like strings inside notes."""
-    from ..utils.sexpr import _extract_block, _unescape_sexpr_string, iter_root_child_spans
-
-    source = content.decode("utf-8").lstrip()
-    root_block, _ = _extract_block(source, 0)
-    if not source.startswith("(kicad_sch") or root_block != source.rstrip():
-        raise ValueError("Invalid saved schematic document.")
-    names: list[str] = []
-    for tag, begin, end in iter_root_child_spans(root_block):
-        if tag != "sheet":
-            continue
-        sheet = root_block[begin:end]
-        filenames = [
-            _unescape_sexpr_string(match.group(1))
-            for key, start, finish in iter_root_child_spans(sheet)
-            if key == "property"
-            and (
-                match := re.match(
-                    r'\(property\s+"Sheetfile"\s+"((?:\\.|[^"\\])*)"', sheet[start:finish]
-                )
-            )
-        ]
-        if len(filenames) != 1 or not filenames[0]:
-            raise ValueError("Missing or ambiguous linked sheet filename.")
-        names.append(filenames[0])
-    return names
-
-
-def _capture_bounded_erc_revision(path: Path, remaining: int) -> SchematicFileRevision:
-    from .schematic import SchematicFileRevision
-
-    if not path.is_file() or path.suffix.casefold() != _SCHEMATIC_SUFFIX:
-        raise ValueError("Linked schematic sheet is missing or invalid.")
-    if path.stat().st_size > remaining:
-        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
-    revision = SchematicFileRevision.capture(path)
-    if len(revision.content) > remaining:
-        raise ValueError("Schematic hierarchy exceeds the evidence size limit.")
-    return revision
-
-
-def _capture_erc_sheet_revisions(
-    top_file: Path, additional_files: Sequence[Path] = (), *, project_root: Path | None = None
-) -> list[SchematicFileRevision]:
-    """Capture linked saved sheets, not a globally atomic filesystem snapshot."""
-
-    root = (project_root or top_file.parent).resolve()
-    pending = [*additional_files, top_file]
-    revisions: dict[Path, SchematicFileRevision] = {}
-    total = 0
-    while pending:
-        path = pending.pop()
-        resolved = resolve_under(root, path)
-        if resolved != Path(os.path.abspath(path)):
-            raise ValueError("Redirected schematic sheet path requires review.")
-        if resolved in revisions:
-            continue
-        if len(revisions) >= _MAX_ERC_SHEETS:
-            raise ValueError("Schematic hierarchy exceeds the evidence sheet limit.")
-        revision = _capture_bounded_erc_revision(resolved, _MAX_ERC_SHEET_BYTES - total)
-        total += len(revision.content)
-        revisions[resolved] = revision
-        for filename in _erc_child_filenames(revision.content):
-            pending.append(resolved.parent / filename)
-    return list(revisions.values())
-
-
-def _verify_erc_sheet_revisions(revisions: list[SchematicFileRevision]) -> None:
-    for revision in revisions:
-        if revision.path.resolve(strict=True) != revision.path:
-            raise ValueError("Redirected schematic sheet path requires review.")
-        revision.verify_unchanged()
 
 
 def _evaluate_schematic_gate() -> GateOutcome:
@@ -2551,7 +2513,8 @@ class _PlacementEvaluator:
         cap_pads = cap_entry.get("pad_positions_mm", ())
         matches: list[float] = []
         for left in ic_pads:
-            net = str(left["net"]).lstrip("/").upper()
+            net_name = str(left["net"])
+            net = net_name.lstrip("/").upper()
             if (
                 not net
                 or "GND" in net
@@ -2578,7 +2541,8 @@ class _PlacementEvaluator:
             ):
                 continue
             for right in cap_pads:
-                if net != str(right["net"]).lstrip("/").upper():
+                # Normalization classifies supply names, not electrical identity.
+                if net_name != str(right["net"]):
                     continue
                 matches.append(
                     math.hypot(
@@ -2654,26 +2618,34 @@ class _PlacementEvaluator:
             decoupling_distance_violations.extend(self._evaluate_decoupling_pair(pair, ic_entry))
         return decoupling_distance_violations, checked_decoupling_pairs
 
-    def _evaluate_keepouts(self) -> tuple[list[str], int]:
-        from .board_file import _placement_boxes_overlap
+    def _rf_courtyard_boxes(self) -> dict[str, tuple[tuple[float, float, float, float], ...]]:
+        from ..pcb.placement_geometry import board_courtyard_rectangles
 
+        boxes = {}
+        for reference, entry in self.footprints.items():
+            if entry["x_mm"] is None or entry["y_mm"] is None:
+                continue
+            contour = None
+            if entry.get("courtyard_bounds_mm") is None:
+                # Recover supported concave contours without filling their notches.
+                contour = board_courtyard_rectangles(str(entry.get("block", "")))
+            boxes[reference] = contour or (self._courtyard_bounds(entry),)
+        return boxes
+
+    def _evaluate_keepouts(self) -> tuple[list[str], int]:
         keepout_violations: list[str] = []
         checked_keepouts = 0
+        if not self.intent.rf_keepout_regions:
+            return keepout_violations, checked_keepouts
+        boxes = self._rf_courtyard_boxes()
         for region in self.intent.rf_keepout_regions:
             checked_keepouts += 1
-            for reference, entry in self.footprints.items():
-                if entry["x_mm"] is None or entry["y_mm"] is None:
-                    continue
-                if _placement_boxes_overlap(
-                    float(entry["x_mm"]),
-                    float(entry["y_mm"]),
-                    float(entry["width_mm"]),
-                    float(entry["height_mm"]),
-                    region.x_mm,
-                    region.y_mm,
-                    region.w_mm,
-                    region.h_mm,
-                    0.0,
+            x0, x1 = region.x_mm - region.w_mm / 2, region.x_mm + region.w_mm / 2
+            y0, y1 = region.y_mm - region.h_mm / 2, region.y_mm + region.h_mm / 2
+            for reference, contours in boxes.items():
+                if any(
+                    fx0 < x1 and x0 < fx1 and fy0 < y1 and y0 < fy1
+                    for fx0, fy0, fx1, fy1 in contours
                 ):
                     keepout_violations.append(f"{reference} overlaps RF keepout '{region.name}'.")
         return keepout_violations, checked_keepouts
@@ -3875,16 +3847,42 @@ def _export_release_readiness_report(
         html_text = "\n".join(
             [
                 "<!doctype html>",
-                '<html><head><meta charset="utf-8">',
+                '<html lang="en"><head><meta charset="utf-8">',
+                '<meta name="viewport" content="width=device-width,initial-scale=1">',
+                '<meta name="color-scheme" content="light dark">',
                 "<title>Project release readiness</title>",
                 "<style>",
-                "body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;}"
-                "pre{white-space:pre-wrap;font-family:Consolas,Monaco,monospace;line-height:1.45;}"
-                "@media print{body{margin:1cm;}}"
+                ":root{color-scheme:light dark;--bg:#faf6ef;--surface:#fff;--line:#e2d8c6;"
+                "--text:#1c1710;--muted:#6a5f4b;--accent:#a8531a}"
+                "@media(prefers-color-scheme:dark){:root{--bg:#0e0d0b;--surface:#171510;"
+                "--line:#2c2820;--text:#f5f0e6;--muted:#a0977f;--accent:#e0924a}}"
+                "*{box-sizing:border-box}"
+                "body{margin:0;padding:clamp(1rem,4vw,3rem);background:var(--bg);color:var(--text);"
+                "font:15px/1.6 'IBM Plex Sans',Segoe UI,system-ui,Arial,sans-serif;"
+                "-webkit-font-smoothing:antialiased}"
+                "main{max-width:880px;margin:0 auto}"
+                "header{display:flex;align-items:center;gap:.9rem;margin-bottom:1.4rem}"
+                ".mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;"
+                "border:1px solid var(--accent);color:var(--accent);font-weight:760}"
+                ".eyebrow{margin:0;font-size:.68rem;font-weight:750;letter-spacing:.14em;"
+                "text-transform:uppercase;color:var(--muted)}"
+                "h1{margin:0;font-size:1.35rem;letter-spacing:-.03em}"
+                "pre{margin:0;padding:clamp(1rem,3vw,1.75rem);white-space:pre-wrap;overflow-wrap:anywhere;"
+                "background:var(--surface);border:1px solid var(--line);border-radius:14px;"
+                "font:13px/1.65 'JetBrains Mono',Consolas,Monaco,monospace;"
+                "box-shadow:0 18px 38px -28px rgba(28,23,16,.35)}"
+                "footer{margin-top:1rem;color:var(--muted);font-size:.78rem}"
+                "@media print{body{margin:0;padding:1cm;background:#fff;color:#000}"
+                "pre{box-shadow:none;border-color:#999;background:#fff}}"
                 "</style>",
-                "</head><body>",
+                "</head><body><main>",
+                '<header><span class="mark" aria-hidden="true">K</span><div>'
+                '<p class="eyebrow">KiCad MCP Pro</p>'
+                "<h1>Project release readiness</h1></div></header>",
                 f"<pre>{escape(payload.text)}</pre>",
-                "</body></html>",
+                "<footer>Generated report. Human approval is still required before manufacturing "
+                "release.</footer>",
+                "</main></body></html>",
             ]
         )
         target.write_text(html_text, encoding="utf-8")

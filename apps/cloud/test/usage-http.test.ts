@@ -67,7 +67,7 @@ function payload(method:string,params:object={}){
 
 test("real MCP tool calls record measured usage on the served HTTP path",
   {skip:!url,timeout:15_000},async()=>{
-  await inIsolatedDatabase(url!,["022_usage_and_owner_api.pgsql"],async db=>{
+  await inIsolatedDatabase(url!,["022_usage_and_owner_api.pgsql","025_usage_monthly.pgsql"],async db=>{
     const usage=new PgUsage(db);
     // Intentionally model a delayed asynchronous telemetry write.
     const record=usage.record.bind(usage);

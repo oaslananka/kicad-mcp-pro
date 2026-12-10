@@ -132,6 +132,18 @@ files in the output directory. When the report exists, downstream manifest and r
 evidence generation verify its exact relative artifact paths, sizes and SHA256
 hashes rather than discovering unrelated files. An invalid report or active
 package lock blocks these operations even if missing artifact coverage is waived.
+An attempted gated export creates an incomplete-package marker before any
+manufacturing artifacts are written. Until the verified report is published
+and the marker is removed, downstream release evidence and manifest tools
+refuse the directory (even with a coverage waiver). Archive the entire
+incomplete output directory before retrying; do not remove only the marker.
+The gated assembly CSV uses millimetres, excludes native DNP components, retains
+supported supplier field names, and verifies that the BOM and placement
+reference sets match. Intentional BOM-only or placement-only exclusions must
+be resolved before this handoff. MCP-authored variant overrides that have not
+been verified by native KiCad are blocked rather than silently ignored.
+Standalone debug CSV/ASCII placement output retains its legacy inch values
+and does not exclude DNP components.
 Standalone release tools without a handoff report retain their file-discovery
 behavior; file discovery alone does not establish human-approved provenance. File presence and hashes do not replace the
 fabricator's format and layer-completeness checks.

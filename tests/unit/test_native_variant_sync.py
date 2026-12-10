@@ -1,0 +1,259 @@
+"""Native variant reconciliation refusal and preservation tests."""
+
+from pathlib import Path
+
+import pytest
+
+from kicad_mcp.ir.circuit_ir import NativeSymbolInstance
+from kicad_mcp.tools import pcb
+from kicad_mcp.tools.native_variant_sync import (
+    apply_native_dnp_updates,
+    plan_native_dnp_updates,
+)
+from kicad_mcp.tools.schematic import SchematicFileRevision
+from kicad_mcp.utils.sexpr import iter_root_children
+
+ROOT = "10000000-0000-4000-8000-000000000001"
+SHEET = "10000000-0000-4000-8000-000000000002"
+SYMBOL = "10000000-0000-4000-8000-000000000003"
+FOOTPRINT = "20000000-0000-4000-8000-000000000001"
+PATH = f"/{ROOT}/{SHEET}"
+LINK = f"/{SHEET}/{SYMBOL}"
+DNP = '(variant (name "lite") (dnp yes))'
+
+
+def _source(tmp_path: Path, override: str = DNP, project: str = "main", extra: str = ""):
+    file = tmp_path / "main.kicad_sch"
+    file.write_text(
+        f'(kicad_sch (symbol (uuid "{SYMBOL}") (instances (project "{project}" '
+        f'(path "{PATH}" (reference "R1") {override}) {extra}))))',
+        encoding="utf-8",
+    )
+    return [SchematicFileRevision.capture(file)]
+
+
+def _component():
+    return {
+        "reference": "R1",
+        "footprint": "Lib:R",
+        "native_instance": NativeSymbolInstance(PATH, "/child/", (SYMBOL,)),
+    }
+
+
+def _entry(override: str = "", link: str = LINK, stamp: str = FOOTPRINT):
+    return {
+        "name": "Lib:R",
+        "board_only": False,
+        "block": (
+            f'(footprint "Lib:R" (uuid "{stamp}") (path "{link}") '
+            f'(attr smd) (at 10 20 45) (pad "1" smd rect (net 1 "A")) {override})'
+        ),
+    }
+
+
+@pytest.mark.parametrize("override", [DNP, DNP.replace("yes", "no")])
+def test_dnp_plan_and_removal_preserve_other_fields(tmp_path: Path, override: str) -> None:
+    entry = _entry()
+    expected = {"lite": "yes" in override}
+    assert plan_native_dnp_updates(_source(tmp_path, override), [_component()], {"R1": entry}) == {
+        "R1": expected
+    }
+    original = entry["block"]
+    entry["block"] = apply_native_dnp_updates(original, expected)
+    assert override in entry["block"]
+    assert plan_native_dnp_updates(_source(tmp_path, override), [_component()], {"R1": entry}) == {}
+    assert plan_native_dnp_updates(_source(tmp_path, ""), [_component()], {"R1": entry}) == {
+        "R1": {}
+    }
+    restored = apply_native_dnp_updates(entry["block"], {})
+    assert "variant" not in restored
+    assert list(iter_root_children(restored)) == list(iter_root_children(original))
+
+
+@pytest.mark.parametrize(
+    ("project", "override", "extra", "match"),
+    [
+        ("other", DNP, "", "different project"),
+        ("main", DNP, f'(path "{PATH}" (reference "R1"))', "Ambiguous"),
+        ("main", DNP + DNP, "", "Duplicate"),
+        ("main", '(variant (name "lite") (field (name "Value") (value "2k")))', "", "Unsupported"),
+        ("main", '(variant (name "lite") (dnp maybe))', "", "Unsupported"),
+    ],
+)
+def test_ambiguous_or_unsupported_source_refused(
+    tmp_path: Path, project: str, override: str, extra: str, match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        plan_native_dnp_updates(
+            _source(tmp_path, override, project, extra), [_component()], {"R1": _entry()}
+        )
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "missing",
+        "mechanical",
+        "wrong_link",
+        "wrong_package",
+        "uuid",
+        "duplicate_path",
+        "duplicate_uuid",
+        "flat",
+        "multiunit",
+        "unsupported_board",
+    ],
+)
+def test_unverified_board_identity_refused(tmp_path: Path, reason: str) -> None:
+    component = _component()
+    entry = _entry()
+    existing = {"R1": entry}
+    if reason == "missing":
+        existing.clear()
+    elif reason == "mechanical":
+        entry["board_only"] = True
+    elif reason == "wrong_link":
+        entry["block"] = entry["block"].replace(LINK, "/wrong")
+    elif reason == "wrong_package":
+        entry["name"] = "Lib:Other"
+    elif reason == "uuid":
+        entry["block"] = entry["block"].replace(FOOTPRINT, "invalid")
+    elif reason == "duplicate_path":
+        existing["R2"] = _entry(stamp=ROOT)
+    elif reason == "duplicate_uuid":
+        existing["R2"] = _entry(link="/other")
+    elif reason == "flat":
+        component.pop("native_instance")
+    elif reason == "multiunit":
+        component["native_instance"] = NativeSymbolInstance(PATH, "/child/", (SYMBOL, ROOT))
+    else:
+        entry["block"] = _entry('(variant (name "lite") (field (name "Value") (value "2k")))')[
+            "block"
+        ]
+    with pytest.raises(ValueError, match="variant"):
+        plan_native_dnp_updates(_source(tmp_path), [component], existing)
+
+
+@pytest.mark.parametrize("reason", ["no_record", "wrong_project", "duplicate_empty", "wrong_ref"])
+def test_stale_override_removal_requires_unique_saved_source(tmp_path: Path, reason: str) -> None:
+    revisions = _source(tmp_path, "")
+    file = revisions[0].path
+    content = file.read_text(encoding="utf-8")
+    if reason == "no_record":
+        content = f'(kicad_sch (symbol (uuid "{SYMBOL}")))'
+    elif reason == "wrong_project":
+        content = content.replace('(project "main"', '(project "other"')
+    elif reason == "duplicate_empty":
+        content = content.replace(
+            f'(path "{PATH}" (reference "R1") )',
+            f'(path "{PATH}" (reference "R1")) (path "{PATH}" (reference "R1"))',
+        )
+    else:
+        content = content.replace('(reference "R1")', '(reference "R2")')
+    file.write_text(content, encoding="utf-8")
+    revisions = [SchematicFileRevision.capture(file)]
+    entry = _entry(DNP)
+    snapshot = entry["block"]
+    with pytest.raises(ValueError, match="variant"):
+        plan_native_dnp_updates(revisions, [_component()], {"R1": entry})
+    assert entry["block"] == snapshot
+
+
+def test_failed_variant_board_publish_preserves_original(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revisions = _source(tmp_path)
+    entry = _entry()
+    entry["block"] = entry["block"][:-1] + ' (property "Reference" "R1"))'
+    board = tmp_path / "main.kicad_pcb"
+    original = f"(kicad_pcb (version 20260101) {entry['block']})\n"
+    board.write_text(original, encoding="utf-8")
+    original_bytes = board.read_bytes()
+    original_source = revisions[0].path.read_bytes()
+    desired = plan_native_dnp_updates(revisions, [_component()], {"R1": entry})
+    updates = {"R1": apply_native_dnp_updates(entry["block"], desired["R1"])}
+    monkeypatch.setattr(pcb, "_get_pcb_file_for_sync", lambda: board)
+
+    def fail_replace(staged: Path, destination: Path, baseline: bytes) -> None:
+        assert destination == board
+        assert baseline == original_bytes
+        assert DNP in staged.read_text(encoding="utf-8")
+        raise OSError("simulated variant publication failure")
+
+    monkeypatch.setattr(pcb, "replace_if_unchanged", fail_replace)
+    with pytest.raises(OSError, match="simulated variant publication failure"):
+        pcb._apply_pcb_sync_changes(
+            pcb.SyncPcbFromSchematicInput(auto_place=False),
+            [],
+            {},
+            updates,
+            expected_content=pcb._normalize_board_content(original),
+            source_revisions=revisions,
+        )
+    assert board.read_bytes() == original_bytes
+    assert revisions[0].path.read_bytes() == original_source
+    assert set(tmp_path.iterdir()) == {board, revisions[0].path}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f'(symbol (uuid "{SYMBOL}") {DNP})',
+        f'(symbol (uuid "{SYMBOL}") (instances {DNP}))',
+        f'(symbol (uuid "{SYMBOL}") (instances (project "main" {DNP})))',
+        f'(symbol (uuid "{SYMBOL}") (instances (project main '
+        f'(path "{PATH}" (reference "R1") {DNP}))))',
+        f'(symbol (uuid "{SYMBOL}") (instances (project "main" '
+        f'(path "{PATH}" (reference R1) {DNP}))))',
+        f'(symbol (instances (project "main" (path "{PATH}" (reference "R1") {DNP}))))',
+    ],
+)
+def test_malformed_native_variant_location_or_identity_refused(tmp_path: Path, body: str) -> None:
+    file = tmp_path / "main.kicad_sch"
+    file.write_text(f"(kicad_sch {body})", encoding="utf-8")
+    with pytest.raises(ValueError, match="variant"):
+        plan_native_dnp_updates(
+            [SchematicFileRevision.capture(file)], [_component()], {"R1": _entry()}
+        )
+
+
+def test_duplicate_native_symbol_record_refused(tmp_path: Path) -> None:
+    revisions = _source(tmp_path)
+    file = revisions[0].path
+    content = file.read_text(encoding="utf-8")
+    symbol = next(node for tag, node in iter_root_children(content) if tag == "symbol")
+    file.write_text(content[:-1] + symbol + ")", encoding="utf-8")
+    with pytest.raises(ValueError, match="Ambiguous native variant instance"):
+        plan_native_dnp_updates(
+            [SchematicFileRevision.capture(file)], [_component()], {"R1": _entry()}
+        )
+
+
+def test_no_variant_does_not_require_new_identity_contract() -> None:
+    assert plan_native_dnp_updates([], [], {"R1": _entry()}) == {}
+
+
+def test_noncanonical_footprint_stamp_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Noncanonical native variant"):
+        plan_native_dnp_updates(
+            _source(tmp_path), [_component()], {"R1": _entry(stamp=FOOTPRINT.replace("-", ""))}
+        )
+
+
+@pytest.mark.parametrize("location", ["schematic", "pcb"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("conflicting", [False, True])
+def test_native_variant_case_aliases_are_ambiguous(
+    tmp_path: Path, location: str, reverse: bool, conflicting: bool
+) -> None:
+    alias = '(variant (name "Lite") (dnp no))' if conflicting else DNP.replace("lite", "Lite")
+    records = [DNP, alias]
+    if reverse:
+        records.reverse()
+    duplicate = " ".join(records)
+    revisions = _source(tmp_path, duplicate if location == "schematic" else DNP)
+    entry = _entry(duplicate if location == "pcb" else "")
+    snapshot = entry["block"]
+    with pytest.raises(ValueError, match="Duplicate native variant override"):
+        plan_native_dnp_updates(revisions, [_component()], {"R1": entry})
+    assert entry["block"] == snapshot

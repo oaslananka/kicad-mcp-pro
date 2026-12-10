@@ -23,6 +23,7 @@ from kicad_mcp.evals.reference_agent_runner import (
     ReferenceAgentWorkspace,
     discover_reference_source_revision,
 )
+from kicad_mcp.evals.reference_ipc_guard import has_ambient_reference_ipc
 
 # Support both the documented direct script invocation and python -m usage.
 if __package__:
@@ -212,6 +213,10 @@ def _runtime_blockers(
     if not _kicad_10_cli_available():
         blocking.add("kicad_10_cli_unavailable")
     if agent_runtime == "claude":
+        if phase_name == "pcb":
+            blocking.add("reviewed_claude_pcb_isolation_unavailable")
+        if has_ambient_reference_ipc():
+            blocking.add("reviewed_claude_ambient_ipc_credentials")
         if shutil.which("claude") is None:
             blocking.add("reviewed_agent_cli_unavailable")
     elif agent_runtime == "chatgpt-ops":
@@ -322,7 +327,9 @@ def preflight(
     # It must not run in the default offline preflight: schematic clean starts
     # and ChatGPT–Ops inventory attestation intentionally have no GUI yet.
     live_gui_attested = False
-    if "reviewed_ops_pcb_isolation_unavailable" not in blocking:
+    if not blocking.intersection(
+        {"reviewed_ops_pcb_isolation_unavailable", "reviewed_claude_pcb_isolation_unavailable"}
+    ):
         live_gui_attested, gui_blockers = _live_gui_gate(
             required=require_live_gui,
             phase_name=phase.name,

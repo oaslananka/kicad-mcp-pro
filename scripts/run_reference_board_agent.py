@@ -4,12 +4,14 @@ from pathlib import Path
 
 from kicad_mcp.evals.reference_agent_runner import (
     ReferenceAgentPhase,
+    ReferenceAgentRunnerError,
     ReferenceAgentWorkspace,
     append_reference_manufacturing_reproducibility_instruction,
     build_mcp_config,
     catalog_mcp_tools,
     discover_reference_kicad_cli,
     load_phase_prompt,
+    require_claude_phase_transport,
     reviewed_mcp_tools,
     run_claude_session,
     write_agent_log,
@@ -41,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("agent log already exists; use --append-agent-log to extend it")
 
     phase = ReferenceAgentPhase.for_name(args.phase)
+    try:
+        require_claude_phase_transport(phase)
+    except ReferenceAgentRunnerError as exc:
+        raise SystemExit(str(exc)) from None
     prompt = load_phase_prompt(workspace, phase)
     workspace.scratch_dir.mkdir(parents=True, exist_ok=True)
     workspace.project_dir.mkdir(parents=True, exist_ok=True)

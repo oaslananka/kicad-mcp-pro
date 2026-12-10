@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from kicad_mcp.pcb.placement_geometry import (
+    board_courtyard_rectangles,
     courtyard_rectangles,
     placement_rule_rectangles,
     rectangular_board_frame,
@@ -35,6 +36,36 @@ def test_t_shaped_courtyard_preserves_antenna_arm_and_empty_notches() -> None:
     assert len(rectangles) == 2
     assert rectangles[0] == pytest.approx((-24.30, -28.05, 24.30, -6.26))
     assert rectangles[1] == pytest.approx((-9.80, -6.36, 9.80, 13.59))
+
+
+@pytest.mark.parametrize(
+    ("angle", "expected"),
+    [
+        (0, ((8, 17, 14, 25),)),
+        (90, ((7, 16, 15, 22),)),
+        (180, ((6, 15, 12, 23),)),
+        (270, ((5, 18, 13, 24),)),
+        (-90, ((5, 18, 13, 24),)),
+    ],
+)
+def test_board_courtyard_slabs_preserve_quarter_turns(
+    angle: int, expected: tuple[tuple[float, float, float, float], ...]
+) -> None:
+    item = f"(fp_rect (start -2 -3) (end 4 5) {_STROKE} (fill no))"
+    assert board_courtyard_rectangles(_footprint(item, at=f"10 20 {angle}")) == expected
+
+
+@pytest.mark.parametrize(
+    ("at", "layer"),
+    [("10 20 0.1", "F.Cu"), ("10 20 45", "F.Cu"), ("10 20 90", "B.Cu")],
+)
+def test_board_courtyard_slabs_refuse_unsupported_placement(at: str, layer: str) -> None:
+    assert board_courtyard_rectangles(_footprint(_poly(_T), at=at, layer=layer)) is None
+
+
+def test_board_courtyard_slabs_refuse_invalid_contour() -> None:
+    assert board_courtyard_rectangles(_footprint(_poly("(0 0) (4 4) (4 0) (0 4)"))) is None
+    assert board_courtyard_rectangles(_footprint()) is None
 
 
 def test_offset_rectangle_is_not_centered_on_origin() -> None:

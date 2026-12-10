@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from kicad_mcp.tools import pcb
+from kicad_mcp.tools import pcb, schematic_transfer
 from kicad_mcp.tools.board_file import _iter_blocks
 from kicad_mcp.tools.pcb import (
-    _placed_schematic_properties_for_sync,
+    _placed_schematic_sync_metadata,
     _render_board_footprint_block,
 )
 
@@ -43,7 +43,7 @@ def test_schematic_sync_placeholder_semantics_follow_schematic_version(
         encoding="utf-8",
     )
 
-    properties = _placed_schematic_properties_for_sync(schematic)["R1"]
+    properties = _placed_schematic_sync_metadata(schematic)[0]["R1"]
     for field in ("Datasheet", "Description", "LCSC"):
         assert properties[field] == expected_placeholder
     assert properties["Link"] == "https://example.test/a.pdf"
@@ -458,3 +458,259 @@ def test_file_rotation_preserves_child_without_explicit_placement() -> None:
     block = '(footprint "RF" (at 60 50 0) (property "Value" "unchanged"))'
     result = pcb._replace_root_at(block, x_mm=60, y_mm=50, rotation=90)
     assert '(property "Value" "unchanged")' in result
+
+
+def _native_unit(
+    unit: int = 1, *, footprint: str = "Lib:Part", on_board: bool = True
+) -> dict[str, object]:
+    return {
+        "unit": unit,
+        "footprint": footprint,
+        "on_board": on_board,
+        "dnp": False,
+        "properties": {"MPN": "ABC", "Reference": "U1"},
+        "x": float(unit * 10),
+        "y": 20.0,
+        "rotation": 90 if unit == 1 else 0,
+    }
+
+
+def test_native_hierarchy_sync_uses_instance_reference_and_all_units() -> None:
+    component = schematic_transfer._native_sync_component(
+        "U2", "Amplifier", "Lib:Part", [_native_unit(), _native_unit(2)]
+    )
+    assert component is not None
+    assert component["reference"] == "U2"
+    assert component["footprint"] == "Lib:Part"
+    assert component["properties"]["MPN"] == "ABC"
+    assert (component["x"], component["y"], component["rotation"]) == (15.0, 20.0, 90)
+
+
+def test_native_hierarchy_sync_excludes_explicitly_off_board_component() -> None:
+    assert (
+        schematic_transfer._native_sync_component(
+            "U2", "Amplifier", "", [_native_unit(on_board=False)]
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("symbols", "message"),
+    [
+        (
+            [_native_unit(), _native_unit(2, on_board=False)],
+            "Conflicting on-board flags",
+        ),
+        (
+            [_native_unit(), _native_unit(2, footprint="Other:Part")],
+            "Missing or conflicting footprint assignment",
+        ),
+        (
+            [_native_unit(footprint="")],
+            "Missing or conflicting footprint assignment",
+        ),
+    ],
+)
+def test_native_hierarchy_sync_rejects_ambiguous_component(
+    symbols: list[dict[str, object]], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        schematic_transfer._native_sync_component("U2", "Amplifier", "Lib:Part", symbols)
+
+
+def test_native_sync_rejects_duplicate_placed_uuid_across_files(tmp_path: Path) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    revisions = []
+    for filename in ("a.kicad_sch", "b.kicad_sch"):
+        path = tmp_path / filename
+        path.write_text(
+            '(kicad_sch (version 20260306) (symbol (lib_id "Device:R") '
+            '(at 10 20 0) (unit 1) (uuid "00000000-0000-4000-8000-000000000001") '
+            '(property "Reference" "R1") (property "Footprint" "Lib:Part")))',
+            encoding="utf-8",
+        )
+        revisions.append(SchematicFileRevision.capture(path))
+    with pytest.raises(ValueError, match="ambiguous placed symbol identity"):
+        schematic_transfer._native_sync_placed_symbols(revisions)
+
+
+@pytest.mark.parametrize("omitted", [None, "channel", "unit"])
+def test_native_sync_coverage_requires_each_physical_instance(omitted: str | None) -> None:
+    from kicad_mcp.ir.circuit_ir import IRCircuit, NativeSymbolInstance
+
+    # Reused sheets share placed UUIDs but not instance paths. A multiunit
+    # package may contribute several stamps to a single annotated reference.
+    placed = {
+        "part": {"on_board": True, "is_power": False},
+        "unit2": {"on_board": True, "is_power": False},
+        "power": {"on_board": True, "is_power": True},
+        "excluded": {"on_board": False, "is_power": False},
+    }
+    stamps = {
+        "/root/A": frozenset(placed),
+        "/root/B": frozenset(placed),
+    }
+    circuit = IRCircuit()
+    circuit.native_instances["U1"] = NativeSymbolInstance("/root/A", "/A/", ("part", "unit2"))
+    if omitted != "channel":
+        circuit.native_instances["U2"] = NativeSymbolInstance(
+            "/root/B", "/B/", ("part",) if omitted == "unit" else ("part", "unit2")
+        )
+
+    if omitted is None:
+        schematic_transfer._require_native_sync_coverage(circuit, placed, stamps)
+    else:
+        with pytest.raises(ValueError, match="missing .* on-board symbol instance"):
+            schematic_transfer._require_native_sync_coverage(circuit, placed, stamps)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("(dnp yes)", True),
+        ("(dnp no)", False),
+        ('(property "Comment" "(dnp yes)")', False),
+        ("", False),
+    ],
+)
+def test_sync_dnp_uses_only_native_root_flag(body: str, expected: bool) -> None:
+    assert schematic_transfer._sync_dnp_flag(f"(symbol {body})") is expected
+
+
+@pytest.mark.parametrize("body", ["(dnp yes) (dnp no)", "(dnp maybe)", '(dnp "yes")'])
+def test_sync_dnp_rejects_ambiguous_native_flag(body: str) -> None:
+    with pytest.raises(ValueError, match="DNP"):
+        schematic_transfer._sync_dnp_flag(f"(symbol {body})")
+
+
+def test_native_sync_rejects_conflicting_dnp_units() -> None:
+    first = _native_unit()
+    second = _native_unit(2)
+    first["dnp"] = True
+    second["dnp"] = False
+    with pytest.raises(ValueError, match="Conflicting DNP"):
+        schematic_transfer._native_sync_component("U2", "Amplifier", "Lib:Part", [first, second])
+
+
+def test_sync_population_changes_only_root_attr() -> None:
+    from kicad_mcp.tools.board_file import _set_footprint_dnp
+
+    original = (
+        '(footprint "Lib:Part" (at 10 20 90) (attr smd exclude_from_bom) '
+        '(property "Value" "(attr dnp)") (pad "1" smd rect (net "A")))'
+    )
+    enabled = _set_footprint_dnp(original, True)
+    assert enabled == original.replace(
+        "(attr smd exclude_from_bom)", "(attr smd exclude_from_bom dnp)"
+    )
+    assert _set_footprint_dnp(enabled, True) == enabled
+    assert _set_footprint_dnp(enabled, False) == original
+    assert _set_footprint_dnp(original, False) == original
+
+
+def test_sync_rejects_source_changed_inside_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    source = tmp_path / "design.kicad_sch"
+    source.write_text("(kicad_sch (version 20260306))", encoding="utf-8")
+    revisions = [SchematicFileRevision.capture(source)]
+    board = "(kicad_pcb (version 20260101))"
+
+    def transactional(mutator):
+        source.write_text("(kicad_sch (version 20260306) (paper A4))", encoding="utf-8")
+        mutator(board)
+        pytest.fail("Changed schematic must not reach mutation")
+
+    monkeypatch.setattr(pcb, "_transactional_board_write", transactional)
+    with pytest.raises(ValueError, match="Schematic changed"):
+        pcb._apply_pcb_sync_changes(
+            pcb.SyncPcbFromSchematicInput(),
+            ["addition"],
+            {},
+            expected_content=board,
+            source_revisions=revisions,
+        )
+
+
+def test_population_update_composes_with_selected_pad_updates() -> None:
+    original = '(footprint "Lib:Part" (attr smd) (pad "1" smd rect (net "A")))'
+    changed = original.replace('(net "A")', '(net "B")')
+    board = {"R1": {"block": original}, "H1": {"block": original}}
+    updates = {"R1": changed}
+    assert pcb._apply_sync_population_updates(
+        [{"reference": "R1", "dnp": True}], board, set(), updates
+    ) == ["R1: DNP"]
+    assert updates == {"R1": changed.replace("(attr smd)", "(attr smd dnp)")}
+    assert (
+        pcb._apply_sync_population_updates([{"reference": "R1", "dnp": True}], board, {"R1"}, {})
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '(symbol (lib_id "Device:R") (property "Reference" "R2") (dnp no))',
+        '(symbol (lib_id "Device:R") (property "Reference" "R1") (dnp yes)) '
+        '(symbol (lib_id "Device:R") (property "Reference" "R1") (dnp no))',
+    ],
+)
+def test_flat_sync_refuses_missing_or_conflicting_saved_population(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    schematic = tmp_path / "design.kicad_sch"
+    schematic.write_text(f"(kicad_sch (version 20260306) {body})", encoding="utf-8")
+    monkeypatch.setattr(pcb, "_schematic_files_for_pcb_sync", lambda: [schematic])
+    monkeypatch.setattr(
+        pcb,
+        "parse_schematic_file",
+        lambda _: {
+            "symbols": [dict(reference="R1", value="10k", footprint="Lib:R", x=0, y=0, rotation=0)]
+        },
+    )
+    components, issues = pcb._collect_schematic_components()
+    assert components == []
+    assert any("R1" in issue and ("population" in issue or "DNP" in issue) for issue in issues)
+
+
+def test_flat_sync_preconditions_reject_invalid_population_even_with_force(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pcb, "_board_is_open", lambda: False)
+    monkeypatch.setattr(pcb, "_hierarchy_sync_evidence", lambda _: None)
+    monkeypatch.setattr(pcb, "_pcb_sync_gate_failures", lambda **_: [])
+
+    def invalid():
+        raise ValueError("Invalid native schematic DNP flag.")
+
+    monkeypatch.setattr(pcb, "_collect_schematic_components", invalid)
+    components, reason, _, hierarchy = pcb._validate_pcb_sync_preconditions(
+        pcb.SyncPcbFromSchematicInput(force=True), []
+    )
+    assert components is None and hierarchy is None
+    assert reason == "PCB sync aborted: Invalid native schematic DNP flag."
+
+
+def test_flat_sync_stale_source_error(tmp_path: Path) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    source = tmp_path / "design.kicad_sch"
+    source.write_text("(kicad_sch (version 20260306))", encoding="utf-8")
+    revisions = [SchematicFileRevision.capture(source)]
+    source.write_text("(kicad_sch (version 20260306) (paper A4))", encoding="utf-8")
+    assert (pcb._pcb_sync_source_error(revisions, hierarchical=False) or "").startswith(
+        "PCB sync aborted: schematic changed"
+    )
+
+
+def test_population_attribute_can_be_created_and_removed() -> None:
+    from kicad_mcp.tools.board_file import _set_footprint_dnp
+
+    original = '(footprint "Lib:Part" (property "Value" "dnp"))'
+    enabled = _set_footprint_dnp(original, True)
+    assert enabled == original[:-1] + "\n(attr dnp)\n)"
+    assert _set_footprint_dnp(enabled, False) == original[:-1] + "\n\n)"

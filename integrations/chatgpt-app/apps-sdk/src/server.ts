@@ -19,9 +19,9 @@ import rateLimit from "express-rate-limit";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { isAbsolute, join, normalize, relative, resolve } from "node:path";
+import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 
@@ -86,24 +86,60 @@ function assertAllowedRealPath(candidate: string, label: string): SafeFsPath {
   throw new Error(`${label}: path is outside allowed upload roots`);
 }
 
+/** Recheck the canonical path before every access, including cached paths.
+ * Upload storage must not be concurrently writable by untrusted processes.
+ * These checks do not provide an OS-level sandbox for hostile directory races.
+ */
+function assertUnchangedPath(pathValue: SafeFsPath): void {
+  if (assertAllowedRealPath(pathValue, "workspace path") !== pathValue) {
+    throw new Error("Workspace path has changed");
+  }
+}
+
 function safeReadUtf8(pathValue: SafeFsPath): string {
-  // The SafeFsPath brand is only created after realpath and upload-root checks.
-  return readFileSync(pathValue, "utf-8"); // lgtm[js/path-injection]
+  const canonical = assertAllowedRealPath(pathValue, "workspace file");
+  if (canonical !== pathValue) throw new Error("Workspace path has changed");
+  const root = allowedWorkspaceRoots().find((value) => isWithinRoot(value, canonical));
+  if (!root || !canonical.startsWith(root.endsWith(sep) ? root : root + sep)) {
+    throw new Error("Workspace file is outside allowed upload roots");
+  }
+  const before = lstatSync(canonical);
+  if (!before.isFile()) throw new Error("Expected a regular project file");
+  // On platforms supporting them, reject a final-component link or a
+  // blocking special file even if it appeared after the lstat check.
+  const flags = process.platform === "win32"
+    ? constants.O_RDONLY
+    : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  // The canonical path has passed the immediate root and regular-file checks;
+  // the opened descriptor must still match the inspected identity below.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  const fd = openSync(canonical, flags);
+  try {
+    const opened = fstatSync(fd);
+    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
+      throw new Error("Project file identity changed");
+    }
+    // The argument is an opened descriptor with verified regular-file identity,
+    // not a request-controlled pathname.
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
+    return readFileSync(fd, "utf-8");
+  } finally {
+    closeSync(fd);
+  }
 }
 
-async function safeReadDir(pathValue: SafeFsPath) {
-  // The SafeFsPath brand is only created after realpath and upload-root checks.
-  return readdir(pathValue, { withFileTypes: true }); // lgtm[js/path-injection]
-}
-
-async function safeReadDirNames(pathValue: SafeFsPath): Promise<string[]> {
-  // The SafeFsPath brand is only created after realpath and upload-root checks.
-  return readdir(pathValue); // lgtm[js/path-injection]
-}
-
-function safeExists(pathValue: SafeFsPath): boolean {
-  // The SafeFsPath brand is only created after realpath and upload-root checks.
-  return existsSync(pathValue); // lgtm[js/path-injection]
+async function safeReadDir(pathValue: SafeFsPath, notDirectoryMessage = "Expected a project directory") {
+  const canonical = assertAllowedRealPath(pathValue, "workspace directory");
+  if (canonical !== pathValue) throw new Error("Workspace path has changed");
+  const root = allowedWorkspaceRoots().find((value) => isWithinRoot(value, canonical));
+  if (!root || (canonical !== root && !canonical.startsWith(root.endsWith(sep) ? root : root + sep))) {
+    throw new Error("Workspace directory is outside allowed upload roots");
+  }
+  // Canonical allowlisted path revalidated immediately above.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  if (!lstatSync(canonical).isDirectory()) throw new Error(notDirectoryMessage);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  return readdir(canonical, { withFileTypes: true });
 }
 
 function assertPathSegmentSafe(userPath: string, label: string): void {
@@ -122,12 +158,12 @@ function assertPathSegmentSafe(userPath: string, label: string): void {
 }
 
 /**
- * Resolve a user-supplied project directory into an allowlisted workspace path.
+ * Resolve a user-supplied project path into an allowlisted workspace path.
  * All file-system operations must use this returned canonical path, not the raw
  * request parameter.  This keeps CodeQL-visible file access anchored under
  * explicit upload roots and blocks arbitrary absolute path reads.
  */
-function resolveSafeWorkspaceDirectory(userPath: string, label: string): SafeFsPath {
+function resolveSafeWorkspacePath(userPath: string, label: string): SafeFsPath {
   assertPathSegmentSafe(userPath, label);
 
   const roots = allowedWorkspaceRoots();
@@ -138,35 +174,45 @@ function resolveSafeWorkspaceDirectory(userPath: string, label: string): SafeFsP
   const candidate = isAbsolute(userPath)
     ? canonicalizePath(userPath)
     : canonicalizePath(join(roots[0], userPath));
-  const safeCandidate = assertAllowedRealPath(candidate, label);
-  if (!lstatSync(safeCandidate).isDirectory()) { // lgtm[js/path-injection]
-    throw new Error(`${label}: path must be a directory`);
-  }
-  return safeCandidate;
+  return assertAllowedRealPath(candidate, label);
 }
 
 function resolveSafeChild(parent: SafeFsPath, childName: string, label: string): SafeFsPath {
   assertPathSegmentSafe(childName, label);
+  assertUnchangedPath(parent);
   const candidate = canonicalizePath(join(parent, childName));
-  if (!isWithinRoot(parent, candidate)) {
+  if (!isWithinRoot(parent, candidate) || candidate === parent) {
     throw new Error(`${label}: child path escapes parent directory`);
   }
-  return assertAllowedRealPath(candidate, label);
+  const safe = assertAllowedRealPath(candidate, label);
+  if (safe !== candidate || !isWithinRoot(parent, safe)) {
+    throw new Error(`${label}: linked project path is not allowed`);
+  }
+  return safe;
 }
 
-function resolveProjectSibling(projectPath: SafeFsPath, extension: string): SafeFsPath {
+function resolveProjectSibling(projectPath: SafeFsPath, extension: string): SafeFsPath | null {
   if (!ALLOWED_EXTENSIONS.has(extension)) {
     throw new Error(`Unsupported KiCad project extension: ${extension}`);
   }
-  const projectDir = canonicalizePath(resolve(projectPath, ".."));
+  assertUnchangedPath(projectPath);
+  const projectDir = assertAllowedRealPath(resolve(projectPath, ".."), "project directory");
   const sibling = canonicalizePath(projectPath.replace(/\.kicad_proj$/, extension));
-  if (!isWithinRoot(projectDir, sibling)) {
+  if (!isWithinRoot(projectDir, sibling) || sibling === projectDir) {
     throw new Error("Project sibling path escapes project directory");
   }
-  if (!existsSync(sibling)) { // lgtm[js/path-injection]
-    return asSafeFsPath(sibling);
+  // Missing siblings are represented by null, never branded unchecked paths.
+  // Only inspect metadata of a fixed-extension sibling under the revalidated
+  // project parent. lstat does not follow a final-component symlink.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename
+  const info = lstatSync(sibling, { throwIfNoEntry: false });
+  if (!info) return null;
+  if (!info.isFile()) throw new Error("Expected a regular project sibling");
+  const safe = assertAllowedRealPath(sibling, "project sibling");
+  if (safe !== sibling || !isWithinRoot(projectDir, safe)) {
+    throw new Error("Linked project sibling is not allowed");
   }
-  return assertAllowedRealPath(sibling, `project sibling ${extension}`);
+  return safe;
 }
 
 const analyzeRateLimiter = rateLimit({
@@ -260,8 +306,10 @@ function countBoardVias(pcb: Record<string, unknown>): number {
   return 0;
 }
 
-async function extractProject(dir: SafeFsPath): Promise<SafeFsPath> {
-  const entries = await safeReadDir(dir);
+async function extractProject(userPath: string, label: string): Promise<SafeFsPath> {
+  const dir = resolveSafeWorkspacePath(userPath, label);
+  // Directory type and containment are checked together at the enumeration boundary.
+  const entries = await safeReadDir(dir, `${label}: path must be a directory`);
   const kicadProj = entries.find(
     (e) => e.isFile() && e.name.endsWith(".kicad_proj"),
   );
@@ -270,9 +318,9 @@ async function extractProject(dir: SafeFsPath): Promise<SafeFsPath> {
     for (const entry of entries) {
       if (entry.isDirectory()) {
         const subdir = resolveSafeChild(dir, entry.name, "nested project directory");
-        const sub = await safeReadDirNames(subdir);
-        const nested = sub.find((f) => f.endsWith(".kicad_proj"));
-        if (nested) return resolveSafeChild(subdir, nested, "nested project file");
+        const sub = await safeReadDir(subdir);
+        const nested = sub.find((f) => f.isFile() && f.name.endsWith(".kicad_proj"));
+        if (nested) return resolveSafeChild(subdir, nested.name, "nested project file");
       }
     }
     throw new Error("No .kicad_proj file found in archive");
@@ -287,8 +335,8 @@ function getBoardThickness(pcb: Record<string, unknown>): number | null {
 }
 
 function analyzePcbFile(pcbPath: SafeFsPath): KiCadBoard {
+  const raw = safeReadUtf8(pcbPath);
   try {
-    const raw = safeReadUtf8(pcbPath);
     const pcb = JSON.parse(raw) as Record<string, unknown>;
     return {
       layers: parseKiCadPcbLayers(pcb),
@@ -425,9 +473,7 @@ app.post("/api/analyze", analyzeRateLimiter, async (req: Request, res: Response)
     if (!projectDir) {
       return res.status(400).json({ error: "projectDir is required" });
     }
-    // Resolve the user-supplied path before any file operations.
-    const safeProjectDir = resolveSafeWorkspaceDirectory(projectDir, "projectDir");
-    const projPath = await extractProject(safeProjectDir);
+    const projPath = await extractProject(projectDir, "projectDir");
     const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
     const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
     const schematicPath = resolveProjectSibling(projPath, ".kicad_sch");
@@ -435,8 +481,8 @@ app.post("/api/analyze", analyzeRateLimiter, async (req: Request, res: Response)
     const project: KiCadProject = {
       name,
       path: projPath,
-      boardPath: safeExists(boardPath) ? boardPath : null,
-      schematicPath: safeExists(schematicPath) ? schematicPath : null,
+      boardPath,
+      schematicPath,
       metadata,
     };
     projects.set(name, project);
@@ -492,40 +538,39 @@ function createMcpServer(): McpServer {
       },
     },
     async ({ fileId }) => {
-      const cached = projects.get(fileId);
-      if (cached) {
-        const board = cached.boardPath ? analyzePcbFile(cached.boardPath) : null;
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: [
-                `## Project: ${cached.name}`,
-                `- Board: ${cached.boardPath || "N/A"}`,
-                `- Schematic: ${cached.schematicPath || "N/A"}`,
-                board
-                  ? [
-                      `- Layers: ${board.layers} (${board.copperLayers} copper)`,
-                      `- Components: ${board.componentCount}`,
-                      `- Tracks: ${board.trackCount}`,
-                      `- Vias: ${board.viaCount}`,
-                      board.boardThickness ? `- Board Thickness: ${board.boardThickness}mm` : "",
-                    ].filter(Boolean).join("\n")
-                  : "",
-                "",
-                "Upload a KiCad project archive to get full analysis.",
-              ].join("\n"),
-            },
-          ],
-        };
-      }
-
       try {
-        const safeProjectDir = resolveSafeWorkspaceDirectory(fileId, "fileId");
-        const projPath = await extractProject(safeProjectDir);
+        const cached = projects.get(fileId);
+        if (cached) {
+          const board = cached.boardPath ? analyzePcbFile(cached.boardPath) : null;
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: [
+                  `## Project: ${cached.name}`,
+                  `- Board: ${cached.boardPath || "N/A"}`,
+                  `- Schematic: ${cached.schematicPath || "N/A"}`,
+                  board
+                    ? [
+                        `- Layers: ${board.layers} (${board.copperLayers} copper)`,
+                        `- Components: ${board.componentCount}`,
+                        `- Tracks: ${board.trackCount}`,
+                        `- Vias: ${board.viaCount}`,
+                        board.boardThickness ? `- Board Thickness: ${board.boardThickness}mm` : "",
+                      ].filter(Boolean).join("\n")
+                    : "",
+                  "",
+                  "Upload a KiCad project archive to get full analysis.",
+                ].join("\n"),
+              },
+            ],
+          };
+        }
+
+        const projPath = await extractProject(fileId, "fileId");
         const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
         const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
-        const board = safeExists(boardPath) ? analyzePcbFile(boardPath) : null;
+        const board = boardPath ? analyzePcbFile(boardPath) : null;
         return {
           content: [
             {

@@ -145,7 +145,7 @@ test("owner CLI start quotas deny one source before inserting new requests",asyn
 test("PostgreSQL owner approval expires and claims serialize without exposing the CLI secret",
   {skip:!process.env.TEST_DATABASE_URL},async()=>{
   await inIsolatedDatabase(process.env.TEST_DATABASE_URL!,[
-    "012_pairing_device_budget.pgsql","022_usage_and_owner_api.pgsql"
+    "012_pairing_device_budget.pgsql","022_usage_and_owner_api.pgsql","025_usage_monthly.pgsql"
   ],async db=>{
     const api=new PgOwnerApiAccess(db,"test-secret-only-for-fixtures");
     const secret=randomBytes(32).toString("base64url"),id=cliRequestId(secret);

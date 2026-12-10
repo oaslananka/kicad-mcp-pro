@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -1580,17 +1581,17 @@ async def test_pcb_check_creepage_clearance_reports_worst_pad_pair(mock_board) -
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "native_case", ["valid", "missing", "changed", "foreign", "changed_after_plan"]
+)
 async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
     sample_project,
     mock_kicad,
     monkeypatch: pytest.MonkeyPatch,
+    native_case: str,
 ) -> None:
     _allow_schematic_sync(monkeypatch)
     monkeypatch.setattr("kicad_mcp.tools.pcb._board_is_open", lambda: False)
-    monkeypatch.setattr(
-        "kicad_mcp.tools.pcb._export_schematic_net_map",
-        lambda: ({("R9", "1"): "VIN", ("R9", "2"): "GND"}, ""),
-    )
     server = build_server("full")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
     await call_tool_text(
@@ -1634,11 +1635,80 @@ async def test_pcb_sync_from_root_collects_linked_child_sheet_components(
         },
     )
 
-    result = await call_tool_text(server, "pcb_sync_from_schematic", {})
-    pcb_text = (sample_project / "demo.kicad_pcb").read_text(encoding="utf-8")
+    # Exercise the production native XML parser and source binding; this test
+    # deliberately mocks CLI output, while the dedicated native test uses KiCad.
+    from kicad_mcp.project.native_hierarchy import inspect_sheet_instances
+    from kicad_mcp.tools import schematic_transfer
 
-    assert "No schematic symbols were found" not in result
-    assert "New footprints added: 1" in result
+    root = sample_project / "demo.kicad_sch"
+    child = sample_project / "child.kicad_sch"
+    board = sample_project / "demo.kicad_pcb"
+    root_uuid, sheets, stamps = inspect_sheet_instances(
+        sample_project, root.name, (root.name, child.name)
+    )
+    child_path = next(path for path in sheets if path != f"/{root_uuid}")
+    child_stamp = next(iter(stamps[child_path]))
+    xml_sheets = "".join(
+        f'<sheet name="{name}" tstamps="{path.removeprefix(f"/{root_uuid}")}/">'
+        f"<title_block><source>{filename}</source></title_block></sheet>"
+        for path, (name, filename) in sheets.items()
+    )
+    native_stamp = (
+        "00000000-0000-0000-0000-000000000001" if native_case == "foreign" else child_stamp
+    )
+    xml = (
+        '<export version="E"><design>' + xml_sheets + "</design><components>"
+        '<comp ref="R9"><value>10k</value><footprint>Resistor_SMD:R_0805</footprint>'
+        '<libsource lib="Device" part="R"/>'
+        f'<sheetpath names="{sheets[child_path][0]}" '
+        f'tstamps="{child_path.removeprefix(f"/{root_uuid}")}/"/>'
+        f"<tstamps>{native_stamp}</tstamps></comp></components><nets>"
+        '<net name="VIN"><node ref="R9" pin="1" pintype="passive"/></net>'
+        '<net name="GND"><node ref="R9" pin="2" pintype="passive"/></net>'
+        "</nets></export>"
+    )
+    original_cli = schematic_transfer.export_support._run_cli
+
+    def native_cli(
+        *args: str, timeout: float | None = None, retry: bool = True
+    ) -> tuple[int, str, str]:
+        if args[:3] != ("sch", "export", "netlist"):
+            return original_cli(*args, timeout=timeout, retry=retry)
+        if native_case == "missing":
+            return 1, "", "native export failed"
+        Path(args[args.index("--output") + 1]).write_text(xml, encoding="utf-8")
+        if native_case == "changed":
+            child.write_bytes(child.read_bytes() + b"\n")
+        return 0, "", ""
+
+    monkeypatch.setattr(schematic_transfer.export_support, "_run_cli", native_cli)
+    if native_case == "changed_after_plan":
+        from kicad_mcp.tools import pcb
+
+        original_plan = pcb._pcb_sync_additions_for_board
+
+        def changed_plan(
+            components: list[dict[str, Any]],
+            existing: dict[str, dict[str, Any]],
+            payload: pcb.SyncPcbFromSchematicInput,
+            net_map: dict[tuple[str, str], str],
+        ) -> list[str]:
+            additions = original_plan(components, existing, payload, net_map)
+            child.write_bytes(child.read_bytes() + b"\n")
+            return additions
+
+        monkeypatch.setattr(pcb, "_pcb_sync_additions_for_board", changed_plan)
+    before = board.read_bytes()
+    result = await call_tool_text(
+        server, "pcb_sync_from_schematic", {"auto_place": False, "force": native_case != "valid"}
+    )
+    if native_case != "valid":
+        assert "PCB sync aborted" in result, result
+        assert "hierarchy evidence unavailable" in result or "hierarchy changed" in result
+        assert board.read_bytes() == before
+        return
+    pcb_text = board.read_text(encoding="utf-8")
+    assert "New footprints added: 1" in result, result
     assert '(property "Reference" "R9"' in pcb_text
 
 

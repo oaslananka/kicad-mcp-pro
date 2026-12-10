@@ -207,3 +207,28 @@ def test_set_stackup_rejects_profiles_without_two_copper_layers() -> None:
 
     with pytest.raises(ValueError, match="at least two copper layers"):
         service.set_stackup(invalid)
+
+
+def test_set_stackup_rejects_unsafe_state_before_board_mutation() -> None:
+    from kicad_mcp.errors import UnsafePathError
+
+    def reject() -> Path:
+        raise UnsafePathError("Unsafe stackup state destination.")
+
+    def no_write(*args: object) -> str:
+        pytest.fail("Board or profile mutation must not start")
+
+    service = PcbStackupManagementService(
+        current_stackup_specs=_layers,
+        total_stackup_thickness_mm=_total,
+        configured_board_file=lambda: None,
+        board_file_diagnostics=_no_diagnostics,
+        is_copper_stackup_layer=lambda layer: layer.material.casefold() == "copper",
+        write_stackup_state=lambda layers: Path(no_write(layers)),
+        transactional_board_write=no_write,
+        apply_stackup_to_board=no_write,
+        reload_board_after_file_sync=no_write,
+        validate_stackup_state=reject,
+    )
+    with pytest.raises(UnsafePathError):
+        service.set_stackup([layer.model_dump() for layer in _layers()])

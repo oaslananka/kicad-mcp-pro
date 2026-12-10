@@ -41,7 +41,7 @@ node --import tsx --test --test-concurrency=1 --experimental-test-coverage \
   --test-coverage-include='infra/edge-worker/*.mjs' \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
-  test/*.test.ts test/public-health-revision.test.mjs \
+  test/*.test.ts test/public-health-revision.test.mjs test/deploy-automation.test.mjs \
   test/portable-deployment.test.mjs scripts/check-production-compose.mjs scripts/check-ingress-candidate.mjs \
   test/cloudflare-edge.test.mjs test/device-edge-coverage.test.mjs scripts/test-edge-worker-candidate.mjs
 # Prefix only real source paths; never alter recorded line/branch counts.

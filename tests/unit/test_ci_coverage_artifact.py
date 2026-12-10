@@ -59,3 +59,35 @@ def test_coverage_artifact_refuses_symlinked_coverage(
     (tmp_path / "coverage.xml").symlink_to(other)
     with pytest.raises(ValueError, match="regular file"):
         artifact.write_manifest(sha=COMMIT, run_id=123, attempt=2)
+
+
+def test_javascript_coverage_binds_both_reports_and_producer_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    reports = (
+        Path("apps/cloud/coverage/lcov-sonar.info"),
+        Path("integrations/chatgpt-app/apps-sdk/coverage/lcov-sonar.info"),
+    )
+    for report in reports:
+        report.parent.mkdir(parents=True)
+        report.write_bytes(b"SF:source.ts\nDA:1,1\nend_of_record\n")
+    identity = {"sha": COMMIT, "run_id": 123, "attempt": 2}
+    artifact.write_manifest(**identity, report_set="javascript")
+    artifact.verify_manifest(**identity, report_set="javascript")
+    for wrong in ({"sha": "b" * 40}, {"run_id": 124}, {"attempt": 1}):
+        with pytest.raises(ValueError, match="different run"):
+            artifact.verify_manifest(**(identity | wrong), report_set="javascript")
+    for report in reports:
+        original = report.read_bytes()
+        report.write_bytes(b"tampered")
+        with pytest.raises(ValueError, match="tampered"):
+            artifact.verify_manifest(**identity, report_set="javascript")
+        report.unlink()
+        with pytest.raises(ValueError, match="regular file"):
+            artifact.verify_manifest(**identity, report_set="javascript")
+        report.write_bytes(original)
+    reports[1].unlink()
+    reports[1].symlink_to(reports[0].resolve())
+    with pytest.raises(ValueError, match="regular file"):
+        artifact.verify_manifest(**identity, report_set="javascript")

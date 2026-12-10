@@ -17,7 +17,9 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_board
 from ..discovery import get_cli_capabilities
+from ..export.output_safety import require_safe_export_file
 from ..models.verdict import Verdict, VerdictReport
+from ..utils.metadata_write import atomic_metadata_write
 from ..utils.units import nm_to_mm
 from ..validation import drc_runner
 from ..validation.drc_report import courtyard_violations, report_entries
@@ -68,16 +70,12 @@ def _load_profile(manufacturer: str, tier: str) -> dict[str, Any]:
 
 
 def _active_profile_path() -> Path:
-    return _ensure_output_dir() / "active_dfm_profile.json"
+    return require_safe_export_file(_ensure_output_dir() / "active_dfm_profile.json")
 
 
 def _write_active_profile_selection(manufacturer: str, tier: str) -> Path:
     path = _active_profile_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps({"manufacturer": manufacturer, "tier": tier}, indent=2),
-        encoding="utf-8",
-    )
+    atomic_metadata_write(path, json.dumps({"manufacturer": manufacturer, "tier": tier}, indent=2))
     return path
 
 

@@ -139,7 +139,11 @@ def test_schematic_sync_helpers_preserve_mismatches_and_positions(
     }
     references, messages = pcb._pcb_sync_mismatched_assignments(components, existing)
     assert ["U1"] == references
-    assert ["U1: board has Old, schematic expects New"] == messages
+    assert ["U1: board has Old, schematic expects Lib:New"] == messages
+    assert pcb._pcb_sync_mismatched_assignments(components, {"U1": {"name": "Lib:New"}}) == ([], [])
+    assert pcb._pcb_sync_mismatched_assignments(components, {"U1": {"name": "Other:New"}})[0] == [
+        "U1"
+    ]
     payload = SyncPcbFromSchematicInput()
     observed: dict[str, object] = {}
 

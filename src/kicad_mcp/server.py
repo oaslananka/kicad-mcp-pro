@@ -705,6 +705,8 @@ def _tool_failure_message(tool_name: str, result: object) -> str | None:
                 "sch_add_symbol",
                 "sch_delete_symbol",
                 "pcb_move_footprint",
+                "pcb_move_component",
+                "pcb_place_component",
                 "pcb_set_footprint_layer",
             }
             and first_line.startswith(("symbol '", "reference '", "footprint '"))

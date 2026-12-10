@@ -162,9 +162,9 @@ def _safe_path_cli(candidate: str) -> Path | None:
     return resolved
 
 
-def discover_kicad_cli() -> Path:
-    """Find KiCad without selecting an executable from the working directory."""
-    from_kipy = _discover_via_kipy()
+def discover_kicad_cli(*, allow_ipc: bool = True) -> Path:
+    """Find KiCad without a CWD executable; offline callers can forbid IPC discovery."""
+    from_kipy = _discover_via_kipy() if allow_ipc else None
     if from_kipy is not None:
         return from_kipy
 

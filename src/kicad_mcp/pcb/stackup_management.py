@@ -58,6 +58,7 @@ class PcbStackupManagementService:
     #: Reload the open board after an allowed write, or explain a manual reload.
     #: ``None`` falls back to ``reload_board_after_file_sync``.
     finalize_file_based_board_edit: FinalizeFileBasedBoardEdit | None = None
+    validate_stackup_state: Callable[[], Path] | None = None
 
     def get_stackup(self) -> str:
         """Render the current stackup or the existing unavailable diagnostics."""
@@ -111,6 +112,8 @@ class PcbStackupManagementService:
         if copper_count < 2:
             raise ValueError("A valid stackup needs at least two copper layers.")
 
+        if self.validate_stackup_state is not None:
+            self.validate_stackup_state()
         self.transactional_board_write(
             lambda current: self.apply_stackup_to_board(
                 current, payload.layers, payload.keepout_layer_intents

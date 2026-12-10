@@ -31,8 +31,8 @@ export function renderOwnerPasskeyEnrollment(ownerSub:string,csrf:string):string
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Register owner passkey · KiCad Cloud</title>
 <style>
-:root{font-family:'IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color-scheme:dark light;--bg:#0b1117;--surface:#111923;--line:#243242;--text:#f0f6fc;--muted:#8498ad;--accent:#18b8d8;--accent-hover:#3ccce8;--on-accent:#061520}
-@media(prefers-color-scheme:light){:root{--bg:#f6f8fa;--surface:#ffffff;--line:#d8e1eb;--text:#0f1722;--muted:#526477;--accent:#0369a1;--accent-hover:#075985;--on-accent:#ffffff}}
+:root{font-family:'IBM Plex Sans',ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color-scheme:dark light;--bg:#0e0d0b;--surface:#171510;--line:#2c2820;--text:#f5f0e6;--muted:#a0977f;--accent:#e0924a;--accent-hover:#eca862;--on-accent:#1c1004}
+@media(prefers-color-scheme:light){:root{--bg:#faf6ef;--surface:#ffffff;--line:#e2d8c6;--text:#1c1710;--muted:#6a5f4b;--accent:#a8531a;--accent-hover:#8a4213;--on-accent:#ffffff}}
 body{margin:0;background:var(--bg);color:var(--text);padding:24px}
 main{max-width:620px;margin:6vh auto;background:var(--surface);border:1px solid var(--line);
 padding:32px;border-radius:14px;line-height:1.6}
