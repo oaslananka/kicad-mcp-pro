@@ -18,7 +18,8 @@ const ALNUM="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 function isName(value,{first=ALNUM,rest=ALNUM,max}){
   if(typeof value!=="string"||value.length===0||value.length>max)return false;
   const chars=[...value];
-  return first.includes(chars[0])&&chars.slice(1).every(char=>rest.includes(char));
+  const head=chars[0];
+  return head!==undefined&&first.includes(head)&&chars.slice(1).every(char=>rest.includes(char));
 }
 const isSelector=value=>isName(value,{rest:ALNUM+"_-",max:100});
 const isCloudflareId=value=>isName(value,{max:64});
@@ -193,7 +194,7 @@ export async function planDopplerConfig({origin,project,config,host,run=runProce
 
 /** Write each planned value; the value is sent on stdin, never as an argument. */
 export async function applyDopplerPlan(plan,{run=runProcess}={}){
-  for(const entry of plan.entries){
+  const writeEntry=async entry=>{
     let result;
     try{
       result=await run("doppler",["secrets","set",entry.name,"--no-interactive","--silent"],
@@ -202,7 +203,9 @@ export async function applyDopplerPlan(plan,{run=runProcess}={}){
       throw new Error(`DOPPLER_WRITE_FAILED name=${entry.name}`);
     }
     if(result.code!==0)throw new Error(`DOPPLER_WRITE_FAILED name=${entry.name}`);
-  }
+  };
+  // Sequential on purpose: stop at the first failure and keep Doppler's change log ordered.
+  await plan.entries.reduce((previous,entry)=>previous.then(()=>writeEntry(entry)),Promise.resolve());
 }
 
 // ---------------------------------------------------------------- Cloudflare

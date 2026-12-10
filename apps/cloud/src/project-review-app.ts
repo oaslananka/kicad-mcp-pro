@@ -165,12 +165,18 @@ refresh.addEventListener("click",async()=>{
     status.textContent="Could not refresh. Check your connection and project permissions.";
   }
 });
-app.connect().then(()=>{applyHostContext(app.getHostContext());},()=>{
-  projectGeneration++;
-  projectId=undefined;
-  refresh.disabled=true;
-  checkEditor.disabled=true;
-  editorStatus.hidden=true;
-  details.hidden=true;
-  status.textContent="This host cannot display the interactive view. Use the text tool result instead.";
-});
+async function connectToHost():Promise<void>{
+  try{
+    await app.connect();
+    applyHostContext(app.getHostContext());
+  }catch{
+    projectGeneration++;
+    projectId=undefined;
+    refresh.disabled=true;
+    checkEditor.disabled=true;
+    editorStatus.hidden=true;
+    details.hidden=true;
+    status.textContent="This host cannot display the interactive view. Use the text tool result instead.";
+  }
+}
+void connectToHost();
