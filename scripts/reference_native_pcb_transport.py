@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess  # nosec B404
 import sys
 import tempfile
@@ -37,6 +38,8 @@ from scripts import qualify_reference_native_gui as launcher
 from scripts.check_reference_live_gui_readiness import probe_live_gui
 from scripts.reference_native_pcb_handoff import (
     PinnedProject,
+    _read_project_file,
+    _unique_json_object,
     prepare_initial_board,
     read_project_snapshot,
     stage_pinned_project,
@@ -480,6 +483,131 @@ def _retain_saved_evidence(
         raise
 
 
+def _session_root_identity(root: Path, temp_root: Path, *, empty: bool) -> tuple[int, int]:
+    """Require a fresh owner-private session directory outside the native mount."""
+    if (
+        root.parent != temp_root
+        or not root.name.startswith("kicad-reference-session-")
+        or root.resolve(strict=True) != root
+    ):
+        raise ValueError("invalid session evidence root")
+    info = root.lstat()
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) != 0o700
+        or (empty and any(root.iterdir()))
+    ):
+        raise ValueError("session evidence root must be private and fresh")
+    return info.st_dev, info.st_ino
+
+
+def _read_retained_evidence(output: Path, expected_drc: dict[str, str] | None) -> dict[str, Any]:
+    if output.resolve(strict=True) != output:
+        raise ValueError("redirected evidence package")
+    fd = os.open(output, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError("non-private evidence package")
+        names = {"manifest.json", "project", _HANDOFF_NAME, _TRACE_NAME}
+        if expected_drc is not None:
+            names.add(_DRC_NAME)
+        if set(os.listdir(fd)) != names:
+            raise ValueError("unexpected evidence inventory")
+        manifest = json.loads(
+            _read_project_file(fd, "manifest.json", 128 * 1024),
+            object_pairs_hook=_unique_json_object,
+        )
+        if not isinstance(manifest, dict):
+            raise ValueError("invalid evidence manifest")
+        for name, key, limit in (
+            (_TRACE_NAME, "trace_sha256", 8 * 1024 * 1024),
+            (_HANDOFF_NAME, "initial_handoff_sha256", 16 * 1024 * 1024),
+        ):
+            data = _read_project_file(fd, name, limit)
+            if hashlib.sha256(data).hexdigest() != manifest.get(key):
+                raise ValueError("retained evidence digest mismatch")
+            if name == _TRACE_NAME:
+                counts = _verify_saved_trace(
+                    data, allow_drc=True, retained_drc=expected_drc is not None
+                )
+                if counts != (manifest.get("tool_calls"), manifest.get("failed_calls")):
+                    raise ValueError("retained trace counts mismatch")
+        if expected_drc is not None:
+            report = _read_project_file(fd, _DRC_NAME, _MAX_DRC_BYTES)
+            if hashlib.sha256(report).hexdigest() != expected_drc.get("report_sha256"):
+                raise ValueError("retained DRC digest mismatch")
+        if set(os.listdir(fd)) != names:
+            raise ValueError("evidence inventory changed")
+        return manifest
+    finally:
+        os.close(fd)
+
+
+def verify_session_evidence(
+    root: Path,
+    temp_root: Path,
+    identity: tuple[int, int],
+    revision: str,
+    source: PinnedProject,
+    expected_drc: dict[str, str] | None,
+) -> Path:
+    """Verify a session-local package only after the controller accepted shutdown.
+
+    No model or task success is inferred. The caller must provide the original
+    root identity and the actual last DRC proof (or None when no proof exists).
+    """
+    if _session_root_identity(root, temp_root, empty=False) != identity:
+        raise ValueError("session evidence root replaced")
+    entries = list(root.iterdir())
+    if len(entries) != 1 or not entries[0].name.startswith("kicad-reference-evidence-"):
+        raise ValueError("session requires exactly one evidence package")
+    output = entries[0]
+    manifest = _read_retained_evidence(output, expected_drc)
+    saved = read_project_snapshot(output / "project")
+    if verify_staged_sources(output / "project", source, allow_native_normalization=True) != saved:
+        raise ValueError("retained project changed")
+    expected = {
+        "schema_version": "native-pcb-fixture-evidence.v1",
+        "source_revision": revision,
+        "input_board_sha256": dict(source.manifest)[source.board_name],
+        "input_project_digest": source.digest,
+        "input_project_files": dict(source.manifest),
+        "saved_board_sha256": dict(saved.manifest)[source.board_name],
+        "saved_board_relative_path": (Path("project") / saved.board_name).as_posix(),
+        "retained_project_digest": saved.digest,
+        "retained_project_files": dict(saved.manifest),
+    }
+    if any(manifest.get(key) != value for key, value in expected.items()):
+        raise ValueError("session evidence identity mismatch")
+    if any(
+        manifest.get(key) is not False
+        for key in (
+            "saved_board_only",
+            "approved_for_editing",
+            "attempt_reserved",
+            "executes_agent",
+            "counts_as_task_success",
+        )
+    ):
+        raise ValueError("unexpected evidence authority")
+    if expected_drc is None:
+        if "saved_drc" in manifest:
+            raise ValueError("unexpected saved DRC proof")
+    elif (
+        manifest.get("saved_drc") != expected_drc
+        or expected_drc.get("project_digest") != saved.digest
+    ):
+        raise ValueError("session DRC proof mismatch")
+    if (
+        _session_root_identity(root, temp_root, empty=False) != identity
+        or list(root.iterdir()) != entries
+    ):
+        raise ValueError("session evidence changed")
+    return output
+
+
 def _session_exit_status(guard: PrivatePcbDispatch, state: Callable[[], object]) -> int:
     """A clean EOF is not success if the session or transaction is uncertain."""
     if guard._invalid:
@@ -731,6 +859,7 @@ def serve_fixture(
     retain_evidence: bool = False,
     project_dir: Path | None = None,
     project_digest: str | None = None,
+    evidence_root: Path | None = None,
 ) -> int:
     try:
         root, runtime, fixture = launcher._reviewed_inputs(root, revision)
@@ -740,6 +869,11 @@ def serve_fixture(
     temp_root = launcher._system_temp_root()
     if not _valid_fixture_input(project_dir, project_digest, temp_root, retain_evidence):
         return 2
+    evidence_identity = None
+    if evidence_root is not None:
+        if project_dir is None or evidence_root == project_dir:
+            return 2
+        evidence_identity = _session_root_identity(evidence_root, temp_root, empty=True)
     with tempfile.TemporaryDirectory(prefix="kicad-reference-stdio-", dir=temp_root) as folder:
         scratch = Path(folder)
         launcher._prepare(root, scratch, prepare_fixture=project_dir is None)
@@ -760,8 +894,14 @@ def serve_fixture(
             return 2
         if result.returncode == 0 and retain_evidence:
             input_digest = dict(project.manifest)[project.board_name] if project else original
+            if (
+                evidence_root is not None
+                and _session_root_identity(evidence_root, temp_root, empty=True)
+                != evidence_identity
+            ):
+                return 2
             output = _retain_saved_evidence(
-                scratch, temp_root, revision, input_digest, project=project
+                scratch, evidence_root or temp_root, revision, input_digest, project=project
             )
             print(f"Experimental saved evidence: {output}", file=sys.stderr)
         return result.returncode
@@ -776,6 +916,7 @@ def main() -> int:
         parser.add_argument("--retain-evidence", action="store_true")
         parser.add_argument("--fixture-project-dir", type=Path)
         parser.add_argument("--approved-project-digest")
+        parser.add_argument("--session-evidence-root", type=Path)
         args = parser.parse_args()
         with _termination_guard():
             return serve_fixture(
@@ -784,6 +925,7 @@ def main() -> int:
                 retain_evidence=args.retain_evidence,
                 project_dir=args.fixture_project_dir,
                 project_digest=args.approved_project_digest,
+                evidence_root=args.session_evidence_root,
             )
     except KeyboardInterrupt:
         print("Experimental native PCB transport terminated", file=sys.stderr)

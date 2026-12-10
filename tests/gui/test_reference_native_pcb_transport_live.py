@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -22,7 +21,11 @@ import pytest
 from kicad_mcp.models.contract_verifier import extract_balanced_block
 from scripts import qualify_reference_native_gui as launcher
 from scripts.reference_native_pcb_handoff import read_project_snapshot
-from scripts.reference_native_pcb_transport import _NATIVE_TOOLS
+from scripts.reference_native_pcb_transport import (
+    _NATIVE_TOOLS,
+    _session_root_identity,
+    verify_session_evidence,
+)
 from tests.integration.test_native_voltage_sense_decoupling import _embedded_symbol
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -119,8 +122,13 @@ async def test_private_reference_transport_layout_and_retention(
     temp = launcher._system_temp_root()
     profile = tmp_path / "profile"
     profile.mkdir(mode=0o700)
-    with tempfile.TemporaryDirectory(prefix="reference-native-input-", dir=temp) as folder:
+    with (
+        tempfile.TemporaryDirectory(prefix="reference-native-input-", dir=temp) as folder,
+        tempfile.TemporaryDirectory(prefix="kicad-reference-session-", dir=temp) as session,
+    ):
         source = Path(folder)
+        evidence_root = Path(session)
+        identity = _session_root_identity(evidence_root, temp, empty=True)
         _prepare(source, profile)
         if pinned_rules:
             (source / "main.kicad_dru").write_text(
@@ -152,6 +160,8 @@ async def test_private_reference_transport_layout_and_retention(
                 str(source),
                 "--approved-project-digest",
                 snapshot.digest,
+                "--session-evidence-root",
+                str(evidence_root),
                 cwd=_ROOT,
                 env={
                     "PATH": launcher._SYSTEM_PATH,
@@ -277,13 +287,14 @@ async def test_private_reference_transport_layout_and_retention(
                     await proc.wait()
                     raise
         assert status == 0, stderr.read_text(encoding="utf-8")[-2000:]
-        paths = re.findall(
-            r"Experimental saved evidence: (/tmp/kicad-reference-evidence-[A-Za-z0-9_-]+)",
-            stderr.read_text(encoding="utf-8"),
+        output = verify_session_evidence(
+            evidence_root,
+            temp,
+            identity,
+            revision,
+            snapshot,
+            None if invalid_rules else final_drc["_meta"]["saved_drc"],
         )
-        assert len(paths) == 1
-        output = Path(paths[0])
-        assert output.parent == temp and output.resolve(strict=True) == output
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["source_revision"] == revision
         assert manifest["input_project_digest"] == snapshot.digest

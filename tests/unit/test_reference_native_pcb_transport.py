@@ -513,3 +513,118 @@ def test_rule_loading_probe_uses_only_disposable_snapshot(
     assert mocked.call_count == int(with_rules)
     assert not list(tmp_path.iterdir())
     assert snapshot.digest == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="private Linux evidence directory")
+def test_session_evidence_root_rejects_reuse_redirect_and_replacement(tmp_path: Path) -> None:
+    from scripts import reference_native_pcb_transport as transport
+
+    root = tmp_path / "kicad-reference-session-test"
+    root.mkdir(mode=0o700)
+    identity = transport._session_root_identity(root, tmp_path, empty=True)
+    (root / "unexpected").touch()
+    with pytest.raises(ValueError):
+        transport._session_root_identity(root, tmp_path, empty=True)
+    (root / "unexpected").unlink()
+    root.rename(tmp_path / "old")
+    root.mkdir(mode=0o700)
+    assert transport._session_root_identity(root, tmp_path, empty=True) != identity
+    root.rmdir()
+    root.symlink_to(tmp_path / "old", target_is_directory=True)
+    with pytest.raises(ValueError):
+        transport._session_root_identity(root, tmp_path, empty=True)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="private Linux evidence directory")
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "none",
+        "report",
+        "trace",
+        "revision",
+        "extra",
+        "root",
+        "board",
+        "schematic",
+        "proof",
+        "authority",
+        "counts",
+        "hardlink",
+    ],
+)
+def test_session_evidence_acceptance(tmp_path: Path, monkeypatch, tamper: str) -> None:
+    import json
+
+    from scripts import reference_native_pcb_transport as transport
+    from scripts.reference_native_pcb_handoff import read_project_snapshot
+
+    scratch = tmp_path / "scratch"
+    (scratch / "project").mkdir(parents=True, mode=0o700)
+    (scratch / "runtime").mkdir()
+    for name in ("main.kicad_pcb", "main.kicad_sch", "main.kicad_pro"):
+        (scratch / "project" / name).write_bytes(b"{}")
+    snapshot = read_project_snapshot(scratch / "project")
+    root = tmp_path / "kicad-reference-session-test"
+    root.mkdir(mode=0o700)
+    identity = transport._session_root_identity(root, tmp_path, empty=True)
+    (scratch / "runtime/ops-mcp-trace.jsonl").write_bytes(b"trace")
+    (scratch / "runtime/initial-handoff.xml").write_bytes(b"<export/>")
+    (scratch / "project/validation").mkdir()
+    report = scratch / "project/validation/drc_report.json"
+    report.write_bytes(b"{}")
+    proof = {
+        "project_digest": snapshot.digest,
+        "report_sha256": transport.launcher._digest(report),
+    }
+    (scratch / "runtime/saved-board-proof.json").write_text(
+        json.dumps(
+            {
+                "saved_board_sha256": dict(snapshot.manifest)[snapshot.board_name],
+                "saved_drc": proof,
+            }
+        )
+    )
+    monkeypatch.setattr(transport, "_verify_saved_trace", lambda _, **kwargs: (2, 0))
+    output = transport._retain_saved_evidence(
+        scratch, root, "a" * 40, dict(snapshot.manifest)[snapshot.board_name], project=snapshot
+    )
+    if tamper == "report":
+        (output / "drc_report.json").write_bytes(b"changed")
+    elif tamper == "trace":
+        (output / "ops-mcp-trace.jsonl").write_bytes(b"changed")
+    elif tamper == "revision":
+        manifest = output / "manifest.json"
+        manifest.write_text(manifest.read_text().replace("a" * 40, "b" * 40))
+    elif tamper == "extra":
+        (root / "foreign").mkdir()
+    elif tamper == "root":
+        root.rename(tmp_path / "old")
+        root.mkdir(mode=0o700)
+    elif tamper == "board":
+        (output / "project/main.kicad_pcb").write_bytes(b"changed")
+    elif tamper == "schematic":
+        (output / "project/main.kicad_sch").write_bytes(b"changed")
+    elif tamper in {"proof", "authority", "counts"}:
+        manifest = output / "manifest.json"
+        value = json.loads(manifest.read_text())
+        if tamper == "proof":
+            value.pop("saved_drc")
+        elif tamper == "authority":
+            value["counts_as_task_success"] = True
+        else:
+            value["tool_calls"] = 999
+        manifest.write_text(json.dumps(value))
+    elif tamper == "hardlink":
+        os.link(output / "drc_report.json", tmp_path / "other-report")
+
+    def accept():
+        return transport.verify_session_evidence(
+            root, tmp_path, identity, "a" * 40, snapshot, proof
+        )
+
+    if tamper == "none":
+        assert accept() == output
+    else:
+        with pytest.raises(ValueError):
+            accept()
