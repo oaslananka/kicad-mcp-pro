@@ -18,7 +18,7 @@ from ..export.manufacturing_package import ManufacturingApprovalService
 from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from .metadata import headless_compatible
-from .schematic import native_population_flags, parse_schematic_file
+from .schematic import native_population_flags, parse_schematic_file, set_native_variant_dnp
 
 _VARIANTS_DIRNAME = ".kicad-mcp"
 _VARIANTS_FILENAME = "variants.json"
@@ -321,10 +321,25 @@ def variant_set_component_override(
     enabled: bool,
     value: str | None = None,
     footprint: str | None = None,
+    native_kicad: bool = False,
 ) -> str:
-    """Override component population, value, or footprint in a variant."""
+    """Override component population, value, or footprint in a variant.
+
+    By default the override is MCP project metadata that native KiCad exports
+    ignore. With ``native_kicad=True`` only the population flag is written, as a
+    named native DNP override on the one saved schematic instance of ``reference``
+    (``enabled=False`` means DNP). Values and footprints are refused in that mode;
+    run ``pcb_sync_from_schematic`` afterwards to transport it to the board.
+    """
     state = _load_state()
     _ensure_variant(state, variant)
+    if native_kicad:
+        if value is not None or footprint is not None:
+            raise ValueError(
+                "Native KiCad variant authoring supports only the population flag; "
+                "value and footprint overrides are not qualified."
+            )
+        return set_native_variant_dnp(reference, variant, not enabled)
     if reference not in _base_components():
         raise ValueError(f"Reference '{reference}' was not found in the active schematic.")
     overrides = state["variants"][variant].setdefault("overrides", {})

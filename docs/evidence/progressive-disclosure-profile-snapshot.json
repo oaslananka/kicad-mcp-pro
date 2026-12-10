@@ -95,10 +95,10 @@
     },
     "expert": {
       "callableTools": 398,
-      "catalogCharacters": 252038,
+      "catalogCharacters": 252414,
       "catalogReductionVsExpertPct": 0.0,
       "declaredTools": 398,
-      "estimatedCatalogTokens": 63010,
+      "estimatedCatalogTokens": 63104,
       "forbiddenToolExposures": 8,
       "goldenCases": 65,
       "goldenCasesCovered": 55,
@@ -516,7 +516,7 @@
     "release": {
       "callableTools": 24,
       "catalogCharacters": 7184,
-      "catalogReductionVsExpertPct": 97.1,
+      "catalogReductionVsExpertPct": 97.2,
       "declaredTools": 24,
       "estimatedCatalogTokens": 1796,
       "forbiddenToolExposures": 0,
