@@ -21,11 +21,18 @@ from scripts.reference_native_pcb_handoff import read_project_snapshot
 from scripts.reference_native_pcb_transport import (
     _NATIVE_TOOLS,
     _session_root_identity,
+    _termination_guard,
     verify_session_evidence,
 )
 from scripts.reference_native_relay_owner import OwnedRelay
 
 _HOST_VERSION = "0.172.0"
+_FIXED_CALLS: tuple[tuple[str, dict[str, Any], bool], ...] = (
+    ("run_drc", {}, True),
+    ("pcb_get_board_summary", {}, False),
+    ("pcb_save", {}, False),
+    ("run_drc", {"save_report": True}, False),
+)
 
 
 def _host_command(codex: Path, bridge: Path, host: Path) -> list[str]:
@@ -118,12 +125,7 @@ def _fixed_exchange(rpc: _AppServer) -> dict[str, str]:
     ):
         raise ValueError("unexpected native tool inventory")
     result: dict[str, Any] = {}
-    for ident, tool, args, denied in (
-        (4, "run_drc", {}, True),
-        (5, "pcb_get_board_summary", {}, False),
-        (6, "pcb_save", {}, False),
-        (7, "run_drc", {"save_report": True}, False),
-    ):
+    for ident, (tool, args, denied) in enumerate(_FIXED_CALLS, start=4):
         result = rpc.request(
             ident,
             "mcpServer/tool/call",
@@ -268,11 +270,17 @@ def probe(
             proof = _run_owned_exchange(native, host_dir, command)
     if read_project_snapshot(source) != snapshot or not launcher._source_clean(root, revision):
         raise ValueError("fixture or source changed")
-    output = verify_session_evidence(evidence_root, temp, identity, revision, snapshot, proof)
-    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
-    if (manifest["tool_calls"], manifest["failed_calls"]) != (4, 1):
-        raise ValueError("unexpected native trace counts")
-    return output
+    return verify_session_evidence(
+        evidence_root,
+        temp,
+        identity,
+        revision,
+        snapshot,
+        proof,
+        expected_results=tuple(
+            (name, "failed" if denied else "completed") for name, _, denied in _FIXED_CALLS
+        ),
+    )
 
 
 def main() -> int:
@@ -285,14 +293,18 @@ def main() -> int:
     parser.add_argument("--codex-sha256", required=True)
     args = parser.parse_args()
     try:
-        output = probe(
-            args.revision,
-            args.fixture,
-            args.fixture_digest,
-            args.session_evidence_root,
-            args.codex,
-            args.codex_sha256,
-        )
+        with _termination_guard():
+            output = probe(
+                args.revision,
+                args.fixture,
+                args.fixture_digest,
+                args.session_evidence_root,
+                args.codex,
+                args.codex_sha256,
+            )
+    except KeyboardInterrupt:
+        print("Native PCB smoke terminated", file=sys.stderr)
+        return 2
     except (
         OSError,
         ValueError,

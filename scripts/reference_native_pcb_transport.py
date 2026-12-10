@@ -309,7 +309,11 @@ class PrivatePcbDispatch(ServerMiddleware[Any]):
 
 
 def _verify_saved_trace(
-    content: bytes, *, allow_drc: bool = False, retained_drc: bool = False
+    content: bytes,
+    *,
+    allow_drc: bool = False,
+    retained_drc: bool = False,
+    expected_results: tuple[tuple[str, str], ...] | None = None,
 ) -> tuple[int, int]:
     """Reuse paired-event verification, additionally requiring explicit saved state."""
     if len(content) > 8 * 1024 * 1024 or not content.endswith(b"\n"):
@@ -320,6 +324,7 @@ def _verify_saved_trace(
     saved = False
     clean = False
     fresh_drc = False
+    observed: list[tuple[str, str]] = []
     for line in content.splitlines():
         event = ReferenceAgentLogEvent.model_validate_json(line)
         if event.name not in _NATIVE_TOOLS and not (allow_drc and event.name == _DRC_TOOL):
@@ -330,6 +335,8 @@ def _verify_saved_trace(
                 fresh_drc = False
             elif event.name == _DRC_TOOL:
                 fresh_drc = False
+        if event.event_type == "tool_result":
+            observed.append((event.name, event.status))
         if (event.event_type, event.status) != ("tool_result", "completed"):
             continue
         if event.name == _DRC_TOOL:
@@ -344,6 +351,8 @@ def _verify_saved_trace(
         raise ValueError("retained evidence requires explicit save and no later unsaved mutation")
     if fresh_drc != retained_drc:
         raise ValueError("DRC proof does not match final trace state")
+    if expected_results is not None and tuple(observed) != expected_results:
+        raise ValueError("trace does not match fixed exchange")
     return calls, failures
 
 
@@ -502,7 +511,11 @@ def _session_root_identity(root: Path, temp_root: Path, *, empty: bool) -> tuple
     return info.st_dev, info.st_ino
 
 
-def _read_retained_evidence(output: Path, expected_drc: dict[str, str] | None) -> dict[str, Any]:
+def _read_retained_evidence(
+    output: Path,
+    expected_drc: dict[str, str] | None,
+    expected_results: tuple[tuple[str, str], ...] | None = None,
+) -> dict[str, Any]:
     if output.resolve(strict=True) != output:
         raise ValueError("redirected evidence package")
     fd = os.open(output, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -530,7 +543,10 @@ def _read_retained_evidence(output: Path, expected_drc: dict[str, str] | None) -
                 raise ValueError("retained evidence digest mismatch")
             if name == _TRACE_NAME:
                 counts = _verify_saved_trace(
-                    data, allow_drc=True, retained_drc=expected_drc is not None
+                    data,
+                    allow_drc=True,
+                    retained_drc=expected_drc is not None,
+                    expected_results=expected_results,
                 )
                 if counts != (manifest.get("tool_calls"), manifest.get("failed_calls")):
                     raise ValueError("retained trace counts mismatch")
@@ -552,6 +568,8 @@ def verify_session_evidence(
     revision: str,
     source: PinnedProject,
     expected_drc: dict[str, str] | None,
+    *,
+    expected_results: tuple[tuple[str, str], ...] | None = None,
 ) -> Path:
     """Verify a session-local package only after the controller accepted shutdown.
 
@@ -564,7 +582,7 @@ def verify_session_evidence(
     if len(entries) != 1 or not entries[0].name.startswith("kicad-reference-evidence-"):
         raise ValueError("session requires exactly one evidence package")
     output = entries[0]
-    manifest = _read_retained_evidence(output, expected_drc)
+    manifest = _read_retained_evidence(output, expected_drc, expected_results)
     saved = read_project_snapshot(output / "project")
     if verify_staged_sources(output / "project", source, allow_native_normalization=True) != saved:
         raise ValueError("retained project changed")

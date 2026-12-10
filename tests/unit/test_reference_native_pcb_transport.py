@@ -628,3 +628,40 @@ def test_session_evidence_acceptance(tmp_path: Path, monkeypatch, tamper: str) -
     else:
         with pytest.raises(ValueError):
             accept()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("different", [False, True])
+async def test_saved_trace_matches_fixed_exchange(tmp_path: Path, different: bool) -> None:
+    from kicad_mcp.evals.reference_ops_trace import ReferenceOpsTrace
+    from scripts import reference_native_pcb_transport as transport
+
+    expected = (
+        ("run_drc", "failed"),
+        ("pcb_get_board_summary", "completed"),
+        ("pcb_save", "completed"),
+        ("run_drc", "completed"),
+    )
+    operations = list(expected)
+    if different:
+        operations[1] = ("pcb_get_nets", "completed")
+    tmp_path.chmod(0o700)
+    path = tmp_path / "ops-mcp-trace.jsonl"
+    trace = ReferenceOpsTrace(path=path, attempt_id="native-fixture-prototype")
+    try:
+        for name, status in operations:
+            rid = await trace.emit(event_type="tool_call", name=name, status="started")
+            await trace.emit(event_type="tool_result", name=name, status=status, request_id=rid)
+    finally:
+        trace.close()
+    content = path.read_bytes()
+    assert transport._verify_saved_trace(content, allow_drc=True, retained_drc=True) == (4, 1)
+    if different:
+        with pytest.raises(ValueError, match="fixed exchange"):
+            transport._verify_saved_trace(
+                content, allow_drc=True, retained_drc=True, expected_results=expected
+            )
+    else:
+        assert transport._verify_saved_trace(
+            content, allow_drc=True, retained_drc=True, expected_results=expected
+        ) == (4, 1)

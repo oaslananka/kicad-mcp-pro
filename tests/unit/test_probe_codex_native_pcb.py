@@ -1,5 +1,6 @@
 """Fixed, model-free host exchange; no task/benchmark authority."""
 
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -57,3 +58,45 @@ def test_only_fixed_direct_mcp_exchange(bad: str) -> None:
             "mcpServerStatus/list",
             *["mcpServer/tool/call"] * 4,
         ]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux SIGTERM semantics")
+def test_runner_sigterm_unwinds_and_restores_handler(monkeypatch) -> None:
+    import os
+    import signal
+
+    from scripts import probe_codex_native_pcb as runner
+
+    previous = signal.getsignal(signal.SIGTERM)
+    cleaned = []
+
+    def interrupted(*args: object) -> None:
+        try:
+            assert signal.getsignal(signal.SIGTERM) != previous
+            os.kill(os.getpid(), signal.SIGTERM)
+        finally:
+            cleaned.append(True)
+
+    monkeypatch.setattr(runner, "probe", interrupted)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "probe",
+            "--revision",
+            "a" * 40,
+            "--fixture",
+            "/fixture",
+            "--fixture-digest",
+            "sha256:" + "b" * 64,
+            "--session-evidence-root",
+            "/evidence",
+            "--codex",
+            "/codex",
+            "--codex-sha256",
+            "c" * 64,
+        ],
+    )
+    assert runner.main() == 2
+    assert cleaned == [True]
+    assert signal.getsignal(signal.SIGTERM) == previous
