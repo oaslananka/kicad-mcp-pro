@@ -10,6 +10,18 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.29.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.2...mcp-server-v4.29.0) (2026-12-12)
+
+
+### Features
+
+* **variants:** opt-in native DNP variant authoring on one saved instance ([#2102](https://github.com/oaslananka/kicad-mcp-pro/issues/2102)) ([e5443fa](https://github.com/oaslananka/kicad-mcp-pro/commit/e5443fa2eae6acafb86d64fe472591281df29022))
+
+
+### Bug Fixes
+
+* **variants:** state that MCP overrides are not native KiCad state ([#2101](https://github.com/oaslananka/kicad-mcp-pro/issues/2101)) ([584d4b4](https://github.com/oaslananka/kicad-mcp-pro/commit/584d4b45287daf6d3179a8a7e5c5e9350397afdf))
+
 ## [4.28.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.1...mcp-server-v4.28.2) (2026-12-09)
 
 
