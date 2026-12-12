@@ -135,6 +135,46 @@ async def test_reviewed_file_backed_readonly_tools_have_mcp_discovery_hints() ->
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["readonly", "write"])
+async def test_pcb_inspection_and_route_preview_hints(
+    mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Inspection and planning stay read-only even when route application is available."""
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", mode)
+    # Include IPC-only previews in discovery even on hosts without KiCad running.
+    monkeypatch.setenv("KICAD_MCP_FILTER_RUNTIME_TOOLS", "false")
+    published = {tool.name: tool for tool in await build_server("pcb_only").list_tools()}
+
+    for name in (
+        "pcb_check_creepage_clearance",
+        "pcb_net_inspector",
+        "project_assess_edit_impact",
+        "project_validate_design_spec",
+        "route_plan_coupled_differential_pair",
+        "route_plan_one_through_via",
+        "route_plan_straight_differential_pair",
+    ):
+        annotations = published[name].annotations
+        assert annotations is not None, name
+        assert annotations.read_only_hint is True, name
+        assert annotations.idempotent_hint is True, name
+        assert annotations.destructive_hint is not True, name
+
+    for name in (
+        "route_apply_candidate",
+        "route_apply_coupled_differential_pair_candidate",
+        "route_apply_one_through_via_candidate",
+        "route_apply_straight_differential_pair_candidate",
+    ):
+        if mode == "readonly":
+            assert name not in published, name
+        else:
+            annotations = published[name].annotations
+            assert annotations is not None, name
+            assert annotations.read_only_hint is not True, name
+
+
+@pytest.mark.anyio
 async def test_schematic_inspection_tools_advertise_readonly_to_hosts() -> None:
     """Read-only schematic inspection should not trigger false write warnings."""
     names = {

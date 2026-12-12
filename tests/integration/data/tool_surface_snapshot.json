@@ -3190,7 +3190,7 @@
     "destructive": false,
     "experimental": false,
     "headless": true,
-    "idempotent": false,
+    "idempotent": true,
     "name": "pcb_check_creepage_clearance",
     "open_world": false,
     "profiles": [
@@ -3212,7 +3212,7 @@
       "read_only_inspection",
       "release_manager"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": false
   },
   {
@@ -4092,7 +4092,7 @@
     "destructive": false,
     "experimental": false,
     "headless": true,
-    "idempotent": false,
+    "idempotent": true,
     "name": "pcb_net_inspector",
     "open_world": false,
     "profiles": [
@@ -4114,7 +4114,7 @@
       "read_only_inspection",
       "release_manager"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": false
   },
   {
@@ -4797,7 +4797,7 @@
     "destructive": false,
     "experimental": false,
     "headless": true,
-    "idempotent": false,
+    "idempotent": true,
     "name": "project_assess_edit_impact",
     "open_world": false,
     "profiles": [
@@ -4824,7 +4824,7 @@
       "schematic_only",
       "simulation"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": false
   },
   {
@@ -5539,7 +5539,7 @@
     "destructive": false,
     "experimental": false,
     "headless": true,
-    "idempotent": false,
+    "idempotent": true,
     "name": "project_validate_design_spec",
     "open_world": false,
     "profiles": [
@@ -5566,7 +5566,7 @@
       "schematic_only",
       "simulation"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": false
   },
   {
@@ -5853,7 +5853,7 @@
     "destructive": false,
     "experimental": false,
     "headless": false,
-    "idempotent": false,
+    "idempotent": true,
     "name": "route_plan_coupled_differential_pair",
     "open_world": false,
     "profiles": [
@@ -5866,14 +5866,14 @@
       "pcb_layout",
       "pcb_only"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": true
   },
   {
     "destructive": false,
     "experimental": false,
     "headless": false,
-    "idempotent": false,
+    "idempotent": true,
     "name": "route_plan_one_through_via",
     "open_world": false,
     "profiles": [
@@ -5886,14 +5886,14 @@
       "pcb_layout",
       "pcb_only"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": true
   },
   {
     "destructive": false,
     "experimental": false,
     "headless": false,
-    "idempotent": false,
+    "idempotent": true,
     "name": "route_plan_straight_differential_pair",
     "open_world": false,
     "profiles": [
@@ -5906,7 +5906,7 @@
       "pcb_layout",
       "pcb_only"
     ],
-    "read_only": false,
+    "read_only": true,
     "requires_kicad_running": true
   },
   {
