@@ -53,6 +53,8 @@ def test_apply_preserves_success_contract(tmp_path: Path) -> None:
     assert writes
     assert result.artifacts[0].kind == "pcb"
     assert "Applied 1 segment(s)" in result.state_delta.summary
+    assert "pcb_refill_zones()" in result.state_delta.summary
+    assert "save the board, then run run_drc()" in result.state_delta.summary
     assert result.state_delta.changed_files == [str(tmp_path / "demo.kicad_pcb")]
 
 

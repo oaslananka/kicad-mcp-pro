@@ -134,6 +134,8 @@ async def test_autoroute_preserves_headless_apply_success_and_progress(tmp_path:
     assert "Ignored net classes: GND\n" in result.state_delta.summary
     assert "Excluded nets: NO_ROUTE" in result.state_delta.summary
     assert "Thread count: 8" in result.state_delta.summary
+    assert "pcb_refill_zones()" in result.state_delta.summary
+    assert "save the board, then run run_drc()" in result.state_delta.summary
     assert progress == [
         (10, 100, "Exporting DSN for FreeRouting..."),
         (40, 100, "Running FreeRouting..."),

@@ -190,8 +190,8 @@ def _build_autoroute_success(
                 f"Wall time: {route_stats.wall_seconds:.3f}s\n"
                 f"Ignored net classes: {ignore_text}\n"
                 f"Thread count: {thread_count}\n"
-                "Next step: run run_drc() to verify the routed board, "
-                "then pcb_fill_all_zones() to fill copper pours.\n"
+                "Next step: refill copper zones if present (pcb_refill_zones() in KiCad), "
+                "save the board, then run run_drc() to verify.\n"
                 f"stdout tail: {route_stats.stdout_tail or '(empty)'}"
             ),
             changed_files=[str(applied_pcb_file)],
@@ -230,7 +230,8 @@ def _build_autoroute_fallback(
                 f"Ignored net classes: {ignore_text}\n"
                 f"Thread count: {thread_count}\n"
                 "Manual step: open the PCB in KiCad and run "
-                "File > Import > Specctra Session, then save the board.\n"
+                "File > Import > Specctra Session, refill copper zones if present, "
+                "save the board, then run run_drc().\n"
                 f"stdout tail: {route_stats.stdout_tail or '(empty)'}"
             ),
             changed_files=[str(dsn_file), str(staged)],
