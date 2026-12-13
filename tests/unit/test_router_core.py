@@ -182,6 +182,7 @@ def test_real_ses_resolution_applies_factor_to_routes_not_placement() -> None:
         "(resolution um 0)",
         "(resolution bogus 10)",
         "(resolution um 1.5)",
+        "(resolution um ١٠)",
         "(resolution um 10) (resolution um 1)",
     ],
 )

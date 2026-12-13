@@ -22,7 +22,7 @@ from .sexpr import _extract_block, iter_root_children
 
 # Deterministic UUID namespace so a given board+route always yields the same file bytes.
 _UUID_NAMESPACE = uuid.UUID("6b6f1f0e-9d2a-5c41-b7e3-2a1f4c8d9e00")
-_RESOLUTION_RE = re.compile(r"\(resolution\s+(um|mm|cm|inch|mil)\s+([0-9]{1,10})\s*\)")
+_RESOLUTION_RE = re.compile(r"\(resolution\s+(um|mm|cm|inch|mil)\s+((?a:\d{1,10}))\s*\)")
 # Via padstack names from KiCad's DSN export encode size:drill, e.g. Via[0-1]_600:300_um.
 _VIA_PADSTACK_RE = re.compile(r"_(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)_(um|mm|mil)\b")
 
