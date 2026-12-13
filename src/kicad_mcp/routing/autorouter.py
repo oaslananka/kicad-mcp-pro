@@ -129,6 +129,20 @@ def _validate_ses_output(
     return ses_path_obj, None
 
 
+def _routing_evidence_summary(stats: FreeRoutingResult) -> str:
+    percent = "unknown" if stats.routed_pct is None else f"{stats.routed_pct:.2f}%"
+    names = str(len(stats.unrouted_nets)) if stats.unrouted_nets else "not reported"
+    remaining = (
+        "not reported"
+        if stats.autorouter_unrouted_items is None
+        else str(stats.autorouter_unrouted_items)
+    )
+    return (
+        f"Routed: {percent} ({stats.total_nets} DSN net(s); "
+        f"named unrouted nets: {names}; autorouter stage remaining items: {remaining})\n"
+    )
+
+
 async def _apply_ses_headless(
     ses_path_obj: Path,
     transactional_board_write: TransactionalBoardWriter,
@@ -184,8 +198,7 @@ def _build_autoroute_success(
                 f"Mode: {route_stats.mode}\n"
                 f"DSN: {relative_path(dsn_file)}\n"
                 f"SES: {relative_path(ses_path_obj)}\n"
-                f"Routed: {route_stats.routed_pct:.2f}% ({route_stats.total_nets} "
-                f"net(s), {len(route_stats.unrouted_nets)} unrouted)\n"
+                f"{_routing_evidence_summary(route_stats)}"
                 f"Pass count: {route_stats.pass_count}\n"
                 f"Wall time: {route_stats.wall_seconds:.3f}s\n"
                 f"Ignored net classes: {ignore_text}\n"
@@ -223,14 +236,14 @@ def _build_autoroute_fallback(
                 f"Mode: {route_stats.mode}\n"
                 f"DSN: {relative_path(dsn_file)}\n"
                 f"SES: {relative_path(staged)}\n"
-                f"Routed: {route_stats.routed_pct:.2f}% ({route_stats.total_nets} "
-                f"net(s), {len(route_stats.unrouted_nets)} unrouted)\n"
+                f"{_routing_evidence_summary(route_stats)}"
                 f"Pass count: {route_stats.pass_count}\n"
                 f"Wall time: {route_stats.wall_seconds:.3f}s\n"
                 f"Ignored net classes: {ignore_text}\n"
                 f"Thread count: {thread_count}\n"
                 "Manual step: open the PCB in KiCad and run "
                 "File > Import > Specctra Session, then save the board.\n"
+                "Run native DRC to verify connectivity after import.\n"
                 f"stdout tail: {route_stats.stdout_tail or '(empty)'}"
             ),
             changed_files=[str(dsn_file), str(staged)],
@@ -325,7 +338,7 @@ class RoutingAutorouterService:
         applied_pcb, applied_route, apply_error = await _apply_ses_headless(
             ses_path_obj, self.transactional_board_write
         )
-        await progress(100, 100, "FreeRouting routing complete.")
+        await progress(100, 100, "FreeRouting session processed.")
 
         if apply_error is None and applied_pcb is not None and applied_route is not None:
             return _build_autoroute_success(

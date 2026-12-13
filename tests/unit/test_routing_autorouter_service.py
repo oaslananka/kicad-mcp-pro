@@ -138,7 +138,7 @@ async def test_autoroute_preserves_headless_apply_success_and_progress(tmp_path:
         (10, 100, "Exporting DSN for FreeRouting..."),
         (40, 100, "Running FreeRouting..."),
         (85, 100, "Applying SES to board headlessly..."),
-        (100, 100, "FreeRouting routing complete."),
+        (100, 100, "FreeRouting session processed."),
     ]
 
 
@@ -262,3 +262,31 @@ async def test_autoroute_rejects_unapproved_jar_before_export(
     assert not runner.export_calls
     assert not runner.run_calls
     assert not writes
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("valid_ses", [True, False])
+async def test_autoroute_reports_incomplete_engine_evidence_without_false_percentage(
+    tmp_path: Path, valid_ses: bool
+) -> None:
+    from dataclasses import replace
+
+    dsn = tmp_path / "output" / "routing" / "board.dsn"
+    ses = tmp_path / "output" / "routing" / "board.ses"
+    dsn.parent.mkdir(parents=True)
+    dsn.write_text("(pcb)", encoding="utf-8")
+    ses.write_text(SES if valid_ses else "ses", encoding="utf-8")
+    runner = FakeRunner(
+        dsn,
+        replace(_result(dsn, ses), routed_pct=None, autorouter_unrouted_items=1, total_nets=2),
+        staged=ses,
+    )
+    service, _ = _service(tmp_path, runner)
+    result = await service.autoroute()
+    assert result.ok
+    assert result.changed is valid_ses
+    assert result.human_gate_required is not valid_ses
+    assert "Routed: unknown" in result.state_delta.summary
+    assert "autorouter stage remaining items: 1" in result.state_delta.summary
+    assert "named unrouted nets: not reported" in result.state_delta.summary
+    assert "100.00%" not in result.state_delta.summary
