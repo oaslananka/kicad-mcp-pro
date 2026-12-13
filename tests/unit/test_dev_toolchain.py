@@ -18,7 +18,7 @@ def test_toolchain_contract_is_exact_and_cross_file_consistent() -> None:
     assert contract.node_version == "26.13.1"
     assert contract.pnpm_version == "11.28.6"
     assert contract.task_version == "3.52.0"
-    assert contract.kicad_cli_version == "10.0.6"
+    assert contract.kicad_cli_version == "10.0.9"
     assert contract.supported_architectures == ("aarch64", "x86_64")
     assert not (ROOT / "rust-toolchain.toml").exists()
 

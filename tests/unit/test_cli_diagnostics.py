@@ -531,3 +531,18 @@ def test_cli_top_level_version_alias_does_not_start_mcp_server(monkeypatch) -> N
     result = CliRunner().invoke(app, ["--version"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == __version__
+
+
+def test_development_doctor_current_stable_cli_reference(monkeypatch) -> None:
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(
+        "kicad_mcp.diagnostics._development_tool_version",
+        lambda name, _path, _args: "10.0.9" if name == "kicad-cli" else None,
+    )
+    development = build_development_diagnostics(root, cli_found=True, ipc_reachable=False)
+    cli = next(tool for tool in development.tools if tool.name == "kicad-cli")
+    assert cli.classification == "live-kicad"
+    assert cli.expected_version == "10.0.9"
+    assert cli.actual_version == "10.0.9"
+    assert cli.status == "ok"
+    assert development.capability_mode == "headless-kicad"
