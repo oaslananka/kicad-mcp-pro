@@ -88,7 +88,12 @@ def test_excluded_nets_are_removed_from_the_routed_dsn_not_passed_as_classes(
         return SimpleNamespace(args=cmd, returncode=0, stdout="100% routed", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
-    monkeypatch.setattr("kicad_mcp.utils.freerouting._docker_available", lambda _: use_docker)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: (
+            str(Path.home() / "trusted-bin" / name) if name != "docker" or use_docker else None
+        ),
+    )
 
     result = FreeRoutingRunner().run_freerouting(
         dsn_path,
@@ -134,6 +139,10 @@ def test_without_excluded_nets_the_exported_dsn_is_routed_directly(
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
 
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: str(Path.home() / "trusted-bin" / name),
+    )
     result = FreeRoutingRunner().run_freerouting(
         dsn_path, ses_path, use_docker=False, freerouting_jar_path=jar_path
     )
