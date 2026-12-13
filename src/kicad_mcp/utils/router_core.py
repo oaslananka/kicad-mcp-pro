@@ -18,11 +18,11 @@ import re
 import uuid
 from dataclasses import dataclass, field
 
-from .sexpr import _extract_block
+from .sexpr import _extract_block, iter_root_children
 
 # Deterministic UUID namespace so a given board+route always yields the same file bytes.
 _UUID_NAMESPACE = uuid.UUID("6b6f1f0e-9d2a-5c41-b7e3-2a1f4c8d9e00")
-_RESOLUTION_RE = re.compile(r"\(resolution\s+(\w+)\s+([0-9.]+)\)")
+_RESOLUTION_RE = re.compile(r"\(resolution\s+(um|mm|cm|inch|mil)\s+((?a:\d{1,10}))\s*\)")
 # Via padstack names from KiCad's DSN export encode size:drill, e.g. Via[0-1]_600:300_um.
 _VIA_PADSTACK_RE = re.compile(r"_(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)_(um|mm|mil)\b")
 
@@ -67,17 +67,29 @@ class SesRoute:
 
 
 def _units_per_mm(unit: str, factor: float) -> float:
-    """Resolution units per millimetre for a Specctra ``(resolution unit factor)``.
+    """SES coordinate units per millimetre, matching native KiCad import."""
+    per_unit = {"um": 1000.0, "mm": 1.0, "cm": 0.1, "inch": 1.0 / 25.4, "mil": 1000.0 / 25.4}
+    return per_unit[unit] * factor
 
-    KiCad's Specctra export writes coordinates in the base ``unit`` itself (verified: with
-    ``(resolution um 10)`` a part at 2.5 mm exports as ``2500`` -> micrometres, 1 mm = 1000
-    units). The ``factor`` is KiCad's resolution-grid declaration, not a coordinate
-    multiplier, so it is not applied to the magnitude. FreeRouting echoes the same
-    convention in the .ses it returns.
-    """
-    _ = factor
-    per_unit = {"um": 1000.0, "mm": 1.0, "inch": 1.0 / 25.4, "mil": 1000.0 / 25.4}
-    return per_unit.get(unit.lower(), 1000.0)
+
+def _route_scope(text: str) -> tuple[str, float]:
+    """Require one complete session, routes scope, resolution and network_out."""
+    stripped = text.strip()
+    block, consumed = _extract_block(stripped, 0)
+    if not block or consumed != len(stripped) or not re.match(r"\(session\s", block):
+        raise ValueError("Invalid SES session; import the original session in KiCad.")
+    routes = [child for name, child in iter_root_children(block) if name == "routes"]
+    if len(routes) != 1:
+        raise ValueError("SES requires exactly one routes scope with a resolution declaration.")
+    children = list(iter_root_children(routes[0]))
+    declarations = [child for name, child in children if name == "resolution"]
+    match = _RESOLUTION_RE.fullmatch(declarations[0]) if len(declarations) == 1 else None
+    if match is None or not 0 < int(match.group(2)) <= 2147483647:
+        raise ValueError("Invalid or ambiguous SES routes resolution; import in KiCad instead.")
+    networks = [child for name, child in children if name == "network_out"]
+    if len(networks) != 1:
+        raise ValueError("SES requires exactly one routes network_out scope.")
+    return networks[0], _units_per_mm(match.group(1), int(match.group(2)))
 
 
 def _to_mm(value: float, units_per_mm: float, *, flip: bool = False) -> float:
@@ -102,14 +114,8 @@ def _parse_via_geometry(padstack: str) -> tuple[float, float]:
 
 def parse_ses(text: str) -> SesRoute:
     """Parse a Specctra ``.ses`` session into KiCad-millimetre segments and vias."""
-    resolution = _RESOLUTION_RE.search(text)
-    units_per_mm = (
-        _units_per_mm(resolution.group(1), float(resolution.group(2))) if resolution else 10000.0
-    )
+    body, units_per_mm = _route_scope(text)
     route = SesRoute(units_per_mm=units_per_mm)
-
-    network_start = text.find("(network_out")
-    body = text if network_start == -1 else text[network_start:]
 
     search = 0
     while True:
@@ -249,6 +255,54 @@ def render_pcb_items(
     return "\n".join(lines)
 
 
+def _copper_fields(block: str) -> dict[str, tuple[str, ...]]:
+    """Compare direct fields independently of native formatting and field order."""
+    fields: dict[str, tuple[str, ...]] = {}
+    for name, child in iter_root_children(block):
+        if name in fields:
+            raise ValueError(f"Ambiguous SES copper field: {name}.")
+        fields[name] = tuple(re.findall(r'"(?:\\.|[^"\\])*"|[^\s()]+', child))
+    return fields
+
+
+def _missing_copper(pcb_text: str, rendered: str) -> str:
+    """Preserve native-saved items; refuse duplicate or conflicting route UUIDs."""
+    expected: dict[tuple[str, ...], tuple[str, str, dict[str, tuple[str, ...]]]] = {}
+    for kind, block in iter_root_children(f"(items {rendered})"):
+        fields = _copper_fields(block)
+        uid = fields["uuid"]
+        if uid in expected:
+            raise ValueError("SES contains duplicate deterministic copper UUIDs.")
+        expected[uid] = (kind, block, fields)
+    found: set[tuple[str, ...]] = set()
+    for kind, block in iter_root_children(pcb_text):
+        if kind not in ("segment", "via"):
+            continue
+        ids = [
+            tuple(re.findall(r'"(?:\\.|[^"\\])*"|[^\s()]+', child))
+            for name, child in iter_root_children(block)
+            if name == "uuid"
+        ]
+        matches = [uid for uid in ids if uid in expected]
+        if not matches:
+            continue
+        uid = matches[0]
+        expected_kind, _, fields = expected[uid]
+        actual = _copper_fields(block)
+        if (
+            len(ids) != 1
+            or uid in found
+            or kind != expected_kind
+            or any(actual.get(name) != value for name, value in fields.items())
+        ):
+            raise ValueError(
+                "Existing SES copper UUID is duplicated or has conflicting geometry; "
+                "review the board before reapplying the session."
+            )
+        found.add(uid)
+    return "\n".join("\t" + block for uid, (_, block, _) in expected.items() if uid not in found)
+
+
 def apply_ses_to_pcb(pcb_text: str, ses_text: str) -> tuple[str, SesRoute]:
     """Return ``(updated_pcb_text, route)`` with the SES routing applied.
 
@@ -256,6 +310,10 @@ def apply_ses_to_pcb(pcb_text: str, ses_text: str) -> tuple[str, SesRoute]:
     ``(kicad_pcb ...)`` block; the rest of the file is left byte-for-byte unchanged
     (round-trip safe). Re-applying the same SES is deterministic and idempotent.
     """
+    board = pcb_text.strip()
+    root, consumed = _extract_block(board, 0)
+    if not root or consumed != len(board) or not re.match(r"\(kicad_pcb\s", root):
+        raise ValueError("Invalid or incomplete KiCad PCB document; no routing was applied.")
     route = parse_ses(ses_text)
     net_numbers = parse_net_numbers(pcb_text)
     # KiCad 10 stores (net "NAME") on pads/copper without a numeric table.
@@ -269,21 +327,14 @@ def apply_ses_to_pcb(pcb_text: str, ses_text: str) -> tuple[str, SesRoute]:
     if not rendered:
         return pcb_text, route
 
-    # Idempotency: drop any segment/via this module applied previously (our deterministic
-    # UUIDs) so re-applying the same SES replaces rather than duplicates the routing. Only
-    # our own items are touched -- hand-routed tracks have different UUIDs and are kept.
-    applied_uuids = set(re.findall(r'\(uuid "([0-9a-f-]+)"\)\)$', rendered, re.MULTILINE))
-    kept_lines = [
-        line
-        for line in pcb_text.splitlines()
-        if not (
-            ("(segment " in line or "(via " in line) and any(uid in line for uid in applied_uuids)
-        )
-    ]
-    cleaned = "\n".join(kept_lines)
+    # Native KiCad save reformats copper into multiline blocks and may add fields.
+    # Compare the existing deterministic UUIDs structurally, without rewriting them.
+    rendered = _missing_copper(pcb_text, rendered)
+    if not rendered:
+        return pcb_text, route
 
     trailing = ""
-    body = cleaned
+    body = pcb_text
     while body and body[-1] in "\r\n \t":
         trailing = body[-1] + trailing
         body = body[:-1]

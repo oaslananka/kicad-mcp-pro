@@ -10,7 +10,7 @@ from kicad_mcp.utils.freerouting import FreeRoutingResult
 
 PCB = '(kicad_pcb\n\t(version 20250216)\n\t(net 0 "")\n\t(net 1 "GND")\n)\n'
 SES = (
-    "(session t.dsn (routes (resolution um 10) (network_out "
+    "(session t.dsn (routes (resolution um 1) (network_out "
     '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000)) '
     '(via "Via[0-1]_600:300_um" 11000 -5000)))))'
 )
@@ -134,6 +134,8 @@ async def test_autoroute_preserves_headless_apply_success_and_progress(tmp_path:
     assert "Ignored net classes: GND\n" in result.state_delta.summary
     assert "Excluded nets: NO_ROUTE" in result.state_delta.summary
     assert "Thread count: 8" in result.state_delta.summary
+    assert "pcb_refill_zones()" in result.state_delta.summary
+    assert "save the board, then run run_drc()" in result.state_delta.summary
     assert progress == [
         (10, 100, "Exporting DSN for FreeRouting..."),
         (40, 100, "Running FreeRouting..."),
