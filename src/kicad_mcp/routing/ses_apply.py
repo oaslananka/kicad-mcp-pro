@@ -90,7 +90,8 @@ class RoutingSesApplyService:
                     f"Applied {len(route.segments)} segment(s) and {len(route.vias)} via(s) "
                     f"across {len(route.net_names)} net(s) to "
                     f"{self.relative_project_path(pcb_file)} headlessly. "
-                    "Run run_drc() to verify the routed board is clean."
+                    "Refill copper zones if present (pcb_refill_zones() in KiCad), "
+                    "save the board, then run run_drc() to verify the routed board."
                 ),
                 changed_files=[str(pcb_file)],
             ),
