@@ -446,3 +446,17 @@ def test_server_info_contract_reports_kicad11_headless_adapter_routes(
     routing = payload["capabilities"]["adapterRouting"]
     assert routing["context"]["kicadMajor"] == 11
     assert routing["categories"]["pcb_write"]["selectedBackends"]["kicad-11-headless-ipc"]
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_server_info_reports_resolved_native_freerouting(
+    sample_project, monkeypatch, trusted
+) -> None:
+    cli = (sample_project.parent if trusted else sample_project) / "freerouting-cli.exe"
+    cli.write_bytes(b"synthetic file; never executed")
+    cli.chmod(0o755)
+    monkeypatch.setenv("KICAD_MCP_WORKSPACE_ROOT", str(sample_project))
+    monkeypatch.setenv("KICAD_MCP_FREEROUTING_CLI", str(cli))
+    monkeypatch.delenv("KICAD_MCP_FREEROUTING_JAR", raising=False)
+    payload = get_server_info_contract(probe_live_context=False)
+    assert payload["capabilities"]["adapterRouting"]["context"]["freeroutingAvailable"] is trusted
