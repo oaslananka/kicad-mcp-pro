@@ -10,6 +10,25 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.30.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.29.0...mcp-server-v4.30.0) (2026-12-13)
+
+
+### Features
+
+* **routing:** support operator-configured native FreeRouting CLI ([#2117](https://github.com/oaslananka/kicad-mcp-pro/issues/2117)) ([1316dde](https://github.com/oaslananka/kicad-mcp-pro/commit/1316dde6835385ddcbc0bed499a5b2217a317246))
+
+
+### Bug Fixes
+
+* **routing:** honor SES resolution and preserve native-saved copper ([#2112](https://github.com/oaslananka/kicad-mcp-pro/issues/2112)) ([e9ed71e](https://github.com/oaslananka/kicad-mcp-pro/commit/e9ed71e22855c90fd26d218ac5d369130f1539ac))
+* **routing:** publish only fresh SES output from each invocation ([#2115](https://github.com/oaslananka/kicad-mcp-pro/issues/2115)) ([6c36f17](https://github.com/oaslananka/kicad-mcp-pro/commit/6c36f17d838c090a758a4142fbab113dfe527885))
+* **routing:** report completion only from engine evidence ([#2110](https://github.com/oaslananka/kicad-mcp-pro/issues/2110)) ([90c785f](https://github.com/oaslananka/kicad-mcp-pro/commit/90c785f2d0d3309b87bc439421d56a19f906d7b0))
+
+
+### Documentation
+
+* **ipc:** distinguish historical SDK evidence from current lock ([#2118](https://github.com/oaslananka/kicad-mcp-pro/issues/2118)) ([c348e72](https://github.com/oaslananka/kicad-mcp-pro/commit/c348e72c5d50d45683277a9e0b01e339eac32f51))
+
 ## [4.29.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.2...mcp-server-v4.29.0) (2026-12-13)
 
 
