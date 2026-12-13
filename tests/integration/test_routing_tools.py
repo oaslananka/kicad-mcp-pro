@@ -64,7 +64,7 @@ async def test_route_autoroute_freerouting_smoke_handles_large_dsn(
             )
         ses_path = Path(cmd[cmd.index("-do") + 1])
         if "docker" in cmd[0]:
-            ses_path = sample_project / "output" / "routing" / ses_path.name
+            ses_path = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0]) / ses_path
         ses_path.parent.mkdir(parents=True, exist_ok=True)
         ses_path.write_text("ses", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="pass 4\n100% routed\nok", stderr="")
@@ -100,6 +100,50 @@ async def test_route_autoroute_freerouting_smoke_handles_large_dsn(
     assert "Thread count: 8" in result
     assert "Routed: 100.00%" in result
     assert "Pass count: 4" in result
+
+
+@pytest.mark.anyio
+async def test_route_autoroute_rejects_stale_ses_before_board_mutation(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pcb = sample_project / "demo.kicad_pcb"
+    pcb.write_text('(kicad_pcb (version 20250216) (net 1 "GND"))\n', encoding="utf-8")
+    original = pcb.read_bytes()
+    (sample_project / "demo.dsn").write_text("(pcb (net GND))", encoding="utf-8")
+    ses = sample_project / "output" / "routing" / "board.ses"
+    ses.parent.mkdir(parents=True, exist_ok=True)
+    previous = (
+        "(session t (routes (resolution um 1) (network_out "
+        "(net GND (wire (path F.Cu 250 2500 -5000 11000 -5000))))))"
+    )
+    ses.write_text(previous, encoding="utf-8")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    observed: list[Path] = []
+
+    def run(cmd, **kwargs: object):
+        if "-do" in cmd:
+            root = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0])
+            target = root / cmd[cmd.index("-do") + 1]
+            assert target != ses
+            assert not target.exists()
+            observed.append(target)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: str(Path.home() / "trusted-bin" / name),
+    )
+    result = await call_tool_payload(server, "route_autoroute_freerouting", {})
+
+    assert result["ok"] is False
+    assert result["changed"] is False
+    assert "fresh nonempty SES" in " ".join(result["errors"])
+    assert len(observed) == 1
+    assert not observed[0].parent.exists()
+    assert pcb.read_bytes() == original
+    assert ses.read_text(encoding="utf-8") == previous
 
 
 @pytest.mark.anyio

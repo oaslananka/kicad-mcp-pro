@@ -268,7 +268,7 @@ async def test_pcb_and_routing_surface(
             )
         ses_path = Path(cmd[cmd.index("-do") + 1])
         if "docker" in cmd[0]:
-            ses_path = sample_project / "output" / "routing" / ses_path.name
+            ses_path = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0]) / ses_path
         ses_path.parent.mkdir(parents=True, exist_ok=True)
         ses_path.write_text("ses", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="autorouted", stderr="")

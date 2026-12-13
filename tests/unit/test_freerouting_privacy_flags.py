@@ -40,7 +40,10 @@ def test_every_freerouting_command_disables_analytics_telemetry_gui_and_servers(
 
     def fake_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
         observed.append(cmd)
-        ses_path.write_text("ses", encoding="utf-8")
+        output = Path(cmd[cmd.index("-do") + 1])
+        if use_docker:
+            output = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0]) / output
+        output.write_text("ses", encoding="utf-8")
         return SimpleNamespace(args=cmd, returncode=0, stdout="100% routed", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)

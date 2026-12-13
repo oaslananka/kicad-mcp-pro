@@ -44,7 +44,8 @@ def test_run_freerouting_docker_builds_expected_command(
         _ = (capture_output, text, timeout, check)
         _ = kwargs
         observed.append(cmd)
-        ses_path.write_text("ses", encoding="utf-8")
+        target = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0])
+        (target / cmd[cmd.index("-do") + 1]).write_text("ses", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="pass 3\n100% routed\nok", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
@@ -102,7 +103,7 @@ def test_run_freerouting_falls_back_to_jar_when_docker_missing(
         _ = (capture_output, text, timeout, check)
         _ = kwargs
         observed.append(cmd)
-        ses_path.write_text("ses", encoding="utf-8")
+        Path(cmd[cmd.index("-do") + 1]).write_text("ses", encoding="utf-8")
         return subprocess.CompletedProcess(cmd, 0, stdout="unrouted net B", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
