@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -128,7 +129,7 @@ async def test_route_autoroute_rejects_stale_ses_before_board_mutation(
             assert target != ses
             assert not target.exists()
             observed.append(target)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
     monkeypatch.setattr(

@@ -1,10 +1,11 @@
 """Router output must belong to the current invocation, not a previous session."""
 
-import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from kicad_mcp.utils import freerouting
 from kicad_mcp.utils.freerouting import FreeRoutingRunner
 
 
@@ -32,16 +33,14 @@ def test_router_only_publishes_fresh_session(
         if use_docker:
             output = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0]) / output
         if scenario == "timeout":
-            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            raise freerouting.subprocess.TimeoutExpired("freerouting-test", kwargs["timeout"])
         if scenario == "empty":
             output.write_bytes(b"")
         if scenario in {"identical", "nonzero", "concurrent"}:
             output.write_bytes(b"partial" if scenario == "nonzero" else b"previous session")
         if scenario == "concurrent":
             ses.write_bytes(b"external edit")
-        return subprocess.CompletedProcess(
-            cmd, 1 if scenario == "nonzero" else 0, stdout="", stderr=""
-        )
+        return SimpleNamespace(returncode=1 if scenario == "nonzero" else 0, stdout="", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
     runner = FreeRoutingRunner()
@@ -81,7 +80,7 @@ def test_new_session_creation_does_not_clobber_concurrent_file(
         staged.write_bytes(b"fresh")
         if concurrent:
             ses.write_bytes(b"external creation")
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
     runner = FreeRoutingRunner()
@@ -157,7 +156,7 @@ def test_router_output_must_be_independent_regular_file(
                     staged.hardlink_to(ses)
             except OSError:
                 pytest.skip("filesystem does not support requested link")
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
     with pytest.raises(RuntimeError, match="fresh nonempty SES"):
