@@ -122,9 +122,9 @@ def test_modern_kicad_named_only_nets_emit_named_copper() -> None:
     modern = (
         "(kicad_pcb (version 20250216)"
         '(footprint "Example" (pad "1" smd rect (at 0 0) (size 1 1) '
-        '(layers "F.Cu") (net "GND")) '
+        '(layers "F.Cu") (net "GND"))) '
         '(footprint "Other" (pad "1" smd rect (at 1 0) (size 1 1) '
-        '(layers "F.Cu") (net "VCC"))))'
+        '(layers "F.Cu") (net "VCC"))) )'
     )
     updated, route = apply_ses_to_pcb(modern, _SES)
     assert len(route.segments) == 3
@@ -206,3 +206,46 @@ def test_ses_uses_declared_routes_unit_and_factor(unit: str, factor: int, coordi
     segment = parse_ses(ses).segments[0]
     assert segment.start == (25.4, 0.0)
     assert segment.end == (25.4, -25.4)
+
+
+def test_reapply_preserves_native_multiline_copper_and_extra_via_properties() -> None:
+    from kicad_mcp.utils.sexpr import iter_root_children
+
+    first, _ = apply_ses_to_pcb(_PCB, _SES)
+    native = (
+        first.replace("(segment (start", "(segment\n\t\t(start")
+        .replace("(via (at", "(via\n\t\t(at")
+        .replace("(uuid ", "\n\t\t(uuid ")
+    )
+    native = native.replace("(drill 0.3)", "(drill 0.3) (capping no)")
+    repeated, _ = apply_ses_to_pcb(native, _SES)
+    assert repeated == native
+    assert sum(kind == "segment" for kind, _ in iter_root_children(repeated)) == 3
+    assert sum(kind == "via" for kind, _ in iter_root_children(repeated)) == 1
+
+
+@pytest.mark.parametrize("case", ["duplicate", "conflict"])
+def test_reapply_refuses_conflicting_or_duplicate_copper_uuid(case: str) -> None:
+    from kicad_mcp.utils.sexpr import iter_root_children
+
+    first, _ = apply_ses_to_pcb(_PCB, _SES)
+    segment = next(block for kind, block in iter_root_children(first) if kind == "segment")
+    if case == "duplicate":
+        modified = first.rstrip()[:-1] + segment + ")"
+    else:
+        modified = first.replace(segment, segment.replace("(width 0.25)", "(width 0.35)"))
+    assert modified != first
+    with pytest.raises(ValueError, match="duplicated or has conflicting geometry"):
+        apply_ses_to_pcb(modified, _SES)
+
+
+def test_reapply_adds_only_missing_copper() -> None:
+    from kicad_mcp.utils.sexpr import iter_root_children
+
+    first, _ = apply_ses_to_pcb(_PCB, _SES)
+    segment = next(block for kind, block in iter_root_children(first) if kind == "segment")
+    partial = first.replace(segment, "", 1)
+    updated, _ = apply_ses_to_pcb(partial, _SES)
+    assert updated.count(segment) == 1
+    assert sum(kind == "segment" for kind, _ in iter_root_children(updated)) == 3
+    assert apply_ses_to_pcb(updated, _SES)[0] == updated
