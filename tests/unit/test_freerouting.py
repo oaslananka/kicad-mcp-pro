@@ -48,7 +48,10 @@ def test_run_freerouting_docker_builds_expected_command(
         return subprocess.CompletedProcess(cmd, 0, stdout="pass 3\n100% routed\nok", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
-    monkeypatch.setattr("kicad_mcp.utils.freerouting._docker_available", lambda _: True)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: str(Path.home() / "trusted-bin" / name),
+    )
 
     result = FreeRoutingRunner().run_freerouting(
         dsn_path,
@@ -67,7 +70,7 @@ def test_run_freerouting_docker_builds_expected_command(
     assert result.pass_count == 3
     assert result.ses_path == ses_path.resolve()
     assert observed
-    assert observed[0][:3] == ["docker", "run", "--rm"]
+    assert observed[0][:3] == [str(Path.home() / "trusted-bin" / "docker"), "run", "--rm"]
     assert "-de" in observed[0]
     assert "-do" in observed[0]
     assert "-mt" in observed[0]
@@ -90,7 +93,10 @@ def test_run_freerouting_falls_back_to_jar_when_docker_missing(
     jar_path.write_text("jar", encoding="utf-8")
     observed: list[list[str]] = []
 
-    monkeypatch.setattr("kicad_mcp.utils.freerouting.shutil.which", lambda _: None)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: None if name == "docker" else str(Path.home() / "trusted-bin" / name),
+    )
 
     def fake_run(cmd, capture_output, text, timeout, check, **kwargs: object):
         _ = (capture_output, text, timeout, check)
@@ -108,7 +114,7 @@ def test_run_freerouting_falls_back_to_jar_when_docker_missing(
         freerouting_jar_path=jar_path,
     )
 
-    assert observed[0][:2] == ["java", "-jar"]
+    assert observed[0][:2] == [str(Path.home() / "trusted-bin" / "java"), "-jar"]
     assert result.mode == "jar"
     assert result.total_nets == 2
     assert result.unrouted_nets == ["B"]

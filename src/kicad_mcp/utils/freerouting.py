@@ -281,8 +281,43 @@ def _parse_routed_pct(
     return None
 
 
-def _docker_available(executable: str) -> bool:
-    return shutil.which(executable) is not None
+def _resolve_launcher(executable: str) -> str | None:
+    """Resolve an executable outside untrusted project and working directories."""
+    cfg = get_config()
+    requested = Path(executable).expanduser()
+    roots = [Path.cwd().resolve()]
+    roots.extend(
+        root.resolve() for root in (cfg.project_dir, cfg.workspace_root) if root is not None
+    )
+    if requested.is_absolute():
+        candidates = [requested]
+    elif requested.name == executable and executable not in ("", ".", ".."):
+        name = executable
+        if os.name == "nt" and not requested.suffix:
+            name += ".exe"
+        candidates = [
+            Path(directory) / name
+            for directory in os.get_exec_path()
+            if Path(directory).is_absolute()
+        ]
+    else:
+        return None
+
+    for candidate in candidates:
+        try:
+            parent = candidate.parent.resolve(strict=True)
+            if any(parent.is_relative_to(root) for root in roots):
+                continue
+            resolved = candidate.resolve(strict=True)
+            if any(resolved.is_relative_to(root) for root in roots):
+                continue
+            if os.name == "nt" and resolved.suffix.lower() != ".exe":
+                continue
+            if resolved.is_file() and os.access(resolved, os.X_OK):
+                return str(resolved)
+        except (OSError, RuntimeError):
+            continue
+    return None
 
 
 class FreeRoutingRunner:
@@ -452,18 +487,17 @@ class FreeRoutingRunner:
         thread_count: int,
         ignore_arg: str,
     ) -> tuple[str, list[str]]:
-        selected_docker = use_docker
-        if selected_docker and not _docker_available(self._docker_executable):
+        docker = _resolve_launcher(self._docker_executable) if use_docker else None
+        if use_docker and docker is None:
             if jar_path is None:
                 raise RuntimeError(
                     "Docker was requested for FreeRouting but was not found, and no "
                     "FreeRouting JAR fallback is configured. Install Docker or set "
                     "KICAD_MCP_FREEROUTING_JAR."
                 )
-            selected_docker = False
 
-        if selected_docker:
-            return "docker", self._build_docker_command(
+        if docker is not None:
+            command = self._build_docker_command(
                 dsn_path=dsn_path,
                 output=output,
                 drc_output=drc_output,
@@ -471,7 +505,9 @@ class FreeRoutingRunner:
                 thread_count=thread_count,
                 ignore_arg=ignore_arg,
             )
-        return "jar", self._build_jar_command(
+            command[0] = docker
+            return "docker", command
+        command = self._build_jar_command(
             jar_path=jar_path,
             dsn_path=dsn_path,
             output=output,
@@ -480,6 +516,11 @@ class FreeRoutingRunner:
             thread_count=thread_count,
             ignore_arg=ignore_arg,
         )
+        java = _resolve_launcher(self._java_executable)
+        if java is None:
+            raise RuntimeError("Trusted Java executable not found. Configure an absolute path.")
+        command[0] = java
+        return "jar", command
 
     def _execute_process(
         self,

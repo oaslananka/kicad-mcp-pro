@@ -44,7 +44,12 @@ def test_every_freerouting_command_disables_analytics_telemetry_gui_and_servers(
         return SimpleNamespace(args=cmd, returncode=0, stdout="100% routed", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
-    monkeypatch.setattr("kicad_mcp.utils.freerouting._docker_available", lambda _: use_docker)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: (
+            str(Path.home() / "trusted-bin" / name) if name != "docker" or use_docker else None
+        ),
+    )
 
     FreeRoutingRunner().run_freerouting(
         dsn_path,
@@ -55,6 +60,6 @@ def test_every_freerouting_command_disables_analytics_telemetry_gui_and_servers(
 
     assert len(observed) == 1
     command = observed[0]
-    assert command[0] == ("docker" if use_docker else "java")
+    assert command[0] == str(Path.home() / "trusted-bin" / ("docker" if use_docker else "java"))
     for argument in EXPECTED_PRIVACY_ARGS:
         assert argument in command, f"{argument} missing from {command}"

@@ -35,10 +35,7 @@ def _resolve_upgrade_paths(
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            in_path = resolve_under(cfg.project_dir, in_file)
-        else:
-            in_path = Path(in_file).expanduser().resolve()
+        in_path = resolve_under(cfg.project_dir or cfg.workspace, in_file)
     except Exception as exc:
         raise ValueError(f"Unsafe input path: {exc}") from exc
 
@@ -47,10 +44,7 @@ def _resolve_upgrade_paths(
         try:
             from ..path_safety import resolve_under
 
-            if cfg.project_dir is not None:
-                out_path = str(resolve_under(cfg.project_dir, out_raw))
-            else:
-                out_path = str(Path(out_raw).expanduser().resolve())
+            out_path = str(resolve_under(cfg.project_dir or cfg.workspace, out_raw))
         except Exception as exc:
             raise ValueError(f"Unsafe output path: {exc}") from exc
     else:

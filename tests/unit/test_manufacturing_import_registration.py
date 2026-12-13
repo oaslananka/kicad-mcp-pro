@@ -101,13 +101,15 @@ def test_registration_delegates_board_and_legacy_import_arguments() -> None:
     ]
 
 
-def test_default_path_resolution_without_project_dir_uses_resolved_input(
-    monkeypatch, tmp_path
-) -> None:
+def test_default_path_resolution_without_project_dir_uses_workspace(monkeypatch, tmp_path) -> None:
     adapter = _adapter()
     target = tmp_path / "legacy.brd"
     target.write_text("legacy", encoding="utf-8")
 
-    monkeypatch.setattr(adapter, "get_config", lambda: type("Cfg", (), {"project_dir": None})())
+    monkeypatch.setattr(
+        adapter,
+        "get_config",
+        lambda: type("Cfg", (), {"project_dir": None, "workspace": tmp_path})(),
+    )
 
     assert adapter._resolve_path(str(target)) == target.resolve()
