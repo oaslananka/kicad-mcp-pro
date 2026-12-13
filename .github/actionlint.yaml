@@ -1,0 +1,6 @@
+# actionlint 1.7.12 predates the official hosted Ubuntu 26.04 label.
+# https://github.com/actions/runner-images/issues/14747
+# Remove when the pinned upstream linter recognizes this exact label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
