@@ -19,6 +19,7 @@ from .i18n import SERVER_DESCRIPTION, localize, localized_message_variants
 from .ipc.capabilities import get_ipc_capability_state
 from .ipc.client import KiCadIpcClient
 from .operating_modes import operating_mode_contract
+from .utils.freerouting import resolve_native_freerouting_cli
 
 SERVER_INFO_SCHEMA_VERSION = "1.3.0"
 _SEMVER_NUMBER_RE = re.compile(r"\d+")
@@ -95,8 +96,9 @@ def get_server_info_contract(*, probe_live_context: bool = True) -> dict[str, ob
                     ngspice_available=bool(cfg.ngspice_cli and cfg.ngspice_cli.exists())
                     or shutil.which("ngspice") is not None,
                     local_physics_available=physics_preflight(cfg.physics_solver_manifest),
-                    freerouting_available=bool(
-                        cfg.freerouting_jar and cfg.freerouting_jar.exists()
+                    freerouting_available=bool(cfg.freerouting_jar and cfg.freerouting_jar.exists())
+                    or (
+                        cfg.freerouting_jar is None and resolve_native_freerouting_cli() is not None
                     ),
                     docker_available=shutil.which(cfg.docker_executable) is not None,
                     network_available=False,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -56,6 +57,7 @@ class FreeRoutingResult:
     """Nets removed from the routed DSN copy (requested names found in the DSN)."""
     autorouter_unrouted_items: int | None = None
     """Engine-reported remaining items at autorouter stage completion, not net count."""
+    engine_diagnostic_path: Path | None = None
 
 
 def _sanitize_text(text: str) -> str:
@@ -63,6 +65,8 @@ def _sanitize_text(text: str) -> str:
     sanitized = text.replace(str(cfg.kicad_cli), "kicad-cli")
     if cfg.freerouting_jar is not None:
         sanitized = sanitized.replace(str(cfg.freerouting_jar), "<freerouting-jar>")
+    if cfg.freerouting_cli is not None:
+        sanitized = sanitized.replace(str(cfg.freerouting_cli), "<freerouting-cli>")
     if cfg.project_dir is not None:
         sanitized = sanitized.replace(str(cfg.project_dir), "<project>")
     return sanitized.strip()
@@ -323,13 +327,23 @@ def _resolve_launcher(executable: str) -> str | None:
     return None
 
 
-def _check_session_destination(output: Path, other_paths: list[Path]) -> None:
+def resolve_native_freerouting_cli() -> str | None:
+    """Resolve only an explicitly configured absolute operator-owned executable."""
+    cli = get_config().freerouting_cli
+    if cli is None or not cli.is_absolute():
+        return None
+    return _resolve_launcher(str(cli))
+
+
+def _check_session_destination(output: Path, other_paths: list[Path], *, kind: str = "SES") -> None:
     """Refuse aliases before another router artifact can overwrite the SES."""
     for path in other_paths:
         if output == path.resolve() or (
             output.exists() and path.exists() and output.samefile(path)
         ):
-            raise ValueError("The SES destination must differ from the DSN and DRC paths.")
+            raise ValueError(
+                f"The {kind} destination must differ from other router artifact paths."
+            )
 
 
 def _session_baseline(output: Path) -> tuple[bytes, int] | None:
@@ -343,20 +357,27 @@ def _session_baseline(output: Path) -> tuple[bytes, int] | None:
     return output.read_bytes(), stat.S_IMODE(info.st_mode)
 
 
-def _publish_fresh_session(staged: Path, output: Path, baseline: tuple[bytes, int] | None) -> None:
-    """Publish only a regular nonempty file created during this invocation."""
+def _require_fresh_artifact(staged: Path, *, kind: str = "SES") -> None:
+    """Reject missing, empty or linked output."""
     try:
         info = staged.lstat()
     except FileNotFoundError:
         info = None
     if info is None or not stat.S_ISREG(info.st_mode) or info.st_size == 0 or info.st_nlink != 1:
         raise RuntimeError(
-            "FreeRouting did not create a fresh nonempty SES file; "
+            f"FreeRouting did not create a fresh nonempty {kind} file; "
             "the previous session was not applied."
         )
+
+
+def _publish_fresh_session(
+    staged: Path, output: Path, baseline: tuple[bytes, int] | None, *, kind: str = "SES"
+) -> None:
+    """Publish only independent output from this invocation."""
+    _require_fresh_artifact(staged, kind=kind)
     cfg = get_config()
     if cfg.resolve_within_project(output) != output or cfg.resolve_within_project(staged) != staged:
-        raise RuntimeError("The SES output path changed during routing.")
+        raise RuntimeError(f"The {kind} output path changed during routing.")
     if baseline is None:
         # Atomic no-clobber creation; do not overwrite a concurrent new file.
         os.link(staged, output)
@@ -521,6 +542,30 @@ class FreeRoutingRunner:
             command.extend(["-drc", str(drc_output)])
         return command
 
+    @staticmethod
+    def _build_native_command(
+        executable: str,
+        *,
+        dsn_path: Path,
+        output: Path,
+        max_passes: int,
+        thread_count: int,
+        ignore_arg: str,
+    ) -> list[str]:
+        command = [
+            executable,
+            "-de",
+            str(dsn_path),
+            "-do",
+            str(output),
+            f"--router.autorouter.max_passes={max_passes}",
+            f"--router.max_threads={thread_count}",
+            *FREEROUTING_PRIVACY_ARGS,
+        ]
+        if ignore_arg:
+            command.extend(["-inc", ignore_arg])
+        return command
+
     def _resolve_command_and_mode(
         self,
         *,
@@ -533,6 +578,21 @@ class FreeRoutingRunner:
         thread_count: int,
         ignore_arg: str,
     ) -> tuple[str, list[str]]:
+        if not use_docker and jar_path is None and get_config().freerouting_cli is not None:
+            executable = resolve_native_freerouting_cli()
+            if executable is None:
+                raise RuntimeError(
+                    "KICAD_MCP_FREEROUTING_CLI must be a trusted absolute executable "
+                    "outside the workspace, project and working directory."
+                )
+            return "native", self._build_native_command(
+                executable,
+                dsn_path=dsn_path,
+                output=output,
+                max_passes=max_passes,
+                thread_count=thread_count,
+                ignore_arg=ignore_arg,
+            )
         docker = _resolve_launcher(self._docker_executable) if use_docker else None
         if use_docker and docker is None:
             if jar_path is None:
@@ -586,6 +646,8 @@ class FreeRoutingRunner:
                 check=False,
             )
         except FileNotFoundError as exc:
+            if mode == "native":
+                raise RuntimeError("Configured FreeRouting CLI could not be started.") from exc
             missing = self._docker_executable if mode == "docker" else self._java_executable
             raise RuntimeError(
                 f"{missing} was not found. Install the required runtime or switch "
@@ -606,6 +668,38 @@ class FreeRoutingRunner:
         wall_seconds = time.perf_counter() - start_time
         return result, wall_seconds
 
+    def _run_native_diagnostic(
+        self, executable: str, dsn: Path, session: Path, output: Path, timeout: float
+    ) -> float:
+        """Run the engine diagnostic separately, never treat it as native KiCad DRC."""
+        if timeout <= 0:
+            raise RuntimeError("FreeRouting timed out before the engine diagnostic.")
+        if "+" in str(dsn) or "+" in str(session):
+            raise ValueError("FreeRouting diagnostic input paths cannot contain '+'.")
+        baseline = _session_baseline(output)
+        with tempfile.TemporaryDirectory(prefix=".freerouting-drc-", dir=output.parent) as stage:
+            report = Path(stage) / output.name
+            command = [
+                executable,
+                "-de",
+                f"{dsn}+{session}",
+                "-drc",
+                str(report),
+                *FREEROUTING_PRIVACY_ARGS,
+            ]
+            result, elapsed = self._execute_process(command, "native", dsn, timeout)
+            if result.returncode != 0:
+                raise RuntimeError("FreeRouting engine diagnostic failed.")
+            _require_fresh_artifact(report, kind="diagnostic")
+            try:
+                data = json.loads(report.read_text(encoding="utf-8"))
+            except (ValueError, UnicodeError) as exc:
+                raise RuntimeError("FreeRouting engine diagnostic is not valid JSON.") from exc
+            if not isinstance(data, dict):
+                raise RuntimeError("FreeRouting engine diagnostic must be a JSON object.")
+            _publish_fresh_session(report, output, baseline, kind="diagnostic")
+            return elapsed
+
     def run_freerouting(
         self,
         dsn_path: Path,
@@ -620,7 +714,7 @@ class FreeRoutingRunner:
         drc_report_path: Path | None = None,
         timeout: float | None = None,
     ) -> FreeRoutingResult:
-        """Run FreeRouting via Docker or a local JAR and return the normalized result."""
+        """Run FreeRouting via Docker, a local JAR or an explicitly configured native CLI."""
         cfg = get_config()
         dsn_path = cfg.resolve_within_project(dsn_path)
         if not dsn_path.exists():
@@ -636,6 +730,14 @@ class FreeRoutingRunner:
         if drc_output is not None:
             other_paths.append(drc_output)
         _check_session_destination(output, other_paths)
+        jar_path = freerouting_jar_path or cfg.freerouting_jar
+        if not use_docker and jar_path is None and cfg.freerouting_cli is not None:
+            if "+" in str(dsn_path) or "+" in str(output):
+                raise ValueError("Native FreeRouting DSN and SES paths cannot contain '+'.")
+            if drc_output is not None:
+                if drc_output.suffix.lower() != ".json":
+                    raise ValueError("FreeRouting engine diagnostic requires a .json output path.")
+                _check_session_destination(drc_output, other_paths[:-1], kind="diagnostic")
         output.parent.mkdir(parents=True, exist_ok=True)
         baseline = _session_baseline(output)
         # -inc takes net *class* names; excluded nets leave a copy of the DSN instead.
@@ -644,7 +746,6 @@ class FreeRoutingRunner:
         if drc_output is not None:
             drc_output.parent.mkdir(parents=True, exist_ok=True)
 
-        jar_path = freerouting_jar_path or cfg.freerouting_jar
         effective_timeout = timeout or cfg.freerouting_timeout_sec
         with tempfile.TemporaryDirectory(prefix=".freerouting-", dir=output.parent) as stage:
             staged = Path(stage) / output.name
@@ -661,6 +762,15 @@ class FreeRoutingRunner:
             result, wall_seconds = self._execute_process(command, mode, dsn_path, effective_timeout)
             if result.returncode == 0:
                 try:
+                    if mode == "native" and drc_output is not None:
+                        _require_fresh_artifact(staged)
+                        wall_seconds += self._run_native_diagnostic(
+                            command[0],
+                            dsn_path,
+                            staged,
+                            drc_output,
+                            effective_timeout - wall_seconds,
+                        )
                     _publish_fresh_session(staged, output, baseline)
                 except OSError as exc:
                     raise RuntimeError(f"Could not publish the fresh SES: {exc}") from exc
@@ -690,6 +800,9 @@ class FreeRoutingRunner:
             ses_path=output,
             excluded_nets=excluded,
             autorouter_unrouted_items=remaining,
+            engine_diagnostic_path=drc_output
+            if mode == "native" and result.returncode == 0
+            else None,
         )
 
     @staticmethod
