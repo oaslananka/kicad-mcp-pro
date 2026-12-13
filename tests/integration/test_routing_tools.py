@@ -268,6 +268,55 @@ async def test_route_apply_ses_refuses_partial_net_import_without_mutating_board
 
 
 @pytest.mark.anyio
+async def test_route_apply_ses_failed_replace_preserves_board(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure at the actual file replacement boundary must not publish staged copper."""
+    pcb = sample_project / "demo.kicad_pcb"
+    pcb.write_text(
+        '(kicad_pcb (version 20250216) (net 1 "GND"))\n',
+        encoding="utf-8",
+    )
+    original = pcb.read_bytes()
+    ses = sample_project / "output" / "routing" / "board.ses"
+    ses.parent.mkdir(parents=True, exist_ok=True)
+    ses.write_text(
+        "(session t.dsn (routes (resolution um 10) (network_out "
+        '(net "GND" (wire (path F.Cu 2500 25000 -50000 110000 -50000))))))',
+        encoding="utf-8",
+    )
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    before_entries = set(pcb.parent.iterdir())
+    staged_paths: list[Path] = []
+    real_replace = Path.replace
+
+    def fail_board_replace(source: Path, target: Path) -> Path:
+        if Path(target) != pcb:
+            return real_replace(source, target)
+        staged_paths.append(source)
+        assert "(segment (start 2.5 5) (end 11 5) (width 0.25)" in source.read_text(
+            encoding="utf-8"
+        )
+        assert pcb.read_bytes() == original
+        raise OSError("simulated SES publish failure")
+
+    monkeypatch.setattr(Path, "replace", fail_board_replace)
+    result = await call_tool_payload(
+        server, "route_apply_ses", {"ses_path": "output/routing/board.ses"}
+    )
+
+    assert result["ok"] is False
+    assert result["changed"] is False
+    assert result["state_delta"]["changed_files"] == []
+    assert "simulated SES publish failure" in " ".join(result["errors"])
+    assert len(staged_paths) == 1
+    assert not staged_paths[0].exists()
+    assert pcb.read_bytes() == original
+    assert set(pcb.parent.iterdir()) == before_entries
+
+
+@pytest.mark.anyio
 async def test_route_apply_ses_reports_empty_session(sample_project: Path) -> None:
     """An SES with no routing fails cleanly rather than claiming a change."""
     (sample_project / "demo.kicad_pcb").write_text(
