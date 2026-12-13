@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +17,7 @@ import structlog
 from ..config import get_config
 from ..discovery import get_cli_capabilities
 from ..errors import ManualStepRequiredError
+from .file_replace import replace_if_unchanged
 
 logger = structlog.get_logger(__name__)
 
@@ -320,6 +323,49 @@ def _resolve_launcher(executable: str) -> str | None:
     return None
 
 
+def _check_session_destination(output: Path, other_paths: list[Path]) -> None:
+    """Refuse aliases before another router artifact can overwrite the SES."""
+    for path in other_paths:
+        if output == path.resolve() or (
+            output.exists() and path.exists() and output.samefile(path)
+        ):
+            raise ValueError("The SES destination must differ from the DSN and DRC paths.")
+
+
+def _session_baseline(output: Path) -> tuple[bytes, int] | None:
+    """Remember the destination before starting the router."""
+    try:
+        info = output.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise RuntimeError("The SES destination is not a regular file.")
+    return output.read_bytes(), stat.S_IMODE(info.st_mode)
+
+
+def _publish_fresh_session(staged: Path, output: Path, baseline: tuple[bytes, int] | None) -> None:
+    """Publish only a regular nonempty file created during this invocation."""
+    try:
+        info = staged.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is None or not stat.S_ISREG(info.st_mode) or info.st_size == 0 or info.st_nlink != 1:
+        raise RuntimeError(
+            "FreeRouting did not create a fresh nonempty SES file; "
+            "the previous session was not applied."
+        )
+    cfg = get_config()
+    if cfg.resolve_within_project(output) != output or cfg.resolve_within_project(staged) != staged:
+        raise RuntimeError("The SES output path changed during routing.")
+    if baseline is None:
+        # Atomic no-clobber creation; do not overwrite a concurrent new file.
+        os.link(staged, output)
+    else:
+        original, mode = baseline
+        staged.chmod(mode)
+        replace_if_unchanged(staged, output, original)
+
+
 class FreeRoutingRunner:
     """Run FreeRouting against project-provided Specctra files."""
 
@@ -576,32 +622,48 @@ class FreeRoutingRunner:
     ) -> FreeRoutingResult:
         """Run FreeRouting via Docker or a local JAR and return the normalized result."""
         cfg = get_config()
+        dsn_path = cfg.resolve_within_project(dsn_path)
         if not dsn_path.exists():
             raise FileNotFoundError(f"Specctra DSN input was not found: {dsn_path}")
 
-        output = ses_path.resolve()
+        output = cfg.resolve_within_project(ses_path)
+        drc_output = (
+            cfg.resolve_within_project(drc_report_path) if drc_report_path is not None else None
+        )
+        other_paths = [dsn_path]
+        if exclude_nets:
+            other_paths.append(dsn_path.with_name(f"{dsn_path.stem}.excluded{dsn_path.suffix}"))
+        if drc_output is not None:
+            other_paths.append(drc_output)
+        _check_session_destination(output, other_paths)
         output.parent.mkdir(parents=True, exist_ok=True)
+        baseline = _session_baseline(output)
         # -inc takes net *class* names; excluded nets leave a copy of the DSN instead.
         ignore_arg = ",".join(dict.fromkeys(net_classes_to_ignore or []))
         dsn_path, excluded = self._dsn_without_excluded_nets(dsn_path, exclude_nets or [])
-        drc_output = drc_report_path.resolve() if drc_report_path is not None else None
         if drc_output is not None:
             drc_output.parent.mkdir(parents=True, exist_ok=True)
 
         jar_path = freerouting_jar_path or cfg.freerouting_jar
-        mode, command = self._resolve_command_and_mode(
-            use_docker=use_docker,
-            jar_path=jar_path,
-            dsn_path=dsn_path,
-            output=output,
-            drc_output=drc_output,
-            max_passes=max_passes,
-            thread_count=thread_count,
-            ignore_arg=ignore_arg,
-        )
-
         effective_timeout = timeout or cfg.freerouting_timeout_sec
-        result, wall_seconds = self._execute_process(command, mode, dsn_path, effective_timeout)
+        with tempfile.TemporaryDirectory(prefix=".freerouting-", dir=output.parent) as stage:
+            staged = Path(stage) / output.name
+            mode, command = self._resolve_command_and_mode(
+                use_docker=use_docker,
+                jar_path=jar_path,
+                dsn_path=dsn_path,
+                output=staged,
+                drc_output=drc_output,
+                max_passes=max_passes,
+                thread_count=thread_count,
+                ignore_arg=ignore_arg,
+            )
+            result, wall_seconds = self._execute_process(command, mode, dsn_path, effective_timeout)
+            if result.returncode == 0:
+                try:
+                    _publish_fresh_session(staged, output, baseline)
+                except OSError as exc:
+                    raise RuntimeError(f"Could not publish the fresh SES: {exc}") from exc
 
         sanitized_stdout = _sanitize_text(result.stdout)
         sanitized_stderr = _sanitize_text(result.stderr)

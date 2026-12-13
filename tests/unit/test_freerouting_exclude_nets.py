@@ -84,7 +84,10 @@ def test_excluded_nets_are_removed_from_the_routed_dsn_not_passed_as_classes(
     def fake_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
         observed.append(cmd)
         routed_text.append(_routed_input(cmd, use_docker).read_text(encoding="utf-8"))
-        ses_path.write_text("ses", encoding="utf-8")
+        output = Path(cmd[cmd.index("-do") + 1])
+        if use_docker:
+            output = Path(cmd[cmd.index("-v") + 1].rsplit(":/work", 1)[0]) / output
+        output.write_text("ses", encoding="utf-8")
         return SimpleNamespace(args=cmd, returncode=0, stdout="100% routed", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
@@ -134,7 +137,7 @@ def test_without_excluded_nets_the_exported_dsn_is_routed_directly(
 
     def fake_run(cmd: list[str], **_kwargs: object) -> SimpleNamespace:
         observed.append(cmd)
-        ses_path.write_text("ses", encoding="utf-8")
+        Path(cmd[cmd.index("-do") + 1]).write_text("ses", encoding="utf-8")
         return SimpleNamespace(args=cmd, returncode=0, stdout="100% routed", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_run)
