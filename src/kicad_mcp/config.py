@@ -61,6 +61,7 @@ class KiCadMCPConfig(BaseSettings):
         description="Path to the kicad-cli executable.",
     )
     freerouting_jar: Path | None = Field(default=None)
+    freerouting_cli: Path | None = Field(default=None)
     freerouting_image: str = Field(default="ghcr.io/freerouting/freerouting:2.1.0")
     docker_executable: str = Field(default="docker")
     java_executable: str = Field(default="java")
@@ -250,6 +251,7 @@ class KiCadMCPConfig(BaseSettings):
     @field_validator(
         "kicad_cli",
         "freerouting_jar",
+        "freerouting_cli",
         "ngspice_cli",
         "project_dir",
         "project_file",

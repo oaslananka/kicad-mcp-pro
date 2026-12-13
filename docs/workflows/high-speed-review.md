@@ -64,6 +64,17 @@ pinned `ghcr.io/freerouting/freerouting:2.1.0` image and falls back to the JAR
 runner. The result includes routed percentage, total nets, unrouted nets, pass
 count, wall time, SES path, and the last 4 KB of router output.
 
+For the optional FreeRouting 2.6 standalone CLI, configure
+`KICAD_MCP_FREEROUTING_CLI` with an absolute operator-owned executable outside
+the workspace, project and server working directory, leave the JAR setting
+unset, and pass `use_docker=False`. Existing Docker and configured JAR modes
+retain their selection behavior. Download and verify the official executable
+yourself; the server does not install it. The standalone route and optional
+engine diagnostic are separate invocations within the routing timeout. The
+engine diagnostic is not KiCad DRC; use native KiCad DRC after applying and
+saving the board. Omit the engine diagnostic by setting `drc_report_path=""`.
+
+
 ```text
 route_autoroute_freerouting(
   dsn_path="output/routing/board.dsn",

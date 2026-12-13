@@ -170,6 +170,23 @@ async def _apply_ses_headless(
         return None, None, f"Unexpected error during headless SES apply: {exc}"
 
 
+def _engine_diagnostic_artifacts(stats: FreeRoutingResult) -> list[ArtifactRef]:
+    if stats.engine_diagnostic_path is None:
+        return []
+    return [ArtifactRef(path=str(stats.engine_diagnostic_path), kind="freerouting-diagnostic")]
+
+
+def _engine_diagnostic_summary(
+    stats: FreeRoutingResult, relative_path: RelativePathFormatter
+) -> str:
+    if stats.engine_diagnostic_path is None:
+        return ""
+    return (
+        f"FreeRouting engine diagnostic: {relative_path(stats.engine_diagnostic_path)} "
+        "(not native KiCad DRC).\n"
+    )
+
+
 def _build_autoroute_success(
     dsn_file: Path,
     ses_path_obj: Path,
@@ -190,6 +207,7 @@ def _build_autoroute_success(
             ArtifactRef(path=str(dsn_file), kind="dsn"),
             ArtifactRef(path=str(ses_path_obj), kind="ses"),
             ArtifactRef(path=str(applied_pcb_file), kind="pcb"),
+            *_engine_diagnostic_artifacts(route_stats),
         ],
         state_delta=StateDelta(
             summary=(
@@ -199,6 +217,7 @@ def _build_autoroute_success(
                 f"DSN: {relative_path(dsn_file)}\n"
                 f"SES: {relative_path(ses_path_obj)}\n"
                 f"{_routing_evidence_summary(route_stats)}"
+                f"{_engine_diagnostic_summary(route_stats, relative_path)}"
                 f"Pass count: {route_stats.pass_count}\n"
                 f"Wall time: {route_stats.wall_seconds:.3f}s\n"
                 f"Ignored net classes: {ignore_text}\n"
@@ -227,6 +246,7 @@ def _build_autoroute_fallback(
         artifacts=[
             ArtifactRef(path=str(dsn_file), kind="dsn"),
             ArtifactRef(path=str(staged), kind="ses"),
+            *_engine_diagnostic_artifacts(route_stats),
         ],
         state_delta=StateDelta(
             summary=(
@@ -237,6 +257,7 @@ def _build_autoroute_fallback(
                 f"DSN: {relative_path(dsn_file)}\n"
                 f"SES: {relative_path(staged)}\n"
                 f"{_routing_evidence_summary(route_stats)}"
+                f"{_engine_diagnostic_summary(route_stats, relative_path)}"
                 f"Pass count: {route_stats.pass_count}\n"
                 f"Wall time: {route_stats.wall_seconds:.3f}s\n"
                 f"Ignored net classes: {ignore_text}\n"
