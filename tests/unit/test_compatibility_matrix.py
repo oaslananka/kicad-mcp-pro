@@ -60,7 +60,7 @@ def test_kicad10_feature_parity_matrix_tracks_gaps_and_evidence() -> None:
     parity = matrix["kicad10FeatureParity"]
     surfaces = parity["surfaces"]
 
-    assert matrix["kicad"]["latestVerified"] == "10.0.7"
+    assert matrix["kicad"]["latestVerified"] == "10.0.9"
     assert parity["baseline"] == matrix["kicad"]["latestVerified"]
     assert parity["primaryIssue"].endswith("/issues/427")
     assert parity["documentation"] == "docs/compatibility/kicad-10-0-7-feature-parity.md"

@@ -70,12 +70,28 @@ def test_109_installer_uses_version_matched_official_symbol_packer() -> None:
     )
 
 
-def test_primary_gate_does_not_change_historical_compatibility_evidence() -> None:
-    # A CI candidate is not global native/GUI/IPC qualification.
+def test_current_patch_qualification_preserves_historical_and_blocked_evidence() -> None:
+    # Promotion requires independent cross-platform evidence, not only a CI lane.
     matrix = yaml.safe_load((ROOT / "compatibility.yaml").read_text(encoding="utf-8"))
-    assert matrix["kicad"]["latestVerified"] == "10.0.7"
-    assert matrix["kicad10FeatureParity"]["baseline"] == "10.0.7"
-    assert matrix["kicad10FeatureParity"]["candidatePatchReview"]["version"] == "10.0.7"
+    parity = matrix["kicad10FeatureParity"]
+    assert matrix["kicad"]["latestVerified"] == parity["baseline"] == "10.0.9"
+    assert parity["candidatePatchReview"]["version"] == "10.0.7"
+    current = parity["currentPatchReview"]
+    assert current["version"] == parity["baseline"]
+    assert current["scope"] == "existing-supported-surfaces-only"
+    platforms = current["platforms"]
+    assert set(platforms) == {"linux", "windows", "macos"}
+    for evidence in platforms.values():
+        assert evidence["nativeSteps"] == 32
+        assert evidence["semanticMatches"] == 5
+        assert evidence["guiTests"] == 2
+        assert evidence["nativeRun"].startswith("https://github.com/")
+        assert evidence["nativeArtifactId"] > 0
+    assert platforms["macos"]["companionLive"] is True
+    assert platforms["macos"]["bomCancelQualified"] is True
+    assert current["expandedIpcWrappers"] == "blocked-native-update-semantics"
+    assert parity["surfaces"]["ipc"]["ipc_107_expanded_objects"]["status"] == "blocked"
+    assert parity["surfaces"]["importers"]["allegro"]["status"] == "blocked"
 
 
 def test_109_installer_has_second_official_mirror_without_weakening_verification() -> None:

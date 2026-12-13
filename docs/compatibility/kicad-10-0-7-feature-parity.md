@@ -1,11 +1,33 @@
-# KiCad 10.0.7 Feature Parity
+# KiCad 10 Feature Parity
 
 This page is the human-readable view of
 [`compatibility.yaml`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/compatibility.yaml) `kicad10FeatureParity`. It
-tracks KiCad 10.0.7 parity separately from the current KiCad 11 readiness plan
+tracks stable KiCad 10 parity separately from the current KiCad 11 readiness plan
 so release gates stay focused on the stable KiCad line.
 
-**Scope and decision (2026-10-23):** Version 10.0.7 is the latest verified
+**Current scope and decision (2026-12-14):** KiCad 10.0.9 is the latest verified
+patch for the already supported surfaces, not a promotion of previously blocked
+or unimplemented capabilities. The existing feature classifications below are
+unchanged. Native CLI canaries (32/32 and five semantic matches, zero divergences)
+passed on [Ubuntu 24.04](https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49175880972),
+[Windows 2025](https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49175880961)
+and [macOS 15](https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49179894267).
+Two real PCB Editor IPC tests passed on isolated Ubuntu 26.04.1
+([#2122](https://github.com/oaslananka/kicad-mcp-pro/pull/2122)),
+[Windows](https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49177950300)
+and macOS. macOS also passed live Companion and native BOM Cancel; the Windows
+and Linux targeted ERC units, flat-root PDF and Gerber drill-mark regressions
+passed. The Windows installer and macOS DMG passed native signature verification
+and exact digest/version checks. This does not qualify every distribution channel
+(e.g. Chocolatey 10.0.9), physical manufacturing, or Windows/macOS expanded IPC writes.
+Exact source revisions and artifact identities are recorded in
+`kicad10FeatureParity.currentPatchReview`; runtime source and locked dependencies
+were compared across the tested revisions. Jammy 10.0.6 remains manual only.
+Actual Linux 10.0.9 expanded IPC update/persistence failures and absent Allegro
+CLI format keep both optional capabilities blocked. See [#2013](https://github.com/oaslananka/kicad-mcp-pro/issues/2013#issuecomment-7682054857)
+and [#2121](https://github.com/oaslananka/kicad-mcp-pro/issues/2121).
+
+**Historical scope and decision (2026-10-23):** Version 10.0.7 was the verified
 patch for the **already supported product surfaces**. All core native CLI and
 real GUI/IPC host contracts were validated against exact source
 `3978af8710ca1b117f0a037f103d873ef5ab6564` on Ubuntu 24.04, Windows 2025,
@@ -27,9 +49,8 @@ query returned version 10.0.7. These claims do not certify electrical designs.
   The current lock selects 0.9.3. Actual Windows (0.9.0) and Linux (0.9.3)
   KiCad 10.0.8 probes found that table and reference-point updates return items
   but retain their original values after save/reopen. The Linux probe additionally
-  verified persisted deletion. The 10.0.9 stable source recheck found the four
-  reviewed update-related source files unchanged; this is not a 10.0.9 native
-  editor test. Binding availability alone does not qualify the expanded MCP
+  verified persisted deletion. The subsequent actual Linux 10.0.9 native editor probe with 0.9.3
+  reproduced the same failed requested-value update persistence. Binding availability alone does not qualify the expanded MCP
   surface. See the [native probe evidence](../evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md)
   and [#2013](https://github.com/oaslananka/kicad-mcp-pro/issues/2013) for the
   outstanding acceptance criteria.
@@ -123,7 +144,7 @@ Status vocabulary:
 
 ## KiCad 11 Readiness
 
-KiCad 11 readiness is represented separately from KiCad 10.0.7 parity:
+KiCad 11 readiness is represented separately from stable KiCad 10 parity:
 
 | Feature id           | State       | Product boundary                                                                                   | Evidence or issue                                                 |
 | -------------------- | ----------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
@@ -166,17 +187,18 @@ actual-editor workflows:
 - [Stable official Python binding package](https://pypi.org/project/kicad-python/)
 - [Exact-source Windows/macOS/Ubuntu GUI and CLI artifact matrix](../evidence/kicad-10-0-7/2026-10-23-platform-checkpoint.md)
 
-The installed **10.0.7** CLI was queried directly using
+The historical **10.0.7** CLI was queried directly using
 `kicad-cli pcb import --help`; its advertised format hints include `auto`,
 `pads`, `altium`, `eagle`, `cadstar`, `fabmaster`, `pcad` and `solidworks`,
 but **not** `allegro`. Allegro 24.x/25.x import improvements in the
 upstream PCB Editor do not constitute a product CLI import capability.
+The 2026-12-14 native 10.0.9 CLI help recheck still does not advertise Allegro.
 The product's CLI Allegro feature therefore remains **blocked**. The
 existing GUI-side Allegro fixes in **10.0.6** are recorded only in the
 [historical 10.0.6 parity snapshot](kicad-10-0-6-feature-parity.md).
 
 The `kicad-10-0-3-regressions` fixture remains intentionally named for the
 patch release that introduced those snapshots. It is carried forward as a
-historical regression corpus under the current 10.0.7 supported-surface
+historical regression corpus under the current 10.0.9 supported-surface
 baseline without renaming its original snapshots. The legacy Ubuntu 22.04
 canary separately tests its preserved 10.0.6 binary.
