@@ -92,12 +92,12 @@ missing required context would leave an otherwise valid pull request blocked.
 The action itself reports success when a pull request has no dependency-graph
 delta.
 
-### Primary Linux KiCad 10.0.7 native PR canary (current stable)
+### Primary Linux KiCad 10.0.9 native PR canary (current stable)
 
-The `KiCad Live E2E` workflow contains `kicad-10-0-7-primary-canary`
+The `KiCad Live E2E` workflow contains `kicad-10-0-9-primary-canary`
 for relevant PR changes, on Ubuntu 24.04. It validates an **exact SHA-256
-pinned KiCad 10.0.7 lite AppImage** plus a separate SHA-256 verified KiCad
-10.0.7 symbol-library source archive, packed with KiCad's own CMake tooling,
+pinned KiCad 10.0.9 lite AppImage** plus a separate SHA-256 verified KiCad
+10.0.9 symbol-library source archive, packed with KiCad's own CMake tooling,
 before the **32-step native CLI canary** and semantic comparisons. The installer
 checks both the tarball and extracted AppImage digests before executing code,
 requires the exact CLI version, and exports the scoped CLI/symbol paths for
@@ -112,10 +112,14 @@ The artifacts originate from the KiCad mirrors and upstream symbol GitLab
 repository, rather than the intermittently unavailable Launchpad PPA. A
 checksum mismatch, unavailable download, missing asset, or wrong CLI version
 fails closed; there is no fallback to another KiCad version.
+The 10.0.9 installer resumes interrupted transfers within the same mirror,
+with two attempts per AppImage mirror (MIT then CERN) and three symbol archive
+attempts; incomplete temporary downloads are discarded. The exact AppImage
+was separately verified with the previously reviewed KiCad minisign key.
 
 The historical Ubuntu 22.04 **10.0.6** KiCad Live E2E canary remains available
-on main pushes, scheduled runs and manual dispatch, but **skips PR events**.
-The 10.0.6 development-bootstrap canary is manual only. This prevents repair
+for **manual dispatch only**, not main pushes, scheduled runs or PR events.
+The 10.0.6 development-bootstrap canary is also manual only. This prevents repair
 of an obsolete version-specific CI environment from blocking current-stable
 engineering changes. Neither of these optional jobs is a release approval or
 a bypass of compatibility policy.
@@ -127,9 +131,9 @@ primary canary is a non-required PR check until branch protection is separately
 reviewed and changed; its CI result must not be represented as a required
 branch protection condition without that operation.
 
-### Windows 10.0.7 bounded native qualification (non-required)
+### Windows 10.0.9 bounded native qualification (non-required)
 
-`kicad-10-0-7-windows-qualification.yml` runs the **native CLI** suite on
+`kicad-stable-windows-qualification.yml` runs the **native CLI** suite on
 `windows-2025` after selected `main` pushes and on a weekly Tuesday 05:17 UTC
 schedule; maintainers can also dispatch it manually. It deliberately has **no**
 `pull_request`, `pull_request_target`, or `workflow_run` event, is **not** a
@@ -146,19 +150,21 @@ Every run uses an ephemeral GitHub-hosted Windows runner, read-only token,
 credential-free checkout, SHA-pinned third-party Actions, a bounded download
 from official KiCad mirrors, an independently reviewed **fixed SHA-256**,
 Authenticode signer validation, an isolated installer directory, exact CLI
-version, the 32-step native canary/5 semantic comparisons, limited artifact
+version, the 32-step native canary/5 semantic comparisons and exact-version ERC unit,
+flat-root PDF and Gerber drill-mark regressions, limited artifact
 retention and `always()` cleanup. No repository secrets or elevated publishing
 identity are passed to the checked-out source. The interactive **GUI/IPC**
 workflow is **operator-only** and never launched by this automation.
 
 This is a *post-merge and scheduled qualification signal*, not evidence that
-KiCad 10.0.7 is supported on every platform, not a replacement for the
+KiCad 10.0.9 is supported on every platform, not a replacement for the
 Ubuntu 22.04 legacy 10.0.6 lane, and not authorization to modify
 `kicad.latestVerified`, autonomous manufacturing evidence or release policy.
 If it is ever promoted to a mandatory pre-merge check, review PR/fork trust,
 runner minutes, always-reporting branch-protection contexts, Mergify conditions,
 and ruleset/documentation together as a separate change. Track promotion in
-[#1181](https://github.com/oaslananka/kicad-mcp-pro/issues/1181).
+[#1181](https://github.com/oaslananka/kicad-mcp-pro/issues/1181); current stable
+qualification is tracked in [#2121](https://github.com/oaslananka/kicad-mcp-pro/issues/2121).
 
 ## Required Status Checks
 

@@ -76,14 +76,15 @@ def test_wrong_native_version_blocks_plots(monkeypatch) -> None:
     assert calls == [("version",)]
 
 
-def test_audited_runner_uses_disposable_copied_board_and_drill(monkeypatch) -> None:
+@pytest.mark.parametrize("version", ["10.0.7", "10.0.9"])
+def test_audited_runner_uses_disposable_copied_board_and_drill(monkeypatch, version: str) -> None:
     commands = []
 
     def fake_run(cli: Path, step: object, artifacts: Path) -> dict[str, object]:
         commands.append(step.args)
         if step.args == ("version",):
             (artifacts / "logs").mkdir(exist_ok=True)
-            (artifacts / "logs/gerber-107-version.stdout.log").write_text("10.0.7\n")
+            (artifacts / "logs/gerber-107-version.stdout.log").write_text(version + "\n")
         elif step.args[:3] == ("pcb", "export", "gerbers"):
             board = Path(step.args[-1])
             assert board.exists()
@@ -104,22 +105,25 @@ def test_audited_runner_uses_disposable_copied_board_and_drill(monkeypatch) -> N
         return {"returncode": 0, "ok": True}
 
     monkeypatch.setattr(probe, "_run_step", fake_run)
-    assert probe.run_probe("fake-kicad-cli")["status"] == "pass"
+    report = probe.run_probe("fake-kicad-cli", expected_version=version)
+    assert report["status"] == "pass"
+    assert report["kicadVersion"] == version
     assert len(commands) == 4
 
 
 def test_trusted_windows_native_workflow_retains_readonly_manual_gui() -> None:
     workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/kicad-10-0-7-windows-qualification.yml").read_text()
+        (ROOT / ".github/workflows/kicad-stable-windows-qualification.yml").read_text()
     )
     on = workflow.get("on", workflow.get(True))
     assert set(on) == {"push", "schedule", "workflow_dispatch"}
     assert "scripts/kicad_107_gerber_drill_marks.py" in on["push"]["paths"]
     assert workflow["permissions"] == {"contents": "read"}
     steps = workflow["jobs"]["native-windows-cli"]["steps"]
-    mark = next(s for s in steps if s["name"] == "Verify 10.0.7 Gerber NPTH drill-mark exclusion")
+    mark = next(s for s in steps if s["name"] == "Verify 10.0.9 Gerber NPTH drill-mark exclusion")
     assert "scripts/kicad_107_gerber_drill_marks.py" in mark["run"]
     assert "gerber-drill-marks.json" in mark["run"]
+    assert "--expected-version 10.0.9" in mark["run"]
     assert "SOURCE_REVISION" in mark["env"]
     gui = yaml.safe_load(
         (ROOT / ".github/workflows/kicad-10-0-7-windows-gui-ipc-qualification.yml").read_text()

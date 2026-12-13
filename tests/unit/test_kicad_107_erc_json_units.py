@@ -93,7 +93,8 @@ def test_wrong_cli_version_and_declared_units_fail_closed() -> None:
         validate_reports(reports)
 
 
-def test_native_cli_uses_audited_runner_and_an_isolated_fixture(monkeypatch) -> None:
+@pytest.mark.parametrize("version", ["10.0.7", "10.0.9"])
+def test_native_cli_uses_audited_runner_and_an_isolated_fixture(monkeypatch, version: str) -> None:
     import scripts.kicad_107_erc_units as script
 
     invocations: list[tuple[str, ...]] = []
@@ -104,7 +105,7 @@ def test_native_cli_uses_audited_runner_and_an_isolated_fixture(monkeypatch) -> 
         if args == ("version",):
             logs = artifacts / "logs"
             logs.mkdir(exist_ok=True)
-            (logs / "kicad-107-version.stdout.log").write_text("10.0.7\n")
+            (logs / "kicad-107-version.stdout.log").write_text(version + "\n")
             return {"returncode": 0, "ok": True}
         assert args[:2] == ("sch", "erc")
         assert "--exit-code-violations" in args
@@ -119,12 +120,13 @@ def test_native_cli_uses_audited_runner_and_an_isolated_fixture(monkeypatch) -> 
             != ROOT
             / "packages/kicad-fixtures/fixtures/erc-power-pin-error/erc-power-pin-error.kicad_sch"
         )
-        output.write_text(json.dumps(_report(unit)), encoding="utf-8")
+        output.write_text(json.dumps({**_report(unit), "kicad_version": version}), encoding="utf-8")
         return {"returncode": 5, "ok": True}
 
     monkeypatch.setattr(script, "_run_step", fake_step)
-    evidence = run_probe("fake-kicad-cli")
+    evidence = run_probe("fake-kicad-cli", expected_version=version)
     assert evidence["status"] == "pass"
+    assert evidence["kicadVersion"] == version
     assert len(invocations) == 4
 
 
@@ -161,7 +163,7 @@ def test_version_gating_is_enforced_before_erc(monkeypatch) -> None:
 
 def test_windows_107_auto_lane_executes_regression_and_preserves_gui_boundary() -> None:
     workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/kicad-10-0-7-windows-qualification.yml").read_text()
+        (ROOT / ".github/workflows/kicad-stable-windows-qualification.yml").read_text()
     )
     events = workflow.get("on", workflow.get(True))
     assert set(events) == {"push", "schedule", "workflow_dispatch"}
@@ -173,11 +175,12 @@ def test_windows_107_auto_lane_executes_regression_and_preserves_gui_boundary() 
     regression_index = next(
         i
         for i, step in enumerate(steps)
-        if step["name"] == "Verify 10.0.7 ERC JSON unit-scale semantics"
+        if step["name"] == "Verify 10.0.9 ERC JSON unit-scale semantics"
     )
     assert regression_index > native_index
     assert "scripts/kicad_107_erc_units.py" in steps[regression_index]["run"]
     assert "erc-units.json" in steps[regression_index]["run"]
+    assert "--expected-version 10.0.9" in steps[regression_index]["run"]
     gui = yaml.safe_load(
         (ROOT / ".github/workflows/kicad-10-0-7-windows-gui-ipc-qualification.yml").read_text()
     )

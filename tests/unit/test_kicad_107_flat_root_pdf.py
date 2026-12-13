@@ -88,7 +88,10 @@ def test_version_gate_is_fail_closed_and_no_export_before_check(monkeypatch) -> 
         probe.run_probe("fake-kicad-cli")
 
 
-def test_audited_runner_executes_version_then_isolated_two_root_pdf(monkeypatch) -> None:
+@pytest.mark.parametrize("version", ["10.0.7", "10.0.9"])
+def test_audited_runner_executes_version_then_isolated_two_root_pdf(
+    monkeypatch, version: str
+) -> None:
     commands: list[tuple[str, ...]] = []
 
     def fake_step(cli: Path, step: object, artifacts: Path) -> dict[str, object]:
@@ -96,7 +99,7 @@ def test_audited_runner_executes_version_then_isolated_two_root_pdf(monkeypatch)
         if step.args == ("version",):
             logs = artifacts / "logs"
             logs.mkdir(exist_ok=True)
-            (logs / "flat-roots-version.stdout.log").write_text("10.0.7\n")
+            (logs / "flat-roots-version.stdout.log").write_text(version + "\n")
             return {"ok": True, "returncode": 0}
         assert step.args[:3] == ("sch", "export", "pdf")
         source = Path(step.args[-1])
@@ -107,8 +110,9 @@ def test_audited_runner_executes_version_then_isolated_two_root_pdf(monkeypatch)
 
     monkeypatch.setattr(probe, "_run_step", fake_step)
     monkeypatch.setattr(probe, "PdfReader", lambda filename, strict: _reader(GOOD_2, GOOD_1))
-    report = probe.run_probe("fake-kicad-cli")
+    report = probe.run_probe("fake-kicad-cli", expected_version=version)
     assert report["status"] == "pass"
+    assert report["kicadVersion"] == version
     assert report["pageCount"] == 2
     assert len(commands) == 2
 
@@ -122,7 +126,7 @@ def test_workflow_uses_locked_pypdf_and_preserves_gui_manual_boundary() -> None:
     assert Version(pins[0]) >= Version("6.21.2")
     assert [item["version"] for item in lock["package"] if item["name"] == "pypdf"] == pins
     workflow = yaml.safe_load(
-        (ROOT / ".github/workflows/kicad-10-0-7-windows-qualification.yml").read_text()
+        (ROOT / ".github/workflows/kicad-stable-windows-qualification.yml").read_text()
     )
     events = workflow.get("on", workflow.get(True))
     assert set(events) == {"push", "schedule", "workflow_dispatch"}
@@ -130,10 +134,11 @@ def test_workflow_uses_locked_pypdf_and_preserves_gui_manual_boundary() -> None:
     assert "scripts/kicad_107_flat_root_pdf.py" in events["push"]["paths"]
     assert workflow["permissions"] == {"contents": "read"}
     steps = workflow["jobs"]["native-windows-cli"]["steps"]
-    name = "Verify 10.0.7 flat multi-root schematic PDF pages"
+    name = "Verify 10.0.9 flat multi-root schematic PDF pages"
     export_step = next(step for step in steps if step["name"] == name)
     assert "scripts/kicad_107_flat_root_pdf.py" in export_step["run"]
     assert "flat-root-pdf.json" in export_step["run"]
+    assert "--expected-version 10.0.9" in export_step["run"]
     assert "SOURCE_REVISION" in export_step["env"]
     assert steps.index(export_step) > next(
         i for i, step in enumerate(steps) if step["name"].startswith("Run full native")

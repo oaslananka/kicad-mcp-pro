@@ -131,7 +131,7 @@ def test_real_automatic_windows_source_is_not_legacy_or_gui_evidence() -> None:
     assert native["run"].endswith("/39900817488")
     assert native["canarySteps"] == 32
     assert native["semanticMatches"] == native["semanticTotal"] == 5
-    native_workflow = _workflow("kicad-10-0-7-windows-qualification.yml")
+    native_workflow = _workflow("kicad-stable-windows-qualification.yml")
     events = native_workflow.get("on", native_workflow.get(True))
     assert set(events) == {"push", "schedule", "workflow_dispatch"}
     assert events["push"]["branches"] == ["main"]

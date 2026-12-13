@@ -63,7 +63,9 @@ def _observed_j1(report: dict[str, Any]) -> tuple[dict[str, float], int]:
     return position, len(violations)
 
 
-def validate_reports(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def validate_reports(
+    reports: dict[str, dict[str, Any]], *, expected_version: str = VERSION
+) -> dict[str, Any]:
     """Check native JSON metadata, a known nonzero position, and exact unit scale."""
     if set(reports) != set(UNIT_SCALE):
         raise ProbeError("Missing or unexpected ERC unit reports")
@@ -72,7 +74,7 @@ def validate_reports(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
     expected_count: int | None = None
     for unit, scale in UNIT_SCALE.items():
         report = reports[unit]
-        if report.get("kicad_version") != VERSION:
+        if report.get("kicad_version") != expected_version:
             raise ProbeError(f"Unexpected KiCad version for {unit} ERC report")
         if report.get("coordinate_units") != unit:
             raise ProbeError(f"Unexpected coordinate units for {unit} ERC report")
@@ -91,7 +93,7 @@ def validate_reports(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
     return {
         "schemaVersion": "kicad-107-erc-json-units.v1",
-        "kicadVersion": VERSION,
+        "kicadVersion": expected_version,
         "status": "pass",
         "diagnostic": VIOLATION_TYPE,
         "symbol": VIOLATION_SYMBOL,
@@ -99,7 +101,7 @@ def validate_reports(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def run_probe(cli: str) -> dict[str, Any]:
+def run_probe(cli: str, *, expected_version: str = VERSION) -> dict[str, Any]:
     """Run exact-version CLI via the audited native runner in a temporary workspace."""
     reports: dict[str, dict[str, Any]] = {}
     with tempfile.TemporaryDirectory(prefix="kicad-107-erc-units-") as temp:
@@ -112,8 +114,8 @@ def run_probe(cli: str) -> dict[str, Any]:
         if version_result.get("returncode") != 0 or not version_result.get("ok"):
             raise ProbeError("Unable to query native KiCad version")
         version = (artifacts / "logs/kicad-107-version.stdout.log").read_text(encoding="utf-8")
-        if version.strip() != VERSION:
-            raise ProbeError("Expected exact KiCad CLI version 10.0.7")
+        if version.strip() != expected_version:
+            raise ProbeError(f"Expected exact KiCad CLI version {expected_version}")
 
         workspace = artifacts / "fixture"
         shutil.copytree(FIXTURE, workspace)
@@ -150,20 +152,23 @@ def run_probe(cli: str) -> dict[str, Any]:
             except (OSError, json.JSONDecodeError) as exc:
                 raise ProbeError(f"Invalid native ERC JSON report for {unit}") from exc
 
-    return validate_reports(reports)
+    return validate_reports(reports, expected_version=expected_version)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, help="Bounded JSON report destination")
+    parser.add_argument("--expected-version", choices=("10.0.7", "10.0.9"), default=VERSION)
     args = parser.parse_args()
     cli = _resolve_cli()
-    result = run_probe(str(cli))
+    result = run_probe(str(cli), expected_version=args.expected_version)
     result["sourceRevision"] = os.environ.get("SOURCE_REVISION", "")
     output = approved_runtime_path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("KiCad 10.0.7 ERC JSON coordinate-unit regression passed for mm, in, mils")
+    print(
+        f"KiCad {args.expected_version} ERC JSON coordinate-unit regression passed for mm, in, mils"
+    )
 
 
 if __name__ == "__main__":

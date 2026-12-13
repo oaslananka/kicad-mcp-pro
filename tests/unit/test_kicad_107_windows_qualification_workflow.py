@@ -1,4 +1,4 @@
-"""Windows 10.0.7 qualification remains manual, authentic and isolated."""
+"""Current stable Windows qualification remains authentic and isolated."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW = ROOT / ".github/workflows/kicad-10-0-7-windows-qualification.yml"
+WORKFLOW = ROOT / ".github/workflows/kicad-stable-windows-qualification.yml"
 
 
 def test_windows_stable_native_qualification_retains_manual_dispatch() -> None:
@@ -28,8 +28,8 @@ def test_windows_stable_native_qualification_retains_manual_dispatch() -> None:
     verify = next(step for step in steps if step["name"].startswith("Download and verify"))
     install = next(step for step in steps if step["name"].startswith("Install isolated"))
     native = next(step for step in steps if step["name"].startswith("Run full native"))
-    assert "kicad-downloads.s3.cern.ch/windows/stable/kicad-10.0.7-x86_64.exe" in verify["run"]
-    assert "mirror.aarnet.edu.au/pub/kicad/windows/stable/kicad-10.0.7-x86_64.exe" in verify["run"]
+    assert "kicad-downloads.s3.cern.ch/windows/stable/kicad-10.0.9-x86_64.exe" in verify["run"]
+    assert "mirror.aarnet.edu.au/pub/kicad/windows/stable/kicad-10.0.9-x86_64.exe" in verify["run"]
     assert "mirrors.mit.edu" not in verify["run"]
     assert "--max-time 420" in verify["run"]
     assert "--speed-limit 131072 --speed-time 60" in verify["run"]
@@ -41,7 +41,7 @@ def test_windows_stable_native_qualification_retains_manual_dispatch() -> None:
     )
     assert "installerUrl = $uri" in verify["run"]
     assert (
-        "$expectedSha256 = 'ce3881b6a9188eb34ac1ebaaec7651149e8a025206410addfb11a1a9656ecf95'"
+        "$expectedSha256 = '57fbbddd41a2a5b9d12d7c650bb159033d508396088582be2e79ac9c1286130a'"
         in verify["run"]
     )
     assert (
@@ -55,12 +55,15 @@ def test_windows_stable_native_qualification_retains_manual_dispatch() -> None:
     assert "installerSha256 = $actualSha256" in verify["run"]
     assert "Get-AuthenticodeSignature" in verify["run"]
     assert "signature.Status -ne 'Valid'" in verify["run"]
-    assert "SignerCertificate.Subject -notmatch" in verify["run"]
+    assert "SignerCertificate.GetNameInfo" in verify["run"]
+    assert "$signer -ne 'KICAD SERVICES CORPORATION'" in verify["run"]
+    assert "--proto '=https'" in verify["run"]
+    assert "KICAD_MCP_SYMBOL_LIBRARY_DIR=$symbols" in install["run"]
     assert "/S" in install["run"]
     assert "/currentuser" in install["run"]
     assert "RUNNER_TEMP" in install["run"]
     assert "cannot fall back" in install["run"]
-    assert "version -ne '10.0.7'" in install["run"]
+    assert "version -ne '10.0.9'" in install["run"]
     assert "share/kicad/symbols" in install["run"]
     assert "Device.kicad_sym" in install["run"]
     assert "KICAD_SYMBOL_DIR=$symbols" in install["run"]
@@ -102,7 +105,7 @@ def test_windows_native_automation_is_trusted_bounded_and_non_privileged() -> No
     assert events["push"]["branches"] == ["main"]
     paths = set(events["push"]["paths"])
     assert {
-        ".github/workflows/kicad-10-0-7-windows-qualification.yml",
+        ".github/workflows/kicad-stable-windows-qualification.yml",
         "scripts/kicad_canary.py",
         "scripts/runtime_path_safety.py",
         "src/kicad_mcp/evals/**",
