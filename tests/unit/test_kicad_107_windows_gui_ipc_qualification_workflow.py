@@ -1,4 +1,4 @@
-"""Manual-only isolated Windows 10.0.7 GUI/IPC qualification contract."""
+"""Manual-only isolated current stable Windows 10.0.9 GUI/IPC qualification contract."""
 
 from pathlib import Path
 from typing import Any, cast
@@ -19,19 +19,19 @@ def test_manual_only_with_disposable_windows_runner() -> None:
     assert wf[True] == {"workflow_dispatch": None}  # PyYAML YAML 1.1 treats 'on' as True.
     assert wf["permissions"] == {"contents": "read"}
     assert len(wf["jobs"]) == 1
-    job = wf["jobs"]["windows-107-gui-ipc"]
+    job = wf["jobs"]["windows-stable-gui-ipc"]
     assert job["runs-on"] == "windows-2025"
     assert job["timeout-minutes"] <= 60
     assert wf["concurrency"]["cancel-in-progress"] is False
 
 
 def test_signed_official_installer_and_version_required_before_gui() -> None:
-    steps = _workflow()["jobs"]["windows-107-gui-ipc"]["steps"]
+    steps = _workflow()["jobs"]["windows-stable-gui-ipc"]["steps"]
     codes = [s.get("run", "") for s in steps]
     assert any("kicad-downloads.s3.cern.ch" in c for c in codes)
     signer = next(c for c in codes if "Get-AuthenticodeSignature" in c)
     assert (
-        "$expectedSha256 = 'ce3881b6a9188eb34ac1ebaaec7651149e8a025206410addfb11a1a9656ecf95'"
+        "$expectedSha256 = '57fbbddd41a2a5b9d12d7c650bb159033d508396088582be2e79ac9c1286130a'"
         in signer
     )
     assert (
@@ -45,14 +45,19 @@ def test_signed_official_installer_and_version_required_before_gui() -> None:
     assert "installerSha256 = $actualSha256" in signer
     assert "$signature.Status -ne 'Valid'" in signer
     assert "Unexpected KiCad Authenticode signer" in signer
+    assert "--proto '=https' --proto-redir '=https' --tlsv1.2" in signer
+    assert "GetNameInfo" in signer
+    assert "$signer -ne 'KICAD SERVICES CORPORATION'" in signer
+    assert "installerVersion = '10.0.9'" in signer
     install = next(c for c in codes if "Isolated CLI missing" in c)
     assert "Wrong KiCad CLI version" in install
+    assert "$version -ne '10.0.9'" in install
     assert "Device.kicad_sym" in install
-    assert "kicad-107-native-install" in install
+    assert "kicad-109-native-install" in install
 
 
 def test_actual_gui_enabled_and_missing_ipc_never_passes() -> None:
-    steps = _workflow()["jobs"]["windows-107-gui-ipc"]["steps"]
+    steps = _workflow()["jobs"]["windows-stable-gui-ipc"]["steps"]
     prepare = next(s["run"] for s in steps if s["name"].startswith("Prepare isolated"))
     smoke = next(s["run"] for s in steps if s["name"].startswith("Exercise real"))
     cleanup = next(s["run"] for s in steps if s["name"].startswith("Remove installer"))
@@ -67,25 +72,25 @@ def test_actual_gui_enabled_and_missing_ipc_never_passes() -> None:
     assert "$settings.do_not_show_again.update_check_prompt -ne $true" in prepare
     assert "$settings.do_not_show_again.data_collection_prompt -ne $true" in prepare
     assert "if ($settings.graphics.canvas_type -ne 2)" in prepare
-    assert "KICAD_107_GUI_RENDERER=cairo" in prepare
-    assert "KICAD_107_GUI_RENDERER -ne 'cairo'" in smoke
-    assert "guiRenderer = $env:KICAD_107_GUI_RENDERER" in smoke
+    assert "KICAD_109_GUI_RENDERER=cairo" in prepare
+    assert "KICAD_109_GUI_RENDERER -ne 'cairo'" in smoke
+    assert "guiRenderer = $env:KICAD_109_GUI_RENDERER" in smoke
     assert prepare.index("graphics = @{ canvas_type = 2 }") < prepare.index(
         "KICAD_MCP_ENABLE_GUI_SMOKE=1"
     )
     assert "pcbnew.exe" in prepare
     assert "KICAD_MCP_ENABLE_GUI_SMOKE=1" in prepare
     assert "KICAD_MCP_GUI_SMOKE_REQUIRED=1" in prepare
-    assert "KICAD_107_FIRST_RUN_TABLES_READY=true" in prepare
+    assert "KICAD_109_FIRST_RUN_TABLES_READY=true" in prepare
     assert "design-block-lib-table" in prepare
-    assert "KICAD_107_DESIGN_BLOCK_TABLE_READY=true" in prepare
-    assert "KICAD_107_DESIGN_BLOCK_TABLE_READY -ne 'true'" in smoke
+    assert "KICAD_109_DESIGN_BLOCK_TABLE_READY=true" in prepare
+    assert "KICAD_109_DESIGN_BLOCK_TABLE_READY -ne 'true'" in smoke
     assert "(design_block_lib_table" in prepare
     assert "(version 7)" in prepare
     assert "Test-Path -LiteralPath $designSource -PathType Leaf" in prepare
     assert "Get-FileHash -LiteralPath $designDestination -Algorithm SHA256" in prepare
     assert "Get-Content -LiteralPath $designDestination -Raw" in prepare
-    assert "KICAD_107_FIRST_RUN_TABLES_READY -ne 'true'" in smoke
+    assert "KICAD_109_FIRST_RUN_TABLES_READY -ne 'true'" in smoke
     assert "share/kicad/template" in prepare
     assert "share/kicad/symbols" in prepare
     assert "share/kicad/footprints" in prepare
@@ -131,16 +136,21 @@ def test_actual_gui_enabled_and_missing_ipc_never_passes() -> None:
     assert "if (-not $accepted)" in smoke
     assert "$skips.Count -eq 0" in smoke
     assert "verdict = $verdict" in smoke
+    assert "kicadVersion = '10.0.9'" in smoke
+    assert "windows-kicad-109-gui-ipc-qualification.v1" in smoke
     assert "sessionZero" in smoke
     assert "explorerPresent" in smoke
     assert "$cases.Count -eq 2" in smoke
     assert "if ($accepted) { 'pass' } else { 'fail' }" in smoke
-    assert "kicad-107-config" in cleanup
-    assert "kicad-107-native-install" in cleanup
+    assert "kicad-109-config" in cleanup
+    assert "kicad-109-native-install" in cleanup
     upload = next(s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@"))
     assert upload["if"] == "always()"
     assert upload["with"]["retention-days"] == 7
-    assert upload["with"]["path"].endswith("/summary.json")
+    assert upload["with"]["path"].splitlines() == [
+        "artifacts/kicad-10-0-9-windows/provenance.json",
+        "artifacts/kicad-10-0-9-gui-ipc/summary.json",
+    ]
     assert steps[-1]["if"] == "always()"
 
 

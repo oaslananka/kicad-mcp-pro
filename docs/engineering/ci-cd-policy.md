@@ -155,6 +155,10 @@ flat-root PDF and Gerber drill-mark regressions, limited artifact
 retention and `always()` cleanup. No repository secrets or elevated publishing
 identity are passed to the checked-out source. The interactive **GUI/IPC**
 workflow is **operator-only** and never launched by this automation.
+The existing Windows GUI workflow dispatch ID
+(`kicad-10-0-7-windows-gui-ipc-qualification.yml`) is retained for operators,
+while its installer and result scope target 10.0.9. Its native result must
+be checked independently; a CLI qualification does not certify GUI/IPC.
 
 This is a *post-merge and scheduled qualification signal*, not evidence that
 KiCad 10.0.9 is supported on every platform, not a replacement for the
