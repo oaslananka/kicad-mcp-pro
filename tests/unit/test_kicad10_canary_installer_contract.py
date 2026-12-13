@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,3 +84,90 @@ def test_exact_kicad_10_0_6_symbol_commit_and_official_packer_are_required() -> 
         "tar --no-same-owner --no-same-permissions -xzf"
     )
     assert source.index("--target pack_symbols") < source.index("KICAD_SYMBOL_DIR=%s")
+
+
+@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None, reason="POSIX installer")
+@pytest.mark.parametrize(
+    ("scenario", "offsets", "published"),
+    [
+        ("resume", "0\n5\n", b"firstsecond"),
+        ("no_range", "0\n5\n0\n", b"firstsecond"),
+        ("exhausted", "0\n5\n10\n15\n", None),
+        ("missing", "0\n0\n0\n0\n", None),
+        ("fatal", "0\n", None),
+    ],
+)
+def test_interrupted_download_is_bounded_and_unverified_bytes_never_execute(
+    tmp_path: Path, scenario: str, offsets: str, published: bytes | None
+) -> None:
+    # Model curl's partial output and exit status without external traffic.
+    # No fixture can match the pinned production hash, so extraction must never run.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    curl = bin_dir / "curl"
+    curl.write_text(
+        """#!/bin/bash
+set -euo pipefail
+output=''
+resume=false
+while (( $# )); do
+  case "$1" in
+    --output) output="$2"; shift 2 ;;
+    --continue-at) [[ "$2" == '-' ]]; resume=true; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$output" ]]
+size=0
+[[ ! -f "$output" ]] || size=$(wc -c < "$output")
+printf '%s\n' "$size" >> "$ATTEMPTS"
+case "$SCENARIO" in
+  missing) exit 22 ;;
+  fatal) exit 60 ;;
+  exhausted) printf first >> "$output"; exit 28 ;;
+  resume|no_range)
+    if [[ "$size" == 0 ]]; then
+      if [[ "$SCENARIO" == no_range && $(wc -l < "$ATTEMPTS") == 3 ]]; then
+        printf firstsecond > "$output"; exit 0
+      fi
+      printf first > "$output"; exit 28
+    fi
+    [[ "$resume" == true ]] || exit 99
+    [[ "$SCENARIO" != no_range ]] || exit 33
+    printf second >> "$output"; exit 0 ;;
+esac
+"""
+    )
+    curl.chmod(0o755)
+    sleep = bin_dir / "sleep"
+    sleep.write_text("#!/bin/bash\nexit 0\n")
+    sleep.chmod(0o755)
+    tar = bin_dir / "tar"
+    tar.write_text('#!/bin/bash\ntouch "$TAR_MARKER"\nexit 99\n')
+    tar.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "SCENARIO": scenario,
+        "ATTEMPTS": str(tmp_path / "attempts"),
+        "TAR_MARKER": str(tmp_path / "tar-called"),
+    }
+    env.pop("KICAD10_ARCHIVE_SOURCE_FILE", None)
+    env.pop("KICAD10_SYMBOL_ARCHIVE_SOURCE_FILE", None)
+    bash = shutil.which("bash")
+    assert bash is not None
+    result = subprocess.run(
+        [bash, str(SCRIPT)], env=env, capture_output=True, text=True, timeout=10, check=False
+    )
+    assert result.returncode != 0
+    assert (tmp_path / "attempts").read_text() == offsets
+    root = tmp_path / "kicad-10-0-6-appimage"
+    archive = root / "kicad-10.0.6-x86_64-lite.AppImage.tar"
+    if published is None:
+        assert not archive.exists()
+    else:
+        assert archive.read_bytes() == published
+        assert "archive SHA-256 mismatch" in result.stderr
+    assert not list(root.glob("*.part.*"))
+    assert not (tmp_path / "tar-called").exists()

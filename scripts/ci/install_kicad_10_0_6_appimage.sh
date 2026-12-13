@@ -13,6 +13,37 @@ readonly symbols_archive="kicad-symbols-${symbols_commit}.tar.gz"
 readonly symbols_url="https://gitlab.com/kicad/libraries/kicad-symbols/-/archive/${symbols_commit}/${symbols_archive}"
 readonly install_root="${RUNNER_TEMP:?RUNNER_TEMP is required}/kicad-10-0-6-appimage"
 
+# Keep partial bytes only within this invocation. curl's internal retry can
+# restart a file download from zero; explicitly resume transient failures.
+# Four attempts retain the previous retry/time budget. If a server refuses
+# Range, discard the partial file and retry from zero within the same budget.
+download_archive() (
+  url="$1"
+  destination="$2"
+  attempt_timeout="$3"
+  partial=$(mktemp "${destination}.part.XXXXXXXX")
+  trap 'rm -f -- "$partial"' EXIT
+  for attempt in 1 2 3 4; do
+    if curl --fail --location --continue-at - \
+      --connect-timeout 15 --max-time "$attempt_timeout" --proto '=https' --tlsv1.2 \
+      --output "$partial" "$url"; then
+      mv -- "$partial" "$destination"
+      return 0
+    else
+      status=$?
+    fi
+    case "$status" in
+      33) : > "$partial" ;; # Server does not support resuming.
+      5|6|7|18|22|28|52|55|56) ;; # Transient resolution, HTTP, or transport failure.
+      *) return "$status" ;;
+    esac
+    if [[ "$attempt" == 4 ]]; then
+      return "$status"
+    fi
+    sleep 2
+  done
+)
+
 mkdir -p "$install_root/bin"
 archive="$install_root/$archive_name"
 if [[ -n "${KICAD10_ARCHIVE_SOURCE_FILE:-}" ]]; then
@@ -20,9 +51,7 @@ if [[ -n "${KICAD10_ARCHIVE_SOURCE_FILE:-}" ]]; then
   # remain mandatory and this override must not be set by production CI.
   cp -- "$KICAD10_ARCHIVE_SOURCE_FILE" "$archive"
 else
-  curl --fail --location --retry 3 --retry-delay 2 \
-    --connect-timeout 15 --max-time 240 --proto '=https' --tlsv1.2 \
-    --output "$archive" "$base_url/$archive_name"
+  download_archive "$base_url/$archive_name" "$archive" 240
 fi
 
 printf '%s  %s\n' "$archive_sha256" "$archive" | sha256sum --check --status || {
@@ -59,9 +88,7 @@ symbols_tar="$install_root/$symbols_archive"
 if [[ -n "${KICAD10_SYMBOL_ARCHIVE_SOURCE_FILE:-}" ]]; then
   cp -- "$KICAD10_SYMBOL_ARCHIVE_SOURCE_FILE" "$symbols_tar"
 else
-  curl --fail --location --retry 3 --retry-delay 2 \
-    --connect-timeout 15 --max-time 180 --proto '=https' --tlsv1.2 \
-    --output "$symbols_tar" "$symbols_url"
+  download_archive "$symbols_url" "$symbols_tar" 180
 fi
 printf '%s  %s\n' "$symbols_archive_sha256" "$symbols_tar" | sha256sum --check --status || {
   echo 'Pinned KiCad 10.0.6 symbols SHA-256 mismatch; refusing to build.' >&2
