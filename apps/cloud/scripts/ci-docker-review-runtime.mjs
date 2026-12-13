@@ -49,7 +49,7 @@ function docker(...args){
 }
 assert.equal(docker("version","--format","{{.Server.Version}}"),"29.10.1");
 assert.equal(docker("ps","-aq"),"","Not an empty test daemon");
-assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
+assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort((a,b)=>a.localeCompare(b,"en")),["bridge","host","none"]);
 const imageId=docker("image","inspect","--format","{{.Id}}",image);
 const cloudImage=docker("image","inspect","--format","{{.Id}}","kcp-ci-review:local");
 const postgresImage=docker("image","inspect","--format","{{.Id}}","postgres:17-alpine");
@@ -491,7 +491,7 @@ withDeploymentLease(lease=>{
     if(volumeCreated){try{docker("volume","rm",volume);}catch{cleanupFailed=true;}}
     assert.equal(cleanupFailed,false,"Fixture cleanup incomplete; disposable VM must be discarded");
     assert.equal(docker("ps","-aq"),"");
-    assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort(),["bridge","host","none"]);
+    assert.deepEqual(docker("network","ls","--format","{{.Name}}").split("\n").sort((a,b)=>a.localeCompare(b,"en")),["bridge","host","none"]);
     assert.ok(!docker("volume","ls","--format","{{.Name}}").split("\n").includes(volume));
     console.log("PASS: all eight disposable Docker resources removed");
   }
