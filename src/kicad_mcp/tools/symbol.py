@@ -33,22 +33,14 @@ def _resolve_sym_upgrade_paths(
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            in_path = resolve_under(cfg.project_dir, in_file)
-        else:
-            in_path = Path(in_file).expanduser().resolve()
+        in_path = resolve_under(cfg.project_dir or cfg.workspace, in_file)
     except Exception as exc:
         raise ValueError(f"Unsafe input file path: {exc}") from exc
 
     out_path = output_file.strip() if output_file else ""
     if out_path:
         try:
-            if cfg.project_dir is not None:
-                from ..path_safety import resolve_under
-
-                out_path = str(resolve_under(cfg.project_dir, out_path))
-            else:
-                out_path = str(Path(out_path).expanduser().resolve())
+            out_path = str(resolve_under(cfg.project_dir or cfg.workspace, out_path))
         except Exception as exc:
             raise ValueError(f"Unsafe output path: {exc}") from exc
     else:
@@ -161,25 +153,20 @@ def sym_export_svg(
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            in_path = resolve_under(cfg.project_dir, input_file)
-        else:
-            in_path = Path(input_file).expanduser().resolve()
+        in_path = resolve_under(cfg.project_dir or cfg.workspace, input_file)
     except Exception as exc:
         raise ValueError(f"Unsafe input file path: {exc}") from exc
 
     if not in_path.exists():
         return f"Input symbol library file not found: {input_file}"
 
-    out_dir = _ensure_output_dir("symbols")
     if output_dir:
         try:
-            if cfg.project_dir is not None:
-                out_dir = resolve_under(cfg.project_dir, output_dir)
-            else:
-                out_dir = Path(output_dir).expanduser().resolve()
+            out_dir = resolve_under(cfg.project_dir or cfg.workspace, output_dir)
         except Exception as exc:
             raise ValueError(f"Unsafe output directory: {exc}") from exc
+    else:
+        out_dir = _ensure_output_dir("symbols")
 
     cmd = _build_sym_export_svg_cmd(
         out_dir,

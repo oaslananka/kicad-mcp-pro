@@ -23,9 +23,7 @@ class ManufacturingImportDependencies:
 
 def _resolve_path(path_text: str) -> Path:
     cfg = get_config()
-    if cfg.project_dir is not None:
-        return resolve_under(cfg.project_dir, path_text)
-    return Path(path_text).expanduser().resolve()
+    return resolve_under(cfg.project_dir or cfg.workspace, path_text)
 
 
 def _run_cli_variants(variants: list[list[str]]) -> tuple[int, str, str]:

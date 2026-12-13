@@ -618,7 +618,7 @@ class KiCadMCPConfig(BaseSettings):
 
     def ensure_output_dir(self, subdir: str | None = None) -> Path:
         """Create and return the output directory."""
-        base = (self.output_dir or (self.project_root / "output")).resolve()
+        base = (self.output_dir or ((self.project_dir or self.workspace) / "output")).resolve()
         assert_within(self.workspace, base)
         target = base
         if subdir:

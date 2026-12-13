@@ -109,16 +109,13 @@ def jobset_export(output_name: str = "") -> str:
     return "\n".join(lines)
 
 
-def _resolve_jobset_output_args(output: str, project_dir: Path | None) -> list[str]:
+def _resolve_jobset_output_args(output: str, project_dir: Path) -> list[str]:
     if not output:
         return []
     try:
-        if project_dir is not None:
-            from ..path_safety import resolve_under
+        from ..path_safety import resolve_under
 
-            out_path = resolve_under(project_dir, output)
-        else:
-            out_path = Path(output).expanduser().resolve()
+        out_path = resolve_under(project_dir, output)
         return ["--output", str(out_path)]
     except Exception as exc:
         raise ValueError(f"Unsafe output path: {exc}") from exc
@@ -148,24 +145,29 @@ def jobset_run(
     if not jobset_file:
         return "Error: jobset_file parameter is required."
 
-    proj_path = Path(project_file) if project_file else cfg.project_file
-    if proj_path is None or not proj_path.exists():
+    raw_project = project_file or cfg.project_file
+    try:
+        from ..path_safety import resolve_under
+
+        proj_path = (
+            resolve_under(cfg.project_dir or cfg.workspace, raw_project) if raw_project else None
+        )
+    except Exception as exc:
+        raise ValueError(f"Unsafe project path: {exc}") from exc
+    if proj_path is None or not proj_path.is_file():
         return "No KiCad project file configured or found. Call kicad_set_project() first."
 
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            jobset_path = resolve_under(cfg.project_dir, jobset_file)
-        else:
-            jobset_path = Path(jobset_file).expanduser().resolve()
+        jobset_path = resolve_under(cfg.project_dir or cfg.workspace, jobset_file)
     except Exception as exc:
         raise ValueError(f"Unsafe jobset path: {exc}") from exc
 
     if not jobset_path.exists():
         return f"Jobset file not found: {jobset_file}"
 
-    out_args = _resolve_jobset_output_args(output, cfg.project_dir)
+    out_args = _resolve_jobset_output_args(output, cfg.project_dir or cfg.workspace)
 
     cmd = ["jobset", "run"]
     if stop_on_error:
@@ -196,10 +198,7 @@ def jobset_validate(jobset_file: str = "") -> str:
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            jobset_path = resolve_under(cfg.project_dir, jobset_file)
-        else:
-            jobset_path = Path(jobset_file).expanduser().resolve()
+        jobset_path = resolve_under(cfg.project_dir or cfg.workspace, jobset_file)
     except Exception as exc:
         raise ValueError(f"Unsafe jobset path: {exc}") from exc
 

@@ -23,7 +23,6 @@ from ..models.intent import (
     PowerRailSpec,
     ThermalEnvelope,
 )
-from ..path_safety import assert_within
 from ..prompts.workflows import render_professional_circuit_design_prompt
 from ..tools.design_intent_state import (
     DecouplingPairIntent,
@@ -518,12 +517,9 @@ def _read_design_spec_markdown(path: str | None, markdown: str | None) -> tuple[
     if not path:
         raise ValueError("Provide either markdown or path.")
     cfg = get_config()
-    raw_path = Path(path)
-    if cfg.project_dir is not None and not raw_path.is_absolute():
-        raw_path = cfg.project_dir / raw_path
-    candidate = raw_path.expanduser().resolve()
-    if cfg.project_dir is not None:
-        assert_within(cfg.project_dir, candidate)
+    from ..path_safety import resolve_under
+
+    candidate = resolve_under(cfg.project_dir or cfg.workspace, path)
     return candidate.read_text(encoding="utf-8"), str(candidate)
 
 
