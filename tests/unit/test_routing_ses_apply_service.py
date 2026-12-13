@@ -8,12 +8,12 @@ from kicad_mcp.utils.router_core import apply_ses_to_pcb
 PCB = '(kicad_pcb\n\t(version 20250216)\n\t(net 0 "")\n\t(net 1 "GND")\n)\n'
 
 SES = (
-    "(session t.dsn (routes (resolution um 10) (network_out "
+    "(session t.dsn (routes (resolution um 1) (network_out "
     '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000)) '
     '(via "Via[0-1]_600:300_um" 11000 -5000)))))'
 )
 
-EMPTY_SES = "(session t.dsn (routes (resolution um 10) (network_out)))"
+EMPTY_SES = "(session t.dsn (routes (resolution um 1) (network_out)))"
 
 
 def _service(tmp_path: Path, current: str = PCB) -> tuple[RoutingSesApplyService, list[str]]:
@@ -169,3 +169,13 @@ def test_apply_supports_named_only_kicad_pcb_without_inventing_numeric_nets(
     assert len(writes) == 1
     assert '(layer "F.Cu") (net "GND")' in writes[0]
     assert "(net 1)" not in writes[0]
+
+
+def test_invalid_resolution_refuses_before_board_write(tmp_path: Path) -> None:
+    _write_ses(tmp_path, SES.replace("(resolution um 1)", "(resolution um 0)"))
+    service, writes = _service(tmp_path)
+    result = service.apply()
+    assert not result.ok
+    assert not result.changed
+    assert not writes
+    assert "resolution" in " ".join(result.errors)

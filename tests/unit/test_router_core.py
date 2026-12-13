@@ -11,11 +11,11 @@ from kicad_mcp.utils.router_core import (
     render_pcb_items,
 )
 
-# KiCad's Specctra convention: 1 mm = 1000 units (um), board Y is negated in the session
-# (board y=5 mm -> -5000). The applier scales by 1000 and un-flips Y back to board mm.
+# Synthetic base-micrometre SES with a resolution factor of 1. Board Y is negated.
+# Actual SES with factor 10 is covered separately below.
 _SES = """(session test.dsn
   (routes
-    (resolution um 10)
+    (resolution um 1)
     (network_out
       (net "GND"
         (wire (path F.Cu 250 2500 -5000 11000 -5000) (type protect))
@@ -34,7 +34,7 @@ _PCB = '(kicad_pcb\n\t(version 20250216)\n\t(net 0 "")\n\t(net 1 "GND")\n\t(net 
 
 def test_parse_ses_scales_and_unflips_coordinates() -> None:
     route = parse_ses(_SES)
-    assert route.units_per_mm == 1000.0  # (resolution um 10) -> coords are micrometres
+    assert route.units_per_mm == 1000.0  # (resolution um 1) -> coords are micrometres
     assert len(route.segments) == 3
     assert len(route.vias) == 1
 
@@ -96,7 +96,7 @@ def test_missing_ses_net_refuses_entire_import_instead_of_partial_routing() -> N
 
 def test_missing_via_only_net_refuses_import_without_inventing_copper() -> None:
     via_only = (
-        "(session t.dsn (routes (resolution um 10) (network_out "
+        "(session t.dsn (routes (resolution um 1) (network_out "
         '(net "GHOST" (via "Via[0-1]_600:300_um" 11000 -5000)))))'
     )
     with pytest.raises(ValueError, match="GHOST"):
@@ -105,7 +105,7 @@ def test_missing_via_only_net_refuses_import_without_inventing_copper() -> None:
 
 def test_unnamed_net_zero_refuses_import_even_if_table_declares_net_zero() -> None:
     unassigned = (
-        "(session t.dsn (routes (resolution um 10) (network_out "
+        "(session t.dsn (routes (resolution um 1) (network_out "
         '(net "" (wire (path F.Cu 250 2500 -5000 11000 -5000))))))'
     )
     with pytest.raises(ValueError, match="missing from the PCB net table"):
@@ -143,7 +143,7 @@ def test_named_only_import_rejects_missing_net_without_changes() -> None:
 
 
 def test_empty_route_leaves_the_board_unchanged() -> None:
-    empty_ses = "(session x.dsn (routes (resolution um 10) (network_out)))"
+    empty_ses = "(session x.dsn (routes (resolution um 1) (network_out)))"
     out, route = apply_ses_to_pcb(_PCB, empty_ses)
     assert out == _PCB
     assert route.segments == []
@@ -155,3 +155,54 @@ def test_render_pcb_items_orders_segments_before_vias_deterministically() -> Non
     assert rendered.index("(segment ") < rendered.index("(via ")
     # Stable order: same input -> same string.
     assert rendered == render_pcb_items(parse_ses(_SES), {"GND": 1, "VCC": 2})
+
+
+def test_real_ses_resolution_applies_factor_to_routes_not_placement() -> None:
+    # Minimal reproduction of the measured FreeRouting 2.6.0 coordinate convention.
+    ses = (
+        "(session input (placement (resolution mm 1)) "
+        "(routes (resolution um 10) (network_out "
+        "(net GND (wire (path F.Cu 2000 1590000 -850000 1598017 -850000)) "
+        '(via "Via[0-3]_600:300_um" 1598017 -850000)))))'
+    )
+    route = parse_ses(ses)
+    assert route.units_per_mm == 10000.0
+    assert route.segments[0].start == (159.0, 85.0)
+    assert route.segments[0].end == (159.8017, 85.0)
+    assert route.segments[0].width_mm == 0.2
+    assert route.vias[0].at == (159.8017, 85.0)
+    assert route.vias[0].size_mm == 0.6
+    assert route.vias[0].drill_mm == 0.3
+
+
+@pytest.mark.parametrize(
+    "resolution",
+    [
+        "",
+        "(resolution um 0)",
+        "(resolution bogus 10)",
+        "(resolution um 1.5)",
+        "(resolution um 10) (resolution um 1)",
+    ],
+)
+def test_invalid_routes_resolution_refused_before_render(resolution: str) -> None:
+    ses = (
+        f"(session t (placement (resolution um 10)) (routes {resolution} "
+        "(network_out (net GND (wire (path F.Cu 2000 1000 2000 3000 4000))))))"
+    )
+    with pytest.raises(ValueError, match="resolution"):
+        apply_ses_to_pcb(_PCB, ses)
+
+
+@pytest.mark.parametrize(
+    ("unit", "factor", "coordinate"),
+    [("um", 10, 254000), ("mm", 100, 2540), ("mil", 10, 10000), ("inch", 1000, 1000)],
+)
+def test_ses_uses_declared_routes_unit_and_factor(unit: str, factor: int, coordinate: int) -> None:
+    ses = (
+        f"(session t (routes (resolution {unit} {factor}) (network_out "
+        f"(net GND (wire (path F.Cu 1 {coordinate} 0 {coordinate} {coordinate}))))))"
+    )
+    segment = parse_ses(ses).segments[0]
+    assert segment.start == (25.4, 0.0)
+    assert segment.end == (25.4, -25.4)

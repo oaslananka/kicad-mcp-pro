@@ -18,11 +18,11 @@ import re
 import uuid
 from dataclasses import dataclass, field
 
-from .sexpr import _extract_block
+from .sexpr import _extract_block, iter_root_children
 
 # Deterministic UUID namespace so a given board+route always yields the same file bytes.
 _UUID_NAMESPACE = uuid.UUID("6b6f1f0e-9d2a-5c41-b7e3-2a1f4c8d9e00")
-_RESOLUTION_RE = re.compile(r"\(resolution\s+(\w+)\s+([0-9.]+)\)")
+_RESOLUTION_RE = re.compile(r"\(resolution\s+(um|mm|cm|inch|mil)\s+([0-9]{1,10})\s*\)")
 # Via padstack names from KiCad's DSN export encode size:drill, e.g. Via[0-1]_600:300_um.
 _VIA_PADSTACK_RE = re.compile(r"_(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)_(um|mm|mil)\b")
 
@@ -67,17 +67,29 @@ class SesRoute:
 
 
 def _units_per_mm(unit: str, factor: float) -> float:
-    """Resolution units per millimetre for a Specctra ``(resolution unit factor)``.
+    """SES coordinate units per millimetre, matching native KiCad import."""
+    per_unit = {"um": 1000.0, "mm": 1.0, "cm": 0.1, "inch": 1.0 / 25.4, "mil": 1000.0 / 25.4}
+    return per_unit[unit] * factor
 
-    KiCad's Specctra export writes coordinates in the base ``unit`` itself (verified: with
-    ``(resolution um 10)`` a part at 2.5 mm exports as ``2500`` -> micrometres, 1 mm = 1000
-    units). The ``factor`` is KiCad's resolution-grid declaration, not a coordinate
-    multiplier, so it is not applied to the magnitude. FreeRouting echoes the same
-    convention in the .ses it returns.
-    """
-    _ = factor
-    per_unit = {"um": 1000.0, "mm": 1.0, "inch": 1.0 / 25.4, "mil": 1000.0 / 25.4}
-    return per_unit.get(unit.lower(), 1000.0)
+
+def _route_scope(text: str) -> tuple[str, float]:
+    """Require one complete session, routes scope, resolution and network_out."""
+    stripped = text.strip()
+    block, consumed = _extract_block(stripped, 0)
+    if not block or consumed != len(stripped) or not re.match(r"\(session\s", block):
+        raise ValueError("Invalid SES session; import the original session in KiCad.")
+    routes = [child for name, child in iter_root_children(block) if name == "routes"]
+    if len(routes) != 1:
+        raise ValueError("SES requires exactly one routes scope with a resolution declaration.")
+    children = list(iter_root_children(routes[0]))
+    declarations = [child for name, child in children if name == "resolution"]
+    match = _RESOLUTION_RE.fullmatch(declarations[0]) if len(declarations) == 1 else None
+    if match is None or not 0 < int(match.group(2)) <= 2147483647:
+        raise ValueError("Invalid or ambiguous SES routes resolution; import in KiCad instead.")
+    networks = [child for name, child in children if name == "network_out"]
+    if len(networks) != 1:
+        raise ValueError("SES requires exactly one routes network_out scope.")
+    return networks[0], _units_per_mm(match.group(1), int(match.group(2)))
 
 
 def _to_mm(value: float, units_per_mm: float, *, flip: bool = False) -> float:
@@ -102,14 +114,8 @@ def _parse_via_geometry(padstack: str) -> tuple[float, float]:
 
 def parse_ses(text: str) -> SesRoute:
     """Parse a Specctra ``.ses`` session into KiCad-millimetre segments and vias."""
-    resolution = _RESOLUTION_RE.search(text)
-    units_per_mm = (
-        _units_per_mm(resolution.group(1), float(resolution.group(2))) if resolution else 10000.0
-    )
+    body, units_per_mm = _route_scope(text)
     route = SesRoute(units_per_mm=units_per_mm)
-
-    network_start = text.find("(network_out")
-    body = text if network_start == -1 else text[network_start:]
 
     search = 0
     while True:

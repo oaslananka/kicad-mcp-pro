@@ -206,7 +206,7 @@ async def test_route_apply_ses_applies_routing_headlessly(sample_project: Path) 
     ses = sample_project / "output" / "routing" / "board.ses"
     ses.parent.mkdir(parents=True, exist_ok=True)
     ses.write_text(
-        "(session t.dsn (routes (resolution um 10) (network_out "
+        "(session t.dsn (routes (resolution um 1) (network_out "
         '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000)) '
         '(via "Via[0-1]_600:300_um" 11000 -5000)))))',
         encoding="utf-8",
@@ -248,7 +248,7 @@ async def test_route_apply_ses_refuses_partial_net_import_without_mutating_board
     ses = sample_project / "output" / "routing" / "board.ses"
     ses.parent.mkdir(parents=True, exist_ok=True)
     ses.write_text(
-        "(session t.dsn (routes (resolution um 10) (network_out "
+        "(session t.dsn (routes (resolution um 1) (network_out "
         '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000))) '
         '(net "NON_EXISTENT" (wire (path F.Cu 250 3000 -5000 11000 -5000))))))',
         encoding="utf-8",
@@ -275,7 +275,7 @@ async def test_route_apply_ses_reports_empty_session(sample_project: Path) -> No
     )
     ses = sample_project / "output" / "routing" / "board.ses"
     ses.parent.mkdir(parents=True, exist_ok=True)
-    ses.write_text("(session t.dsn (routes (resolution um 10) (network_out)))", encoding="utf-8")
+    ses.write_text("(session t.dsn (routes (resolution um 1) (network_out)))", encoding="utf-8")
     server = build_server("pcb")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 
@@ -354,7 +354,7 @@ async def test_route_apply_ses_writes_named_nets_for_kicad10(
     ses = sample_project / "output" / "routing" / "board.ses"
     ses.parent.mkdir(parents=True, exist_ok=True)
     ses.write_text(
-        "(session t.dsn (routes (resolution um 10) (network_out "
+        "(session t.dsn (routes (resolution um 1) (network_out "
         '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000)) '
         '(via "Via[0-1]_600:300_um" 11000 -5000)))))',
         encoding="utf-8",

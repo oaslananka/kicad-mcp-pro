@@ -10,7 +10,7 @@ from kicad_mcp.utils.freerouting import FreeRoutingResult
 
 PCB = '(kicad_pcb\n\t(version 20250216)\n\t(net 0 "")\n\t(net 1 "GND")\n)\n'
 SES = (
-    "(session t.dsn (routes (resolution um 10) (network_out "
+    "(session t.dsn (routes (resolution um 1) (network_out "
     '(net "GND" (wire (path F.Cu 250 2500 -5000 11000 -5000)) '
     '(via "Via[0-1]_600:300_um" 11000 -5000)))))'
 )
