@@ -12,7 +12,7 @@ network, background worker, real ERC/DRC, provider request or secret is involved
 - Fixture: `tests/research/mcp_tasks_fixture.py`
 - Tests: `tests/unit/test_mcp_tasks_draft_fixture.py`
 - Run: `uv run --offline --frozen --all-extras pytest -q tests/unit/test_mcp_tasks_draft_fixture.py`
-- MCP SDK: `mcp==2.2.0` exactly pinned by `uv.lock`. The compatibility probe
+- MCP SDK: `mcp==2.3.0` and matching `mcp-types==2.3.0` pinned by `uv.lock`. The compatibility probe
   verifies this pinned SDK accepts the ordinary synchronous `tools/call`
   request and `CallToolResult` when Tasks capability is absent. **The pinned
   Python SDK does not yet implement this Tasks extension**; the draft

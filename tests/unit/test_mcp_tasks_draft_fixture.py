@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tomllib
 from importlib.metadata import version
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -71,7 +73,10 @@ def handle(
 
 
 def test_pinned_sdk_keeps_normal_non_task_calls_compatible() -> None:
-    assert version("mcp") == "2.2.0"
+    lock = tomllib.loads((Path(__file__).resolve().parents[2] / "uv.lock").read_text())
+    pinned = {p["name"]: p["version"] for p in lock["package"]}
+    assert version("mcp") == pinned["mcp"]
+    assert version("mcp-types") == pinned["mcp-types"] == pinned["mcp"]
     source = request(
         "tools/call",
         ext=False,
