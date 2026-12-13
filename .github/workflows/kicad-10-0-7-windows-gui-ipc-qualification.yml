@@ -1,4 +1,6 @@
-name: KiCad 10.0.7 Windows GUI IPC Qualification
+name: KiCad 10.0.9 Windows GUI IPC Qualification
+
+# Retain the existing workflow file/dispatch ID for manual operators.
 
 # Deliberately opt-in: KiCad 10 IPC requires a *running* PCB Editor GUI.
 # Never run this on the owner's Windows workstation or as a PR side effect.
@@ -9,12 +11,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: win-kicad-107-gui-${{ github.ref }}
+  group: win-kicad-stable-gui-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  windows-107-gui-ipc:
-    name: Windows 10.0.7 real PCB Editor / IPC smoke
+  windows-stable-gui-ipc:
+    name: Windows 10.0.9 real PCB Editor / IPC smoke
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -36,13 +38,13 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:RUNNER_TEMP 'kicad-10.0.7-x86_64.exe'
+          $installer = Join-Path $env:RUNNER_TEMP 'kicad-10.0.9-x86_64.exe'
           # CERN and AARNet are mirrors listed on the official KiCad download
           # page. Download is bounded per mirror so a throttled route cannot
           # exhaust the hosted runner; a failed partial file is never executed.
           $sources = @(
-            'https://kicad-downloads.s3.cern.ch/windows/stable/kicad-10.0.7-x86_64.exe',
-            'https://mirror.aarnet.edu.au/pub/kicad/windows/stable/kicad-10.0.7-x86_64.exe'
+            'https://kicad-downloads.s3.cern.ch/windows/stable/kicad-10.0.9-x86_64.exe',
+            'https://mirror.aarnet.edu.au/pub/kicad/windows/stable/kicad-10.0.9-x86_64.exe'
           )
           $uri = $null
           foreach ($candidate in $sources) {
@@ -50,7 +52,7 @@ jobs:
               Remove-Item -LiteralPath $installer -Force
             }
             Write-Host "Trying official KiCad mirror: $candidate"
-            & curl.exe --fail --location --retry 0 --connect-timeout 20 --max-time 420 --speed-limit 131072 --speed-time 60 --output $installer $candidate
+            & curl.exe --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 0 --connect-timeout 20 --max-time 420 --speed-limit 131072 --speed-time 60 --output $installer $candidate
             if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $installer -PathType Leaf)) {
               $uri = $candidate
               break
@@ -60,39 +62,40 @@ jobs:
           if ($null -eq $uri) { throw 'All official KiCad mirrors failed to download the installer' }
           # Pin the previously qualified distribution bytes as well as the signer.
           # A mirror serving changed bytes must fail before the installer executes.
-          $expectedSha256 = 'ce3881b6a9188eb34ac1ebaaec7651149e8a025206410addfb11a1a9656ecf95'
+          $expectedSha256 = '57fbbddd41a2a5b9d12d7c650bb159033d508396088582be2e79ac9c1286130a'
           $actualSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualSha256 -ne $expectedSha256) {
-            throw "Unexpected KiCad 10.0.7 installer SHA-256: $actualSha256"
+            throw "Unexpected KiCad 10.0.9 installer SHA-256: $actualSha256"
           }
           $signature = Get-AuthenticodeSignature -LiteralPath $installer
-          if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+          if ([string]$signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
             throw "Installer Authenticode invalid: $($signature.Status)"
           }
-          if ($signature.SignerCertificate.Subject -notmatch '(?i)(?:CN|O)=.*KiCad') {
+          $signer = $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          if ($signer -ne 'KICAD SERVICES CORPORATION') {
             throw 'Unexpected KiCad Authenticode signer'
           }
-          New-Item -ItemType Directory -Force -Path 'artifacts/kicad-10-0-7-windows' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'artifacts/kicad-10-0-9-windows' | Out-Null
           [ordered]@{
-            schemaVersion = 'windows-kicad-107-qualification.v1'
+            schemaVersion = 'windows-kicad-109-gui-ipc-installer.v1'
             sourceRevision = $env:SOURCE_REVISION
-            installerVersion = '10.0.7'
+            installerVersion = '10.0.9'
             installerUrl = $uri
             installerSha256 = $actualSha256
             signatureStatus = [string]$signature.Status
             signerSubject = $signature.SignerCertificate.Subject
             signerIssuer = $signature.SignerCertificate.Issuer
             scope = 'Windows GUI/IPC qualification attempt; no CLI semantic or autonomous manufacturing acceptance claim'
-          } | ConvertTo-Json | Set-Content -Path 'artifacts/kicad-10-0-7-windows/provenance.json' -Encoding utf8
-          "KICAD_107_INSTALLER=$installer" >> $env:GITHUB_ENV
+          } | ConvertTo-Json | Set-Content -Path 'artifacts/kicad-10-0-9-windows/provenance.json' -Encoding utf8
+          "KICAD_109_INSTALLER=$installer" >> $env:GITHUB_ENV
 
       - name: Install isolated KiCad only on disposable runner
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $target = Join-Path $env:RUNNER_TEMP 'kicad-107-native-install'
+          $target = Join-Path $env:RUNNER_TEMP 'kicad-109-native-install'
           if (Test-Path -LiteralPath $target) { throw 'Isolated install target already exists' }
-          $proc = Start-Process -FilePath $env:KICAD_107_INSTALLER -ArgumentList @('/S', '/currentuser', "/D=$target") -Wait -PassThru
+          $proc = Start-Process -FilePath $env:KICAD_109_INSTALLER -ArgumentList @('/S', '/currentuser', "/D=$target") -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "KiCad installer failed ($($proc.ExitCode))" }
           $cli = Join-Path $target 'bin/kicad-cli.exe'
           if (-not (Test-Path -LiteralPath $cli -PathType Leaf)) {
@@ -108,7 +111,7 @@ jobs:
           if ($versionExitCode -ne 0) {
             throw "Native KiCad CLI version invocation failed with exit code $versionExitCode"
           }
-          if ($version -ne '10.0.7') {
+          if ($version -ne '10.0.9') {
             throw "Wrong KiCad CLI version: $version"
           }
           # The library parser does not discover an arbitrary NSIS /D path on
@@ -118,13 +121,13 @@ jobs:
           $deviceSymbols = Join-Path $symbols 'Device.kicad_sym'
           if (-not (Test-Path -LiteralPath $symbols -PathType Container) -or
               -not (Test-Path -LiteralPath $deviceSymbols -PathType Leaf)) {
-            throw 'Isolated KiCad 10.0.7 standard symbol libraries missing; cannot compare connectivity'
+            throw 'Isolated KiCad 10.0.9 standard symbol libraries missing; cannot compare connectivity'
           }
           "KICAD_CANARY_KICAD_CLI=$cli" >> $env:GITHUB_ENV
           "KICAD_MCP_KICAD_CLI=$cli" >> $env:GITHUB_ENV
           "KICAD_SYMBOL_DIR=$symbols" >> $env:GITHUB_ENV
           "KICAD10_SYMBOL_DIR=$symbols" >> $env:GITHUB_ENV
-          "KICAD_CONFIG_HOME=$(Join-Path $env:RUNNER_TEMP 'kicad-107-config')" >> $env:GITHUB_ENV
+          "KICAD_CONFIG_HOME=$(Join-Path $env:RUNNER_TEMP 'kicad-109-config')" >> $env:GITHUB_ENV
 
       - name: Prepare isolated GUI IPC preferences and disposable fixture
         shell: pwsh
@@ -167,7 +170,7 @@ jobs:
               $settings.do_not_show_again.data_collection_prompt -ne $true) {
             throw 'Isolated KiCad first-run prompts must be resolved before GUI IPC smoke'
           }
-          "KICAD_107_GUI_RENDERER=cairo" >> $env:GITHUB_ENV
+          "KICAD_109_GUI_RENDERER=cairo" >> $env:GITHUB_ENV
 
           # KiCad 10 first-run GUI may block on choosing symbol/footprint
           # library tables. Provision BOTH from the same signed installer
@@ -229,17 +232,17 @@ jobs:
               $designTable -notmatch '\(version\s+7\)' ) {
             throw 'Isolated KiCad design block library table format invalid'
           }
-          "KICAD_107_DESIGN_BLOCK_TABLE_READY=true" >> $env:GITHUB_ENV
+          "KICAD_109_DESIGN_BLOCK_TABLE_READY=true" >> $env:GITHUB_ENV
           # Require KiCad 10's release-specific standard library paths;
           # do not accidentally load the runner's global KiCad libraries.
           "KICAD10_TEMPLATE_DIR=$templateRoot" >> $env:GITHUB_ENV
           "KICAD10_SYMBOL_DIR=$symbolRoot" >> $env:GITHUB_ENV
           "KICAD10_FOOTPRINT_DIR=$footprintRoot" >> $env:GITHUB_ENV
-          "KICAD_107_FIRST_RUN_TABLES_READY=true" >> $env:GITHUB_ENV
+          "KICAD_109_FIRST_RUN_TABLES_READY=true" >> $env:GITHUB_ENV
           $installBin = Split-Path -Parent $env:KICAD_CANARY_KICAD_CLI
           $pcb = Join-Path $installBin 'pcbnew.exe'
           if (-not (Test-Path -LiteralPath $pcb -PathType Leaf)) { throw 'Signed isolated install lacks PCB Editor' }
-          $documents = Join-Path $env:RUNNER_TEMP 'kicad-107-gui-documents'
+          $documents = Join-Path $env:RUNNER_TEMP 'kicad-109-gui-documents'
           New-Item -ItemType Directory -Force -Path $documents | Out-Null
           "KICAD_DOCUMENTS_HOME=$documents" >> $env:GITHUB_ENV
           "KICAD_GUI_SMOKE_BIN_DIR=$installBin" >> $env:GITHUB_ENV
@@ -261,7 +264,7 @@ jobs:
           "KICAD_GUI_SESSION_ZERO=$($sessionId -eq 0)" >> $env:GITHUB_ENV
           "KICAD_GUI_USER_INTERACTIVE=$userInteractive" >> $env:GITHUB_ENV
           "KICAD_GUI_EXPLORER_PRESENT=$explorerPresent" >> $env:GITHUB_ENV
-          "KICAD_107_GUI_CONFIG_READY=true" >> $env:GITHUB_ENV
+          "KICAD_109_GUI_CONFIG_READY=true" >> $env:GITHUB_ENV
 
       - name: Sync frozen Python dependencies
         run: uv sync --all-extras --frozen
@@ -272,20 +275,20 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ($env:KICAD_107_GUI_CONFIG_READY -ne 'true' -or
-              $env:KICAD_107_FIRST_RUN_TABLES_READY -ne 'true' -or
-              $env:KICAD_107_DESIGN_BLOCK_TABLE_READY -ne 'true' -or
-              $env:KICAD_107_GUI_RENDERER -ne 'cairo') {
+          if ($env:KICAD_109_GUI_CONFIG_READY -ne 'true' -or
+              $env:KICAD_109_FIRST_RUN_TABLES_READY -ne 'true' -or
+              $env:KICAD_109_DESIGN_BLOCK_TABLE_READY -ne 'true' -or
+              $env:KICAD_109_GUI_RENDERER -ne 'cairo') {
             throw 'GUI IPC, Cairo rendering or isolated library preflight missing'
           }
-          New-Item -ItemType Directory -Force -Path 'artifacts/kicad-10-0-7-gui-ipc' | Out-Null
+          New-Item -ItemType Directory -Force -Path 'artifacts/kicad-10-0-9-gui-ipc' | Out-Null
           # Internal artifacts may contain paths/sensitive raw diagnostic logs:
           # publish only the explicitly sanitized summary below.
-          $env:KICAD_GUI_SMOKE_ARTIFACTS = 'artifacts/kicad-10-0-7-gui-ipc/internal'
-          uv run --all-extras python -m pytest -q tests/gui/test_kicad_gui_live_context.py --disable-warnings --junitxml=artifacts/kicad-10-0-7-gui-ipc/junit.xml
+          $env:KICAD_GUI_SMOKE_ARTIFACTS = 'artifacts/kicad-10-0-9-gui-ipc/internal'
+          uv run --all-extras python -m pytest -q tests/gui/test_kicad_gui_live_context.py --disable-warnings --junitxml=artifacts/kicad-10-0-9-gui-ipc/junit.xml
           $exit = $LASTEXITCODE
           $cases = @()
-          $junit = 'artifacts/kicad-10-0-7-gui-ipc/junit.xml'
+          $junit = 'artifacts/kicad-10-0-9-gui-ipc/junit.xml'
           if (Test-Path -LiteralPath $junit -PathType Leaf) {
             $result = [xml](Get-Content -LiteralPath $junit -Raw)
             $cases = @($result.testsuites.testsuite.testcase)
@@ -337,12 +340,12 @@ jobs:
             }
           }
           [ordered]@{
-            schemaVersion = 'windows-kicad-107-gui-ipc-qualification.v1'
+            schemaVersion = 'windows-kicad-109-gui-ipc-qualification.v1'
             sourceRevision = $env:SOURCE_REVISION
-            kicadVersion = '10.0.7'
+            kicadVersion = '10.0.9'
             scope = 'actual PCB Editor GUI IPC / four live MCP tools and project switch only; no manufacturing success'
             runner = 'windows-2025'
-            guiRenderer = $env:KICAD_107_GUI_RENDERER
+            guiRenderer = $env:KICAD_109_GUI_RENDERER
             tests = @($cases | ForEach-Object { $_.name })
             testCount = $cases.Count
             failures = $failures.Count
@@ -355,18 +358,20 @@ jobs:
               explorerPresent = [System.Convert]::ToBoolean($env:KICAD_GUI_EXPLORER_PRESENT)
             }
           } | ConvertTo-Json -Depth 4 |
-            Set-Content -LiteralPath 'artifacts/kicad-10-0-7-gui-ipc/summary.json' -Encoding utf8
+            Set-Content -LiteralPath 'artifacts/kicad-10-0-9-gui-ipc/summary.json' -Encoding utf8
           if (-not $accepted) {
             throw "Actual Windows GUI / IPC MCP test failed: exit=$exit cases=$($cases.Count) failures=$($failures.Count) skips=$($skips.Count)"
           }
-          Write-Output 'Actual KiCad 10.0.7 GUI IPC + MCP live-board switching passed'
+          Write-Output 'Actual KiCad 10.0.9 GUI IPC + MCP live-board switching passed'
 
       - name: Publish bounded non-sensitive qualification result
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: kicad-10-0-7-windows-gui-ipc
-          path: artifacts/kicad-10-0-7-gui-ipc/summary.json
+          name: kicad-10-0-9-windows-gui-ipc
+          path: |
+            artifacts/kicad-10-0-9-windows/provenance.json
+            artifacts/kicad-10-0-9-gui-ipc/summary.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -375,10 +380,10 @@ jobs:
         shell: pwsh
         run: |
           foreach ($name in @(
-            'kicad-10.0.7-x86_64.exe',
-            'kicad-107-native-install',
-            'kicad-107-config',
-            'kicad-107-gui-documents'
+            'kicad-10.0.9-x86_64.exe',
+            'kicad-109-native-install',
+            'kicad-109-config',
+            'kicad-109-gui-documents'
           )) {
             $path = Join-Path $env:RUNNER_TEMP $name
             if (Test-Path -LiteralPath $path) {
