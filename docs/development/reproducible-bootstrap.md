@@ -13,6 +13,11 @@ standard archive libraries used by Python. KiCad is intentionally not installed
 by the core bootstrap because it is host software with GUI and system-library
 requirements.
 
+The non-required hosted clean-host bootstrap job uses an explicit Ubuntu 26.04
+runner, with the same pinned toolchain and acceptance gates. Required CI
+matrices remain on their existing images; this lane alone does not qualify
+other workflows or native KiCad GUI/IPC.
+
 ## One-command setup
 
 From a fresh clone:
