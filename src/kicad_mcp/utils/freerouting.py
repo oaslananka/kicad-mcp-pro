@@ -233,6 +233,36 @@ def _parse_autorouter_unrouted_items(text: str) -> int | None:
     return remaining
 
 
+def _routed_percent_end(text: str, cursor: int) -> int | None:
+    """Recognize a percentage suffix without unbounded regex backtracking."""
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    if cursor >= len(text) or text[cursor] != "%":
+        return None
+    cursor += 1
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    suffix = text[cursor : cursor + 9].casefold()
+    return cursor if suffix.startswith(("routed", "completed")) else None
+
+
+def _last_explicit_routed_pct(text: str) -> float | None:
+    """Use the last valid explicit percentage, not a fractional digit suffix."""
+    explicit_pct: float | None = None
+    last_percent_end = 0
+    for number in re.finditer(r"(?=(?<!\d)(\d+(?:\.\d+)?))", text):
+        if number.start() < last_percent_end:
+            continue
+        end = _routed_percent_end(text, number.start() + len(number.group(1)))
+        if end is None:
+            continue
+        last_percent_end = end
+        value = float(number.group(1))
+        if 0.0 <= value <= 100.0:
+            explicit_pct = value
+    return explicit_pct
+
+
 def _parse_routed_pct(
     text: str,
     total_nets: int,
@@ -240,29 +270,7 @@ def _parse_routed_pct(
     autorouter_unrouted_items: int | None = None,
 ) -> float | None:
     """Report known routing percentages; SES creation is not connectivity evidence."""
-    # Scan overlapping numeric starts and check the percent/label suffix literally.
-    # Requiring the suffix within a regex permits super-linear backtracking.
-    explicit_pct: float | None = None
-    last_percent_end = 0
-    for number in re.finditer(r"(?=(?<!\d)(\d+(?:\.\d+)?))", text):
-        if number.start() < last_percent_end:
-            continue
-        cursor = number.start() + len(number.group(1))
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-        if cursor >= len(text) or text[cursor] != "%":
-            continue
-        cursor += 1
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-        suffix = text[cursor : cursor + 9].casefold()
-        if suffix.startswith(("routed", "completed")):
-            # Do not reconsider the fractional digits as a second percentage.
-            last_percent_end = cursor
-            value = float(number.group(1))
-            if not 0.0 <= value <= 100.0:
-                continue
-            explicit_pct = value
+    explicit_pct = _last_explicit_routed_pct(text)
     if explicit_pct is not None:
         if explicit_pct >= 100.0:
             return None if unrouted_nets or autorouter_unrouted_items else 100.0
