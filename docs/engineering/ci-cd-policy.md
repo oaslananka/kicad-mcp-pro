@@ -92,12 +92,12 @@ missing required context would leave an otherwise valid pull request blocked.
 The action itself reports success when a pull request has no dependency-graph
 delta.
 
-### Primary Linux KiCad 10.0.7 native PR canary (current stable)
+### Primary Linux KiCad 10.0.9 native PR canary (current stable)
 
-The `KiCad Live E2E` workflow contains `kicad-10-0-7-primary-canary`
+The `KiCad Live E2E` workflow contains `kicad-10-0-9-primary-canary`
 for relevant PR changes, on Ubuntu 24.04. It validates an **exact SHA-256
-pinned KiCad 10.0.7 lite AppImage** plus a separate SHA-256 verified KiCad
-10.0.7 symbol-library source archive, packed with KiCad's own CMake tooling,
+pinned KiCad 10.0.9 lite AppImage** plus a separate SHA-256 verified KiCad
+10.0.9 symbol-library source archive, packed with KiCad's own CMake tooling,
 before the **32-step native CLI canary** and semantic comparisons. The installer
 checks both the tarball and extracted AppImage digests before executing code,
 requires the exact CLI version, and exports the scoped CLI/symbol paths for
@@ -112,10 +112,14 @@ The artifacts originate from the KiCad mirrors and upstream symbol GitLab
 repository, rather than the intermittently unavailable Launchpad PPA. A
 checksum mismatch, unavailable download, missing asset, or wrong CLI version
 fails closed; there is no fallback to another KiCad version.
+The 10.0.9 installer resumes interrupted transfers within the same mirror,
+with two attempts per AppImage mirror (MIT then CERN) and three symbol archive
+attempts; incomplete temporary downloads are discarded. The exact AppImage
+was separately verified with the previously reviewed KiCad minisign key.
 
 The historical Ubuntu 22.04 **10.0.6** KiCad Live E2E canary remains available
-on main pushes, scheduled runs and manual dispatch, but **skips PR events**.
-The 10.0.6 development-bootstrap canary is manual only. This prevents repair
+for **manual dispatch only**, not main pushes, scheduled runs or PR events.
+The 10.0.6 development-bootstrap canary is also manual only. This prevents repair
 of an obsolete version-specific CI environment from blocking current-stable
 engineering changes. Neither of these optional jobs is a release approval or
 a bypass of compatibility policy.

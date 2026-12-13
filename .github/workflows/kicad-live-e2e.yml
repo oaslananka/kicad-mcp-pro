@@ -8,7 +8,7 @@ on:
     paths:
       - "scripts/ci/install_kicad_10_0_6_appimage.sh"
       - "scripts/kicad_canary.py"
-      - "scripts/ci/install_kicad_10_0_7_noble.sh"
+      - "scripts/ci/install_kicad_10_0_9_noble.sh"
       - "scripts/kicad11_headless_canary.py"
       - "src/kicad_mcp/evals/semantic_differential.py"
       - "src/kicad_mcp/evals/connectivity_differential.py"
@@ -48,7 +48,7 @@ on:
     paths:
       - "scripts/ci/install_kicad_10_0_6_appimage.sh"
       - "scripts/kicad_canary.py"
-      - "scripts/ci/install_kicad_10_0_7_noble.sh"
+      - "scripts/ci/install_kicad_10_0_9_noble.sh"
       - "scripts/kicad11_headless_canary.py"
       - "src/kicad_mcp/evals/semantic_differential.py"
       - "src/kicad_mcp/evals/connectivity_differential.py"
@@ -92,8 +92,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  kicad-10-0-7-primary-canary:
-    name: KiCad 10.0.7 primary canary
+  kicad-10-0-9-primary-canary:
+    name: KiCad 10.0.9 primary canary
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -107,18 +107,18 @@ jobs:
           prune-cache: true
           version-file: uv.toml
 
-      - name: Install current stable KiCad 10.0.7 CLI
-        run: bash scripts/ci/install_kicad_10_0_7_noble.sh
+      - name: Install current stable KiCad 10.0.9 CLI
+        run: bash scripts/ci/install_kicad_10_0_9_noble.sh
 
       - name: Install Python dependencies
         run: uv sync --all-extras --frozen
 
-      - name: Run native KiCad 10.0.7 canary and semantic comparisons
+      - name: Run native KiCad 10.0.9 canary and semantic comparisons
         run: |
           set -euo pipefail
-          test "$(kicad-cli version)" = "10.0.7"
+          test "$(kicad-cli version)" = "10.0.9"
           uv run --all-extras python scripts/kicad_canary.py run \
-            --artifacts artifacts/kicad-10-0-7 \
+            --artifacts artifacts/kicad-10-0-9 \
             --kicad-range 10.0.x
 
       - name: Prove generated custom DRC rules are enforced by native KiCad
@@ -126,19 +126,18 @@ jobs:
           KICAD_DRC_NATIVE_ACCEPTANCE: "1"
         run: uv run --all-extras python -m pytest -q tests/integration/test_kicad_native_dru_cli.py
 
-      - name: Upload KiCad 10.0.7 canary evidence
+      - name: Upload KiCad 10.0.9 canary evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: kicad-10-0-7-primary-canary
-          path: artifacts/kicad-10-0-7
+          name: kicad-10-0-9-primary-canary
+          path: artifacts/kicad-10-0-9
           if-no-files-found: warn
           retention-days: 14
 
   kicad-10-0-6-canary:
-    # Retain the old exact Jammy regression on scheduled/manual/main runs;
-    # do not spend PR time rebuilding a historical environment.
-    if: github.event_name != 'pull_request'
+    # Retain the old exact Jammy regression for explicit operator requests.
+    if: github.event_name == 'workflow_dispatch'
     name: KiCad 10.0.6 canary
     runs-on: ubuntu-22.04
     timeout-minutes: 45
