@@ -387,6 +387,30 @@ def _publish_fresh_session(
         replace_if_unchanged(staged, output, original)
 
 
+def _validate_route_destinations(
+    dsn_path: Path,
+    output: Path,
+    drc_output: Path | None,
+    *,
+    exclude_nets: list[str] | None,
+    native: bool,
+) -> None:
+    """Check artifact conflicts and native CLI path syntax before any writes."""
+    other_paths = [dsn_path]
+    if exclude_nets:
+        other_paths.append(dsn_path.with_name(f"{dsn_path.stem}.excluded{dsn_path.suffix}"))
+    if drc_output is not None:
+        other_paths.append(drc_output)
+    _check_session_destination(output, other_paths)
+    if native:
+        if "+" in str(dsn_path) or "+" in str(output):
+            raise ValueError("Native FreeRouting DSN and SES paths cannot contain '+'.")
+        if drc_output is not None:
+            if drc_output.suffix.lower() != ".json":
+                raise ValueError("FreeRouting engine diagnostic requires a .json output path.")
+            _check_session_destination(drc_output, other_paths[:-1], kind="diagnostic")
+
+
 class FreeRoutingRunner:
     """Run FreeRouting against project-provided Specctra files."""
 
@@ -693,12 +717,36 @@ class FreeRoutingRunner:
             _require_fresh_artifact(report, kind="diagnostic")
             try:
                 data = json.loads(report.read_text(encoding="utf-8"))
-            except (ValueError, UnicodeError) as exc:
+            except ValueError as exc:
                 raise RuntimeError("FreeRouting engine diagnostic is not valid JSON.") from exc
             if not isinstance(data, dict):
                 raise RuntimeError("FreeRouting engine diagnostic must be a JSON object.")
             _publish_fresh_session(report, output, baseline, kind="diagnostic")
             return elapsed
+
+    def _complete_route(
+        self,
+        mode: str,
+        executable: str,
+        dsn: Path,
+        staged: Path,
+        output: Path,
+        baseline: tuple[bytes, int] | None,
+        diagnostic: Path | None,
+        remaining_timeout: float,
+    ) -> float:
+        """Validate the fresh route, run optional diagnostics, then publish SES."""
+        elapsed = 0.0
+        try:
+            if mode == "native" and diagnostic is not None:
+                _require_fresh_artifact(staged)
+                elapsed = self._run_native_diagnostic(
+                    executable, dsn, staged, diagnostic, remaining_timeout
+                )
+            _publish_fresh_session(staged, output, baseline)
+        except OSError as exc:
+            raise RuntimeError(f"Could not publish the fresh SES: {exc}") from exc
+        return elapsed
 
     def run_freerouting(
         self,
@@ -724,20 +772,14 @@ class FreeRoutingRunner:
         drc_output = (
             cfg.resolve_within_project(drc_report_path) if drc_report_path is not None else None
         )
-        other_paths = [dsn_path]
-        if exclude_nets:
-            other_paths.append(dsn_path.with_name(f"{dsn_path.stem}.excluded{dsn_path.suffix}"))
-        if drc_output is not None:
-            other_paths.append(drc_output)
-        _check_session_destination(output, other_paths)
         jar_path = freerouting_jar_path or cfg.freerouting_jar
-        if not use_docker and jar_path is None and cfg.freerouting_cli is not None:
-            if "+" in str(dsn_path) or "+" in str(output):
-                raise ValueError("Native FreeRouting DSN and SES paths cannot contain '+'.")
-            if drc_output is not None:
-                if drc_output.suffix.lower() != ".json":
-                    raise ValueError("FreeRouting engine diagnostic requires a .json output path.")
-                _check_session_destination(drc_output, other_paths[:-1], kind="diagnostic")
+        _validate_route_destinations(
+            dsn_path,
+            output,
+            drc_output,
+            exclude_nets=exclude_nets,
+            native=not use_docker and jar_path is None and cfg.freerouting_cli is not None,
+        )
         output.parent.mkdir(parents=True, exist_ok=True)
         baseline = _session_baseline(output)
         # -inc takes net *class* names; excluded nets leave a copy of the DSN instead.
@@ -761,19 +803,16 @@ class FreeRoutingRunner:
             )
             result, wall_seconds = self._execute_process(command, mode, dsn_path, effective_timeout)
             if result.returncode == 0:
-                try:
-                    if mode == "native" and drc_output is not None:
-                        _require_fresh_artifact(staged)
-                        wall_seconds += self._run_native_diagnostic(
-                            command[0],
-                            dsn_path,
-                            staged,
-                            drc_output,
-                            effective_timeout - wall_seconds,
-                        )
-                    _publish_fresh_session(staged, output, baseline)
-                except OSError as exc:
-                    raise RuntimeError(f"Could not publish the fresh SES: {exc}") from exc
+                wall_seconds += self._complete_route(
+                    mode,
+                    command[0],
+                    dsn_path,
+                    staged,
+                    output,
+                    baseline,
+                    drc_output,
+                    effective_timeout - wall_seconds,
+                )
 
         sanitized_stdout = _sanitize_text(result.stdout)
         sanitized_stderr = _sanitize_text(result.stderr)
