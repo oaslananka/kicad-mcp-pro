@@ -127,3 +127,40 @@ def test_session_alias_is_refused_before_other_artifact_changes(
     with pytest.raises(ValueError, match="SES destination must differ"):
         FreeRoutingRunner().run_freerouting(dsn, output, exclude_nets=["GND"], drc_report_path=drc)
     assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink", "directory"])
+def test_router_output_must_be_independent_regular_file(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    dsn = sample_project / "board.dsn"
+    dsn.write_text("(pcb (net GND))", encoding="utf-8")
+    ses = sample_project / "board.ses"
+    ses.write_bytes(b"old session")
+    jar = sample_project / "router.jar"
+    jar.write_bytes(b"test jar")
+    before = set(sample_project.iterdir())
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: str(Path.home() / "trusted-bin" / name),
+    )
+
+    def run(cmd, **kwargs: object):
+        staged = Path(cmd[cmd.index("-do") + 1])
+        if kind == "directory":
+            staged.mkdir()
+        else:
+            try:
+                if kind == "symlink":
+                    staged.symlink_to(ses)
+                else:
+                    staged.hardlink_to(ses)
+            except OSError:
+                pytest.skip("filesystem does not support requested link")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
+    with pytest.raises(RuntimeError, match="fresh nonempty SES"):
+        FreeRoutingRunner().run_freerouting(dsn, ses, use_docker=False, freerouting_jar_path=jar)
+    assert ses.read_bytes() == b"old session"
+    assert set(sample_project.iterdir()) == before

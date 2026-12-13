@@ -345,7 +345,11 @@ def _session_baseline(output: Path) -> tuple[bytes, int] | None:
 
 def _publish_fresh_session(staged: Path, output: Path, baseline: tuple[bytes, int] | None) -> None:
     """Publish only a regular nonempty file created during this invocation."""
-    if staged.is_symlink() or not staged.is_file() or staged.stat().st_size == 0:
+    try:
+        info = staged.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is None or not stat.S_ISREG(info.st_mode) or info.st_size == 0 or info.st_nlink != 1:
         raise RuntimeError(
             "FreeRouting did not create a fresh nonempty SES file; "
             "the previous session was not applied."
