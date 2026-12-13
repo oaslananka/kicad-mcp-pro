@@ -171,11 +171,62 @@ def test_routed_percent_parser_matches_freerouting_output_without_backtracking(
 ) -> None:
     from kicad_mcp.utils.freerouting import _parse_routed_pct
 
-    assert _parse_routed_pct(output, 0, [], False) == expected
+    assert _parse_routed_pct(output, 0, []) == expected
 
 
 def test_routed_percent_parser_retains_fallback_on_unrecognized_status() -> None:
     from kicad_mcp.utils.freerouting import _parse_routed_pct
 
-    assert _parse_routed_pct("25% negotiating", 8, ["N1", "N2"], False) == 75.0
-    assert _parse_routed_pct("no percent", 0, [], True) == 100.0
+    assert _parse_routed_pct("25% negotiating", 8, ["N1", "N2"]) == 75.0
+    assert _parse_routed_pct("no percent", 0, []) is None
+
+
+@pytest.mark.parametrize(
+    ("log", "expected"),
+    [
+        ("Auto-routing stage completed: final score: 555.56 (1 unrouted and 0 violations)", None),
+        ("Auto-routing stage completed: final score: 1000.00 (0 unrouted and 0 violations)", None),
+        (
+            "100% routed\nAuto-routing stage completed: "
+            "final score: 555.56 (1 unrouted and 0 violations)",
+            None,
+        ),
+        ("100% routed\nunrouted net B", None),
+        ("75% routed", 75.0),
+        ("100% routed\n90% routed", 90.0),
+        ("99.999% routed", 99.99),
+        ("150% routed", None),
+        ("no completion statistics", None),
+    ],
+)
+def test_completion_evidence_does_not_infer_success_from_ses(
+    log: str, expected: float | None
+) -> None:
+    from kicad_mcp.utils.freerouting import (
+        _parse_autorouter_unrouted_items,
+        _parse_routed_pct,
+        _parse_unrouted_nets,
+    )
+
+    assert (
+        _parse_routed_pct(log, 2, _parse_unrouted_nets(log), _parse_autorouter_unrouted_items(log))
+        == expected
+    )
+
+
+def test_autorouter_stage_count_uses_completed_stage_not_intermediate_pass() -> None:
+    from kicad_mcp.utils.freerouting import _parse_autorouter_unrouted_items
+
+    log = (
+        "Auto-routing pass #1 completed (3 unrouted and 0 violations).\n"
+        "Auto-routing stage completed: started with 2 unrouted nets, "
+        "completed in 0.01 seconds, final score: 555.56 (1 unrouted and 0 violations)"
+    )
+    assert _parse_autorouter_unrouted_items(log) == 1
+    assert _parse_autorouter_unrouted_items("pass #1 (3 unrouted and 0 violations)") is None
+    assert (
+        _parse_autorouter_unrouted_items(
+            "Auto-routing stage completed: final score: 1000 (0 unrouted and 0 violations)"
+        )
+        == 0
+    )
