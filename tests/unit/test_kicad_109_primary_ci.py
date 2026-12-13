@@ -12,7 +12,7 @@ INSTALLER = ROOT / "scripts/ci/install_kicad_10_0_9_noble.sh"
 
 
 def _workflow(name: str) -> dict[object, Any]:
-    result = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
+    result = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
     assert isinstance(result, dict)
     return result
 
@@ -44,7 +44,7 @@ def test_109_is_primary_pr_native_lane_and_106_remains_nonblocking() -> None:
 
 
 def test_109_installer_pins_official_archive_and_appimage_hashes() -> None:
-    source = INSTALLER.read_text()
+    source = INSTALLER.read_text(encoding="utf-8")
     assert "3a6e39b5031b4a144ae78f0fa4bbccb4aa347e8cb5d568f757faa14bc3379133" in source
     assert "352f002905cb9908d79c5514a2d2462e85ea5b8d6982b6bee8349d4d86ffc3b4" in source
     assert "https://mirrors.mit.edu/kicad/appimage/stable" in source
@@ -56,7 +56,7 @@ def test_109_installer_pins_official_archive_and_appimage_hashes() -> None:
 
 
 def test_109_installer_uses_version_matched_official_symbol_packer() -> None:
-    source = INSTALLER.read_text()
+    source = INSTALLER.read_text(encoding="utf-8")
     assert "63659d9742145fe38f5a04081971d3ca3944c313" in source
     assert "78bb31698b411585fb80a9b9ab74b0feb45d0458305a5a35a82a25b835404f8b" in source
     assert "gitlab.com/kicad/libraries/kicad-symbols/-/archive/" in source
@@ -72,7 +72,7 @@ def test_109_installer_uses_version_matched_official_symbol_packer() -> None:
 
 def test_primary_gate_does_not_change_historical_compatibility_evidence() -> None:
     # A CI candidate is not global native/GUI/IPC qualification.
-    matrix = yaml.safe_load((ROOT / "compatibility.yaml").read_text())
+    matrix = yaml.safe_load((ROOT / "compatibility.yaml").read_text(encoding="utf-8"))
     assert matrix["kicad"]["latestVerified"] == "10.0.7"
     assert matrix["kicad10FeatureParity"]["baseline"] == "10.0.7"
     assert matrix["kicad10FeatureParity"]["candidatePatchReview"]["version"] == "10.0.7"
