@@ -23,11 +23,16 @@ query returned version 10.0.7. These claims do not certify electrical designs.
 
 **Explicitly unqualified optional upstream additions:**
 - Expanded IPC tables, reference points and embedded-file wrappers: **blocked**.
-  As of 2026-11-30, stable `kicad-python 0.9.0` is locked and the binding
-  gate passes. A real Windows KiCad 10.0.8 probe found that table and reference
-  point updates return items but silently retain their original values, even
-  after save/reopen. This is neither exact 10.0.7 qualification nor MCP product
-  support. See the [native probe evidence](../evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md).
+  The historical Windows KiCad 10.0.8 probe used locked `kicad-python 0.9.0`.
+  The current lock selects 0.9.3. Actual Windows (0.9.0) and Linux (0.9.3)
+  KiCad 10.0.8 probes found that table and reference-point updates return items
+  but retain their original values after save/reopen. The Linux probe additionally
+  verified persisted deletion. The 10.0.9 stable source recheck found the four
+  reviewed update-related source files unchanged; this is not a 10.0.9 native
+  editor test. Binding availability alone does not qualify the expanded MCP
+  surface. See the [native probe evidence](../evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md)
+  and [#2013](https://github.com/oaslananka/kicad-mcp-pro/issues/2013) for the
+  outstanding acceptance criteria.
 - KiCad PCB Editor's new Allegro 24.x/25.x graphical importer does **not** imply
   `kicad-cli pcb import --format allegro`; actual 10.0.7 CLI help does not
   expose that format. The product CLI importer remains **blocked**.
