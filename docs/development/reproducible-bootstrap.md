@@ -163,9 +163,12 @@ source .dev-env.sh
 pnpm run test:kicad-cli-contract
 ```
 
-The stable baseline remains KiCad 10.0.6 until the compatibility matrix is
-updated in a reviewed change. A CLI-only host remains `headless-kicad`; start
-KiCad, enable IPC, and open a board to reach `gui-connected` mode.
+The development doctor uses KiCad 10.0.9 as its current native CLI
+reference (qualified on Linux and Windows). A different KiCad patch version
+is a non-blocking live-capability limitation, not a change to the supported
+10.0.x range. The compatibility matrix separately records the broader
+verified feature-parity baseline. A CLI-only host remains `headless-kicad`;
+start KiCad, enable IPC, and open a board to reach `gui-connected` mode.
 
 ## Upgrading the toolchain
 
