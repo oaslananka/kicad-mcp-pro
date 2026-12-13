@@ -122,25 +122,20 @@ def fp_export_svg(
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            in_path = resolve_under(cfg.project_dir, input_path)
-        else:
-            in_path = Path(input_path).expanduser().resolve()
+        in_path = resolve_under(cfg.project_dir or cfg.workspace, input_path)
     except Exception as exc:
         raise ValueError(f"Unsafe input path: {exc}") from exc
 
     if not in_path.exists():
         return f"Input footprint file or directory not found: {input_path}"
 
-    out_dir = _ensure_output_dir("footprints")
     if output_dir:
         try:
-            if cfg.project_dir is not None:
-                out_dir = resolve_under(cfg.project_dir, output_dir)
-            else:
-                out_dir = Path(output_dir).expanduser().resolve()
+            out_dir = resolve_under(cfg.project_dir or cfg.workspace, output_dir)
         except Exception as exc:
             raise ValueError(f"Unsafe output directory: {exc}") from exc
+    else:
+        out_dir = _ensure_output_dir("footprints")
 
     cmd = _build_fp_export_svg_cmd(out_dir, in_path, footprint, layers, theme, black_and_white)
 
@@ -150,17 +145,13 @@ def fp_export_svg(
     return f"Footprint SVG exported successfully to {out_dir}"
 
 
-def _resolve_fp_upgrade_output_path(
-    output_file: str, in_path_obj: Path, project_dir: Path | None
-) -> str:
+def _resolve_fp_upgrade_output_path(output_file: str, in_path_obj: Path, project_dir: Path) -> str:
     out_path = output_file.strip() if output_file else ""
     if out_path:
         try:
-            if project_dir is not None:
-                from ..path_safety import resolve_under
+            from ..path_safety import resolve_under
 
-                return str(resolve_under(project_dir, out_path))
-            return str(Path(out_path).expanduser().resolve())
+            return str(resolve_under(project_dir, out_path))
         except Exception as exc:
             raise ValueError(f"Unsafe output path: {exc}") from exc
     out_dir = _ensure_output_dir("upgraded")
@@ -203,14 +194,13 @@ def fp_upgrade(
     try:
         from ..path_safety import resolve_under
 
-        if cfg.project_dir is not None:
-            in_path_obj = resolve_under(cfg.project_dir, in_file)
-        else:
-            in_path_obj = Path(in_file).expanduser().resolve()
+        in_path_obj = resolve_under(cfg.project_dir or cfg.workspace, in_file)
     except Exception as exc:
         raise ValueError(f"Unsafe input path: {exc}") from exc
 
-    out_path = _resolve_fp_upgrade_output_path(output_file, in_path_obj, cfg.project_dir)
+    out_path = _resolve_fp_upgrade_output_path(
+        output_file, in_path_obj, cfg.project_dir or cfg.workspace
+    )
 
     if dry_run:
         return (

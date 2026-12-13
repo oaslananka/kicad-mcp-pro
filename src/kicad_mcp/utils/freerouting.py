@@ -42,7 +42,7 @@ class FreeRoutingResult:
     returncode: int
     stdout: str
     stderr: str
-    routed_pct: float
+    routed_pct: float | None
     total_nets: int
     unrouted_nets: list[str]
     pass_count: int
@@ -51,6 +51,8 @@ class FreeRoutingResult:
     ses_path: Path
     excluded_nets: tuple[str, ...] = ()
     """Nets removed from the routed DSN copy (requested names found in the DSN)."""
+    autorouter_unrouted_items: int | None = None
+    """Engine-reported remaining items at autorouter stage completion, not net count."""
 
 
 def _sanitize_text(text: str) -> str:
@@ -219,28 +221,103 @@ def _parse_pass_count(text: str) -> int:
     return max(passes) if passes else 0
 
 
-def _parse_routed_pct(text: str, total_nets: int, unrouted_nets: list[str], ses_ok: bool) -> float:
-    # Scan overlapping numeric starts and check the percent/label suffix literally.
-    # Requiring the suffix within a regex permits super-linear backtracking.
-    for number in re.finditer(r"(?=(?<!\d)(\d+(?:\.\d+)?))", text):
-        cursor = number.start() + len(number.group(1))
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-        if cursor >= len(text) or text[cursor] != "%":
+def _parse_autorouter_unrouted_items(text: str) -> int | None:
+    """Read the stage summary, not an intermediate pass or a count of net names."""
+    remaining = None
+    for line in text.splitlines():
+        if "Auto-routing stage completed:" not in line or "final score:" not in line:
             continue
+        match = re.search(r"\((\d{1,9}) unrouted and \d{1,9} violations\)", line)
+        if match:
+            remaining = int(match.group(1))
+    return remaining
+
+
+def _routed_percent_end(text: str, cursor: int) -> int | None:
+    """Recognize a percentage suffix without unbounded regex backtracking."""
+    while cursor < len(text) and text[cursor].isspace():
         cursor += 1
-        while cursor < len(text) and text[cursor].isspace():
-            cursor += 1
-        suffix = text[cursor : cursor + 9].casefold()
-        if suffix.startswith(("routed", "completed")):
-            return round(float(number.group(1)), 2)
-    if total_nets > 0 and unrouted_nets:
-        return round(((total_nets - len(unrouted_nets)) / total_nets) * 100.0, 2)
-    return 100.0 if ses_ok else 0.0
+    if cursor >= len(text) or text[cursor] != "%":
+        return None
+    cursor += 1
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    suffix = text[cursor : cursor + 9].casefold()
+    return cursor if suffix.startswith(("routed", "completed")) else None
 
 
-def _docker_available(executable: str) -> bool:
-    return shutil.which(executable) is not None
+def _last_explicit_routed_pct(text: str) -> float | None:
+    """Use the last valid explicit percentage, not a fractional digit suffix."""
+    explicit_pct: float | None = None
+    last_percent_end = 0
+    for number in re.finditer(r"(?=(?<!\d)(\d+(?:\.\d+)?))", text):
+        if number.start() < last_percent_end:
+            continue
+        end = _routed_percent_end(text, number.start() + len(number.group(1)))
+        if end is None:
+            continue
+        last_percent_end = end
+        value = float(number.group(1))
+        if 0.0 <= value <= 100.0:
+            explicit_pct = value
+    return explicit_pct
+
+
+def _parse_routed_pct(
+    text: str,
+    total_nets: int,
+    unrouted_nets: list[str],
+    autorouter_unrouted_items: int | None = None,
+) -> float | None:
+    """Report known routing percentages; SES creation is not connectivity evidence."""
+    explicit_pct = _last_explicit_routed_pct(text)
+    if explicit_pct is not None:
+        if explicit_pct >= 100.0:
+            return None if unrouted_nets or autorouter_unrouted_items else 100.0
+        # Rounding a partial result must not make it appear complete.
+        return min(round(explicit_pct, 2), 99.99)
+    if autorouter_unrouted_items is None and 0 < len(unrouted_nets) <= total_nets:
+        return min(round(((total_nets - len(unrouted_nets)) / total_nets) * 100.0, 2), 99.99)
+    return None
+
+
+def _resolve_launcher(executable: str) -> str | None:
+    """Resolve an executable outside untrusted project and working directories."""
+    cfg = get_config()
+    requested = Path(executable).expanduser()
+    roots = [Path.cwd().resolve()]
+    roots.extend(
+        root.resolve() for root in (cfg.project_dir, cfg.workspace_root) if root is not None
+    )
+    if requested.is_absolute():
+        candidates = [requested]
+    elif requested.name == executable and executable not in ("", ".", ".."):
+        name = executable
+        if os.name == "nt" and not requested.suffix:
+            name += ".exe"
+        candidates = [
+            Path(directory) / name
+            for directory in os.get_exec_path()
+            if Path(directory).is_absolute()
+        ]
+    else:
+        return None
+
+    for candidate in candidates:
+        try:
+            parent = candidate.parent.resolve(strict=True)
+            if any(parent.is_relative_to(root) for root in roots):
+                continue
+            resolved = candidate.resolve(strict=True)
+            if any(resolved.is_relative_to(root) for root in roots):
+                continue
+            if os.name == "nt" and resolved.suffix.lower() != ".exe":
+                continue
+            if resolved.is_file() and os.access(resolved, os.X_OK):
+                return str(resolved)
+        except (OSError, RuntimeError):
+            continue
+    return None
 
 
 class FreeRoutingRunner:
@@ -410,18 +487,17 @@ class FreeRoutingRunner:
         thread_count: int,
         ignore_arg: str,
     ) -> tuple[str, list[str]]:
-        selected_docker = use_docker
-        if selected_docker and not _docker_available(self._docker_executable):
+        docker = _resolve_launcher(self._docker_executable) if use_docker else None
+        if use_docker and docker is None:
             if jar_path is None:
                 raise RuntimeError(
                     "Docker was requested for FreeRouting but was not found, and no "
                     "FreeRouting JAR fallback is configured. Install Docker or set "
                     "KICAD_MCP_FREEROUTING_JAR."
                 )
-            selected_docker = False
 
-        if selected_docker:
-            return "docker", self._build_docker_command(
+        if docker is not None:
+            command = self._build_docker_command(
                 dsn_path=dsn_path,
                 output=output,
                 drc_output=drc_output,
@@ -429,7 +505,9 @@ class FreeRoutingRunner:
                 thread_count=thread_count,
                 ignore_arg=ignore_arg,
             )
-        return "jar", self._build_jar_command(
+            command[0] = docker
+            return "docker", command
+        command = self._build_jar_command(
             jar_path=jar_path,
             dsn_path=dsn_path,
             output=output,
@@ -438,6 +516,11 @@ class FreeRoutingRunner:
             thread_count=thread_count,
             ignore_arg=ignore_arg,
         )
+        java = _resolve_launcher(self._java_executable)
+        if java is None:
+            raise RuntimeError("Trusted Java executable not found. Configure an absolute path.")
+        command[0] = java
+        return "jar", command
 
     def _execute_process(
         self,
@@ -525,8 +608,8 @@ class FreeRoutingRunner:
         combined_output = f"{sanitized_stdout}\n{sanitized_stderr}"
         total_nets = _count_dsn_nets(dsn_path)
         unrouted_nets = _parse_unrouted_nets(combined_output)
-        ses_ok = output.exists() and output.stat().st_size > 0
-        routed_pct = _parse_routed_pct(combined_output, total_nets, unrouted_nets, ses_ok)
+        remaining = _parse_autorouter_unrouted_items(combined_output)
+        routed_pct = _parse_routed_pct(combined_output, total_nets, unrouted_nets, remaining)
 
         return FreeRoutingResult(
             mode=mode,
@@ -544,6 +627,7 @@ class FreeRoutingRunner:
             stdout_tail=_tail(sanitized_stdout),
             ses_path=output,
             excluded_nets=excluded,
+            autorouter_unrouted_items=remaining,
         )
 
     @staticmethod

@@ -274,7 +274,10 @@ async def test_pcb_and_routing_surface(
         return subprocess.CompletedProcess(cmd, 0, stdout="autorouted", stderr="")
 
     monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", fake_freerouting_run)
-    monkeypatch.setattr("kicad_mcp.utils.freerouting._docker_available", lambda _: True)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting._resolve_launcher",
+        lambda name: str(Path.home() / "trusted-bin" / name),
+    )
 
     cfg = get_config()
     cfg.enable_experimental_tools = True

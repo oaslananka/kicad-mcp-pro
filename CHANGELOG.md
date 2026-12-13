@@ -10,6 +10,26 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.29.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.2...mcp-server-v4.29.0) (2026-12-13)
+
+
+### Features
+
+* **variants:** opt-in native DNP variant authoring on one saved instance ([#2102](https://github.com/oaslananka/kicad-mcp-pro/issues/2102)) ([e5443fa](https://github.com/oaslananka/kicad-mcp-pro/commit/e5443fa2eae6acafb86d64fe472591281df29022))
+
+
+### Bug Fixes
+
+* **ci:** make cloud regression checks explicit ([#2106](https://github.com/oaslananka/kicad-mcp-pro/issues/2106)) ([2aa9ed2](https://github.com/oaslananka/kicad-mcp-pro/commit/2aa9ed2422375e0caa7fbfc9ce7715d95a2899b9))
+* **mcp:** mark PCB inspection, project checks and route previews as read-only ([#2105](https://github.com/oaslananka/kicad-mcp-pro/issues/2105)) ([02b8bfb](https://github.com/oaslananka/kicad-mcp-pro/commit/02b8bfbc25a8a5010ceba94cc2dbeb18b64da840))
+* **variants:** state that MCP overrides are not native KiCad state ([#2101](https://github.com/oaslananka/kicad-mcp-pro/issues/2101)) ([584d4b4](https://github.com/oaslananka/kicad-mcp-pro/commit/584d4b45287daf6d3179a8a7e5c5e9350397afdf))
+
+### Security
+
+* Security maintenance updates for the Python server. Upgrade to this release; advisory details will follow verified patched-package availability.
+* **cloud:** improve device ingress and egress validation and offline acceptance coverage; no production pilot enablement is implied ([e165e7d](https://github.com/oaslananka/kicad-mcp-pro/commit/e165e7d040975bda5613aa41c73c3e2505a98de8)).
+
+
 ## [4.28.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.28.1...mcp-server-v4.28.2) (2026-12-09)
 
 

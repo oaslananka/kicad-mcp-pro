@@ -150,7 +150,7 @@ def test_fp_upgrade_rejects_unsafe_output_path(monkeypatch, tmp_path: Path) -> N
 def test_jobset_run_rejects_unsafe_jobset_path(monkeypatch, tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    project_file = tmp_path / "board.kicad_pro"
+    project_file = project_dir / "board.kicad_pro"
     project_file.write_text("{}", encoding="utf-8")
     tools = _register(jobset)
     monkeypatch.setattr(jobset, "get_config", lambda: _config(project_dir))
@@ -165,7 +165,7 @@ def test_jobset_run_rejects_unsafe_jobset_path(monkeypatch, tmp_path: Path) -> N
 def test_jobset_run_rejects_unsafe_output_path(monkeypatch, tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir()
-    project_file = tmp_path / "board.kicad_pro"
+    project_file = project_dir / "board.kicad_pro"
     project_file.write_text("{}", encoding="utf-8")
     jobset_file = project_dir / "jobs.kicad_jobset"
     jobset_file.write_text("{}", encoding="utf-8")
