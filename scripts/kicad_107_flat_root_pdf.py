@@ -63,7 +63,7 @@ def prepare_project(directory: Path) -> Path:
     return directory / "flat-page1.kicad_sch"
 
 
-def validate_pdf(reader: PdfReader) -> dict[str, Any]:
+def validate_pdf(reader: PdfReader, *, expected_version: str = VERSION) -> dict[str, Any]:
     """Require both named roots and unique page-title identities, in any order."""
     if len(reader.pages) != len(ROOTS):
         raise ProbeError(f"Expected two independent root PDF pages, got {len(reader.pages)}")
@@ -81,14 +81,14 @@ def validate_pdf(reader: PdfReader) -> dict[str, Any]:
         raise ProbeError("One or more flat top-level root pages were omitted or duplicated")
     return {
         "schemaVersion": "kicad-107-flat-multiroot-pdf.v1",
-        "kicadVersion": VERSION,
+        "kicadVersion": expected_version,
         "status": "pass",
         "pageCount": len(reader.pages),
         "pages": pages,
     }
 
 
-def run_probe(cli: str) -> dict[str, Any]:
+def run_probe(cli: str, *, expected_version: str = VERSION) -> dict[str, Any]:
     """Run pinned native CLI through the existing audited canary subprocess boundary."""
     with tempfile.TemporaryDirectory(prefix="kicad-107-flat-roots-") as temp:
         artifacts = Path(temp)
@@ -98,10 +98,10 @@ def run_probe(cli: str) -> dict[str, Any]:
             artifacts,
         )
         if not version.get("ok") or version.get("returncode") != 0:
-            raise ProbeError("Unable to verify native KiCad 10.0.7 CLI version")
+            raise ProbeError(f"Unable to verify native KiCad {expected_version} CLI version")
         reported = (artifacts / "logs/flat-roots-version.stdout.log").read_text(encoding="utf-8")
-        if reported.strip() != VERSION:
-            raise ProbeError("Native flat-root PDF export requires KiCad CLI 10.0.7")
+        if reported.strip() != expected_version:
+            raise ProbeError(f"Native flat-root PDF export requires KiCad CLI {expected_version}")
         schematic = prepare_project(artifacts / "project")
         output = artifacts / "flat-roots.pdf"
         result = _run_step(
@@ -115,11 +115,11 @@ def run_probe(cli: str) -> dict[str, Any]:
             artifacts,
         )
         if not result.get("ok") or result.get("returncode") != 0:
-            raise ProbeError("Native KiCad 10.0.7 flat-root PDF export failed")
+            raise ProbeError(f"Native KiCad {expected_version} flat-root PDF export failed")
         if not output.is_file() or output.stat().st_size == 0:
             raise ProbeError("Native flat-root PDF export is missing or empty")
         try:
-            return validate_pdf(PdfReader(output, strict=True))
+            return validate_pdf(PdfReader(output, strict=True), expected_version=expected_version)
         except Exception as exc:
             if isinstance(exc, ProbeError):
                 raise
@@ -129,13 +129,17 @@ def run_probe(cli: str) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, help="Source-bound JSON evidence destination")
+    parser.add_argument("--expected-version", choices=("10.0.7", "10.0.9"), default=VERSION)
     args = parser.parse_args()
-    result = run_probe(str(_resolve_cli()))
+    result = run_probe(str(_resolve_cli()), expected_version=args.expected_version)
     result["sourceRevision"] = os.environ.get("SOURCE_REVISION", "")
     output = approved_runtime_path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-    print("KiCad 10.0.7 flat multi-root PDF qualification: 2/2 named top-level pages")
+    print(
+        f"KiCad {args.expected_version} flat multi-root PDF qualification: "
+        "2/2 named top-level pages"
+    )
 
 
 if __name__ == "__main__":

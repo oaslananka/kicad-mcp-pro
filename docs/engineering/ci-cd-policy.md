@@ -131,9 +131,9 @@ primary canary is a non-required PR check until branch protection is separately
 reviewed and changed; its CI result must not be represented as a required
 branch protection condition without that operation.
 
-### Windows 10.0.7 bounded native qualification (non-required)
+### Windows 10.0.9 bounded native qualification (non-required)
 
-`kicad-10-0-7-windows-qualification.yml` runs the **native CLI** suite on
+`kicad-stable-windows-qualification.yml` runs the **native CLI** suite on
 `windows-2025` after selected `main` pushes and on a weekly Tuesday 05:17 UTC
 schedule; maintainers can also dispatch it manually. It deliberately has **no**
 `pull_request`, `pull_request_target`, or `workflow_run` event, is **not** a
@@ -150,19 +150,21 @@ Every run uses an ephemeral GitHub-hosted Windows runner, read-only token,
 credential-free checkout, SHA-pinned third-party Actions, a bounded download
 from official KiCad mirrors, an independently reviewed **fixed SHA-256**,
 Authenticode signer validation, an isolated installer directory, exact CLI
-version, the 32-step native canary/5 semantic comparisons, limited artifact
+version, the 32-step native canary/5 semantic comparisons and exact-version ERC unit,
+flat-root PDF and Gerber drill-mark regressions, limited artifact
 retention and `always()` cleanup. No repository secrets or elevated publishing
 identity are passed to the checked-out source. The interactive **GUI/IPC**
 workflow is **operator-only** and never launched by this automation.
 
 This is a *post-merge and scheduled qualification signal*, not evidence that
-KiCad 10.0.7 is supported on every platform, not a replacement for the
+KiCad 10.0.9 is supported on every platform, not a replacement for the
 Ubuntu 22.04 legacy 10.0.6 lane, and not authorization to modify
 `kicad.latestVerified`, autonomous manufacturing evidence or release policy.
 If it is ever promoted to a mandatory pre-merge check, review PR/fork trust,
 runner minutes, always-reporting branch-protection contexts, Mergify conditions,
 and ruleset/documentation together as a separate change. Track promotion in
-[#1181](https://github.com/oaslananka/kicad-mcp-pro/issues/1181).
+[#1181](https://github.com/oaslananka/kicad-mcp-pro/issues/1181); current stable
+qualification is tracked in [#2121](https://github.com/oaslananka/kicad-mcp-pro/issues/2121).
 
 ## Required Status Checks
 

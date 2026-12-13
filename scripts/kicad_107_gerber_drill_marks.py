@@ -37,7 +37,9 @@ class ProbeError(ValueError):
     """The native KiCad 10.0.7 Gerber drill-mark contract was not satisfied."""
 
 
-def validate_gerbers(gerbers: dict[str, str], drill: str) -> dict[str, Any]:
+def validate_gerbers(
+    gerbers: dict[str, str], drill: str, *, expected_version: str = VERSION
+) -> dict[str, Any]:
     """Check actual Gerber flashes and that the NPTH drill file retains its hole."""
     if set(gerbers) != set(CASES):
         raise ProbeError("Expected NPTH and PTH independent Gerber controls")
@@ -56,7 +58,7 @@ def validate_gerbers(gerbers: dict[str, str], drill: str) -> dict[str, Any]:
         raise ProbeError("NPTH 3.2-mm drill tool or known XY location missing")
     return {
         "schemaVersion": "kicad-107-gerber-drill-marks.v1",
-        "kicadVersion": VERSION,
+        "kicadVersion": expected_version,
         "status": "pass",
         "savedDrillMarkStyle": "full",
         "copperFlashCount": observed,
@@ -72,16 +74,16 @@ def _require_step(cli: Path, step: CanaryStep, workspace: Path) -> None:
         raise ProbeError(f"Native KiCad step failed: {step.name}")
 
 
-def _verify_version(cli: Path, workspace: Path) -> None:
-    """Reject accidental fallback to any non-10.0.7 native installation."""
+def _verify_version(cli: Path, workspace: Path, expected_version: str) -> None:
+    """Reject accidental fallback to a different native installation."""
     _require_step(
         cli,
         CanaryStep(name="gerber-107-version", fixture="compatibility", args=("version",)),
         workspace,
     )
     actual = (workspace / "logs/gerber-107-version.stdout.log").read_text(encoding="utf-8")
-    if actual.strip() != VERSION:
-        raise ProbeError("Gerber drill-mark probe requires KiCad CLI 10.0.7")
+    if actual.strip() != expected_version:
+        raise ProbeError(f"Gerber drill-mark probe requires KiCad CLI {expected_version}")
 
 
 def _export_copper(cli: Path, workspace: Path, case: str) -> str:
@@ -150,7 +152,7 @@ def _export_npth_drill(cli: Path, workspace: Path) -> str:
     return nc.read_text(encoding="utf-8")
 
 
-def run_probe(cli: str) -> dict[str, Any]:
+def run_probe(cli: str, *, expected_version: str = VERSION) -> dict[str, Any]:
     """Validate both native Gerbers and NPTH drill using disposable copies."""
     snapshots = {
         case: hashlib.sha256(
@@ -161,9 +163,11 @@ def run_probe(cli: str) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="kicad-107-gerber-drill-") as tmp:
         workspace = Path(tmp)
         native_cli = Path(cli)
-        _verify_version(native_cli, workspace)
+        _verify_version(native_cli, workspace, expected_version)
         gerbers = {case: _export_copper(native_cli, workspace, case) for case in CASES}
-        report = validate_gerbers(gerbers, _export_npth_drill(native_cli, workspace))
+        report = validate_gerbers(
+            gerbers, _export_npth_drill(native_cli, workspace), expected_version=expected_version
+        )
     for case, digest in snapshots.items():
         source = FIXTURES / f"{case}-stored-full-drill.kicad_pcb"
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
@@ -174,14 +178,16 @@ def run_probe(cli: str) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, help="Path to bounded JSON report")
+    parser.add_argument("--expected-version", choices=("10.0.7", "10.0.9"), default=VERSION)
     args = parser.parse_args()
-    report = run_probe(str(_resolve_cli()))
+    report = run_probe(str(_resolve_cli()), expected_version=args.expected_version)
     report["sourceRevision"] = os.environ.get("SOURCE_REVISION", "")
     output = approved_runtime_path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     print(
-        "KiCad 10.0.7 Gerber drill marks: 0 NPTH flashes, 1 PTH control flash, NPTH drill preserved"
+        f"KiCad {args.expected_version} Gerber drill marks: 0 NPTH flashes, "
+        "1 PTH control flash, NPTH drill preserved"
     )
 
 
