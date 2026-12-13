@@ -30,6 +30,8 @@ def test_native_cli_routes_before_optional_diagnostic(
         commands.append(cmd)
         assert cmd[0] == str(cli)
         if "-do" in cmd:
+            assert cmd[cmd.index("-inc") + 1] == "Power,Clock"
+        if "-do" in cmd:
             assert "-drc" not in cmd
             assert "--router.autorouter.max_passes=3" in cmd
             assert "--router.max_threads=1" in cmd
@@ -49,6 +51,7 @@ def test_native_cli_routes_before_optional_diagnostic(
         use_docker=False,
         max_passes=3,
         thread_count=1,
+        net_classes_to_ignore=["Power", "Clock", "Power"],
         drc_report_path=report if diagnostic else None,
     )
     assert result.mode == "native"
@@ -164,3 +167,59 @@ def test_native_rejects_ambiguous_artifacts_before_start(sample_project, monkeyp
             dsn, sample_project / "output.ses", use_docker=False, drc_report_path=report
         )
     assert dsn.read_text(encoding="utf-8") == "(pcb (net GND))"
+
+
+@pytest.mark.parametrize("failure", ["missing_executable", "budget_exhausted", "redirected_output"])
+def test_native_cli_failure_at_execution_boundary(sample_project, monkeypatch, failure) -> None:
+    cli = sample_project.parent / "trusted-cli.exe"
+    monkeypatch.setenv("KICAD_MCP_FREEROUTING_CLI", str(cli))
+    monkeypatch.setattr("kicad_mcp.utils.freerouting._resolve_launcher", lambda name: str(cli))
+    dsn = sample_project / "input.dsn"
+    dsn.write_text("(pcb (net GND))", encoding="utf-8")
+    ses = sample_project / "output.ses"
+    ses.write_bytes(b"previous session")
+    report = sample_project / "report.json"
+    report.write_bytes(b'{"previous":true}')
+    sentinel = sample_project / "sentinel.ses"
+    sentinel.write_bytes(b"sentinel")
+    calls = []
+
+    def run(cmd, **kwargs: object):
+        calls.append(cmd)
+        assert "-do" in cmd
+        if failure == "missing_executable":
+            raise FileNotFoundError("executable removed")
+        Path(cmd[cmd.index("-do") + 1]).write_bytes(b"fresh session")
+        if failure == "redirected_output":
+            ses.unlink()
+            try:
+                ses.symlink_to(sentinel)
+            except OSError:
+                pytest.skip("filesystem does not support symlinks")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("kicad_mcp.utils.freerouting.subprocess.run", run)
+    if failure == "budget_exhausted":
+        ticks = iter([10.0, 12.0])
+        monkeypatch.setattr("kicad_mcp.utils.freerouting.time.perf_counter", lambda: next(ticks))
+    errors = {
+        "missing_executable": "could not be started",
+        "budget_exhausted": "timed out before the engine diagnostic",
+        "redirected_output": "output path changed",
+    }
+    with pytest.raises(RuntimeError, match=errors[failure]):
+        FreeRoutingRunner().run_freerouting(
+            dsn,
+            ses,
+            use_docker=False,
+            timeout=1,
+            drc_report_path=report if failure == "budget_exhausted" else None,
+        )
+    assert len(calls) == 1
+    assert report.read_bytes() == b'{"previous":true}'
+    assert sentinel.read_bytes() == b"sentinel"
+    if failure == "redirected_output":
+        assert ses.is_symlink()
+    else:
+        assert ses.read_bytes() == b"previous session"
+    assert not list(sample_project.glob(".freerouting-*"))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -292,3 +293,30 @@ async def test_autoroute_reports_incomplete_engine_evidence_without_false_percen
     assert "autorouter stage remaining items: 1" in result.state_delta.summary
     assert "named unrouted nets: not reported" in result.state_delta.summary
     assert "100.00%" not in result.state_delta.summary
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("apply_success", [True, False])
+async def test_native_engine_diagnostic_is_not_native_drc(
+    tmp_path: Path, apply_success: bool
+) -> None:
+    dsn = tmp_path / "board.dsn"
+    ses = tmp_path / "board.ses"
+    diagnostic = tmp_path / "engine.json"
+    dsn.write_text("(pcb)", encoding="utf-8")
+    ses.write_text(SES if apply_success else "invalid", encoding="utf-8")
+    diagnostic.write_text("{}", encoding="utf-8")
+    runner = FakeRunner(
+        dsn, replace(_result(dsn, ses), mode="native", engine_diagnostic_path=diagnostic)
+    )
+    service, writes = _service(tmp_path, runner)
+    result = await service.autoroute()
+    assert result.ok and result.changed == apply_success
+    assert bool(writes) == apply_success
+    assert result.human_gate_required != apply_success
+    assert "FreeRouting engine diagnostic: engine.json (not native KiCad DRC)." in (
+        result.state_delta.summary
+    )
+    assert any(
+        a.kind == "freerouting-diagnostic" and a.path == str(diagnostic) for a in result.artifacts
+    )
