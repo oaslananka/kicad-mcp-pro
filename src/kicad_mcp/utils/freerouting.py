@@ -264,7 +264,7 @@ def _parse_routed_pct(
                 continue
             explicit_pct = value
     if explicit_pct is not None:
-        if explicit_pct == 100.0:
+        if explicit_pct >= 100.0:
             return None if unrouted_nets or autorouter_unrouted_items else 100.0
         # Rounding a partial result must not make it appear complete.
         return min(round(explicit_pct, 2), 99.99)
