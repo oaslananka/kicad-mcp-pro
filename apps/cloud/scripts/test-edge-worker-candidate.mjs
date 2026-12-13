@@ -123,7 +123,7 @@ test("unexpected approved-origin forwarding errors fail closed",async()=>{
   assert.equal(response.headers.get("Cache-Control"),"no-store");
 });
 
-test("actual Worker entrypoint never follows or returns upstream redirects",async t=>{
+await test("actual Worker entrypoint never follows or returns upstream redirects",async t=>{
   const {env}=bindings();
   const requestBody=JSON.stringify({fixture:"signed body"});
   const incoming=new Request(HOST+R[0][1],{method:"POST",body:requestBody,headers:{
