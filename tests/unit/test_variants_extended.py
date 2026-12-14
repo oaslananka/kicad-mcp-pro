@@ -139,7 +139,8 @@ async def test_variant_override_reports_it_is_not_native_kicad_state(
         )
     )
     assert untouched["override_source"] == "schematic"
-    assert untouched["native_kicad_effective"] is True
+    assert untouched["native_kicad_effective"] is False
+    assert untouched["status_scope"] == "mcp_metadata_preview"
 
 
 def _native_variant_project(sample_project: Path, project_name: str) -> Path:
@@ -172,6 +173,13 @@ async def test_native_override_writes_only_the_selected_instance(sample_project:
     assert after.replace(' (variant (name "lite") (dnp yes))', "", 1).split() == before.split()
     # Native writes never touch the MCP metadata the manufacturing gate inspects.
     assert not _load_state()["variants"]["lite"].get("overrides")
+    preview = json.loads(
+        await call_tool_text(
+            server, "variant_get_component_status", {"variant": "lite", "reference": "R2"}
+        )
+    )
+    assert preview["native_kicad_effective"] is False
+    assert preview["status_scope"] == "mcp_metadata_preview"
 
 
 @pytest.mark.anyio
@@ -194,3 +202,25 @@ async def test_native_override_refuses_unqualified_requests_without_writing(
     ):
         assert message in await call_tool_text(server, "variant_set_component_override", arguments)
         assert schematic.read_bytes() == before
+
+
+@pytest.mark.anyio
+async def test_native_override_refuses_ambiguous_metadata_variant_names(
+    sample_project: Path,
+) -> None:
+    schematic = _native_variant_project(sample_project, "demo")
+    server = create_server()
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    for name in ("lite", "LITE"):
+        assert "Created" in await call_tool_text(server, "variant_create", {"name": name})
+    before = schematic.read_bytes()
+    metadata = (sample_project / "demo.kicad_pro").read_bytes()
+    for variant in ("lite", "LITE"):
+        reply = await call_tool_text(
+            server,
+            "variant_set_component_override",
+            {"variant": variant, "reference": "R2", "enabled": False, "native_kicad": True},
+        )
+        assert "ambiguous" in reply.lower(), reply
+        assert schematic.read_bytes() == before
+        assert (sample_project / "demo.kicad_pro").read_bytes() == metadata

@@ -228,3 +228,13 @@ def test_manufacturing_variant_refuses_unverified_overrides(
         variants.require_verified_assembly_variant(name)
     state["variants"][name]["overrides"].clear()
     variants.require_verified_assembly_variant(name)
+
+
+def test_manufacturing_variant_rejects_case_aliases(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kicad_mcp.tools import variants
+
+    state = {"variants": {name: {"overrides": {}} for name in ("lite", "LITE")}}
+    monkeypatch.setattr(variants, "_load_state", lambda: state)
+    for name in state["variants"]:
+        with pytest.raises(ValueError, match="Ambiguous native variant"):
+            variants.require_verified_assembly_variant(name)

@@ -246,13 +246,37 @@ def _write_bom(path: Path, rows: list[dict[str, Any]], format_name: str) -> Path
     return path
 
 
-def require_verified_assembly_variant(name: str) -> None:
-    """Do not treat forwarding a native CLI variant name as proof of MCP overrides."""
-    selected = _ensure_variant(_load_state(), name)
+def _require_unambiguous_native_name(state: dict[str, Any], name: str) -> None:
+    # MCP metadata names are case-sensitive, unlike native KiCad names.
+    if sum(item.casefold() == name.casefold() for item in _variant_names(state)) != 1:
+        raise ValueError(
+            f"Ambiguous native variant name '{name}': MCP metadata contains "
+            "case-insensitive aliases. Resolve the names before native operations."
+        )
+
+
+def _require_verified_assembly_state(state: dict[str, Any], name: str) -> None:
+    selected = _ensure_variant(state, name)
+    _require_unambiguous_native_name(state, name)
     if selected.get("overrides"):
         raise ValueError(
             f"Assembly population for variant '{name}' is not verified by native KiCad. "
             "MCP variant overrides cannot be used for this manufacturing handoff."
+        )
+
+
+def require_verified_assembly_variant(name: str) -> None:
+    """Do not treat forwarding a native CLI variant name as proof of MCP overrides."""
+    _require_verified_assembly_state(_load_state(), name)
+
+
+def _require_legacy_package_variant(state: dict[str, Any], name: str) -> None:
+    _require_verified_assembly_state(state, name)
+    # This older package path uses metadata BOM rows, not native variant BOMs.
+    if name != "default" or state.get("default_variant", "default") != "default":
+        raise ValueError(
+            "The legacy variant package does not verify the native assembly BOM. "
+            "Use export_manufacturing_package with the explicit variant instead."
         )
 
 
@@ -334,6 +358,7 @@ def variant_set_component_override(
     state = _load_state()
     _ensure_variant(state, variant)
     if native_kicad:
+        _require_unambiguous_native_name(state, variant)
         if value is not None or footprint is not None:
             raise ValueError(
                 "Native KiCad variant authoring supports only the population flag; "
@@ -483,7 +508,10 @@ def variant_get_component_status(variant: str, reference: str) -> str:
     status = dict(components[reference])
     # Keep custom project metadata distinct from state native KiCad reads.
     status["override_source"] = "mcp_project_metadata" if overridden else "schematic"
-    status["native_kicad_effective"] = not overridden
+    # This renderer does not read named native instance overrides. Absence of
+    # custom metadata is not evidence that a selected native variant matches.
+    status["status_scope"] = "mcp_metadata_preview"
+    status["native_kicad_effective"] = not overridden and variant == "default"
     return json.dumps(status, indent=2)
 
 
@@ -626,7 +654,7 @@ def variant_export_manufacturing_package(
     manifest_name = output_name or f"{variant}_manufacturing.json"
     _validate_variant_export_names(variant, manifest_name)
     state = _load_state()
-    _ensure_variant(state, variant)
+    _require_legacy_package_variant(state, variant)
     cfg = get_config()
     approval_service = ManufacturingApprovalService(
         resolve_project_path=lambda path: cfg.resolve_within_project(path, allow_absolute=False)
@@ -647,7 +675,7 @@ def variant_export_manufacturing_package(
         return approval
     evidence_path, evidence_payload = approval
     state = _load_state()
-    _ensure_variant(state, variant)
+    _require_legacy_package_variant(state, variant)
     out_dir = _ensure_output_dir("variants")
     manifest_path = _safe_variant_export_path(out_dir, variant, manifest_name)
 
@@ -676,6 +704,8 @@ def variant_export_manufacturing_package(
             if error is not None:
                 return f"Manufacturing package export failed: {error} No manifest published."
 
+        state = _load_state()
+        _require_legacy_package_variant(state, variant)
         rows = _bom_rows(state, variant)
         _write_bom(stage / bom_path.name, rows, "csv")
         fresh = authorize()
@@ -683,6 +713,7 @@ def variant_export_manufacturing_package(
             return f"Manufacturing package export failed: {fresh}"
         if fresh != (evidence_path, evidence_payload):
             return "Manufacturing package export failed: approval changed during export."
+        _require_legacy_package_variant(_load_state(), variant)
         if any(path.exists() for path in destinations):
             return "Manufacturing package export blocked: existing output appeared during export."
 

@@ -38,19 +38,20 @@ def _rewrite_children(node: str, tag: str, rewrite: Callable[[str], str]) -> str
 
 def _with_override(path: str, variant: str, dnp: bool) -> str:
     # Validate every existing override first so unsupported state is never overwritten.
-    _dnp_overrides(path)
+    existing = _dnp_overrides(path)
     identity = variant.casefold()
-    for kind, start, end in reversed(list(iter_root_child_spans(path))):
+    flag = "yes" if dnp else "no"
+    addition = f"(variant (name {_sexpr_string(variant)}) (dnp {flag}))"
+    for kind, start, end in iter_root_child_spans(path):
         if kind != "variant":
             continue
         name = re.match(r'\(variant\s+\(name\s+"([^"]*)"', path[start:end])
         if name is not None and name.group(1).casefold() == identity:
-            # Drop the separating whitespace too, so a rewrite never accumulates it.
-            while start > 0 and path[start - 1].isspace():
-                start -= 1
-            path = path[:start] + path[end:]
-    flag = "yes" if dnp else "no"
-    addition = f"(variant (name {_sexpr_string(variant)}) (dnp {flag}))"
+            # Preserve formatting and order on a semantic no-op. For a real
+            # change replace only the selected node, not its siblings.
+            if name.group(1) == variant and existing[variant] == dnp:
+                return path
+            return path[:start] + addition + path[end:]
     # Keep the closing indentation KiCad wrote, so only the new node is added.
     body = path[:-1].rstrip()
     return f"{body} {addition}{path[len(body) : -1]})"
