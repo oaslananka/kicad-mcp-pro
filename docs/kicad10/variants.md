@@ -32,6 +32,15 @@ Pass `native_kicad=True` to write the population flag where KiCad itself reads i
 MCP metadata previews (`variant_list`, `variant_diff_bom`, `variant_get_component_status`,
 `variant_export_bom`) are not native variant BOM verification. They do not model
 native instance overrides; inspect native KiCad exports for actual population.
+For bounded saved-schematic DNP readback, opt in with
+`variant_get_component_status(variant, reference, native_kicad=True)`. It reuses
+the native linked-hierarchy identity evidence, requires a verified single-unit
+instance and a saved named override in the hierarchy (or the default baseline),
+and refuses selected MCP metadata overrides, ambiguous names or unsupported
+native overrides. The response reports only schematic population, not PCB
+population, BOM exclusion, alternate packages or manufacturing readiness.
+Flat schematics and multi-unit target instances are not qualified by this path.
+Unknown native names are refused instead of accepting CLI default fallback.
 The legacy `variant_export_manufacturing_package` path refuses non-default
 variants and any MCP metadata overrides instead of combining an unverified
 metadata BOM with native fabrication outputs. Use the canonical gated

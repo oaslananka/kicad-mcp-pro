@@ -231,6 +231,40 @@ def _verify_link(
         raise ValueError("Ambiguous native variant footprint identity.")
 
 
+def read_native_dnp_status(
+    revisions: list[SchematicFileRevision],
+    components: list[dict[str, Any]],
+    reference: str,
+    variant: str,
+) -> tuple[bool, bool]:
+    """Resolve saved single-unit schematic population, never PCB/assembly approval.
+
+    Components must already be bound to the native hierarchy export. Require
+    a saved named override somewhere in that hierarchy before interpreting a
+    selected name: the CLI can otherwise silently fall back to the default.
+    """
+    desired = _desired_overrides(components, _source_overrides(revisions))
+    by_ref = {str(component["reference"]): component for component in components}
+    if len(by_ref) != len(components) or reference not in by_ref:
+        raise ValueError("Missing or ambiguous native variant reference.")
+    names = {name for overrides in desired.values() for name in overrides}
+    if any(name.casefold() == "default" for name in names):
+        raise ValueError("Native variant conflicts with the reserved default baseline.")
+    identity = variant.casefold()
+    matching = {name for name in names if name.casefold() == identity}
+    if variant != "default" and len(matching) != 1:
+        raise ValueError("Missing or ambiguous saved native variant name.")
+    _require_source_links(revisions, by_ref, set(desired) | {reference})
+    base_dnp = by_ref[reference].get("dnp")
+    if not isinstance(base_dnp, bool):
+        raise ValueError("Missing verified native variant baseline population.")
+    overrides = desired.get(reference, {})
+    selected = next(iter(matching), None)
+    if selected is not None and selected in overrides:
+        return overrides[selected], True
+    return base_dnp, False
+
+
 def plan_native_dnp_updates(
     revisions: list[SchematicFileRevision],
     components: list[dict[str, Any]],

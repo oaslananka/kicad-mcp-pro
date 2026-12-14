@@ -257,3 +257,60 @@ def test_native_variant_case_aliases_are_ambiguous(
     with pytest.raises(ValueError, match="Duplicate native variant override"):
         plan_native_dnp_updates(revisions, [_component()], {"R1": entry})
     assert entry["block"] == snapshot
+
+
+@pytest.mark.parametrize(
+    ("override", "variant", "base_dnp", "expected"),
+    [
+        (DNP, "lite", False, (True, True)),
+        (DNP, "LITE", False, (True, True)),
+        (DNP.replace("yes", "no"), "lite", True, (False, True)),
+        (DNP, "default", False, (False, False)),
+    ],
+)
+def test_native_saved_population_read(tmp_path, override, variant, base_dnp, expected) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    component = {**_component(), "dnp": base_dnp}
+    revisions = _source(tmp_path, override)
+    before = revisions[0].path.read_bytes()
+    assert read_native_dnp_status(revisions, [component], "R1", variant) == expected
+    assert revisions[0].path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "unknown_variant",
+        "missing_reference",
+        "multiunit",
+        "unsupported",
+        "duplicate",
+        "missing_identity",
+        "reserved_default",
+    ],
+)
+def test_native_population_read_fails_closed(tmp_path, reason) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    component = {**_component(), "dnp": False}
+    variant, reference, override, extra = "lite", "R1", DNP, ""
+    if reason == "unknown_variant":
+        variant = "unseen"
+    elif reason == "missing_reference":
+        reference = "R9"
+    elif reason == "multiunit":
+        component["native_instance"] = NativeSymbolInstance(PATH, "/child/", (SYMBOL, ROOT))
+    elif reason == "unsupported":
+        override = '(variant (name "lite") (field (name "Value") (value "2k")))'
+    elif reason == "duplicate":
+        extra = f'(path "{PATH}" (reference "R1"))'
+    elif reason == "missing_identity":
+        component.pop("native_instance")
+    elif reason == "reserved_default":
+        override = DNP.replace("lite", "default")
+        variant = "default"
+    with pytest.raises(ValueError, match="variant|Variant|reference|Reference"):
+        read_native_dnp_status(
+            _source(tmp_path, override, extra=extra), [component], reference, variant
+        )
