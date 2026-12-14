@@ -53,8 +53,12 @@ async def test_checked_analysis_preserves_native_quality_and_release_gate(
     assert code == 0, error
     assert version.strip().startswith("10."), version
 
-    def legacy_pair(path: Path) -> tuple[dict, list[dict]]:
-        return schematic.parse_schematic_file(path), schematic.build_connectivity_groups(path)
+    def legacy_pair(path: Path) -> tuple[dict, list[dict], bool]:
+        return (
+            schematic.parse_schematic_file(path),
+            schematic.build_connectivity_groups(path),
+            False,
+        )
 
     reports = tuple(
         project / "output" / name

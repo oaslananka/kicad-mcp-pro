@@ -6310,8 +6310,9 @@ def _populate_connectivity_elements(
     symbol_mirrors: dict[tuple[str, int, float, float], str],
     dset: _DisjointSet,
     groups: dict[tuple[float, float], dict[str, Any]],
-) -> None:
+) -> bool:
     wires = data["wires"]
+    all_pins_resolved = True
     for wire in wires:
         group = _ensure_connectivity_group(_point_key(wire["x1"], wire["y1"]), wires, dset, groups)
         group["points"].add(_point_key(wire["x1"], wire["y1"]))
@@ -6347,6 +6348,8 @@ def _populate_connectivity_elements(
             mirror=symbol_mirrors.get(_placed_symbol_key(symbol), ""),
         )
         pin_meta = get_pin_metadata(library, symbol_name, int(symbol["unit"]))
+        if not pin_positions or pin_positions.keys() != pin_meta.keys():
+            all_pins_resolved = False
         for pin_number, point in pin_positions.items():
             group = _ensure_connectivity_group(point, wires, dset, groups)
             group["points"].add(_point_key(*point))
@@ -6360,6 +6363,59 @@ def _populate_connectivity_elements(
                     "etype": meta.get("etype", "unspecified"),
                 }
             )
+    return all_pins_resolved
+
+
+def _has_direct_label_connections(
+    data: dict[str, Any],
+    groups: dict[tuple[float, float], dict[str, Any]],
+    all_pins_resolved: bool,
+    content: str,
+) -> bool:
+    """Recognize a narrow, unambiguous zero-wire page before name merging.
+
+    Merged groups alone cannot prove label attachment: an orphan label can
+    share a net name with genuine connections. Require each physical point
+    to contain exactly one resolved pin and one label, with distinct
+    components on every net. More complex geometry retains the existing
+    gate behavior.
+    """
+    if (
+        not all_pins_resolved
+        or data["wires"]
+        or data["power_symbols"]
+        or data.get("buses")
+        or not groups
+        or len(data["labels"]) != len(groups)
+    ):
+        return False
+    # The normalized graph does not distinguish label scopes. Only the
+    # directly tested global-label subset is eligible; keep other scopes
+    # conservative and ensure the source labels agree with the parsed data.
+    source_labels = parse_labels(content)
+    if len(source_labels) != len(data["labels"]) or any(
+        label.kind != "global" for label in source_labels
+    ):
+        return False
+    if {(label.text, _point_key(label.x, label.y)) for label in source_labels} != {
+        (str(label["name"]), _point_key(label["x"], label["y"])) for label in data["labels"]
+    }:
+        return False
+    references = {str(symbol["reference"]) for symbol in data["symbols"]}
+    if len(references) < 2 or len(references) != len(data["symbols"]):
+        return False
+    net_refs: dict[str, set[str]] = {}
+    resolved_refs: set[str] = set()
+    for group in groups.values():
+        if len(group["pins"]) != 1 or len(group["labels"]) != 1 or group["no_connect"]:
+            return False
+        label = next(iter(group["labels"]))
+        if not label or group["pins"][0]["etype"] == "no_connect":
+            return False
+        reference = str(group["pins"][0]["reference"])
+        resolved_refs.add(reference)
+        net_refs.setdefault(label, set()).add(reference)
+    return resolved_refs == references and all(len(refs) >= 2 for refs in net_refs.values())
 
 
 def _collapse_and_normalize_groups(
@@ -6428,10 +6484,13 @@ def _build_connectivity_groups(sch_file: Path) -> list[dict[str, Any]]:
         content = sch_file.read_text(encoding="utf-8")
     except OSError:
         content = ""
-    return _connectivity_groups_from_data(data, content)
+    groups, _ = _connectivity_groups_from_data(data, content)
+    return groups
 
 
-def _connectivity_groups_from_data(data: dict[str, Any], content: str) -> list[dict[str, Any]]:
+def _connectivity_groups_from_data(
+    data: dict[str, Any], content: str
+) -> tuple[list[dict[str, Any]], bool]:
     no_connect_points = _extract_no_connects(content) if content else set()
     symbol_mirrors = _placed_symbol_mirrors(content)
 
@@ -6439,8 +6498,11 @@ def _connectivity_groups_from_data(data: dict[str, Any], content: str) -> list[d
     _union_wires(data["wires"], dset)
 
     groups: dict[tuple[float, float], dict[str, Any]] = {}
-    _populate_connectivity_elements(data, no_connect_points, symbol_mirrors, dset, groups)
-    return _collapse_and_normalize_groups(groups, dset, no_connect_points)
+    all_pins_resolved = _populate_connectivity_elements(
+        data, no_connect_points, symbol_mirrors, dset, groups
+    )
+    direct_labels = _has_direct_label_connections(data, groups, all_pins_resolved, content)
+    return _collapse_and_normalize_groups(groups, dset, no_connect_points), direct_labels
 
 
 class SchematicChangedDuringAnalysisError(ValueError):
@@ -6507,19 +6569,21 @@ def reuse_checked_schematic_parses(revisions: Sequence[SchematicFileRevision]) -
 
 def analyze_schematic_file(
     sch_file: Path,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
     """Reuse one parse within a checked, single-file connectivity analysis.
 
-    Keep the backend's original path and library resolution. Verify bytes and
-    file identity around analysis to detect external edits/replacements. This
+    Return parsed data, normalized groups, and a conservative direct-label
+    structural evidence flag. Keep the backend's original path and library
+    resolution. Verify bytes and file identity around analysis to detect
+    external edits/replacements. This
     is not a persistent cache or an exclusive filesystem lock.
     """
     revision = SchematicFileRevision.capture(sch_file)
     data = parse_schematic_file(sch_file)
     content = revision.content.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    groups = _connectivity_groups_from_data(data, content)
+    groups, direct_labels = _connectivity_groups_from_data(data, content)
     revision.verify_unchanged()
-    return data, groups
+    return data, groups, direct_labels
 
 
 def build_connectivity_groups(sch_file: Path) -> list[dict[str, Any]]:

@@ -1164,7 +1164,7 @@ def _evaluate_schematic_gate_report() -> GateOutcome:
         details.append(f"Ignored empty child-sheet ERC violations: {ignored_violation_count}")
     if cfg.sch_file is not None:
         try:
-            data, groups = analyze_schematic_file(cfg.sch_file)
+            data, groups, _ = analyze_schematic_file(cfg.sch_file)
             orphan_groups = [
                 group
                 for group in groups
@@ -1553,7 +1553,7 @@ def _analyze_single_page_connectivity(
     if not page_path.exists():
         return
     try:
-        data, groups = analyze_schematic_file(page_path)
+        data, groups, direct_labels = analyze_schematic_file(page_path)
     except (OSError, RuntimeError, ValueError) as exc:
         blocked.append(f"{page_name}: connectivity data was unavailable ({exc}).")
         return
@@ -1578,9 +1578,12 @@ def _analyze_single_page_connectivity(
 
     if wire_count == 0 and (symbol_count >= 2 or label_count >= 3):
         counters.zero_wire_pages += 1
-        failures.append(
-            f"{page_name}: has {symbol_count} symbol(s) and {label_count} label(s) but 0 wires."
-        )
+        if direct_labels:
+            page_summaries[-1] += " (direct global-label connectivity established)"
+        else:
+            failures.append(
+                f"{page_name}: has {symbol_count} symbol(s) and {label_count} label(s) but 0 wires."
+            )
 
     dangling_cnt, unnamed_cnt = _check_connectivity_group_smells(page_name, groups, failures)
     counters.dangling_labels += dangling_cnt
