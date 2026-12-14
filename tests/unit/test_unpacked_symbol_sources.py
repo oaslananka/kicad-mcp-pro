@@ -114,3 +114,36 @@ def test_directory_library_resolved_from_project_table(
     monkeypatch.setattr(schematic, "_schematic_project_dir", lambda: tmp_path)
     monkeypatch.setattr(schematic, "_get_symbol_library_dir", lambda: tmp_path / "other")
     assert schematic.get_pin_positions("Custom", "Base", 10, 20) == {"1": (10, 17.46)}
+
+
+def test_directory_discovery_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    root = tmp_path / "symbols"
+    directory = root / "Test.kicad_symdir"
+    directory.mkdir(parents=True)
+    (directory / "Base.kicad_sym").write_text(BASE, encoding="utf-8")
+    (directory / "Derived.kicad_sym").write_text(DERIVED, encoding="utf-8")
+    monkeypatch.setattr(catalog, "get_config", lambda: SimpleNamespace(symbol_library_dir=root))
+    monkeypatch.setattr(catalog, "active_project_dir", lambda: tmp_path)
+    monkeypatch.setattr(catalog, "lib_table_paths", lambda *_: [])
+    assert catalog.symbol_library_files() == {"Test": directory}
+    assert catalog.build_symbol_index()["Test:Base"]["description"] == "base device"
+    assert set(schematic._library_symbols_from_file(directory)) == {"Base", "Derived"}
+    monkeypatch.setattr(schematic, "_symbol_library_file", lambda _: None)
+    assert schematic.get_pin_metadata("Test", "Base", sch_dir=tmp_path) == {
+        "1": {"name": "A", "etype": "passive"}
+    }
+
+
+def test_catalog_unreadable_or_unrecognized_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "missing.kicad_sym"
+    # File disappears after enumeration; catalog search remains usable.
+    assert catalog.build_symbol_index({"Test": missing}) == {}
+    source = tmp_path / "Other"
+    source.mkdir()
+    monkeypatch.setattr(catalog, "symbol_library_files", lambda: {"Other": source})
+    assert catalog.read_symbol_file("Other") is None
+    assert catalog._source_signature("Missing", missing) == ("Missing", missing, None)
