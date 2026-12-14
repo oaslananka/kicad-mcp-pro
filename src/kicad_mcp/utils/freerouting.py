@@ -622,8 +622,11 @@ class FreeRoutingRunner:
             if jar_path is None:
                 raise RuntimeError(
                     "Docker was requested for FreeRouting but was not found, and no "
-                    "FreeRouting JAR fallback is configured. Install Docker or set "
-                    "KICAD_MCP_FREEROUTING_JAR."
+                    "FreeRouting JAR fallback is configured. Install Docker, configure "
+                    "KICAD_MCP_FREEROUTING_JAR, or configure a trusted absolute "
+                    "FreeRouting 2.6 executable via KICAD_MCP_FREEROUTING_CLI outside "
+                    "the workspace, project and server working directory and retry "
+                    "with use_docker=False and no configured JAR."
                 )
 
         if docker is not None:

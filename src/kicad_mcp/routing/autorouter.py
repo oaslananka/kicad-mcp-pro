@@ -107,12 +107,22 @@ def _validate_ses_output(
     relative_project_path: RelativePathFormatter,
 ) -> tuple[Path | None, str | None]:
     if result.returncode != 0:
-        return None, (
+        message = (
             "FreeRouting autoroute failed.\n"
             f"Mode: {result.mode}\n"
             f"Command: {' '.join(result.command)}\n"
             f"stderr: {result.stderr or 'unknown error'}"
         )
+        if result.mode == "docker":
+            message += (
+                "\nIf the Docker image or runtime is unavailable, an operator can configure "
+                "a trusted absolute FreeRouting 2.6 executable via KICAD_MCP_FREEROUTING_CLI "
+                "outside the workspace, project and server working directory, leave the JAR "
+                "setting unset, and retry with use_docker=False. Alternatively, use an "
+                "operator-configured compatible KICAD_MCP_FREEROUTING_JAR with use_docker=False. "
+                "Recovery does not automatically switch runtimes or install the native executable."
+            )
+        return None, message
     ses_output = result.output_ses
     ses_path_obj = Path(ses_output) if ses_output else None
     if ses_path_obj is None:
