@@ -146,10 +146,10 @@ kicad10FeatureParity:
         bomSummarySha256: bed82405c6808ff047b2a5c5bfb63da87edc851438d1695e3b5814509cb490cb
         installerSha256: 1d4ee0a26649559b257616255f1efbfbf4094ebd3fe493bb72cf7a5a6a8ec742
     expandedIpcWrappers: blocked-native-update-semantics
-    expandedIpcEvidence: https://github.com/oaslananka/kicad-mcp-pro/issues/2013#issuecomment-7682054857
+    expandedIpcEvidence: >-
+      https://github.com/oaslananka/kicad-mcp-pro/issues/2013#issuecomment-7682054857
     allegroCliImporter: blocked-unsupported-format
     ubuntu22Legacy: manual-only-10.0.6
-  # Historical 10.0.7 review, retained without altering its evidence.
   candidatePatchReview:
     version: 10.0.7
     reviewed: '2026-10-23'
@@ -766,7 +766,7 @@ mcp:
 products:
   kicad-mcp-pro:
     packagePath: pyproject.toml
-    version: 4.30.0
+    version: 4.30.1
     compatibleExtension:
       required: '>=1.0.0 <2.0.0'
       testedAgainst: 1.0.0

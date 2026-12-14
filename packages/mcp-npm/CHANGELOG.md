@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.30.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.30.0...mcp-npm-v4.30.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **compat:** qualify KiCad 10.0.9 on supported platform surfaces ([#2127](https://github.com/oaslananka/kicad-mcp-pro/issues/2127)) ([df1f975](https://github.com/oaslananka/kicad-mcp-pro/commit/df1f97553d6a03190ab158518f3413bd3d56e366))
+
 ## [4.30.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.29.0...mcp-npm-v4.30.0) (2026-12-13)
 
 
