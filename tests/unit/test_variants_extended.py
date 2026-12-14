@@ -139,7 +139,8 @@ async def test_variant_override_reports_it_is_not_native_kicad_state(
         )
     )
     assert untouched["override_source"] == "schematic"
-    assert untouched["native_kicad_effective"] is True
+    assert untouched["native_kicad_effective"] is False
+    assert untouched["status_scope"] == "mcp_metadata_preview"
 
 
 def _native_variant_project(sample_project: Path, project_name: str) -> Path:
@@ -172,6 +173,13 @@ async def test_native_override_writes_only_the_selected_instance(sample_project:
     assert after.replace(' (variant (name "lite") (dnp yes))', "", 1).split() == before.split()
     # Native writes never touch the MCP metadata the manufacturing gate inspects.
     assert not _load_state()["variants"]["lite"].get("overrides")
+    preview = json.loads(
+        await call_tool_text(
+            server, "variant_get_component_status", {"variant": "lite", "reference": "R2"}
+        )
+    )
+    assert preview["native_kicad_effective"] is False
+    assert preview["status_scope"] == "mcp_metadata_preview"
 
 
 @pytest.mark.anyio

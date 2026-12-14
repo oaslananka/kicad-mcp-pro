@@ -359,3 +359,46 @@ def test_manufacturing_export_rechecks_approval_after_cli_work(
     )
     assert "project file digest mismatch" in result
     assert list(out_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "variant, overrides",
+    [("default", {"R1": {"enabled": False}}), ("lite", {}), ("lite", {"R1": {"enabled": False}})],
+)
+def test_legacy_package_refuses_unqualified_variant_bom_before_gate(
+    export_setup: tuple[Path, dict],
+    monkeypatch: pytest.MonkeyPatch,
+    variant: str,
+    overrides: dict,
+) -> None:
+    out_dir, state = export_setup
+    state["variants"][variant] = {"overrides": overrides}
+    monkeypatch.setattr(
+        "kicad_mcp.tools.validation._evaluate_project_gate",
+        lambda: pytest.fail("unqualified variant must refuse before gate"),
+    )
+    with pytest.raises(ValueError, match="not verified|native assembly BOM"):
+        variants.variant_export_manufacturing_package(variant)
+    assert list(out_dir.iterdir()) == []
+
+
+def test_legacy_package_refuses_metadata_changed_during_export(
+    export_setup: tuple[Path, dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_dir, state = export_setup
+    _approved_variant_fixture(out_dir, monkeypatch)
+
+    def export_files(commands: list[list[str]]) -> tuple[int, str, str]:
+        command = commands[0]
+        destination = Path(command[command.index("--output") + 1])
+        name = "board.drl" if command[2] == "drill" else "board.gbr"
+        (destination / name).write_bytes(b"fresh")
+        state["variants"]["default"]["overrides"] = {"R1": {"enabled": False}}
+        return 0, "", ""
+
+    monkeypatch.setattr(export_support, "_run_cli_variants", export_files)
+    with pytest.raises(ValueError, match="not verified"):
+        variants.variant_export_manufacturing_package(
+            "default", approval_evidence_path="approval.json"
+        )
+    assert list(out_dir.iterdir()) == []

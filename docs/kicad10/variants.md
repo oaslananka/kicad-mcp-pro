@@ -28,3 +28,13 @@ Pass `native_kicad=True` to write the population flag where KiCad itself reads i
 - Nothing is migrated: existing MCP metadata overrides stay as they are, and only the schematic file that holds the symbol changes, through the normal atomic schematic write.
 - Run `pcb_sync_from_schematic` afterwards to transport the override to the board footprint. Existing linked, single-unit hierarchical footprints are supported; other layouts are refused rather than guessed.
 - Writing `enabled=True` stores an explicit `(dnp no)` for that variant, which is how a part stays populated in a variant while it is DNP by default.
+
+MCP metadata previews (`variant_list`, `variant_diff_bom`, `variant_get_component_status`,
+`variant_export_bom`) are not native variant BOM verification. They do not model
+native instance overrides; inspect native KiCad exports for actual population.
+The legacy `variant_export_manufacturing_package` path refuses non-default
+variants and any MCP metadata overrides instead of combining an unverified
+metadata BOM with native fabrication outputs. Use the canonical gated
+`export_manufacturing_package(variant="name")` path for native assembly outputs.
+Case-insensitive aliases in MCP metadata are refused for native authoring and
+manufacturing selection; no names are migrated automatically.
