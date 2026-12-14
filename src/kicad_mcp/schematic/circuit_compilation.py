@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..errors import ToolValidationError
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, GeneratedFormatUpgradeResult
 from ..models.schematic import AddLabelInput, AddSymbolInput, AddWireInput, PowerSymbolInput
 from .instance_paths import InstancePathFor, instance_path_kwargs, no_instance_path
@@ -214,20 +215,20 @@ class SchematicCircuitCompilationService:
     def _collect_lib_symbols_section(self, prepared: PreparedCircuitInputs) -> str:
         library_definitions: set[str] = set()
         library_content: list[str] = []
-        for symbol in prepared.symbols:
-            key = f"{symbol.library}:{symbol.symbol_name}"
-            if key not in library_definitions:
-                lib_def = self.load_lib_symbol(symbol.library, symbol.symbol_name)
-                if lib_def is not None:
-                    library_content.append(lib_def)
-                library_definitions.add(key)
-        for power in prepared.powers:
-            key = f"power:{power.name}"
-            if key not in library_definitions:
-                lib_def = self.load_lib_symbol("power", power.name)
-                if lib_def is not None:
-                    library_content.append(lib_def)
-                library_definitions.add(key)
+        requested = [(symbol.library, symbol.symbol_name) for symbol in prepared.symbols]
+        requested.extend(("power", power.name) for power in prepared.powers)
+        for library, name in requested:
+            key = f"{library}:{name}"
+            if key in library_definitions:
+                continue
+            lib_def = self.load_lib_symbol(library, name)
+            if not lib_def:
+                raise ToolValidationError(
+                    f"Cannot embed symbol '{key}': library definition unavailable. "
+                    "Verify the configured symbol library before replacing the schematic."
+                )
+            library_content.append(lib_def)
+            library_definitions.add(key)
         library_section = "\t(lib_symbols\n"
         for lib_def in library_content:
             library_section += "\n".join("\t" + line for line in lib_def.splitlines()) + "\n"

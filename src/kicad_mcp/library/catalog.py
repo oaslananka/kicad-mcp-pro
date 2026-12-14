@@ -12,6 +12,12 @@ from ..config import get_config
 from ..library_resolution import active_project_dir
 from ..utils.library_tables import lib_table_paths, parse_lib_table
 from ..utils.sexpr import _extract_block, _unescape_sexpr_string, iter_root_children
+from .symbol_sources import (
+    configured_library,
+    configured_library_names,
+    library_members,
+    unpacked_library,
+)
 
 _symbol_index: dict[str, dict[str, str]] | None = None
 _symbol_index_lock = threading.Lock()
@@ -31,8 +37,10 @@ def symbol_library_files() -> dict[str, Path]:
     files: dict[str, Path] = {}
     cfg = get_config()
     if cfg.symbol_library_dir is not None and cfg.symbol_library_dir.exists():
-        for sym_file in sorted(cfg.symbol_library_dir.glob("*.kicad_sym")):
-            files.setdefault(sym_file.stem, sym_file)
+        for name in configured_library_names(cfg.symbol_library_dir):
+            source = configured_library(cfg.symbol_library_dir, name)
+            if source is not None:
+                files.setdefault(name, source)
     project_dir = active_project_dir()
     for table in lib_table_paths("sym-lib-table", project_dir):
         for nickname, sym_path in parse_lib_table(table, project_dir).items():
@@ -51,39 +59,50 @@ def _symbol_search_properties(block: str) -> dict[str, str]:
     return properties
 
 
+def _index_symbol_file(index: dict[str, dict[str, str]], library: str, path: Path) -> None:
+    try:
+        content = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return
+    for kind, block in iter_root_children(content):
+        if kind != "symbol":
+            continue
+        match = re.match(r'\(symbol\s+"((?:\\.|[^"\\])*)"', block)
+        if match is None:
+            continue
+        symbol_name = _unescape_sexpr_string(match.group(1))
+        properties = _symbol_search_properties(block)
+        index[f"{library}:{symbol_name}"] = {
+            "library": library,
+            "name": symbol_name,
+            "description": properties.get("Description", ""),
+            "keywords": properties.get("ki_keywords", ""),
+        }
+
+
 def build_symbol_index(files: dict[str, Path] | None = None) -> dict[str, dict[str, str]]:
     """Build the in-memory search index from discoverable symbol libraries."""
     index: dict[str, dict[str, str]] = {}
-    for library, sym_file in (symbol_library_files() if files is None else files).items():
-        try:
-            content = sym_file.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        for kind, block in iter_root_children(content):
-            if kind != "symbol":
-                continue
-            match = re.match(r'\(symbol\s+"((?:\\.|[^"\\])*)"', block)
-            if match is None:
-                continue
-            symbol_name = _unescape_sexpr_string(match.group(1))
-            properties = _symbol_search_properties(block)
-            index[f"{library}:{symbol_name}"] = {
-                "library": library,
-                "name": symbol_name,
-                "description": properties.get("Description", ""),
-                "keywords": properties.get("ki_keywords", ""),
-            }
+    for library, source in (symbol_library_files() if files is None else files).items():
+        for path in library_members(source):
+            _index_symbol_file(index, library, path)
     return index
+
+
+def _source_signature(name: str, path: Path) -> tuple[object, ...]:
+    try:
+        stat = path.stat()
+        return (name, path.resolve(), stat.st_mtime_ns, stat.st_size, stat.st_ino)
+    except OSError:
+        return (name, path, None)
 
 
 def _library_signature(files: dict[str, Path]) -> tuple[tuple[object, ...], ...]:
     entries: list[tuple[object, ...]] = []
     for name, path in sorted(files.items()):
-        try:
-            stat = path.stat()
-            entries.append((name, path.resolve(), stat.st_mtime_ns, stat.st_size, stat.st_ino))
-        except OSError:
-            entries.append((name, path, None))
+        entries.append(_source_signature(name, path))
+        if unpacked_library(path):
+            entries.extend(_source_signature(name, member) for member in library_members(path))
     return tuple(entries)
 
 
@@ -113,6 +132,20 @@ def read_symbol_file(library: str) -> str | None:
     """Read one discoverable symbol library, if present."""
     path = symbol_library_files().get(library)
     if path is None or not path.exists():
+        return None
+    if unpacked_library(path):
+        # Existing consumers read a library document. Assemble its root
+        # definitions in memory only, without writing or packing user files.
+        blocks = [
+            block
+            for member in library_members(path)
+            for kind, block in iter_root_children(
+                member.read_text(encoding="utf-8", errors="ignore")
+            )
+            if kind == "symbol"
+        ]
+        return "(kicad_symbol_lib\n" + "\n".join(blocks) + "\n)"
+    if not path.is_file():
         return None
     return path.read_text(encoding="utf-8", errors="ignore")
 
@@ -183,7 +216,7 @@ class LibraryCatalogService:
     max_items_per_response: Callable[[], int]
 
     def list_libraries(self) -> str:
-        symbol_libs = sorted(path.stem for path in self.symbol_library_dir().glob("*.kicad_sym"))
+        symbol_libs = configured_library_names(self.symbol_library_dir())
         footprint_libs = sorted(f"{nickname}.pretty" for nickname in self.footprint_library_dirs())
         lines = [f"Symbol libraries ({len(symbol_libs)} total):"]
         lines.extend(f"- {name}" for name in symbol_libs[:50])
