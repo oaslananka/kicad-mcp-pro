@@ -6,6 +6,46 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "type": "string"
 } as const;
 export const CLOUD_DIRECT_TOOL_REVISION = "784f9b9461aee43dbc748b8af61c79f0582845ba4cf983cfe798fe56bb671908";
+const VALIDATION_REPORT_PROPERTIES = {
+  "detail_limit": {
+    "anyOf": [
+      {
+        "maximum": 20,
+        "minimum": 0,
+        "type": "integer"
+      },
+      {
+        "type": "null"
+      }
+    ],
+    "default": null,
+    "title": "Detail Limit"
+  },
+  "detail_offset": {
+    "default": 0,
+    "minimum": 0,
+    "title": "Detail Offset",
+    "type": "integer"
+  },
+  "report_token": {
+    "anyOf": [
+      {
+        "pattern": "^[0-9a-f]{32}$",
+        "type": "string"
+      },
+      {
+        "type": "null"
+      }
+    ],
+    "default": null,
+    "title": "Report Token"
+  },
+  "save_report": {
+    "default": false,
+    "title": "Save Report",
+    "type": "boolean"
+  }
+} as const;
 export const CLOUD_DIRECT_TOOLS = [
   {
     "accessMode": "readonly",
@@ -134,46 +174,7 @@ export const CLOUD_DIRECT_TOOLS = [
     },
     "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
     "inputSchema": {
-      "properties": {
-        "detail_limit": {
-          "anyOf": [
-            {
-              "maximum": 20,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Detail Limit"
-        },
-        "detail_offset": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Detail Offset",
-          "type": "integer"
-        },
-        "report_token": {
-          "anyOf": [
-            {
-              "pattern": "^[0-9a-f]{32}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Report Token"
-        },
-        "save_report": {
-          "default": false,
-          "title": "Save Report",
-          "type": "boolean"
-        }
-      },
+      "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_drcArguments",
       "type": "object"
     },
@@ -198,46 +199,7 @@ export const CLOUD_DIRECT_TOOLS = [
     },
     "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
     "inputSchema": {
-      "properties": {
-        "detail_limit": {
-          "anyOf": [
-            {
-              "maximum": 20,
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Detail Limit"
-        },
-        "detail_offset": {
-          "default": 0,
-          "minimum": 0,
-          "title": "Detail Offset",
-          "type": "integer"
-        },
-        "report_token": {
-          "anyOf": [
-            {
-              "pattern": "^[0-9a-f]{32}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Report Token"
-        },
-        "save_report": {
-          "default": false,
-          "title": "Save Report",
-          "type": "boolean"
-        }
-      },
+      "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_ercArguments",
       "type": "object"
     },

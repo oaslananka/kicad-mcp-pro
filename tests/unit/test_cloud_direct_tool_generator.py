@@ -149,6 +149,23 @@ def test_contract_revision_includes_cloud_project_selector_and_local_schemas() -
     assert render(changed_tools) != baseline
 
 
+def test_report_schema_properties_shared_only_when_identical() -> None:
+    source = fixture()
+    reports = [item for item in source["tools"] if item["name"] in {"run_erc", "run_drc"}]
+    for item in reports:
+        item["inputSchema"]["properties"] = {
+            "detail_limit": {"type": "integer", "minimum": 0, "maximum": 20}
+        }
+    shared = render(build(source))
+    assert shared.count("const VALIDATION_REPORT_PROPERTIES =") == 1
+    assert shared.count('"properties": VALIDATION_REPORT_PROPERTIES') == 2
+    assert shared.count('"detail_limit":') == 1
+    reports[0]["inputSchema"]["properties"]["detail_limit"]["maximum"] = 10
+    different = render(build(source))
+    assert "VALIDATION_REPORT_PROPERTIES" not in different
+    assert different.count('"detail_limit":') == 2
+
+
 if __name__ == "__main__":
     for name, candidate in sorted(globals().items()):
         if name.startswith("test_") and callable(candidate):
