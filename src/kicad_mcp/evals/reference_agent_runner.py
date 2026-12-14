@@ -47,8 +47,9 @@ _REVIEWED_BOARD_ROOTS = {
     "stm32f072-usbc": Path("docs/evidence/reference-boards/stm32f072-usbc/v1"),
     "rp2350-usbc": Path("docs/evidence/reference-boards/rp2350-usbc/v1"),
 }
+_ORIGINAL_PROMPT_FILENAME = "original-prompt.md"
 REFERENCE_BOARD_INPUT_NAMES = (
-    "original-prompt.md",
+    _ORIGINAL_PROMPT_FILENAME,
     "specification.md",
     "benchmark.json",
     "quality-gates.json",
@@ -85,7 +86,7 @@ class ReferenceAgentWorkspace:
             raise ReferenceAgentRunnerError("attempt identifier is invalid")
         root = checkout_dir.resolve()
         board_root = root / "docs" / "evidence" / "reference-boards" / board_id / version
-        prompt = board_root / "original-prompt.md"
+        prompt = board_root / _ORIGINAL_PROMPT_FILENAME
         if not prompt.is_file() or prompt.is_symlink():
             raise ReferenceAgentRunnerError("reviewed original prompt is missing")
         scratch = root / ".dev-tools" / "reference-agent-runs" / board_id / version / attempt_id
@@ -112,7 +113,7 @@ class ReferenceAgentWorkspace:
             raise ReferenceAgentRunnerError("attempt number must be between 1 and 999")
         root = checkout_dir.resolve()
         board_root = root / board_relative
-        prompt = board_root / "original-prompt.md"
+        prompt = board_root / _ORIGINAL_PROMPT_FILENAME
         if not prompt.is_file() or prompt.is_symlink():
             raise ReferenceAgentRunnerError("reviewed original prompt is missing")
         canonical_board_id = board_relative.parent.name
