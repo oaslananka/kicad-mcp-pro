@@ -203,11 +203,14 @@ def _quarter_turn_rectangle(rect: Rectangle, angle: float) -> Rectangle:
             return rect
 
 
-def board_courtyard_rectangles(block: str) -> tuple[Rectangle, ...] | None:
+def board_courtyard_rectangles(
+    block: str, *, conservative_padding: bool = False
+) -> tuple[Rectangle, ...] | None:
     """Board-coordinate contour slabs for front-side orthogonal quarter turns.
 
     Unpadded centerline bounds preserve the RF gate's strict overlap
-    convention. This is not a copper-clearance or native DRC measurement.
+    convention. The optional stroke padding is conservative placement
+    evidence, not a copper-clearance or native DRC measurement.
     """
     if len(block) > _MAX_BLOCK_BYTES:
         return None
@@ -217,15 +220,35 @@ def board_courtyard_rectangles(block: str) -> tuple[Rectangle, ...] | None:
         if angle not in (0, 90, 180, 270):
             return None
         items = _courtyard_items(block)
-        for _, item in items:
-            _stroke_padding(item)
-        slabs = _slabs(_outline(items), 0.0)
+        padding = max(_stroke_padding(item) for _, item in items)
+        slabs = _slabs(_outline(items), padding if conservative_padding else 0.0)
         return tuple(
             (x + x0, y + y0, x + x1, y + y1)
             for x0, y0, x1, y1 in (_quarter_turn_rectangle(rect, angle) for rect in slabs)
         )
     except _UnsupportedGeometryError:
         return None
+
+
+def conservative_courtyard_overlap(
+    left: tuple[Rectangle, ...] | None,
+    right: tuple[Rectangle, ...] | None,
+    *,
+    legacy_overlap: bool,
+    both_bounds_measured: bool,
+) -> bool:
+    """Refine bounding-box findings only with qualified padded contours.
+
+    Preserve the legacy result if either contour is unsupported. Measured
+    centerline boxes retain their strict disjoint/touching convention.
+    Fallback boxes (e.g. a polygon bounded by pads alone) cannot establish
+    disjointness, so qualified contour slabs take precedence in that case.
+    """
+    if left is None or right is None:
+        return legacy_overlap
+    if both_bounds_measured and not legacy_overlap:
+        return False
+    return any(_touches(a, b) for a in left for b in right)
 
 
 def _zone_rectangles(zone: str) -> tuple[Rectangle, ...]:

@@ -33,6 +33,11 @@ from ..export.output_safety import (
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
 from ..path_safety import assert_within, resolve_child_sheet, resolve_under
+from ..pcb.placement_geometry import (
+    Rectangle,
+    board_courtyard_rectangles,
+    conservative_courtyard_overlap,
+)
 from ..project.connector_mating_review import evaluate_connector_mating
 from ..project.release_evidence_store import (
     ProjectReleaseEvidenceResolution,
@@ -2456,8 +2461,10 @@ class _PlacementEvaluator:
     def _courtyard_overlaps_with_later(
         cls,
         reference: str,
-        left_box: tuple[float, float, float, float],
+        left_box: Rectangle,
         later: list[tuple[str, dict[str, Any]]],
+        contours: dict[str, tuple[Rectangle, ...] | None],
+        left_bounds_measured: bool,
     ) -> list[str]:
         lx0, ly0, lx1, ly1 = left_box
         overlaps: list[str] = []
@@ -2465,7 +2472,15 @@ class _PlacementEvaluator:
             if right_entry["x_mm"] is None or right_entry["y_mm"] is None:
                 continue
             rx0, ry0, rx1, ry1 = cls._courtyard_bounds(right_entry)
-            if lx0 < rx1 and rx0 < lx1 and ly0 < ry1 and ry0 < ly1:
+            legacy_overlap = lx0 < rx1 and rx0 < lx1 and ly0 < ry1 and ry0 < ly1
+            if conservative_courtyard_overlap(
+                contours.get(reference),
+                contours.get(right_ref),
+                legacy_overlap=legacy_overlap,
+                both_bounds_measured=(
+                    left_bounds_measured and right_entry.get("courtyard_bounds_mm") is not None
+                ),
+            ):
                 overlaps.append(f"{reference}/{right_ref}")
         return overlaps
 
@@ -2478,12 +2493,26 @@ class _PlacementEvaluator:
         overlaps: list[str] = []
         outside: list[str] = []
         items = sorted(self.footprints.items())
+        # Resolve each supported contour once, not once per footprint pair.
+        contours = {
+            ref: board_courtyard_rectangles(str(entry.get("block", "")), conservative_padding=True)
+            for ref, entry in items
+            if entry["x_mm"] is not None and entry["y_mm"] is not None
+        }
         for index, (left_ref, left_entry) in enumerate(items):
             if left_entry["x_mm"] is None or left_entry["y_mm"] is None:
                 continue
             box = self._courtyard_bounds(left_entry)
             self._classify_outside_courtyard(left_ref, left_entry, box, outside)
-            overlaps.extend(self._courtyard_overlaps_with_later(left_ref, box, items[index + 1 :]))
+            overlaps.extend(
+                self._courtyard_overlaps_with_later(
+                    left_ref,
+                    box,
+                    items[index + 1 :],
+                    contours,
+                    left_entry.get("courtyard_bounds_mm") is not None,
+                )
+            )
         return missing_position, overlaps, outside
 
     def _evaluate_connectors(self) -> tuple[list[str], int]:
@@ -2622,8 +2651,6 @@ class _PlacementEvaluator:
         return decoupling_distance_violations, checked_decoupling_pairs
 
     def _rf_courtyard_boxes(self) -> dict[str, tuple[tuple[float, float, float, float], ...]]:
-        from ..pcb.placement_geometry import board_courtyard_rectangles
-
         boxes = {}
         for reference, entry in self.footprints.items():
             if entry["x_mm"] is None or entry["y_mm"] is None:
