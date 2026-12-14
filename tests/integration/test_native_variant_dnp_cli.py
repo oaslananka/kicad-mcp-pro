@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import shutil
 from pathlib import Path
 
@@ -122,6 +123,41 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
     assert _bom_refs(executable, root, "lite") == {"R2"}
     assert _bom_refs(executable, root, None) == {"R1", "R2"}
 
+    # Verified readback identifies the saved repeated-sheet instance, not the
+    # display reference in the physical child file. Compare real CLI output.
+    snapshot = (root.read_bytes(), child.read_bytes(), (project / "main.kicad_pro").read_bytes())
+    for variant, selected in (("lite", "lite"), ("default", None)):
+        populated = _bom_refs(executable, root, selected)
+        for ref in ("R1", "R2"):
+            status = json.loads(
+                await call_tool_text(
+                    server,
+                    "variant_get_component_status",
+                    {"variant": variant, "reference": ref, "native_kicad": True},
+                )
+            )
+            assert status["populated"] is (ref in populated)
+            assert status["dnp"] is (ref not in populated)
+            assert status["status_scope"] == "saved_native_schematic_population"
+            assert status["native_kicad_effective"] is True
+            assert status["pcb_population_verified"] is False
+    assert (
+        root.read_bytes(),
+        child.read_bytes(),
+        (project / "main.kicad_pro").read_bytes(),
+    ) == snapshot
+    assert "Created" in await call_tool_text(server, "variant_create", {"name": "unseen"})
+    refused = await call_tool_text(
+        server,
+        "variant_get_component_status",
+        {
+            "variant": "unseen",
+            "reference": "R1",
+            "native_kicad": True,
+        },
+    )
+    assert "Missing or ambiguous saved native variant name" in refused, refused
+
     # A second variant on the same saved instance must not reorder the first
     # or change its native population on retry.
     assert "Created" in await call_tool_text(server, "variant_create", {"name": "full"})
@@ -146,6 +182,19 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
     assert _bom_refs(executable, root, "lite") == {"R1", "R2"}
     assert _bom_refs(executable, root, None) == {"R1", "R2"}
     assert _bom_refs(executable, root, "full") == {"R1", "R2"}
+    populated_status = json.loads(
+        await call_tool_text(
+            server,
+            "variant_get_component_status",
+            {
+                "variant": "lite",
+                "reference": "R1",
+                "native_kicad": True,
+            },
+        )
+    )
+    assert populated_status["populated"] is True
+    assert populated_status["override_source"] == "native_schematic_instance"
 
     # A legacy metadata name alias must never rewrite the existing native flag.
     assert "Created" in await call_tool_text(server, "variant_create", {"name": "LITE"})

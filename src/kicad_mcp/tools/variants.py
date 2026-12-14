@@ -485,9 +485,40 @@ def variant_delete(name: str) -> str:
     )
 
 
+def _native_population_status(state: dict[str, Any], variant: str, reference: str) -> str:
+    from .native_variant_sync import read_native_dnp_status
+    from .schematic_transfer import _hierarchy_sync_evidence, _verify_erc_sheet_revisions
+
+    _require_verified_assembly_state(state, variant)
+    evidence = _hierarchy_sync_evidence()
+    if evidence is None:
+        raise ValueError(
+            "Native variant population requires a verified linked schematic hierarchy."
+        )
+    dnp, overridden = read_native_dnp_status(
+        evidence.revisions, evidence.components, reference, variant
+    )
+    _verify_erc_sheet_revisions(evidence.revisions)
+    if _load_state() != state:
+        raise ValueError("Variant metadata changed during native readback; retry.")
+    return json.dumps(
+        {
+            "reference": reference,
+            "variant": variant,
+            "dnp": dnp,
+            "populated": not dnp,
+            "override_source": "native_schematic_instance" if overridden else "schematic",
+            "status_scope": "saved_native_schematic_population",
+            "native_kicad_effective": True,
+            "pcb_population_verified": False,
+        },
+        indent=2,
+    )
+
+
 @headless_compatible
-def variant_get_component_status(variant: str, reference: str) -> str:
-    """Get the effective status of a single component in a variant.
+def variant_get_component_status(variant: str, reference: str, native_kicad: bool = False) -> str:
+    """Get a metadata preview or verified saved native schematic population.
 
     Parameters
     ----------
@@ -495,8 +526,14 @@ def variant_get_component_status(variant: str, reference: str) -> str:
         Variant name.
     reference : str
         Component reference designator (e.g. ``R1``, ``C4``).
+    native_kicad : bool
+        Opt in to saved native DNP readback for a verified single-unit linked
+        hierarchy. Requires a known native name and no selected MCP overrides.
+        Reports schematic population only; does not verify PCB or assembly.
     """
     state = _load_state()
+    if native_kicad:
+        return _native_population_status(state, variant, reference)
     components = _render_variant_components(state, variant)
     if reference not in components:
         base_names = ", ".join(sorted(components)[:30])
