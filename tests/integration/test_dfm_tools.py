@@ -184,3 +184,69 @@ async def test_dfm_missing_pcb_source_cannot_bypass_drc_or_saved_pad_warnings(
     assert "Saved PCB PTH geometry unavailable" in report
     assert "written CAM" in report
     assert "DFM profile check" in report
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("layers", "expected_count", "expected_pth"),
+    [
+        ('(layers (0 "F.Cu" signal) (2 "B.Cu" signal))', 2, True),
+        ('(layers (0 "F.Cu" signal) (31 "B.Cu" signal))', 2, True),
+        (
+            '(layers (0 "F.Cu" signal) (4 "In1.Cu" power) (6 "In2.Cu" signal) (2 "B.Cu" signal))',
+            4,
+            False,
+        ),
+        ("", None, False),
+        ('(layers (0 "F.Cu" signal) (2 "B.Cu" signal)) (layers (0 "F.Cu" signal))', None, False),
+        ('(layers (0 "F.Cu" signal) (0 "B.Cu" signal))', None, False),
+        ('(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (4 "In1.Cu" user))', None, False),
+        ('(layers (0 "F.Cu" signal) (2 "B.Cu" signal) malformed)', None, False),
+    ],
+)
+async def test_headless_manufacturer_check_uses_saved_layer_table(
+    sample_project,
+    monkeypatch: pytest.MonkeyPatch,
+    layers: str,
+    expected_count: int | None,
+    expected_pth: bool,
+) -> None:
+    board = sample_project / "demo.kicad_pcb"
+    board.write_text(
+        "(kicad_pcb (version 20260206) "
+        '(property "Note" "quoted (layers (0 F.Cu signal))") '
+        f"{layers} "
+        '(footprint "Connector:Test" (layer "F.Cu") '
+        '(property "Reference" "J1") '
+        '(pad "1" thru_hole circle (size 0.65 0.65) (drill 0.4) '
+        '(layers "*.Cu" "*.Mask"))))',
+        encoding="utf-8",
+    )
+    original = board.read_bytes()
+    monkeypatch.setattr("kicad_mcp.tools.dfm._try_get_board", lambda: None)
+    monkeypatch.setattr(
+        "kicad_mcp.tools.dfm._run_drc_report",
+        lambda _name: (
+            sample_project / "report.json",
+            {"violations": [], "unconnected_items": [], "items_not_passing_courtyard": []},
+            None,
+        ),
+    )
+    server = build_server("manufacturing")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    report = await call_tool_text(server, "dfm_run_manufacturer_check", {})
+    assert (
+        "FAIL: JLCPCB nominal circular PTH J1 pad 1: nominal ring 0.125 mm" in report
+    ) == expected_pth
+    assert "Minimum track width unavailable" in report
+    assert "Minimum via drill unavailable" in report
+    if expected_count is None:
+        assert "Saved PCB layer table unavailable or invalid" in report
+        assert "Copper layer count unavailable" in report
+        assert "PASS: Copper layers" not in report
+    else:
+        assert f"Copper layers {expected_count} <= max" in report
+        assert "saved PCB layer table only" in report
+    if expected_pth:
+        assert "written CAM signoff" in report
+    assert board.read_bytes() == original

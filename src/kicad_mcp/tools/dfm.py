@@ -26,7 +26,7 @@ from ..validation.drc_report import courtyard_violations, report_entries
 from .board_file import _edge_cuts_bounds
 from .export_support import _ensure_output_dir, _get_pcb_file, _run_cli_variants
 from .metadata import headless_compatible
-from .pth_annular_audit import audit_pth_annular_ring_lines
+from .pth_annular_audit import audit_pth_annular_ring_lines, saved_copper_layer_count
 
 logger = structlog.get_logger(__name__)
 DEFAULT_PROFILE = ("JLCPCB", "standard")
@@ -321,6 +321,31 @@ def _check_jlcpcb_pth_2layer_process_lines(
     ]
 
 
+def _headless_layer_evidence(
+    metrics: dict[str, float | int | None],
+) -> tuple[str | None, list[str]]:
+    if metrics["copper_layers"] is not None:
+        return None, []
+    try:
+        saved = _get_pcb_file().read_text(encoding="utf-8")
+        count = saved_copper_layer_count(saved)
+    except (OSError, ValueError):
+        return None, [
+            _format_status(
+                "WARN",
+                "Saved PCB layer table unavailable or invalid; "
+                "layer-dependent checks remain unverified.",
+            )
+        ]
+    metrics["copper_layers"] = count
+    return saved, [
+        _format_status(
+            "WARN",
+            f"Copper layer count {count} from saved PCB layer table only; live IPC unavailable.",
+        )
+    ]
+
+
 def _dfm_check_lines(
     profile: dict[str, Any],
     *,
@@ -328,6 +353,7 @@ def _dfm_check_lines(
 ) -> list[str]:
     rules = cast(dict[str, float | int], profile["rules"])
     metrics = _board_metrics()
+    saved_board, layer_evidence = _headless_layer_evidence(metrics)
     try:
         _, report, error = _run_drc_report("dfm_profile_check.json")
     except (ValueError, OSError):
@@ -356,7 +382,10 @@ def _dfm_check_lines(
             try:
                 pth_process_lines.extend(
                     audit_pth_annular_ring_lines(
-                        _get_pcb_file().read_text(encoding="utf-8"), float(minimum)
+                        saved_board
+                        if saved_board is not None
+                        else _get_pcb_file().read_text(encoding="utf-8"),
+                        float(minimum),
                     )
                 )
             except (OSError, ValueError):
@@ -371,6 +400,7 @@ def _dfm_check_lines(
     lines = [
         heading or "DFM profile check:",
         f"- Profile: {profile['manufacturer']} / {profile['tier']}",
+        *layer_evidence,
         *metric_lines,
         *drc_lines,
         *pth_process_lines,

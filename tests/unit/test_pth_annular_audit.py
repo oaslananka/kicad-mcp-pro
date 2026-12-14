@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from kicad_mcp.tools.pth_annular_audit import audit_pth_annular_ring_lines
+from kicad_mcp.tools.pth_annular_audit import audit_pth_annular_ring_lines, saved_copper_layer_count
 
 
 def _board(*pads: str) -> str:
@@ -150,3 +150,32 @@ def test_unrecognized_round_hole_offsets_remain_unmeasured(drill: str) -> None:
     lines = audit_pth_annular_ring_lines(_board(pad), 0.18)
     assert any("0 circular pads measured, 1 unmeasured" in line for line in lines)
     assert not any(line.startswith("- PASS:") for line in lines)
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        '(layers (-1 "F.Cu" signal) (2 "B.Cu" signal))',
+        '(layers (0 F.Cu signal) (2 "B.Cu" signal))',
+        '(layers (0 "F.Cu" unknown) (2 "B.Cu" signal))',
+        '(layers (0 "F.Cu" signal 123) (2 "B.Cu" signal))',
+        '(layers (0 "F.Cu" signal) (2 "F.Cu" signal))',
+        '(layers (0 "F.Cu" signal) (4 "In2.Cu" signal) (2 "B.Cu" signal))',
+        '(layers (0 "F.Cu" signal))',
+        '(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (4 "NotCopper" power))',
+        '(footprint "Fake" (layers (0 "F.Cu" signal) (2 "B.Cu" signal)))',
+    ],
+)
+def test_saved_layer_table_rejects_ambiguous_or_unsupported_entries(table: str) -> None:
+    with pytest.raises(ValueError):
+        saved_copper_layer_count(f"(kicad_pcb (version 20260206) {table})")
+
+
+def test_saved_layer_table_counts_canonical_copper_not_user_aliases() -> None:
+    board = (
+        "(kicad_pcb (version 20260206) "
+        '(layers (0 "F.Cu" signal) (4 "In1.Cu" power "GND") '
+        '(6 "In2.Cu" mixed "PWR") (2 "B.Cu" signal) '
+        '(39 "User.1" user "Not a copper layer")))'
+    )
+    assert saved_copper_layer_count(board) == 4

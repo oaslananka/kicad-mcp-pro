@@ -9,7 +9,10 @@ from __future__ import annotations
 import math
 import re
 
-from .board_file import _iter_blocks
+from sexpdata import loads  # type: ignore[import-untyped]
+
+from ..utils.sexpr import iter_root_children
+from .board_file import _iter_blocks, _require_board_document
 
 _PAD_HEADER = re.compile(r'^\(pad\s+(?:"([^"\\]*)"|(\S+))\s+thru_hole\s+(\w+)')
 _REF = re.compile(r'\(property\s+"Reference"\s+"([^"\\]+)"')
@@ -18,6 +21,49 @@ _DRILL = re.compile(
     r"\(drill\s+([\d.]+)"
     r"(?:\s+\(offset\s+(-?[\d.]+)\s+(-?[\d.]+)\))?\s*\)"
 )
+
+
+def _layer_entry(row: object) -> tuple[int, str, str]:
+    if not isinstance(row, list) or len(row) not in (3, 4):
+        raise ValueError("Invalid saved PCB layer entry.")
+    index, name, kind = row[:3]
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0:
+        raise ValueError("Invalid saved PCB layer index.")
+    if not isinstance(name, str) or not name:
+        raise ValueError("Invalid saved PCB layer name.")
+    layer_type = str(kind)
+    if layer_type not in {"signal", "power", "mixed", "jumper", "user"}:
+        raise ValueError("Invalid saved PCB layer type.")
+    if len(row) == 4 and not isinstance(row[3], str):
+        raise ValueError("Invalid saved PCB layer alias.")
+    if name.endswith(".Cu") != (layer_type != "user"):
+        raise ValueError("Inconsistent saved PCB copper layer type.")
+    return index, name, layer_type
+
+
+def saved_copper_layer_count(board_text: str) -> int:
+    """Count canonical copper layers from one validated root layer table only."""
+    _require_board_document(board_text)
+    tables = [block for kind, block in iter_root_children(board_text) if kind == "layers"]
+    if len(tables) != 1:
+        raise ValueError("Expected one saved PCB layer table.")
+    try:
+        table = loads(tables[0])
+    except Exception as exc:
+        raise ValueError("Invalid saved PCB layer table.") from exc
+    if not isinstance(table, list) or not table or str(table[0]) != "layers":
+        raise ValueError("Invalid saved PCB layer table.")
+    rows = [_layer_entry(row) for row in table[1:]]
+    if len({index for index, _, _ in rows}) != len(rows) or len(
+        {name for _, name, _ in rows}
+    ) != len(rows):
+        raise ValueError("Ambiguous saved PCB layer table.")
+    copper = {name for _, name, kind in rows if kind != "user"}
+    count = len(copper)
+    expected = {"F.Cu", "B.Cu", *(f"In{i}.Cu" for i in range(1, count - 1))}
+    if not 2 <= count <= 32 or copper != expected:
+        raise ValueError("Unsupported saved PCB copper layer table.")
+    return count
 
 
 def _nominal_circular_ring_mm(pad: str, shape: str) -> float | None:
