@@ -102,8 +102,11 @@ before the **32-step native CLI canary** and semantic comparisons. The installer
 checks both the tarball and extracted AppImage digests before executing code,
 requires the exact CLI version, and exports the scoped CLI/symbol paths for
 native tools and the schematic parser. The libraries are required because the
-bundled KiCad archive contains unpacked `.kicad_symdir` symbols while the
-repository's schematic parser reads packed `.kicad_sym` libraries.
+bundled KiCad archive contains unpacked `.kicad_symdir` symbols. The canary
+retains the packed `.kicad_sym` inputs for the existing kicad-sch-api symbol
+cache and broader acceptance workflow. The MCP file-backed symbol resolver
+also supports native directory libraries; that does not qualify every
+upstream SDK library operation.
 
 Both tarball hashes are based on explicitly reviewed downloaded bytes. They
 are fixed, not dynamically scraped. This is **content integrity**, not

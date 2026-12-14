@@ -31,6 +31,12 @@ from ..connection import KiCadConnectionError, get_kicad
 from ..discovery import is_numbered_duplicate_kicad_file
 from ..errors import SchematicWriteUnsafeError, UnsafePathError
 from ..file_formats import upgrade_generated_file
+from ..library.symbol_sources import (
+    configured_library,
+    find_member,
+    library_members,
+    unpacked_library,
+)
 from ..models.schematic import (
     STANDARD_SYMBOL_FIELDS,
     AddLabelInput,
@@ -3808,13 +3814,13 @@ def _project_symbol_library_files() -> dict[str, Path]:
 
 def _symbol_library_file(library: str) -> Path | None:
     try:
-        configured = _get_symbol_library_dir() / f"{library}.kicad_sym"
+        configured = configured_library(_get_symbol_library_dir(), library)
     except FileNotFoundError:
         configured = None
-    if configured is not None and configured.exists():
+    if configured is not None:
         return configured
     project_file = _project_symbol_library_files().get(library)
-    if project_file is not None and project_file.exists():
+    if project_file is not None and (project_file.is_file() or unpacked_library(project_file)):
         return project_file
     return None
 
@@ -3991,6 +3997,12 @@ def _read_cached_library_symbols(content: str) -> dict[str, str]:
 
 
 def _library_symbols_from_file(path: Path) -> dict[str, str]:
+    if unpacked_library(path):
+        symbols: dict[str, str] = {}
+        for member in library_members(path):
+            for name, block in _library_symbols_from_file(member).items():
+                symbols.setdefault(name, block)
+        return symbols
     # Filesystems can report identical metadata for different contents, notably
     # after rapid same-size edits on Windows. Cache parsing, not disk reads.
     raw = path.read_bytes()
@@ -4023,7 +4035,30 @@ def _collect_symbol_blocks(
     return _symbol_inheritance_chain(_library_symbol_blocks(content), symbol_name, visited)
 
 
+def _unpacked_symbol_chain(path: Path, symbol_name: str) -> list[str]:
+    """Resolve the exact member and every ancestor; never embed a partial chain."""
+    chain: list[str] = []
+    seen: set[str] = set()
+    current: str | None = symbol_name
+    while current is not None:
+        if current in seen:
+            return []
+        seen.add(current)
+        member = find_member(path, current)
+        if member is None:
+            return []
+        definitions = _library_symbols_from_file(member)
+        block = definitions.get(current)
+        if block is None or len(definitions) != 1:
+            return []
+        chain.append(block)
+        current = _find_symbol_extends(block)
+    return list(reversed(chain))
+
+
 def _read_symbol_blocks(path: Path, symbol_name: str) -> list[str]:
+    if unpacked_library(path):
+        return _unpacked_symbol_chain(path, symbol_name)
     return _symbol_inheritance_chain(_library_symbols_from_file(path), symbol_name)
 
 
@@ -4277,9 +4312,7 @@ def _load_symbol_blocks_for_unit(
 ) -> list[str] | None:
     sym_file = _symbol_library_file(library)
     if sym_file is None and sch_dir is not None:
-        fallback = sch_dir / "symbols" / f"{library}.kicad_sym"
-        if fallback.exists():
-            sym_file = fallback
+        sym_file = configured_library(sch_dir / "symbols", library)
     if sym_file is None:
         return None
     blocks = _read_symbol_blocks(sym_file, symbol_name)

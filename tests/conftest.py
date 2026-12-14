@@ -305,6 +305,13 @@ def sample_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_cli: Pa
             '      (pin power_in line (at 0 0 90) (length 0) (name "") (number "1"))\n'
             "    )\n"
             "  )\n"
+            '  (symbol "PWR_FLAG"\n'
+            '    (property "Reference" "#FLG" (id 0) (at 0 2.54 0))\n'
+            '    (property "Value" "PWR_FLAG" (id 1) (at 0 3.81 0))\n'
+            '    (symbol "PWR_FLAG_1_1"\n'
+            '      (pin power_out line (at 0 0 90) (length 0) (name "") (number "1"))\n'
+            "    )\n"
+            "  )\n"
             ")\n"
         ),
         encoding="utf-8",

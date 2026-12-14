@@ -715,3 +715,22 @@ def test_connector_value_review_bounds_large_design_output(tmp_path: Path) -> No
     assert "'J9'" not in preview
     assert "and 2 more" in preview
     assert not harness.transaction_calls
+
+
+@pytest.mark.parametrize("missing", ["Device:R", "power:GND"])
+def test_build_refuses_missing_embedded_definition(tmp_path: Path, missing: str) -> None:
+    harness = CompilationHarness(tmp_path)
+    harness.prepared = replace(harness.prepared, symbols=[_symbol()], powers=[_power()])
+    original = harness.schematic.read_bytes()
+    service = replace(
+        harness.service(),
+        load_lib_symbol=lambda lib, name: (
+            None if f"{lib}:{name}" == missing else f'(symbol "{lib}:{name}")'
+        ),
+    )
+    with pytest.raises(ValueError, match="Cannot embed"):
+        service.build()
+    assert harness.schematic.read_bytes() == original
+    assert not harness.transaction_calls
+    assert not harness.format_upgrade_calls
+    assert "reload" not in harness.events
