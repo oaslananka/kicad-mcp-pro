@@ -4,11 +4,76 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
 
+from ..export.output_safety import require_safe_export_file
 from ..models.verdict import Finding, VerdictReport
 
 MAX_DETAIL_FINDINGS = 20
+_MAX_REPORT_BYTES = 32 * 1024 * 1024
+
+
+def content_sha256(raw: object) -> str:
+    """Digest the canonical parsed JSON, rather than the native file bytes."""
+    return hashlib.sha256(
+        json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class ReportSource:
+    path: Path
+    fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ReportTicket:
+    token: str
+    source: ReportSource
+    digest: str
+
+
+class ReportCursor:
+    """One current ticket per tool registration, without retaining native reports."""
+
+    def __init__(self) -> None:
+        self._ticket: _ReportTicket | None = None
+
+    def clear(self) -> None:
+        self._ticket = None
+
+    def issue(self, source: ReportSource, raw: dict[str, object]) -> str | None:
+        self.clear()
+        require_safe_export_file(source.path)
+        try:
+            if source.path.stat().st_size > _MAX_REPORT_BYTES:
+                return None
+        except OSError:
+            return None
+        token = secrets.token_hex(16)
+        self._ticket = _ReportTicket(token, source, content_sha256(raw))
+        return token
+
+    def read(self, source: ReportSource, token: str) -> dict[str, object]:
+        ticket = self._ticket
+        if ticket is None or ticket.token != token or ticket.source != source:
+            raise ValueError("Report continuation expired or belongs to a different source.")
+        require_safe_export_file(source.path)
+        try:
+            with source.path.open("rb") as stream:
+                data = stream.read(_MAX_REPORT_BYTES + 1)
+            require_safe_export_file(source.path)
+            if len(data) > _MAX_REPORT_BYTES:
+                raise ValueError("Saved report exceeds the continuation size limit.")
+            raw = json.loads(data)
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Saved report is unavailable or invalid; run a fresh check.") from exc
+        if not isinstance(raw, dict) or content_sha256(raw) != ticket.digest:
+            raise ValueError("Saved report changed; run a fresh check.")
+        return raw
 
 
 def _valid_erc_entries(value: object) -> bool:
@@ -56,31 +121,41 @@ def _compact_finding(finding: Finding) -> Finding:
 
 
 def bounded_report_view(
-    full: VerdictReport, raw: dict[str, object] | None, limit: int
+    full: VerdictReport,
+    raw: dict[str, object] | None,
+    limit: int,
+    *,
+    offset: int = 0,
+    token: str | None = None,
 ) -> VerdictReport:
     """Keep the complete computed verdict while omitting redundant raw detail.
 
-    The content digest identifies the parsed native JSON, not the current source
-    revision or file bytes. The existing report path may be overwritten by
-    another run. This view is not a paging or current-state attestation API.
+    The content digest identifies parsed native JSON, not file bytes. A ticket
+    permits bounded continuation only while the saved report and checked local
+    inputs match; it is not an attestation of live GUI or library state.
     """
     if not 0 <= limit <= MAX_DETAIL_FINDINGS:
         raise ValueError("detail_limit must be between 0 and 20.")
     if raw is None or not full.metadata.get("available"):
         # Always retain environment/schema failure diagnostics.
         return full
-    selected = [_compact_finding(finding) for finding in full.findings[:limit]]
     total = len(full.findings)
+    if offset < 0 or (offset and (offset >= total or not limit)):
+        raise ValueError("detail_offset is outside the report or requires a positive limit.")
+    selected = [_compact_finding(finding) for finding in full.findings[offset : offset + limit]]
     metadata = dict(full.metadata)
     if isinstance(metadata.get("violations"), list):
         del metadata["violations"]
-    digest = hashlib.sha256(
-        json.dumps(raw, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    digest = content_sha256(raw)
+    end = offset + len(selected)
     metadata.update(
         {
             "detail_mode": "bounded",
             "detail_limit": limit,
+            "detail_offset": offset,
+            "report_token": token,
+            "continuation_available": token is not None,
+            "next_offset": end if token and end < total else None,
             "total_findings": total,
             "returned_findings": len(selected),
             "omitted_findings": total - len(selected),
@@ -94,10 +169,14 @@ def bounded_report_view(
         [
             full.summary,
             f"- Complete-result verdict: {full.verdict}",
-            f"- Findings returned: {len(selected)} of {total}; {total - len(selected)} omitted.",
+            f"- Findings returned: {len(selected)} of {total} at offset {offset}; "
+            f"{total - len(selected)} omitted.",
             "- Finding details may be shortened; full native JSON is not inline.",
             f"- Report file: {metadata['report_path']} (may be overwritten by another run).",
             f"- Parsed native JSON SHA-256: {digest}",
+            "- Continuation requires an unchanged saved report and checked local inputs."
+            if token
+            else "- Continuation unavailable; use the full saved report.",
             "This is a bounded view, not proof of current source state.",
         ]
     )

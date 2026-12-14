@@ -72,7 +72,14 @@ from ..validation.repeated_drc import (
     input_fingerprints,
     refill_policy_problems,
 )
-from ..validation.report_view import MAX_DETAIL_FINDINGS, bounded_report_view, valid_erc_report
+from ..validation.report_view import (
+    MAX_DETAIL_FINDINGS,
+    ReportCursor,
+    ReportSource,
+    bounded_report_view,
+    content_sha256,
+    valid_erc_report,
+)
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
 from . import validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
@@ -5037,21 +5044,106 @@ def _project_release_readiness_impl(
     return payload
 
 
+def _report_source_state(kind: Literal["erc", "drc"]) -> ReportSource:
+    """Scope continuation to saved local inputs and the fixed active-project output."""
+    cfg = get_config()
+    root = cfg.project_root
+    source = cfg.resolve_within_project(_get_sch_file() if kind == "erc" else _get_pcb_file())
+    destination = (cfg.output_dir or root / "output") / f"{kind}_report.json"
+    if cfg.resolve_within_project(destination) != destination:
+        raise ValueError("Redirected report path requires review.")
+    require_safe_export_file(destination)
+    state: dict[str, object] = {
+        "workspace": str(cfg.workspace),
+        "root": str(root),
+        "source": str(source),
+        "cli": str(cfg.kicad_cli),
+        "inputs": input_fingerprints(source, root),
+    }
+    if cfg.project_file is not None:
+        project = cfg.resolve_within_project(cfg.project_file)
+        if not project.is_file():
+            raise ValueError("Project file is unavailable.")
+        state["project"] = (str(project), hashlib.sha256(project.read_bytes()).hexdigest())
+    if kind == "erc":
+        revisions = _capture_erc_sheet_revisions(source, project_root=root)
+        state["sheets"] = {
+            str(revision.path): hashlib.sha256(revision.content).hexdigest()
+            for revision in revisions
+        }
+    return ReportSource(destination, content_sha256(state))
+
+
+def _check_report_page_arguments(
+    detail_limit: int | None, detail_offset: int, report_token: str | None
+) -> None:
+    if detail_limit is not None and not 0 <= detail_limit <= MAX_DETAIL_FINDINGS:
+        raise ValueError("detail_limit must be between 0 and 20.")
+    if detail_offset < 0 or (detail_offset and not report_token):
+        raise ValueError("A nonzero detail_offset requires a report_token.")
+    if report_token and not detail_limit:
+        raise ValueError("A report_token requires a positive detail_limit.")
+
+
+def _continue_report(
+    kind: Literal["erc", "drc"], cursor: ReportCursor, token: str, limit: int, offset: int
+) -> VerdictReport:
+    source = _report_source_state(kind)
+    raw = cursor.read(source, token)
+    if _report_source_state(kind) != source:
+        raise ValueError("Saved project inputs changed; run a fresh check.")
+    build = _erc_report_payload if kind == "erc" else _drc_report_payload
+    full = build(source.path, raw, None, save_report=True)
+    return bounded_report_view(full, raw, limit, offset=offset, token=token)
+
+
+def _run_report_view(
+    kind: Literal["erc", "drc"],
+    cursor: ReportCursor,
+    save_report: bool,
+    detail_limit: int | None,
+    detail_offset: int,
+    report_token: str | None,
+) -> VerdictReport:
+    _check_report_page_arguments(detail_limit, detail_offset, report_token)
+    if report_token is not None and detail_limit is not None:
+        return _continue_report(kind, cursor, report_token, detail_limit, detail_offset)
+    cursor.clear()
+    source = _report_source_state(kind) if detail_limit is not None else None
+    run = _run_erc_report if kind == "erc" else _run_drc_report
+    build = _erc_report_payload if kind == "erc" else _drc_report_payload
+    path, raw, error = run(f"{kind}_report.json")
+    full = build(path, raw, error, save_report=save_report)
+    if source is None or raw is None or not full.metadata.get("available"):
+        return full
+    if path != source.path or _report_source_state(kind) != source:
+        raise ValueError("Saved project inputs changed; run a fresh check.")
+    token = cursor.issue(source, raw)
+    return bounded_report_view(full, raw, detail_limit or 0, token=token)
+
+
 def _register_schematic_gate_tools(mcp: FastMCP) -> None:
+    cursor = ReportCursor()
+
     @mcp.tool()
     @headless_compatible
     def run_erc(
         save_report: bool = False,
         detail_limit: Annotated[int | None, Field(ge=0, le=MAX_DETAIL_FINDINGS)] = None,
+        detail_offset: Annotated[int, Field(ge=0)] = 0,
+        report_token: Annotated[str | None, Field(pattern=r"^[0-9a-f]{32}$")] = None,
     ) -> VerdictReport:
         """Run schematic electrical rule checks.
 
         Set detail_limit (0-20) for a compact view of the complete verdict;
         omit it for the full report. Zero returns counts without finding details.
+        Use the returned report_token and next_offset with a positive detail_limit
+        to read the same saved report without rerunning KiCad. Continuations
+        expire on another run or changed saved report/local project inputs.
         """
-        path, report, error = _run_erc_report("erc_report.json")
-        full = _erc_report_payload(path, report, error, save_report=save_report)
-        return full if detail_limit is None else bounded_report_view(full, report, detail_limit)
+        return _run_report_view(
+            "erc", cursor, save_report, detail_limit, detail_offset, report_token
+        )
 
     @mcp.tool()
     @headless_compatible
@@ -5079,20 +5171,27 @@ def _register_schematic_gate_tools(mcp: FastMCP) -> None:
 
 
 def _register_pcb_gate_tools(mcp: FastMCP) -> None:
+    cursor = ReportCursor()
+
     @mcp.tool()
     @headless_compatible
     def run_drc(
         save_report: bool = False,
         detail_limit: Annotated[int | None, Field(ge=0, le=MAX_DETAIL_FINDINGS)] = None,
+        detail_offset: Annotated[int, Field(ge=0)] = 0,
+        report_token: Annotated[str | None, Field(pattern=r"^[0-9a-f]{32}$")] = None,
     ) -> VerdictReport:
         """Return full DRC report with PCB violations, unconnected items, and courtyard issues.
 
         Set detail_limit (0-20) for a compact view of the complete verdict;
         omit it for the full report. Zero returns counts without finding details.
+        Use the returned report_token and next_offset with a positive detail_limit
+        to read the same saved report without rerunning KiCad. Continuations
+        expire on another run or changed saved report/local project inputs.
         """
-        path, report, error = _run_drc_report("drc_report.json")
-        full = _drc_report_payload(path, report, error, save_report=save_report)
-        return full if detail_limit is None else bounded_report_view(full, report, detail_limit)
+        return _run_report_view(
+            "drc", cursor, save_report, detail_limit, detail_offset, report_token
+        )
 
     @mcp.tool()
     @headless_compatible

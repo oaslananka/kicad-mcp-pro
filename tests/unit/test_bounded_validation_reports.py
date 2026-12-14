@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from kicad_mcp.tools.validation import _drc_report_payload, _erc_report_payload
-from kicad_mcp.validation.report_view import bounded_report_view
+from kicad_mcp.validation.report_view import ReportCursor, ReportSource, bounded_report_view
 
 
 @pytest.mark.parametrize("kind", ["drc", "erc"])
@@ -107,3 +107,75 @@ def test_drc_explicit_incomplete_report_keeps_failure_even_without_details() -> 
     assert view.metadata["total_findings"] == 1
     assert view.metadata["returned_findings"] == 0
     assert view.metadata["completeness_problems"]
+
+
+def test_cursor_requires_issued_identity_and_safe_report(tmp_path: Path) -> None:
+    path = tmp_path / "report.json"
+    raw = {"violations": []}
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    source = ReportSource(path, "source-state")
+    cursor = ReportCursor()
+    with pytest.raises(ValueError, match="expired"):
+        cursor.read(source, "unissued")
+    token = cursor.issue(source, raw)
+    assert token is not None
+    assert cursor.read(source, token) == raw
+    with pytest.raises(ValueError, match="different source"):
+        cursor.read(ReportSource(path, "changed"), token)
+    other = tmp_path / "other.json"
+    other.write_bytes(path.read_bytes())
+    with pytest.raises(ValueError, match="different source"):
+        cursor.read(ReportSource(other, source.fingerprint), token)
+    path.write_text("invalid JSON", encoding="utf-8")
+    with pytest.raises(ValueError, match="unavailable or invalid"):
+        cursor.read(source, token)
+    path.unlink()
+    with pytest.raises(ValueError, match="unavailable or invalid"):
+        cursor.read(source, token)
+    path.write_text(json.dumps({"violations": [], "changed": True}), encoding="utf-8")
+    with pytest.raises(ValueError, match="changed"):
+        cursor.read(source, token)
+    cursor.clear()
+    with pytest.raises(ValueError, match="expired"):
+        cursor.read(source, token)
+
+
+def test_cursor_refuses_redirected_report(tmp_path: Path) -> None:
+    path = tmp_path / "report.json"
+    other = tmp_path / "other.json"
+    other.write_text('{"violations":[]}', encoding="utf-8")
+    source = ReportSource(path, "state")
+    cursor = ReportCursor()
+    path.write_bytes(other.read_bytes())
+    token = cursor.issue(source, {"violations": []})
+    assert token is not None
+    path.unlink()
+    try:
+        path.symlink_to(other)
+    except OSError:
+        pytest.skip("Symlinks unavailable")
+    with pytest.raises(ValueError, match="redirected or non-regular"):
+        cursor.read(source, token)
+    assert other.read_text(encoding="utf-8") == '{"violations":[]}'
+
+
+def test_cursor_rejects_oversize_and_clears_previous_ticket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.validation import report_view
+
+    path = tmp_path / "report.json"
+    raw = {"violations": []}
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    source = ReportSource(path, "state")
+    cursor = ReportCursor()
+    token = cursor.issue(source, raw)
+    assert token is not None
+    monkeypatch.setattr(report_view, "_MAX_REPORT_BYTES", 5)
+    with pytest.raises(ValueError, match="size limit"):
+        cursor.read(source, token)
+    assert cursor.issue(source, raw) is None
+    with pytest.raises(ValueError, match="expired"):
+        cursor.read(source, token)
+    path.unlink()
+    assert cursor.issue(source, raw) is None
