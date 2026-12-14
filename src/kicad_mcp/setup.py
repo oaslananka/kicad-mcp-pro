@@ -716,6 +716,27 @@ def _validate_named_server(
     return entry, []
 
 
+def _validate_opencode_entries(mcp: dict[str, Any]) -> list[str]:
+    """Check owned entry identity across V1/V2 without choosing or migrating it."""
+    local_names = ("kicad", "kicad-mcp-pro")
+    owned_names = (*local_names, "kicad-cloud")
+    servers = mcp.get("servers", mcp)
+    if not isinstance(servers, dict):
+        return ['OpenCode V2 "mcp.servers" must be an object.']
+    if "servers" in mcp and any(name in mcp for name in owned_names):
+        return ["Ambiguous OpenCode KiCad MCP layout: legacy entries coexist with mcp.servers."]
+    names = [name for name in owned_names if name in servers]
+    if not names:
+        return ["Missing OpenCode KiCad MCP entry."]
+    if all(name in servers for name in local_names):
+        return ["Ambiguous OpenCode KiCad MCP entries: both local server aliases are configured."]
+    return [
+        f'OpenCode KiCad MCP entry "{name}" must be an object.'
+        for name in names
+        if not isinstance(servers[name], dict)
+    ]
+
+
 def _validate_json_agent_entry(data: object, agent_key: str) -> list[str]:
     """Validate config structure, not host execution or launcher trust."""
     if not isinstance(data, dict):
@@ -728,9 +749,7 @@ def _validate_json_agent_entry(data: object, agent_key: str) -> list[str]:
             return ['Missing top-level "mcp" key (expected for OpenCode).']
         if not isinstance(data["mcp"], dict):
             return ['OpenCode "mcp" must be an object.']
-        if "servers" in data["mcp"] and not isinstance(data["mcp"]["servers"], dict):
-            return ['OpenCode V2 "mcp.servers" must be an object.']
-        return []
+        return _validate_opencode_entries(data["mcp"])
     root = "servers" if agent_key == "vscode" else "mcpServers"
     if root not in data:
         if agent_key == "vscode":
