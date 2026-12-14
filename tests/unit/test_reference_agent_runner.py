@@ -993,7 +993,7 @@ def test_reference_manufacturing_approval_event_is_sanitized(tmp_path) -> None:
     assert event.details["project_state_digest"] == approval.project_state_digest
 
 
-def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence(
+def test_reference_source_revision_rejects_dirty_runtime_and_inputs_but_not_evidence(
     tmp_path, monkeypatch
 ) -> None:
     import os
@@ -1032,7 +1032,20 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
     assert Path(top.stdout.strip()).resolve() == repo.resolve()
     _run_git(repo, "config", "user.email", "test@example.com")
     _run_git(repo, "config", "user.name", "Test")
-    _run_git(repo, "add", "src", "scripts")
+    inputs = []
+    for board in ("esp32-c6-usbc", "stm32f072-usbc", "rp2350-usbc"):
+        board_root = repo / "docs/evidence/reference-boards" / board / "v1"
+        board_root.mkdir(parents=True)
+        for name in (
+            "original-prompt.md",
+            "specification.md",
+            "benchmark.json",
+            "quality-gates.json",
+        ):
+            path = board_root / name
+            path.write_text("reviewed input\n", encoding="utf-8")
+            inputs.append(path)
+    _run_git(repo, "add", "src", "scripts", "docs")
     _run_git(repo, "commit", "-qm", "fixture")
     revision = _run_git(repo, "rev-parse", "HEAD").stdout.strip()
     assert len(revision) == 40
@@ -1046,9 +1059,17 @@ def test_reference_source_revision_rejects_dirty_runtime_source_but_not_evidence
     monkeypatch.setenv("GIT_INDEX_FILE", str(foreign / "index"))
     assert discover_reference_source_revision(repo) == revision
 
-    evidence = repo / "docs/evidence/reference-boards/board/v1/attempts/attempt-003"
+    evidence = repo / "docs/evidence/reference-boards/stm32f072-usbc/v1/attempts/attempt-003"
     evidence.mkdir(parents=True)
     (evidence / "agent-log.jsonl").write_text("{}\n", encoding="utf-8")
+    assert discover_reference_source_revision(repo) == revision
+
+    for path in inputs:
+        original = path.read_bytes()
+        path.write_bytes(original + b"unreviewed change\n")
+        with pytest.raises(ReferenceAgentRunnerError, match="runtime source checkout is dirty"):
+            discover_reference_source_revision(repo)
+        path.write_bytes(original)
     assert discover_reference_source_revision(repo) == revision
 
     (repo / "src/runtime.py").write_text("VALUE = 2\n", encoding="utf-8")

@@ -18,7 +18,11 @@ uv run --all-extras --frozen python -m scripts.start_reviewed_reference_attempt 
 
 The read-only preflight blocks a scratch directory redirected through a symlink,
 or less than **1 GiB free space** on the checkout filesystem (including a
-failed space probe). This does not reserve an attempt or alter KPI counts.
+failed space probe). The source-revision check also rejects Git-reported
+changes to the original prompt, specification, benchmark contract and quality
+rules for each maintained board. Generated attempt evidence remains outside
+this input cleanliness check. This does not reserve an attempt or alter KPI
+counts.
 
 The executing invocation reserves the attempt's private `.dev-tools` directory
 **exclusively before** the provider is called and creates a `started` receipt

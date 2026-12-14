@@ -47,6 +47,17 @@ _REVIEWED_BOARD_ROOTS = {
     "stm32f072-usbc": Path("docs/evidence/reference-boards/stm32f072-usbc/v1"),
     "rp2350-usbc": Path("docs/evidence/reference-boards/rp2350-usbc/v1"),
 }
+REFERENCE_BOARD_INPUT_NAMES = (
+    "original-prompt.md",
+    "specification.md",
+    "benchmark.json",
+    "quality-gates.json",
+)
+_REFERENCE_INPUT_PATHS = tuple(
+    (board_root / name).as_posix()
+    for board_root in _REVIEWED_BOARD_ROOTS.values()
+    for name in REFERENCE_BOARD_INPUT_NAMES
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +163,7 @@ def _reference_kicad_candidates() -> tuple[Path, ...]:
 
 
 def discover_reference_source_revision(checkout_dir: Path) -> str:
-    """Return the exact Git commit used by one reference-agent runtime."""
+    """Require a clean runtime and reviewed inputs, excluding generated attempt evidence."""
     git_executable = shutil.which("git")
     if git_executable is None:
         raise ReferenceAgentRunnerError(_SOURCE_REVISION_RESOLUTION_ERROR)
@@ -187,6 +198,7 @@ def discover_reference_source_revision(checkout_dir: Path) -> str:
             "--untracked-files=all",
             "--",
             *_REFERENCE_RUNTIME_PATHS,
+            *_REFERENCE_INPUT_PATHS,
         ],
         cwd=checkout_dir,
         env=environment,
