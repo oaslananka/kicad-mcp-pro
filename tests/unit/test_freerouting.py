@@ -122,6 +122,24 @@ def test_run_freerouting_falls_back_to_jar_when_docker_missing(
     assert result.routed_pct == 50.0
 
 
+def test_missing_docker_explains_opt_in_native_recovery(
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dsn = sample_project / "board.dsn"
+    dsn.write_text("(pcb (net GND))", encoding="utf-8")
+    ses = sample_project / "board.ses"
+    ses.write_bytes(b"previous SES")
+    monkeypatch.setattr("kicad_mcp.utils.freerouting._resolve_launcher", lambda _name: None)
+    monkeypatch.setattr(
+        "kicad_mcp.utils.freerouting.subprocess.run",
+        lambda *args, **kwargs: pytest.fail("no runtime should be launched"),
+    )
+    with pytest.raises(RuntimeError, match="KICAD_MCP_FREEROUTING_CLI") as exc:
+        FreeRoutingRunner().run_freerouting(dsn, ses, use_docker=True)
+    assert "use_docker=False" in str(exc.value)
+    assert ses.read_bytes() == b"previous SES"
+
+
 def test_run_freerouting_jar_requires_jar_path(sample_project: Path) -> None:
     dsn_path = sample_project / "board.dsn"
     ses_path = sample_project / "board.ses"

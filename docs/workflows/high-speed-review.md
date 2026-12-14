@@ -59,10 +59,15 @@ can catch long high-speed detours and clustered hot parts before routing starts.
 
 ## 5. Route and Inspect FreeRouting Telemetry
 
-When a DSN is available, `route_autoroute_freerouting` prefers Docker with the
-pinned `ghcr.io/freerouting/freerouting:2.1.0` image and falls back to the JAR
-runner. The result includes routed percentage, total nets, unrouted nets, pass
-count, wall time, SES path, and the last 4 KB of router output.
+When a DSN is available, `route_autoroute_freerouting` selects Docker by default.
+The legacy default image tag is `ghcr.io/freerouting/freerouting:2.1.0`.
+As of 2026-12-14, that tag is unavailable and the upstream 2.5.0/2.6.0 image
+indexes reference unavailable Linux amd64/arm64 manifests ([#2108](https://github.com/oaslananka/kicad-mcp-pro/issues/2108)).
+Do not assume that installing Docker or selecting a newer tag fixes this.
+A configured JAR is selected automatically only when the Docker executable is
+not found, not when a Docker command fails. A successful result includes routed
+percentage, total nets, unrouted nets, pass count, wall time, SES path, and the
+last 4 KB of router output.
 
 For the optional FreeRouting 2.6 standalone CLI, configure
 `KICAD_MCP_FREEROUTING_CLI` with an absolute operator-owned executable outside
@@ -74,12 +79,14 @@ engine diagnostic are separate invocations within the routing timeout. The
 engine diagnostic is not KiCad DRC; use native KiCad DRC after applying and
 saving the board. Omit the engine diagnostic by setting `drc_report_path=""`.
 
+Example using the explicitly configured standalone CLI:
 
 ```text
 route_autoroute_freerouting(
   dsn_path="output/routing/board.dsn",
   max_passes=100,
-  threads=8,
+  thread_count=8,
+  use_docker=False,
   exclude_nets=["GND", "SHIELD"],
   drc_report_path="output/routing/freerouting.drc.json"
 )

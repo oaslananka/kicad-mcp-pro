@@ -188,14 +188,37 @@ async def test_autoroute_preserves_nonzero_runner_failure(tmp_path: Path) -> Non
     dsn.parent.mkdir(parents=True)
     dsn.write_text("(pcb)", encoding="utf-8")
     runner = FakeRunner(dsn, _result(dsn, ses, returncode=2))
-    service, _ = _service(tmp_path, runner)
+    service, writes = _service(tmp_path, runner)
 
     result = await service.autoroute()
 
     assert result.ok is False
-    assert result.errors == [
-        "FreeRouting autoroute failed.\nMode: docker\nCommand: docker run freerouting\nstderr: boom"
-    ]
+    assert result.changed is False
+    assert writes == []
+    assert len(runner.run_calls) == 1
+    assert runner.stage_calls == []
+    assert "Mode: docker" in result.errors[0]
+    assert "stderr: boom" in result.errors[0]
+    assert "KICAD_MCP_FREEROUTING_CLI" in result.errors[0]
+    assert "use_docker=False" in result.errors[0]
+    assert "KICAD_MCP_FREEROUTING_JAR" in result.errors[0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["jar", "native"])
+async def test_non_docker_failure_does_not_suggest_switching_off_docker(
+    tmp_path: Path, mode: str
+) -> None:
+    dsn = tmp_path / "board.dsn"
+    ses = tmp_path / "board.ses"
+    runner = FakeRunner(dsn, replace(_result(dsn, ses, returncode=2), mode=mode))
+    service, writes = _service(tmp_path, runner)
+
+    result = await service.autoroute()
+
+    assert not result.ok and not result.changed
+    assert writes == [] and runner.stage_calls == []
+    assert "use_docker=False" not in result.errors[0]
 
 
 @pytest.mark.anyio
