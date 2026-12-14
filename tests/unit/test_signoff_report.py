@@ -74,6 +74,8 @@ def test_signoff_content_hash_is_deterministic() -> None:
 def test_render_signoff_is_human_readable() -> None:
     text = render_signoff_report(build_signoff_report(_INTENT, _passing_gates(), _PROVENANCE))
     assert "Manufacturing sign-off: PASS" in text
+    assert "PASS is not manufacturing approval" in text
+    assert "approval_evidence_path" in text
     assert "Provenance:" in text
     assert "content hash:" in text
 
