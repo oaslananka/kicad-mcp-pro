@@ -148,4 +148,4 @@ def test_catalog_unreadable_or_unrecognized_source(
     source.mkdir()
     monkeypatch.setattr(catalog, "symbol_library_files", lambda: {"Other": source})
     assert catalog.read_symbol_file("Other") is None
-    assert catalog._source_signature("Missing", missing) == ("Missing", missing, None)
+    assert catalog._source_signature("Missing", missing) == ("Missing", missing, None, None, None)

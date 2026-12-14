@@ -94,7 +94,7 @@ def _source_signature(name: str, path: Path) -> tuple[object, ...]:
         stat = path.stat()
         return (name, path.resolve(), stat.st_mtime_ns, stat.st_size, stat.st_ino)
     except OSError:
-        return (name, path, None)
+        return (name, path, None, None, None)
 
 
 def _library_signature(files: dict[str, Path]) -> tuple[tuple[object, ...], ...]:
