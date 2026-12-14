@@ -74,6 +74,20 @@ transport compatibility, model-selected tools, or actual GUI editing.
 The catalog keeps every host's full-smoke status `not-run` and reports these
 observations separately. The other hosts remain unverified at this scope.
 
+### Published-runtime Codex observation — 2026-12-14
+
+An additional [sanitized Linux observation](../evidence/agent-host/2026-12-14-linux-codex-installed-readonly.json)
+records real Codex 0.172.0 over stdio with noneditable published KiCad MCP Pro
+4.30.1 (source `47f45d45d6551132fa4466777bdc9e11a83509fd`), KiCad CLI 10.0.9,
+seven source-owned Skills, 25 readonly tools, and both safe diagnostic calls.
+The wheel was verified against the published release digest and installed over
+the exact release lock in a disposable environment. Four CAD files stayed
+unchanged and IPC was unbound. The host used private mount, network and PID
+namespaces; no model turn or provider spend occurred. The original sanitized
+bytes are independently pinned in the checker. See [#1219 evidence](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7685542587).
+This is a bounded installed-runtime observation, not independent host binary
+attestation or promotion of any host's full-smoke status.
+
 Native binary installation in ordinary untrusted PR CI remains prohibited.
 Promoting a host to validated compatibility requires a separately reviewed,
 reproducible native run under the real host with dated OS/transport/provenance

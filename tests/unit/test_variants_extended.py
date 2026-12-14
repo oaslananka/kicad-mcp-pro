@@ -224,3 +224,23 @@ async def test_native_override_refuses_ambiguous_metadata_variant_names(
         assert "ambiguous" in reply.lower(), reply
         assert schematic.read_bytes() == before
         assert (sample_project / "demo.kicad_pro").read_bytes() == metadata
+
+
+@pytest.mark.parametrize("reason", ["flat", "metadata_override", "alias"])
+def test_native_status_refuses_unqualified_metadata_or_hierarchy(monkeypatch, reason) -> None:
+    from kicad_mcp.tools import schematic_transfer, variants
+
+    state = {"default_variant": "default", "variants": {"lite": {"overrides": {}}}}
+    if reason == "metadata_override":
+        state["variants"]["lite"]["overrides"]["R1"] = {"dnp": True}
+    elif reason == "alias":
+        state["variants"]["LITE"] = {"overrides": {}}
+
+    def hierarchy():
+        assert reason == "flat", "Invalid metadata must be refused before native export"
+        return None
+
+    monkeypatch.setattr(variants, "_load_state", lambda: state)
+    monkeypatch.setattr(schematic_transfer, "_hierarchy_sync_evidence", hierarchy)
+    with pytest.raises(ValueError, match="hierarchy|not verified|Ambiguous"):
+        variants.variant_get_component_status("lite", "R1", native_kicad=True)
