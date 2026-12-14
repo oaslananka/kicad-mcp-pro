@@ -25,7 +25,9 @@ def test_directory_member_and_inheritance(tmp_path: Path, monkeypatch: pytest.Mo
     derived.write_text(DERIVED, encoding="utf-8")
     monkeypatch.setattr(schematic, "_get_symbol_library_dir", lambda: tmp_path)
     assert configured_library(tmp_path, "Test") == directory
-    assert find_member(directory, "Derived") == derived
+    member = find_member(directory, "Derived")
+    # Case-insensitive filesystems may resolve the requested spelling directly.
+    assert member is not None and member.samefile(derived)
     assert schematic.get_pin_positions("Test", "Derived", 10, 20) == {"1": (10, 17.46)}
     assert schematic.get_pin_metadata("Test", "Derived") == {"1": {"name": "A", "etype": "passive"}}
     block = schematic.load_lib_symbol("Test", "Derived")
