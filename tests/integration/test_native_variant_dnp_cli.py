@@ -122,6 +122,18 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
     assert _bom_refs(executable, root, "lite") == {"R2"}
     assert _bom_refs(executable, root, None) == {"R1", "R2"}
 
+    # A second variant on the same saved instance must not reorder the first
+    # or change its native population on retry.
+    assert "Created" in await call_tool_text(server, "variant_create", {"name": "full"})
+    result = await call_tool_text(
+        server,
+        "variant_set_component_override",
+        {**base, "variant": "full", "enabled": True, "native_kicad": True},
+    )
+    assert "native variant 'full'" in result, result
+    assert _bom_refs(executable, root, "lite") == {"R2"}
+    assert _bom_refs(executable, root, "full") == {"R1", "R2"}
+
     # Re-authoring is idempotent; explicit populate wins over the earlier DNP.
     after_dnp = child.read_bytes()
     await call_tool_text(server, "variant_set_component_override", {**base, "native_kicad": True})
@@ -133,3 +145,21 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
     )
     assert _bom_refs(executable, root, "lite") == {"R1", "R2"}
     assert _bom_refs(executable, root, None) == {"R1", "R2"}
+    assert _bom_refs(executable, root, "full") == {"R1", "R2"}
+
+    # A legacy metadata name alias must never rewrite the existing native flag.
+    assert "Created" in await call_tool_text(server, "variant_create", {"name": "LITE"})
+    snapshot = (root.read_bytes(), child.read_bytes(), (project / "main.kicad_pro").read_bytes())
+    for name in ("lite", "LITE"):
+        refused = await call_tool_text(
+            server,
+            "variant_set_component_override",
+            {**base, "variant": name, "native_kicad": True},
+        )
+        assert "ambiguous" in refused.lower(), refused
+        assert (
+            root.read_bytes(),
+            child.read_bytes(),
+            (project / "main.kicad_pro").read_bytes(),
+        ) == snapshot
+    assert _bom_refs(executable, root, "lite") == {"R1", "R2"}

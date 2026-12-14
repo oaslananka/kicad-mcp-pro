@@ -194,3 +194,25 @@ async def test_native_override_refuses_unqualified_requests_without_writing(
     ):
         assert message in await call_tool_text(server, "variant_set_component_override", arguments)
         assert schematic.read_bytes() == before
+
+
+@pytest.mark.anyio
+async def test_native_override_refuses_ambiguous_metadata_variant_names(
+    sample_project: Path,
+) -> None:
+    schematic = _native_variant_project(sample_project, "demo")
+    server = create_server()
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    for name in ("lite", "LITE"):
+        assert "Created" in await call_tool_text(server, "variant_create", {"name": name})
+    before = schematic.read_bytes()
+    metadata = (sample_project / "demo.kicad_pro").read_bytes()
+    for variant in ("lite", "LITE"):
+        reply = await call_tool_text(
+            server,
+            "variant_set_component_override",
+            {"variant": variant, "reference": "R2", "enabled": False, "native_kicad": True},
+        )
+        assert "ambiguous" in reply.lower(), reply
+        assert schematic.read_bytes() == before
+        assert (sample_project / "demo.kicad_pro").read_bytes() == metadata

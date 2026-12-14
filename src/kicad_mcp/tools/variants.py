@@ -334,6 +334,13 @@ def variant_set_component_override(
     state = _load_state()
     _ensure_variant(state, variant)
     if native_kicad:
+        # MCP metadata names are case-sensitive, unlike native KiCad names.
+        # Never let two distinct metadata variants target the same native flag.
+        if sum(name.casefold() == variant.casefold() for name in _variant_names(state)) != 1:
+            raise ValueError(
+                f"Ambiguous native variant name '{variant}': MCP metadata contains "
+                "case-insensitive aliases. Resolve the names before native authoring."
+            )
         if value is not None or footprint is not None:
             raise ValueError(
                 "Native KiCad variant authoring supports only the population flag; "

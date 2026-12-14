@@ -154,3 +154,20 @@ def test_other_content_is_preserved_byte_for_byte() -> None:
         source, project_name="main", reference="R2", variant="lite", dnp=True
     )
     assert updated.replace(f" {LITE}", "", 1) == source
+
+
+def test_reapplying_first_of_multiple_variants_preserves_bytes() -> None:
+    source = _schematic(_path("R1", extra=f'{LITE} (variant (name "full") (dnp no))'))
+    assert (
+        set_native_dnp_override(
+            source, project_name="main", reference="R1", variant="lite", dnp=True
+        )
+        == source
+    )
+
+
+def test_changing_first_variant_preserves_other_override_position() -> None:
+    source = _schematic(_path("R1", extra=f'{LITE} (variant (name "full") (dnp no))'))
+    assert set_native_dnp_override(
+        source, project_name="main", reference="R1", variant="lite", dnp=False
+    ) == source.replace(LITE, '(variant (name "lite") (dnp no))')
