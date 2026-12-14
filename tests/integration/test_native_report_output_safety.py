@@ -128,6 +128,20 @@ async def test_native_report_destinations_are_confined(
                 result = await session.call_tool("run_erc", {"save_report": True})
                 assert "ERC summary" in tool_text(result)
                 assert "sheets" in json.loads((output / name).read_text(encoding="utf-8"))
+                bounded = await session.call_tool("run_erc", {"detail_limit": 0})
+                assert not bounded.is_error
+                summary = json.loads(tool_text(bounded))
+                token = summary["metadata"]["report_token"]
+                assert token
+                report_bytes = (output / name).read_bytes()
+                continued = await session.call_tool(
+                    "run_erc", {"detail_limit": 5, "report_token": token}
+                )
+                assert not continued.is_error
+                page = json.loads(tool_text(continued))
+                assert page["verdict"] == summary["verdict"]
+                assert page["metadata"]["total_findings"] == summary["metadata"]["total_findings"]
+                assert (output / name).read_bytes() == report_bytes
                 resource = await session.read_resource("kicad://erc/latest")
                 assert "ERC latest results" in tool_text(resource.contents)
             else:
