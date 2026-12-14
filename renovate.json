@@ -68,6 +68,14 @@
         "renovate-major"
       ],
       "automerge": false
+    },
+    {
+      "description": "Keep the Hono override inside the MCP SDK supported v4 dependency range until upstream qualifies v5.",
+      "matchPackageNames": [
+        "hono"
+      ],
+      "allowedVersions": ">=4.13.16 <5",
+      "automerge": false
     }
   ],
   "includePaths": [

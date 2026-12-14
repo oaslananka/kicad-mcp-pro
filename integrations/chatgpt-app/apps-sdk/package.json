@@ -26,7 +26,7 @@
   },
   "overrides": {
     "@hono/node-server": "2.1.11",
-    "hono": "5.0.0",
+    "hono": "4.13.26",
     "fast-uri": "4.2.4",
     "qs": "6.17.1",
     "ip-address": "10.7.7"
