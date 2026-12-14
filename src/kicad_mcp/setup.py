@@ -696,30 +696,68 @@ class ConfigValidationError(ValueError):
     """Raised when a config fails validation."""
 
 
-def _validate_json_agent_entry(data: dict[str, dict[str, object]], agent_key: str) -> list[str]:
-    """Check the agent-specific JSON root without changing legacy validation policy."""
-    issues: list[str] = []
+def _validate_named_server(
+    servers: object, root: str, missing: str
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """Recognize either shipped server ID; never silently choose between both."""
+    if not isinstance(servers, dict):
+        return None, [f'"{root}" must be an object.']
+    names = [name for name in ("kicad", "kicad-mcp-pro") if name in servers]
+    if not names:
+        return None, [missing]
+    if len(names) != 1:
+        return None, [
+            f'Ambiguous "{root}": both kicad and kicad-mcp-pro are configured. '
+            "Review the entries before continuing."
+        ]
+    entry = servers[names[0]]
+    if not isinstance(entry, dict):
+        return None, [f'"{root}.{names[0]}" must be an object.']
+    return entry, []
+
+
+def _validate_json_agent_entry(data: object, agent_key: str) -> list[str]:
+    """Validate config structure, not host execution or launcher trust."""
+    if not isinstance(data, dict):
+        return ["JSON client configuration must be an object."]
     if agent_key == "codex":
         # TOML is validated via the Codex-specific path below.
-        return issues
-    if agent_key == "vscode":
-        if "servers" not in data:
-            issues.append('Missing top-level "servers" key (expected for VS Code).')
-        elif "kicad" not in data.get("servers", {}):
-            issues.append('Missing "servers.kicad" entry.')
-    elif agent_key == "opencode":
+        return []
+    if agent_key == "opencode":
         if "mcp" not in data:
-            issues.append('Missing top-level "mcp" key (expected for OpenCode).')
-        elif not isinstance(data["mcp"], dict):
-            issues.append('OpenCode "mcp" must be an object.')
-        elif "servers" in data["mcp"] and not isinstance(data["mcp"]["servers"], dict):
-            issues.append('OpenCode V2 "mcp.servers" must be an object.')
-    else:
-        if "mcpServers" not in data:
-            issues.append('Missing top-level "mcpServers" key.')
-        elif "kicad" not in data.get("mcpServers", {}):
-            issues.append('Missing "mcpServers.kicad" entry.')
+            return ['Missing top-level "mcp" key (expected for OpenCode).']
+        if not isinstance(data["mcp"], dict):
+            return ['OpenCode "mcp" must be an object.']
+        if "servers" in data["mcp"] and not isinstance(data["mcp"]["servers"], dict):
+            return ['OpenCode V2 "mcp.servers" must be an object.']
+        return []
+    root = "servers" if agent_key == "vscode" else "mcpServers"
+    if root not in data:
+        if agent_key == "vscode":
+            return ['Missing top-level "servers" key (expected for VS Code).']
+        return ['Missing top-level "mcpServers" key.']
+    _, issues = _validate_named_server(data[root], root, f'Missing "{root}.kicad" entry.')
     return issues
+
+
+def _validate_codex_toml(config_str: str) -> list[str]:
+    try:
+        data = tomllib.loads(config_str)
+    except tomllib.TOMLDecodeError:
+        return ["Invalid TOML client configuration."]
+    entry, issues = _validate_named_server(
+        data.get("mcp_servers", {}),
+        "mcp_servers",
+        "Missing [mcp_servers.kicad] section header (expected for Codex).",
+    )
+    if entry is None:
+        return issues
+    command, args = entry.get("command"), entry.get("args")
+    if not isinstance(command, str) or not command.strip():
+        return ["TOML config should contain a non-empty command string."]
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        return ["TOML config should contain an args array of strings."]
+    return []
 
 
 def validate_config(config_str: str, agent_key: str, fmt: ConfigFormat) -> list[str]:
@@ -736,13 +774,9 @@ def validate_config(config_str: str, agent_key: str, fmt: ConfigFormat) -> list[
             return [f"Invalid JSON: {exc}"]
         return _validate_json_agent_entry(data, agent_key)
 
-    issues: list[str] = []
     if fmt == "toml":
-        if "command" not in config_str or "args" not in config_str:
-            issues.append("TOML config should contain command and args keys.")
-        if "[mcp_servers.kicad]" not in config_str:
-            issues.append("Missing [mcp_servers.kicad] section header (expected for Codex).")
-    return issues
+        return _validate_codex_toml(config_str)
+    return []
 
 
 # ---------------------------------------------------------------------------
