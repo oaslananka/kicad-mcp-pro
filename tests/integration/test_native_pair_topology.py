@@ -14,12 +14,9 @@ from kipy.proto.board.board_types_pb2 import BoardLayer
 from kicad_mcp.config import reset_config
 from kicad_mcp.server import build_server
 from tests.conftest import call_tool_payload, call_tool_text
-from tests.integration.test_routing_native_drc_preflight import (
-    _run_native_python,
-)
-from tests.integration.test_routing_native_drc_preflight import (
-    native_toolchain as native_toolchain,
-)
+from tests.integration import test_routing_native_drc_preflight as native_routing
+
+native_toolchain = native_routing.native_toolchain
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("KICAD_MCP_RUN_ROUTING_NATIVE_PREFLIGHT") != "1",
@@ -91,7 +88,7 @@ async def test_native_saved_pair_incomplete_evidence_is_not_certified(
     env.update(
         KICAD_CONFIG_HOME=str(tmp_path / "config"), KICAD_DOCUMENTS_HOME=str(tmp_path / "documents")
     )
-    _run_native_python(native, _NATIVE_PAIR, pcb, exported, scenario, env=env)
+    native_routing._run_native_python(native, _NATIVE_PAIR, pcb, exported, scenario, env=env)
     digest = hashlib.sha256(pcb.read_bytes()).hexdigest()
     evidence = json.loads(exported.read_text(encoding="utf-8"))
     data = evidence["tracks"]
