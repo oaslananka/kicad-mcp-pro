@@ -47,6 +47,18 @@ _REVIEWED_BOARD_ROOTS = {
     "stm32f072-usbc": Path("docs/evidence/reference-boards/stm32f072-usbc/v1"),
     "rp2350-usbc": Path("docs/evidence/reference-boards/rp2350-usbc/v1"),
 }
+_ORIGINAL_PROMPT_FILENAME = "original-prompt.md"
+REFERENCE_BOARD_INPUT_NAMES = (
+    _ORIGINAL_PROMPT_FILENAME,
+    "specification.md",
+    "benchmark.json",
+    "quality-gates.json",
+)
+_REFERENCE_INPUT_PATHS = tuple(
+    (board_root / name).as_posix()
+    for board_root in _REVIEWED_BOARD_ROOTS.values()
+    for name in REFERENCE_BOARD_INPUT_NAMES
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +86,7 @@ class ReferenceAgentWorkspace:
             raise ReferenceAgentRunnerError("attempt identifier is invalid")
         root = checkout_dir.resolve()
         board_root = root / "docs" / "evidence" / "reference-boards" / board_id / version
-        prompt = board_root / "original-prompt.md"
+        prompt = board_root / _ORIGINAL_PROMPT_FILENAME
         if not prompt.is_file() or prompt.is_symlink():
             raise ReferenceAgentRunnerError("reviewed original prompt is missing")
         scratch = root / ".dev-tools" / "reference-agent-runs" / board_id / version / attempt_id
@@ -101,7 +113,7 @@ class ReferenceAgentWorkspace:
             raise ReferenceAgentRunnerError("attempt number must be between 1 and 999")
         root = checkout_dir.resolve()
         board_root = root / board_relative
-        prompt = board_root / "original-prompt.md"
+        prompt = board_root / _ORIGINAL_PROMPT_FILENAME
         if not prompt.is_file() or prompt.is_symlink():
             raise ReferenceAgentRunnerError("reviewed original prompt is missing")
         canonical_board_id = board_relative.parent.name
@@ -152,7 +164,7 @@ def _reference_kicad_candidates() -> tuple[Path, ...]:
 
 
 def discover_reference_source_revision(checkout_dir: Path) -> str:
-    """Return the exact Git commit used by one reference-agent runtime."""
+    """Require a clean runtime and reviewed inputs, excluding generated attempt evidence."""
     git_executable = shutil.which("git")
     if git_executable is None:
         raise ReferenceAgentRunnerError(_SOURCE_REVISION_RESOLUTION_ERROR)
@@ -187,6 +199,7 @@ def discover_reference_source_revision(checkout_dir: Path) -> str:
             "--untracked-files=all",
             "--",
             *_REFERENCE_RUNTIME_PATHS,
+            *_REFERENCE_INPUT_PATHS,
         ],
         cwd=checkout_dir,
         env=environment,

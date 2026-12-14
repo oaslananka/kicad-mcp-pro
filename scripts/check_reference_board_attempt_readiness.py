@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from kicad_mcp.discovery import find_kicad_version
 from kicad_mcp.evals.reference_agent_runner import (
+    REFERENCE_BOARD_INPUT_NAMES,
     ReferenceAgentPhase,
     ReferenceAgentRunnerError,
     ReferenceAgentWorkspace,
@@ -36,7 +37,7 @@ BOARD_IDS = ("esp32-c6-usbc", "stm32f072-usbc", "rp2350-usbc")
 SCHEMA = "reference-agent-preflight.v1"
 _MIN_SCRATCH_FREE_BYTES = 1024**3  # 1 GiB minimum before reserving a benchmark attempt.
 _BENCHMARK_METADATA = "benchmark.json"
-_INPUTS = ("original-prompt.md", "specification.md", _BENCHMARK_METADATA, "quality-gates.json")
+_INPUTS = REFERENCE_BOARD_INPUT_NAMES
 
 
 def _input_sha256(path: Path) -> str:
