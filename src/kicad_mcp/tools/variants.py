@@ -486,19 +486,44 @@ def variant_delete(name: str) -> str:
 
 
 def _native_population_status(state: dict[str, Any], variant: str, reference: str) -> str:
-    from .native_variant_sync import read_native_dnp_status
+    from .native_variant_sync import native_variant_names, read_native_dnp_status
+    from .schematic import SchematicFileRevision
     from .schematic_transfer import _hierarchy_sync_evidence, _verify_erc_sheet_revisions
 
-    _require_verified_assembly_state(state, variant)
+    cfg = get_config()
+    project_path = _project_variants_path()
+    project_revision = None
+    declared_names: set[str] = set()
+    if project_path is not None:
+        if cfg.project_dir is None or resolve_under(cfg.project_dir, project_path) != project_path:
+            raise ValueError("Redirected native variant project requires review.")
+        if project_path.stat().st_size > 32 * 1024 * 1024:
+            raise ValueError("Native variant project exceeds the evidence size limit.")
+        project_revision = SchematicFileRevision.capture(project_path)
+        if len(project_revision.content) > 32 * 1024 * 1024:
+            raise ValueError("Native variant project exceeds the evidence size limit.")
+        payload = json.loads(project_revision.content)
+        if not isinstance(payload, dict):
+            raise ValueError("Malformed native variant project.")
+        declared_names = native_variant_names(payload)
+    # Preserve custom-metadata refusal, including case aliases. A native-only
+    # declared name is independent of the legacy MCP registry.
+    aliases = [name for name in _variant_names(state) if name.casefold() == variant.casefold()]
+    if aliases or not any(name.casefold() == variant.casefold() for name in declared_names):
+        _require_verified_assembly_state(state, variant)
     evidence = _hierarchy_sync_evidence()
     if evidence is None:
         raise ValueError(
             "Native variant population requires a verified linked schematic hierarchy."
         )
     dnp, overridden = read_native_dnp_status(
-        evidence.revisions, evidence.components, reference, variant
+        evidence.revisions, evidence.components, reference, variant, declared_names=declared_names
     )
     _verify_erc_sheet_revisions(evidence.revisions)
+    if _project_variants_path() != project_path:
+        raise ValueError("Native variant project selection changed during readback; retry.")
+    if project_revision is not None:
+        _verify_erc_sheet_revisions([project_revision])
     if _load_state() != state:
         raise ValueError("Variant metadata changed during native readback; retry.")
     return json.dumps(

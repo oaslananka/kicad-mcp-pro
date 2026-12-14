@@ -197,6 +197,21 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
     assert populated_status["populated"] is True
     assert populated_status["override_source"] == "native_schematic_instance"
 
+    # R2 is a second logical instance of the physical child symbol displaying R1.
+    # Use the verified saved identity rather than the visible reference.
+    second = {**base, "reference": "R2", "native_kicad": True}
+    root_before = root.read_bytes()
+    result = await call_tool_text(server, "variant_set_component_override", second)
+    assert "Set R2 native variant" in result, result
+    assert _bom_refs(executable, root, "lite") == {"R1"}
+    assert _bom_refs(executable, root, None) == {"R1", "R2"}
+    assert root.read_bytes() == root_before
+    result = await call_tool_text(
+        server, "variant_set_component_override", {**second, "enabled": True}
+    )
+    assert "Set R2 native variant" in result, result
+    assert _bom_refs(executable, root, "lite") == {"R1", "R2"}
+
     # A legacy metadata name alias must never rewrite the existing native flag.
     assert "Created" in await call_tool_text(server, "variant_create", {"name": "LITE"})
     snapshot = (root.read_bytes(), child.read_bytes(), (project / "main.kicad_pro").read_bytes())
@@ -213,6 +228,27 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
             (project / "main.kicad_pro").read_bytes(),
         ) == snapshot
     assert _bom_refs(executable, root, "lite") == {"R1", "R2"}
+
+    # A native project definition with no symbol differential is a real
+    # variant, independent of the custom MCP metadata registry.
+    pro = project / "main.kicad_pro"
+    payload = json.loads(pro.read_text(encoding="utf-8"))
+    payload.setdefault("schematic", {})["variants"] = [
+        {"name": "NativeFull", "description": "No differential"}
+    ]
+    pro.write_text(json.dumps(payload), encoding="utf-8")
+    snapshot = (root.read_bytes(), child.read_bytes(), pro.read_bytes())
+    assert _bom_refs(executable, root, "NativeFull") == {"R1", "R2"}
+    for ref in ("R1", "R2"):
+        status = json.loads(
+            await call_tool_text(
+                server,
+                "variant_get_component_status",
+                {"variant": "NativeFull", "reference": ref, "native_kicad": True},
+            )
+        )
+        assert status["populated"] is True and status["native_kicad_effective"] is True
+    assert (root.read_bytes(), child.read_bytes(), pro.read_bytes()) == snapshot
 
     # KiCad's native sheet-level population override applies to the second
     # instance even though the physical child file displays R1.
