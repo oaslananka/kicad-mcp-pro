@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import re
 
 # nosemgrep: python37-compatibility-importlib2
 from importlib import resources
@@ -20,10 +22,11 @@ from ..discovery import get_cli_capabilities
 from ..export.output_safety import require_safe_export_file
 from ..models.verdict import Verdict, VerdictReport
 from ..utils.metadata_write import atomic_metadata_write
+from ..utils.sexpr import iter_root_children
 from ..utils.units import nm_to_mm
 from ..validation import drc_runner
 from ..validation.drc_report import courtyard_violations, report_entries
-from .board_file import _edge_cuts_bounds
+from .board_file import FLOAT_PATTERN, _edge_cuts_bounds, _require_board_document
 from .export_support import _ensure_output_dir, _get_pcb_file, _run_cli_variants
 from .metadata import headless_compatible
 from .pth_annular_audit import audit_pth_annular_ring_lines, saved_copper_layer_count
@@ -346,6 +349,83 @@ def _headless_layer_evidence(
     ]
 
 
+def _saved_positive_dimension(children: list[tuple[str, str]], field: str) -> float | None:
+    values = [block for kind, block in children if kind == field]
+    if len(values) != 1:
+        return None
+    match = re.fullmatch(rf"\({field}\s+({FLOAT_PATTERN})\s*\)", values[0])
+    if match is None:
+        return None
+    value = float(match[1])
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def _saved_trace_width(children: list[tuple[str, str]]) -> float | None:
+    layers = [item for key, item in children if key == "layer"]
+    copper = (
+        len(layers) == 1
+        and re.fullmatch(r'\(layer\s+"(?:F|B|In[1-9](?a:\d)*)\.Cu"\s*\)', layers[0]) is not None
+    )
+    return _saved_positive_dimension(children, "width") if copper else None
+
+
+def _saved_through_via_drill(block: str, children: list[tuple[str, str]]) -> float | None:
+    layers = [item for key, item in children if key == "layers"]
+    # Blind/buried and microvia processes need distinct fab constraints.
+    through = (
+        re.match(r"\(via\s*\(", block) is not None
+        and len(layers) == 1
+        and re.fullmatch(r'\(layers\s+"F.Cu"\s+"B.Cu"\s*\)', layers[0]) is not None
+    )
+    return _saved_positive_dimension(children, "drill") if through else None
+
+
+def _saved_routing_measurements(
+    board: str,
+) -> tuple[list[float | None], list[float | None]]:
+    _require_board_document(board)
+    traces: list[float | None] = []
+    vias: list[float | None] = []
+    for kind, block in iter_root_children(board):
+        if kind in {"segment", "arc"}:
+            traces.append(_saved_trace_width(list(iter_root_children(block))))
+        elif kind == "via":
+            vias.append(_saved_through_via_drill(block, list(iter_root_children(block))))
+    return traces, vias
+
+
+def _saved_routing_preflight_lines(board: str, rules: dict[str, float | int]) -> list[str]:
+    """Report definite nominal saved trace/through-via violations, never PASS."""
+    traces, vias = _saved_routing_measurements(board)
+    widths = [value for value in traces if value is not None]
+    drills = [value for value in vias if value is not None]
+    unknown_traces = len(traces) - len(widths)
+    unknown_vias = len(vias) - len(drills)
+    lines: list[str] = []
+    for values, name, minimum in (
+        (widths, "trace width", float(rules["min_trace_width_mm"])),
+        (drills, "through-via drill", float(rules["min_drill_mm"])),
+    ):
+        if values and min(values) < minimum:
+            lines.append(
+                _format_status(
+                    "FAIL",
+                    f"Saved PCB nominal {name} {min(values):.9g} mm < "
+                    f"{minimum:.9g} mm profile minimum.",
+                )
+            )
+    lines.append(
+        _format_status(
+            "WARN",
+            f"Partial saved routing preflight: {len(widths)} traces measured, "
+            f"{unknown_traces} unmeasured; {len(drills)} through-vias measured, "
+            f"{unknown_vias} unmeasured/unsupported vias. Saved nominal fields only; "
+            "live routing completeness and finished manufacturing dimensions unverified.",
+        )
+    )
+    return lines
+
+
 def _dfm_check_lines(
     profile: dict[str, Any],
     *,
@@ -365,6 +445,9 @@ def _dfm_check_lines(
         report = None
 
     metric_lines, metric_checks = _check_board_metrics_rules(metrics, rules)
+    routing_lines = (
+        _saved_routing_preflight_lines(saved_board, rules) if saved_board is not None else []
+    )
     drc_lines, drc_checks = _check_drc_report_lines(report, report_status, classification_error)
     pth_process_lines = _check_jlcpcb_pth_2layer_process_lines(
         manufacturer=str(profile["manufacturer"]),
@@ -402,6 +485,7 @@ def _dfm_check_lines(
         f"- Profile: {profile['manufacturer']} / {profile['tier']}",
         *layer_evidence,
         *metric_lines,
+        *routing_lines,
         *drc_lines,
         *pth_process_lines,
         _format_status(
