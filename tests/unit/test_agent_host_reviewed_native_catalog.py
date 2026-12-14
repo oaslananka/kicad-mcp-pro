@@ -50,7 +50,7 @@ def _change(tmp_path: Path, path: Path, key: str, value: object) -> None:
 def test_reviewed_codex_observation_remains_not_attested() -> None:
     catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
     record = catalog["reviewedNativeObservations"]
-    assert len(record) == 3
+    assert len(record) == 4
     assert record[0]["host"] == "codex"
     assert record[0]["os"] == "linux"
     assert record[0]["transport"] == "stdio"
@@ -121,17 +121,26 @@ def test_real_ci_script_entrypoint_accepts_reviewed_archive() -> None:
     assert "static only" in run.stdout
 
 
-@pytest.mark.parametrize("platform", ["linux", "windows"])
+@pytest.mark.parametrize(
+    "report_name",
+    [
+        "2026-12-01-linux-codex-installed-readonly.json",
+        "2026-12-01-windows-codex-installed-readonly.json",
+        "2026-12-14-linux-codex-installed-readonly.json",
+    ],
+)
 @pytest.mark.parametrize(
     "change", ["modified", "missing", "digest-rewritten", "promoted", "linked"]
 )
 def test_installed_observation_requires_original_reviewed_bytes(
-    tmp_path: Path, platform: str, change: str
+    tmp_path: Path, report_name: str, change: str
 ) -> None:
     repo = _fixture(tmp_path)
     path = repo / CATALOG
     catalog = json.loads(path.read_text(encoding="utf-8"))
-    record = next(row for row in catalog["reviewedNativeObservations"][1:] if row["os"] == platform)
+    record = next(
+        row for row in catalog["reviewedNativeObservations"][1:] if row["report"] == report_name
+    )
     report = repo / EVIDENCE / record["report"]
     assert hashlib.sha256(report.read_bytes()).hexdigest() == record["sha256"]
     if change == "missing":
@@ -156,15 +165,22 @@ def test_installed_observation_requires_original_reviewed_bytes(
 def test_current_installed_observations_preserve_matching_readonly_sets() -> None:
     catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
     rows = catalog["reviewedNativeObservations"][1:]
-    assert [r["os"] for r in rows] == ["linux", "windows"]
+    assert [(r["os"], r["serverVersion"]) for r in rows] == [
+        ("linux", "4.26.0"),
+        ("windows", "4.26.0"),
+        ("linux", "4.30.1"),
+    ]
     assert all(r["verification"] == "installed-readonly-not-independently-attested" for r in rows)
     reports = [json.loads((ROOT / EVIDENCE / r["report"]).read_bytes()) for r in rows]
     for report in reports:
         assert len(report["tools"]) == 25 and len(report["skills"]) == 7
         assert report["safe_calls"] == ["kicad_get_server_info", "kicad_get_version"]
         assert report["all_readonly"] is True
-        assert report["model_turn"] is False and report["independent_attestation"] is False
-    assert reports[0]["tools"] == reports[1]["tools"]
-    assert reports[0]["skills"] == reports[1]["skills"]
+        assert report["model_turn"] is False
+    for report in reports[:2]:
+        assert report["independent_attestation"] is False
+    assert reports[2]["independent_host_attestation"] is False
+    assert reports[0]["tools"] == reports[1]["tools"] == reports[2]["tools"]
+    assert reports[0]["skills"] == reports[1]["skills"] == reports[2]["skills"]
     assert reports[1]["os_sandbox"] is False
     assert check(ROOT) == []

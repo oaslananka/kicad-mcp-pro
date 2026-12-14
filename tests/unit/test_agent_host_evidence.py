@@ -556,3 +556,25 @@ def test_catalog_cannot_relabel_another_hosts_valid_config(tmp_path: Path) -> No
     assert any(
         "Unexpected reviewed configuration path for cursor" in msg for msg in verifier.check(repo)
     )
+
+
+def test_published_4301_codex_observation_is_archived_without_promotion() -> None:
+    manifest = json.loads(verifier.EVIDENCE.read_text(encoding="utf-8"))
+    row = next(
+        row for row in manifest["reviewedNativeObservations"] if row["serverVersion"] == "4.30.1"
+    )
+    assert row["sourceRevision"] == "47f45d45d6551132fa4466777bdc9e11a83509fd"
+    assert row["verification"] == "installed-readonly-not-independently-attested"
+    result = json.loads(
+        (ROOT / "docs/evidence/agent-host" / row["report"]).read_text(encoding="utf-8")
+    )
+    assert result["release_source"] == row["sourceRevision"]
+    assert result["native_cli"] == "10.0.9"
+    assert result["all_readonly"] is True
+    assert result["unbound_ipc"] is True
+    assert result["independent_host_attestation"] is False
+    assert result["model_turn"] is False
+    assert result["unchanged_cad"] == 4
+    assert len(result["skills"]) == 7
+    assert len(result["tools"]) == 25
+    assert {host["smokeStatus"] for host in manifest["hosts"]} == {"not-run"}

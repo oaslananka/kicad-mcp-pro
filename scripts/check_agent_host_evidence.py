@@ -226,6 +226,17 @@ _INSTALLED_CODEX_OBSERVATIONS = [
         "verification": "installed-readonly-not-independently-attested",
         "sha256": "874c02472a114583069f627f6403f3b1ab1694b33c741f2251675357c990b037",
     },
+    {
+        "host": "codex",
+        "hostVersion": "0.172.0",
+        "os": "linux",
+        "transport": "stdio",
+        "sourceRevision": "47f45d45d6551132fa4466777bdc9e11a83509fd",
+        "serverVersion": "4.30.1",
+        "report": "2026-12-14-linux-codex-installed-readonly.json",
+        "verification": "installed-readonly-not-independently-attested",
+        "sha256": "c1cb06b906f91af5a07030714be7f10d104678c42244f5441b7a771526ff2ebc",
+    },
 ]
 
 
