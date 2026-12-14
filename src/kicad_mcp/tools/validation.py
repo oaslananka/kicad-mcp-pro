@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 
 from mcp.server.mcpserver import MCPServer as FastMCP
 from pydantic import BaseModel, Field
@@ -72,6 +72,7 @@ from ..validation.repeated_drc import (
     input_fingerprints,
     refill_policy_problems,
 )
+from ..validation.report_view import MAX_DETAIL_FINDINGS, bounded_report_view, valid_erc_report
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
 from . import validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
@@ -715,6 +716,8 @@ def _erc_report_payload(
     *,
     save_report: bool,
 ) -> VerdictReport:
+    if report is not None and not valid_erc_report(report):
+        report, error = None, "Malformed or explicitly incomplete ERC report."
     if report is None:
         message = f"ERC report unavailable: {error or 'unknown error'}"
         return VerdictReport(
@@ -5037,10 +5040,18 @@ def _project_release_readiness_impl(
 def _register_schematic_gate_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     @headless_compatible
-    def run_erc(save_report: bool = False) -> VerdictReport:
-        """Run schematic electrical rule checks."""
+    def run_erc(
+        save_report: bool = False,
+        detail_limit: Annotated[int | None, Field(ge=0, le=MAX_DETAIL_FINDINGS)] = None,
+    ) -> VerdictReport:
+        """Run schematic electrical rule checks.
+
+        Set detail_limit (0-20) for a compact view of the complete verdict;
+        omit it for the full report. Zero returns counts without finding details.
+        """
         path, report, error = _run_erc_report("erc_report.json")
-        return _erc_report_payload(path, report, error, save_report=save_report)
+        full = _erc_report_payload(path, report, error, save_report=save_report)
+        return full if detail_limit is None else bounded_report_view(full, report, detail_limit)
 
     @mcp.tool()
     @headless_compatible
@@ -5070,10 +5081,18 @@ def _register_schematic_gate_tools(mcp: FastMCP) -> None:
 def _register_pcb_gate_tools(mcp: FastMCP) -> None:
     @mcp.tool()
     @headless_compatible
-    def run_drc(save_report: bool = False) -> VerdictReport:
-        """Return full DRC report with PCB violations, unconnected items, and courtyard issues."""
+    def run_drc(
+        save_report: bool = False,
+        detail_limit: Annotated[int | None, Field(ge=0, le=MAX_DETAIL_FINDINGS)] = None,
+    ) -> VerdictReport:
+        """Return full DRC report with PCB violations, unconnected items, and courtyard issues.
+
+        Set detail_limit (0-20) for a compact view of the complete verdict;
+        omit it for the full report. Zero returns counts without finding details.
+        """
         path, report, error = _run_drc_report("drc_report.json")
-        return _drc_report_payload(path, report, error, save_report=save_report)
+        full = _drc_report_payload(path, report, error, save_report=save_report)
+        return full if detail_limit is None else bounded_report_view(full, report, detail_limit)
 
     @mcp.tool()
     @headless_compatible
