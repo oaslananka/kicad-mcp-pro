@@ -10,6 +10,15 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.30.4](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.3...mcp-server-v4.30.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* **dfm:** preserve saved PTH audit without live IPC ([#2150](https://github.com/oaslananka/kicad-mcp-pro/issues/2150)) ([583fa63](https://github.com/oaslananka/kicad-mcp-pro/commit/583fa638caa06e900297ef3f15352de503eda3ea))
+* **setup:** diagnose missing and ambiguous OpenCode entries ([#2152](https://github.com/oaslananka/kicad-mcp-pro/issues/2152)) ([ca53a4a](https://github.com/oaslananka/kicad-mcp-pro/commit/ca53a4a86ca8e2e1a5ae248c2848b73a24eff2e8))
+* **validation:** distinguish sign-off from manufacturing approval ([#2147](https://github.com/oaslananka/kicad-mcp-pro/issues/2147)) ([31e6c04](https://github.com/oaslananka/kicad-mcp-pro/commit/31e6c04c235aa72ab72e4d7e77a4b21307fec48c))
+
 ## [4.30.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.2...mcp-server-v4.30.3) (2026-12-14)
 
 
