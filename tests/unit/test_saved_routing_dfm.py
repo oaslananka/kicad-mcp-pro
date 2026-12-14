@@ -33,6 +33,7 @@ def test_supported_root_segments_arcs_and_through_vias() -> None:
         '(segment (width 0.01) (width 0.2) (layer "F.Cu"))',
         '(segment (width 0) (layer "F.Cu")) (segment (width -1) (layer "F.Cu"))',
         '(segment (width 0.01) (layer "F.SilkS"))',
+        '(segment (width 0.01) (layer "In1٢.Cu"))',
         '(segment (width 0.01) (layer "F.Cu") (layer "B.Cu"))',
         '(via micro (drill 0.1) (layers "F.Cu" "In1.Cu"))',
         '(via blind (drill 0.1) (layers "F.Cu" "B.Cu"))',

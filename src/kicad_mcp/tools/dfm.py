@@ -364,7 +364,7 @@ def _saved_trace_width(children: list[tuple[str, str]]) -> float | None:
     layers = [item for key, item in children if key == "layer"]
     copper = (
         len(layers) == 1
-        and re.fullmatch(r'\(layer\s+"(?:F|B|In[1-9][0-9]*)\.Cu"\s*\)', layers[0]) is not None
+        and re.fullmatch(r'\(layer\s+"(?:F|B|In[1-9](?a:\d)*)\.Cu"\s*\)', layers[0]) is not None
     )
     return _saved_positive_dimension(children, "width") if copper else None
 
@@ -380,28 +380,27 @@ def _saved_through_via_drill(block: str, children: list[tuple[str, str]]) -> flo
     return _saved_positive_dimension(children, "drill") if through else None
 
 
+def _saved_routing_measurements(
+    board: str,
+) -> tuple[list[float | None], list[float | None]]:
+    _require_board_document(board)
+    traces: list[float | None] = []
+    vias: list[float | None] = []
+    for kind, block in iter_root_children(board):
+        if kind in {"segment", "arc"}:
+            traces.append(_saved_trace_width(list(iter_root_children(block))))
+        elif kind == "via":
+            vias.append(_saved_through_via_drill(block, list(iter_root_children(block))))
+    return traces, vias
+
+
 def _saved_routing_preflight_lines(board: str, rules: dict[str, float | int]) -> list[str]:
     """Report definite nominal saved trace/through-via violations, never PASS."""
-    _require_board_document(board)
-    widths: list[float] = []
-    drills: list[float] = []
-    unknown_traces = unknown_vias = 0
-    for kind, block in iter_root_children(board):
-        if kind not in {"segment", "arc", "via"}:
-            continue
-        children = list(iter_root_children(block))
-        if kind == "via":
-            drill = _saved_through_via_drill(block, children)
-            if drill is None:
-                unknown_vias += 1
-            else:
-                drills.append(drill)
-        else:
-            width = _saved_trace_width(children)
-            if width is None:
-                unknown_traces += 1
-            else:
-                widths.append(width)
+    traces, vias = _saved_routing_measurements(board)
+    widths = [value for value in traces if value is not None]
+    drills = [value for value in vias if value is not None]
+    unknown_traces = len(traces) - len(widths)
+    unknown_vias = len(vias) - len(drills)
     lines: list[str] = []
     for values, name, minimum in (
         (widths, "trace width", float(rules["min_trace_width_mm"])),
