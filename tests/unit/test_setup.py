@@ -711,3 +711,79 @@ def test_run_wizard_prefers_detected_agent_and_forwards_project_dir(
         "project_dir": project_dir,
     }
     assert "Config written" in output
+
+
+@pytest.mark.parametrize(
+    ("client", "agent", "fmt"),
+    [
+        ("claude", "claude-code", "json"),
+        ("cursor", "cursor", "json"),
+        ("vscode", "vscode", "json"),
+        ("codex", "codex", "toml"),
+    ],
+)
+def test_diagnostics_accept_current_client_generator(client, agent, fmt) -> None:
+    from kicad_mcp.server import _client_config_payload
+
+    assert validate_config(_client_config_payload(client), agent, fmt) == []
+
+
+def test_diagnostics_accept_checked_in_claude_project() -> None:
+    root = Path(__file__).resolve().parents[2]
+    assert (
+        validate_config((root / ".mcp.json").read_text(encoding="utf-8"), "claude-code", "json")
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "null",
+        "[]",
+        '"mcpServers"',
+        '{"mcpServers":null}',
+        '{"mcpServers":["kicad"]}',
+        '{"mcpServers":{"kicad-mcp-pro":null}}',
+        '{"mcpServers":{"kicad":{},"kicad-mcp-pro":{}}}',
+    ],
+)
+def test_diagnostics_reject_malformed_or_duplicate_json_entries(config: str) -> None:
+    assert validate_config(config, "claude-code", "json")
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        '# [mcp_servers.kicad]\ncommand="uvx"\nargs=[]',
+        '[mcp_servers.kicad-mcp-pro]\ncommand="uvx"\nargs="wrong"',
+        '[mcp_servers.kicad]\ncommand="uvx"\nargs=[]\n[mcp_servers.kicad-mcp-pro]\ncommand="uvx"\nargs=[]',
+        '[mcp_servers.kicad]\ncommand="uvx"\nargs=[',
+    ],
+)
+def test_diagnostics_reject_malformed_or_duplicate_toml(config: str) -> None:
+    assert validate_config(config, "codex", "toml")
+
+
+@pytest.mark.parametrize(
+    ("agent", "existing"),
+    [
+        (
+            "claude-code",
+            '{"mcpServers":{"kicad-mcp-pro":{"command":"uvx","args":["kicad-mcp-pro"]}}}',
+        ),
+        ("codex", '[mcp_servers.kicad-mcp-pro]\ncommand="uvx"\nargs=["kicad-mcp-pro"]\n'),
+    ],
+)
+def test_setup_refuses_duplicate_alias_without_writing(
+    tmp_path, monkeypatch, agent, existing
+) -> None:
+    path = tmp_path / ("config.toml" if agent == "codex" else ".mcp.json")
+    path.write_text(existing, encoding="utf-8")
+    original = path.read_bytes()
+    monkeypatch.setattr("kicad_mcp.setup.resolve_path", lambda *_: path)
+    snippet, _ = generate_config(agent, str(tmp_path))
+    message, ok = write_config(agent, snippet, "user" if agent == "codex" else "project")
+    assert not ok and "Ambiguous" in message
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
