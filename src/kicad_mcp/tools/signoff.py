@@ -204,6 +204,9 @@ def render_signoff_report(report: dict[str, Any]) -> str:
     lines = [
         f"Manufacturing sign-off: {report['verdict']}",
         f"- {report['summary']}",
+        "- PASS is not manufacturing approval. Final package export requires separate "
+        "human approval bound to the current project state via approval_evidence_path; "
+        "export checks still apply.",
         "",
         "Requirements:",
     ]

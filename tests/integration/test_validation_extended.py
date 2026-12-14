@@ -682,6 +682,16 @@ async def test_run_erc_tool(sample_project: Path, monkeypatch) -> None:
 
 
 @pytest.mark.anyio
+async def test_project_signoff_description_preserves_human_approval(sample_project: Path) -> None:
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    tool = next(t for t in await server.list_tools() if t.name == "project_signoff_report")
+    assert "PASS is not manufacturing approval" in tool.description
+    assert "approval_evidence_path" in tool.description
+    assert "package will export" not in tool.description
+
+
+@pytest.mark.anyio
 async def test_project_signoff_report_is_unverified_without_intent(
     sample_project: Path,
 ) -> None:
