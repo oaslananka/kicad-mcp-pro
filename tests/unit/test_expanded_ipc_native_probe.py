@@ -87,3 +87,30 @@ def test_archived_native_linux_report_remains_blocked() -> None:
     assert report["checks"]["persisted_delete_clear"] is True
     assert report["status"] == "blocked"
     assert not probe._qualified(report)
+
+
+@pytest.mark.parametrize("linux", [True, False])
+def test_installed_editor_requires_absolute_nonredirected_file(tmp_path: Path, linux: bool) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    editor = bin_dir / ("pcbnew" if linux else "pcbnew.exe")
+    with pytest.raises(SystemExit):
+        probe._installed_editor(parser, Path("relative/bin"), linux=linux)
+    with pytest.raises(SystemExit):
+        probe._installed_editor(parser, bin_dir, linux=linux)
+    editor.write_text("fixture", encoding="utf-8")
+    assert probe._installed_editor(parser, bin_dir, linux=linux) == (
+        bin_dir.resolve(),
+        editor.resolve(),
+    )
+    other = bin_dir / "other"
+    editor.rename(other)
+    try:
+        editor.symlink_to(other)
+    except OSError:
+        pytest.skip("symlink creation unavailable")
+    with pytest.raises(SystemExit):
+        probe._installed_editor(parser, bin_dir, linux=linux)

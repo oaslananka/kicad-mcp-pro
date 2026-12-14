@@ -391,6 +391,23 @@ def _exercise(
     _verify_reopen(editor, board, env, endpoint, payload, report)
 
 
+def _installed_editor(
+    parser: argparse.ArgumentParser, raw: Path, *, linux: bool
+) -> tuple[Path, Path]:
+    """Require a local non-redirected editor from the explicitly selected installation."""
+    if not raw.is_absolute() or raw.drive.startswith("\\\\"):
+        parser.error("Select a local absolute KiCad bin directory")
+    bin_dir = raw.resolve(strict=True)
+    editor = bin_dir / ("pcbnew" if linux else "pcbnew.exe")
+    if (
+        bin_dir.drive.startswith("\\\\")
+        or not editor.is_file()
+        or editor.resolve(strict=True) != editor
+    ):
+        parser.error("Select the installed local PCB Editor")
+    return bin_dir, editor
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, required=True)
@@ -407,17 +424,7 @@ def main() -> int:
         parser.error("Linux requires --linux-isolated and a private Xvfb display")
     if not linux and args.linux_isolated:
         parser.error("--linux-isolated is only valid on Linux")
-    raw = args.bin_dir
-    if not raw.is_absolute() or raw.drive.startswith("\\\\"):
-        parser.error("Select a local absolute KiCad bin directory")
-    bin_dir = raw.resolve(strict=True)
-    editor = bin_dir / ("pcbnew" if linux else "pcbnew.exe")
-    if (
-        bin_dir.drive.startswith("\\\\")
-        or not editor.is_file()
-        or editor.resolve(strict=True) != editor
-    ):
-        parser.error("Select the installed local PCB Editor")
+    bin_dir, editor = _installed_editor(parser, args.bin_dir, linux=linux)
     binding = importlib.metadata.version("kicad-python")
     if binding not in ({"0.9.3"} if linux else {"0.9.0", "0.9.3"}):
         parser.error("Use a reviewed kicad-python 0.9.0/0.9.3 environment (Linux 0.9.3)")
