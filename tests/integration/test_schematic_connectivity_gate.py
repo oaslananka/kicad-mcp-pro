@@ -377,13 +377,16 @@ async def test_schematic_connectivity_gate_flags_component_contract_violation(
     )
     monkeypatch.setattr(
         "kicad_mcp.tools.schematic._connectivity_groups_from_data",
-        lambda _data, _content: [
-            {
-                "names": ["GND"],
-                "points": [(0.0, 0.0)],
-                "pins": [{"reference": "U1", "pin": "1", "value": "ESP32-S3-WROOM-1"}],
-            }
-        ],
+        lambda _data, _content: (
+            [
+                {
+                    "names": ["GND"],
+                    "points": [(0.0, 0.0)],
+                    "pins": [{"reference": "U1", "pin": "1", "value": "ESP32-S3-WROOM-1"}],
+                }
+            ],
+            False,
+        ),
     )
 
     text = await call_tool_text(server, "schematic_connectivity_gate", {})
@@ -481,9 +484,10 @@ def test_checked_analysis_matches_legacy_groups_and_blocks_removed_file(
     page.write_text(_child_sheet_with_hierarchical_label("NET_A"), encoding="utf-8")
     expected_data = schematic.parse_schematic_file(page)
     expected_groups = schematic.build_connectivity_groups(page)
-    data, groups = schematic.analyze_schematic_file(page)
+    data, groups, direct_labels = schematic.analyze_schematic_file(page)
     assert data == expected_data
     assert groups == expected_groups
+    assert not direct_labels
 
     original_parse = schematic.parse_schematic_file
 
