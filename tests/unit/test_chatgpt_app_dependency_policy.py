@@ -22,7 +22,12 @@ def test_chatgpt_app_express5_dependency_policy() -> None:
     hono_override = package["overrides"]["@hono/node-server"]
     assert Version(hono_override) >= Version("2.1.6")
     hono_version = package["overrides"]["hono"]
-    assert Version(hono_version) >= Version("4.13.16")
+    assert Version("4.13.16") <= Version(hono_version) < Version("5")
+    sdk_hono_range = lock["packages"]["node_modules/@modelcontextprotocol/sdk"]["dependencies"][
+        "hono"
+    ]
+    assert sdk_hono_range.startswith("^4.")
+    assert Version(hono_version) >= Version(sdk_hono_range[1:])
     fast_uri_override = package["overrides"]["fast-uri"]
     assert Version("4.2.3") <= Version(fast_uri_override) < Version("5")
     ip_address_override = package["overrides"]["ip-address"]

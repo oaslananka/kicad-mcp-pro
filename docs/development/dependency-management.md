@@ -68,6 +68,14 @@ monitoring and reassess this deliberate compatibility hold when the base
 images, locked wheels on both platforms, policy/regression tests and protected
 container CI are ready. Remove the ignore in the reviewed migration PR.
 
+The ChatGPT Apps SDK's Hono override is temporarily restricted to `>=4.13.16 <5`
+by a package-specific Renovate rule. MCP TypeScript SDK 1.32.2 declares
+`hono: ^4.11.4`; the automatically merged Hono 5 upgrade (#2136) exceeded that
+range even though the app smoke checks passed. Retain the latest compatible
+patched v4 release and existing security monitoring; remove the hold when the
+SDK's declared range and targeted integration tests support v5. This does not
+change other automatic merge rules or Dependabot security coverage.
+
 ## Lockfile maintenance
 
 When a supported dependency update changes resolution, Dependabot updates the matching

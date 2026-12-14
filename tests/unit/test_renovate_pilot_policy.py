@@ -68,7 +68,9 @@ def test_security_major_lockfile_policy() -> None:
     assert config["vulnerabilityAlerts"]["minimumReleaseAge"] is None
     assert config["lockFileMaintenance"]["enabled"] is False
     assert config["lockFileMaintenance"]["automerge"] is False
-    major = next(rule for rule in config["packageRules"] if "major" in rule["matchUpdateTypes"])
+    major = next(
+        rule for rule in config["packageRules"] if "major" in rule.get("matchUpdateTypes", [])
+    )
     assert major["dependencyDashboardApproval"] is False
     assert major["automerge"] is False
 
@@ -103,3 +105,12 @@ def test_maintainer_queue_excludes_bots_and_stays_manual() -> None:
     assert all(
         rule["actions"]["queue"]["name"] != "maintainer" for rule in mergify["pull_request_rules"]
     )
+
+
+def test_hono_updates_respect_sdk_compatible_range() -> None:
+    rules = [
+        rule for rule in _config()["packageRules"] if rule.get("matchPackageNames") == ["hono"]
+    ]
+    assert len(rules) == 1
+    assert rules[0]["allowedVersions"] == ">=4.13.16 <5"
+    assert rules[0]["automerge"] is False
