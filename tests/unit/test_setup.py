@@ -466,7 +466,7 @@ class TestCheckAgentConfig:
         ("vscode", '{"servers":{}}', ['Missing "servers.kicad" entry.']),
         ("vscode", '{"servers":{"kicad":{}}}', []),
         ("opencode", "{}", ['Missing top-level "mcp" key (expected for OpenCode).']),
-        ("opencode", '{"mcp":{}}', []),
+        ("opencode", '{"mcp":{}}', ["Missing OpenCode KiCad MCP entry."]),
         ("codex", "{}", []),
         ("claude-code", "{}", ['Missing top-level "mcpServers" key.']),
         ("claude-code", '{"mcpServers":{}}', ['Missing "mcpServers.kicad" entry.']),
@@ -784,6 +784,54 @@ def test_setup_refuses_duplicate_alias_without_writing(
     monkeypatch.setattr("kicad_mcp.setup.resolve_path", lambda *_: path)
     snippet, _ = generate_config(agent, str(tmp_path))
     message, ok = write_config(agent, snippet, "user" if agent == "codex" else "project")
+    assert not ok and "Ambiguous" in message
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("version", ["1", "2"])
+@pytest.mark.parametrize("transport", ["stdio", "http"])
+def test_opencode_generated_config_stays_valid(monkeypatch, version, transport) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPENCODE_CONFIG_VERSION", version)
+    config, fmt = generate_config("opencode", "/safe/project", transport=transport)
+    assert validate_config(config, "opencode", fmt) == []
+
+
+@pytest.mark.parametrize(
+    "mcp",
+    [
+        {"servers": {}},
+        {"other": {"type": "local"}},
+        {"servers": {"other": {"type": "local"}}},
+        {"kicad": None},
+        {"servers": {"kicad-mcp-pro": []}},
+        {"servers": {"kicad-cloud": False}},
+        {"kicad": {}, "kicad-mcp-pro": {}},
+        {"servers": {"kicad": {}, "kicad-mcp-pro": {}}},
+        {"kicad": {}, "servers": {"kicad": {}}},
+        {"kicad-mcp-pro": {}, "servers": {"kicad": {}}},
+        {"kicad-cloud": {}, "servers": {"kicad-cloud": {}}},
+    ],
+)
+def test_opencode_missing_or_ambiguous_owned_entry_warns(mcp) -> None:
+    assert validate_config(json.dumps({"mcp": mcp}), "opencode", "json")
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_opencode_named_local_and_cloud_can_coexist(nested) -> None:
+    servers = {"kicad-mcp-pro": {"type": "local"}, "kicad-cloud": {"type": "remote"}}
+    mcp = {"servers": servers} if nested else servers
+    assert validate_config(json.dumps({"mcp": mcp}), "opencode", "json") == []
+
+
+def test_opencode_setup_refuses_ambiguous_layout_without_writing(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "opencode.json"
+    path.write_text('{"mcp":{"kicad":{"type":"local"}}}', encoding="utf-8")
+    original = path.read_bytes()
+    monkeypatch.setenv("KICAD_MCP_OPENCODE_CONFIG_VERSION", "2")
+    monkeypatch.setattr("kicad_mcp.setup.resolve_path", lambda *_: path)
+    config, _ = generate_config("opencode", str(tmp_path))
+    message, ok = write_config("opencode", config, "project")
     assert not ok and "Ambiguous" in message
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
