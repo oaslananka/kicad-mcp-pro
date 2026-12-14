@@ -1,9 +1,9 @@
 schemaVersion: 1
-updated: '2026-10-23'
+updated: '2026-12-14'
 source: https://github.com/oaslananka/kicad-mcp-pro
 kicad:
   primary: 10.0.x
-  latestVerified: 10.0.7
+  latestVerified: 10.0.9
   supported:
     - range: 10.0.x
       state: primary
@@ -92,10 +92,64 @@ kicad:
         cliFormat: solidworks
         evidence: KiCad 10 CLI import help advertises the format.
 kicad10FeatureParity:
-  reviewed: '2026-10-23'
-  baseline: 10.0.7
+  reviewed: '2026-12-14'
+  baseline: 10.0.9
   primaryIssue: https://github.com/oaslananka/kicad-mcp-pro/issues/427
   documentation: docs/compatibility/kicad-10-0-7-feature-parity.md
+  currentPatchReview:
+    version: 10.0.9
+    reviewed: '2026-12-14'
+    scope: existing-supported-surfaces-only
+    issue: https://github.com/oaslananka/kicad-mcp-pro/issues/2121
+    upstreamReleaseNotes: https://www.kicad.org/blog/2026/12/KiCad-10.0.9-Release/
+    runtimeSource: 4f5a0dd7e332fe78def0ab581783711540492115
+    platforms:
+      linux:
+        nativeRun: https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49175880972
+        nativeArtifactId: 16702481667
+        nativeSource: fac468aee449384d536f598111cebd5a5ccb481a
+        nativeRunner: ubuntu-24.04
+        nativeSteps: 32
+        semanticMatches: 5
+        differentialSha256: e6df93d6d710233e6f04a5d99d2b12905737980bb7b70e03a0b6a92a542091d1
+        guiSource: d1570b2fc3f5ea3995f20dde3ff66350edf971a6
+        guiRunner: Ubuntu 26.04.1 isolated Xvfb
+        guiTests: 2
+        guiEvidence: https://github.com/oaslananka/kicad-mcp-pro/pull/2122
+        guiLiveSummarySha256: 1c92e31081dd60a0b38f2f76bd7af4598bd30166e991dbbc727a7832bb9769e1
+        guiProjectSwitchSummarySha256: f1fb22746e298696e817a55aac11a431187d77b7cc620b0ac552e731ae68b53c
+      windows:
+        nativeRun: https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49175880961
+        nativeArtifactId: 16702530839
+        nativeSource: fac468aee449384d536f598111cebd5a5ccb481a
+        nativeRunner: windows-2025
+        nativeSteps: 32
+        semanticMatches: 5
+        differentialSha256: 6e4d1bc52121db424f48ec4c692d450741470c53ab55d4ac0dd434205964835f
+        guiRun: https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49177950300
+        guiArtifactId: 16702752046
+        guiSource: fdd25c0427e6458ee9194778dc4b26723ae4da0c
+        guiTests: 2
+        guiSummarySha256: 418d12005efed34d9a947dfe0d28f19fb787066c18c98ace2beda706349b55dd
+        installerSha256: 57fbbddd41a2a5b9d12d7c650bb159033d508396088582be2e79ac9c1286130a
+      macos:
+        nativeRun: https://github.com/oaslananka/kicad-mcp-pro/actions/runs/49179894267
+        nativeArtifactId: 16704176777
+        nativeSource: bfa3a82c949b7ab326380d6a9e0aa8818d6f3ca3
+        nativeRunner: macos-15
+        nativeSteps: 32
+        semanticMatches: 5
+        guiTests: 2
+        companionLive: true
+        bomCancelQualified: true
+        summarySha256: 54f3bf4a42df3924842aebb76be0446bc5c4d2f148e5b45b4df09e98fb7360d4
+        bomSummarySha256: bed82405c6808ff047b2a5c5bfb63da87edc851438d1695e3b5814509cb490cb
+        installerSha256: 1d4ee0a26649559b257616255f1efbfbf4094ebd3fe493bb72cf7a5a6a8ec742
+    expandedIpcWrappers: blocked-native-update-semantics
+    expandedIpcEvidence: https://github.com/oaslananka/kicad-mcp-pro/issues/2013#issuecomment-7682054857
+    allegroCliImporter: blocked-unsupported-format
+    ubuntu22Legacy: manual-only-10.0.6
+  # Historical 10.0.7 review, retained without altering its evidence.
   candidatePatchReview:
     version: 10.0.7
     reviewed: '2026-10-23'
@@ -402,12 +456,12 @@ kicad10FeatureParity:
             path:docs/evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md
           - source:https://pypi.org/project/kicad-python/
         notes: >-
-          Stable kicad-python 0.9.0 is locked and the binding gate passes. On
-          Windows KiCad 10.0.8, table and reference-point updates silently
-          retain the original fields despite returning items. Native creation,
-          rollback and bounded embedded-file roundtrips passed; requested update
-          persistence failed. This is not exact 10.0.7 qualification or MCP
-          product support; expanded objects remain blocked.
+          Historical Windows KiCad 10.0.8 used kicad-python 0.9.0; the current
+          lock selects 0.9.3. Actual Linux KiCad 10.0.9 with binding 0.9.3
+          reproduced silently retained table and reference-point fields despite
+          returned items, including save/reopen. Creation, rollback and bounded
+          embedded-file roundtrips passed; requested update persistence failed.
+          Expanded objects remain blocked; this is not MCP product support.
       swig_pcbnew_direct_dependency:
         status: blocked
         nativeSurface: Deprecated SWIG pcbnew Python bindings

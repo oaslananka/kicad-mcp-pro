@@ -30,7 +30,8 @@ def test_107_promoted_scope_keeps_unpublished_features_blocked() -> None:
     matrix = _matrix()
     parity = matrix["kicad10FeatureParity"]
     review = parity["candidatePatchReview"]
-    assert matrix["kicad"]["latestVerified"] == parity["baseline"] == "10.0.7"
+    assert matrix["kicad"]["latestVerified"] == parity["baseline"]
+    # Preserve the historical 10.0.7 decision independently of the current patch.
     assert parity["documentation"] == "docs/compatibility/kicad-10-0-7-feature-parity.md"
     assert parity["sources"]["releaseNotes"].endswith("/2026/10/KiCad-10.0.7-Release/")
     assert parity["sources"]["releaseTag"].endswith("/releases/tag/10.0.7")

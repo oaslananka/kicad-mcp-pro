@@ -41,8 +41,9 @@ def test_mac_bom_gate_fails_closed_on_unverified_native(
     assert summary["macosBomGuiQualified"] is False
 
 
+@pytest.mark.parametrize("version", ["10.0.7", "10.0.9"])
 def test_mac_bom_gate_only_qualifies_after_native_observations(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, version: str
 ) -> None:
     monkeypatch.setenv("GITHUB_SHA", "7" * 40)
     (tmp_path / "summary.json").write_text(
@@ -50,6 +51,8 @@ def test_mac_bom_gate_only_qualifies_after_native_observations(
             {
                 "sourceRevision": "7" * 40,
                 "versionVerified": True,
+                "kicadVersion": version,
+                "installerSignature": "valid",
                 "nativeExit": 0,
                 "guiExit": 0,
                 "verdict": "pass",
@@ -70,7 +73,8 @@ def test_mac_bom_gate_only_qualifies_after_native_observations(
         },
     )
     output = tmp_path / "bom-gui.json"
-    assert gui.main(["--output", str(output)]) == 0
+    assert gui.main(["--output", str(output), "--expected-version", version]) == 0
+    assert json.loads(output.read_text())["version"] == version
     report = json.loads(output.read_text())
     summary = json.loads((tmp_path / "summary.json").read_text())
     assert report["qualified"] is True
@@ -299,3 +303,27 @@ def test_bom_cancel_retries_transient_ax_errors(
     monkeypatch.setattr(gui.time, "sleep", lambda _seconds: None)
     gui._cancel()
     assert seen.count("windows") == 3
+
+
+def test_mac_bom_gate_rejects_other_verified_version_before_gui(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GITHUB_SHA", "7" * 40)
+    (tmp_path / "summary.json").write_text(
+        json.dumps(
+            {
+                "sourceRevision": "7" * 40,
+                "versionVerified": True,
+                "installerSignature": "valid",
+                "kicadVersion": "10.0.7",
+                "nativeExit": 0,
+                "guiExit": 0,
+                "verdict": "pass",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gui, "_run", lambda _: pytest.fail("wrong version must not launch GUI"))
+    output = tmp_path / "bom-gui.json"
+    assert gui.main(["--output", str(output), "--expected-version", "10.0.9"]) == 1
+    assert json.loads(output.read_text(encoding="utf-8"))["qualified"] is False

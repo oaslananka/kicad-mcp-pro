@@ -1,4 +1,6 @@
-name: KiCad 10.0.7 macOS GUI IPC Qualification
+name: KiCad 10.0.9 macOS GUI IPC Qualification
+
+# Retain the existing manual dispatch ID and historical fixture-owned profile paths.
 
 # Deliberately opt-in. KiCad 10 requires a real running PCB Editor GUI.
 on:
@@ -8,11 +10,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: macos-kicad-107-gui-${{ github.ref }}
+  group: macos-kicad-stable-gui-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  macos-107-native-gui-ipc:
+  macos-stable-native-gui-ipc:
     runs-on: macos-15
     timeout-minutes: 65
     steps:
@@ -56,8 +58,8 @@ jobs:
               except (OSError, subprocess.TimeoutExpired):
                   results[name] = False
               print(f"macOS accessibility preflight {name}: {'PASS' if results[name] else 'UNAVAILABLE'}")
-          Path("artifacts/kicad-10-0-7-macos").mkdir(parents=True, exist_ok=True)
-          Path("artifacts/kicad-10-0-7-macos/accessibility-preflight.json").write_text(
+          Path("artifacts/kicad-10-0-9-macos").mkdir(parents=True, exist_ok=True)
+          Path("artifacts/kicad-10-0-9-macos/accessibility-preflight.json").write_text(
               json.dumps(results, sort_keys=True) + "\n", encoding="utf-8"
           )
           # Keep the established PCB IPC qualification unchanged.
@@ -67,51 +69,51 @@ jobs:
         env:
           SOURCE_REVISION: ${{ github.sha }}
         run: |
-          mkdir -p artifacts/kicad-10-0-7-macos
+          mkdir -p artifacts/kicad-10-0-9-macos
           python3 - <<'PY'
           import json, os
           from pathlib import Path
           result = dict(
-              schemaVersion="macos-kicad-107-gui-ipc-qualification.v1",
+              schemaVersion="macos-kicad-stable-gui-ipc-qualification.v1",
               sourceRevision=os.environ["SOURCE_REVISION"],
               runner="macos-15",
-              scope="signed official macOS KiCad 10.0.7 native CLI and live PCB Editor IPC; no manufacturing claim",
+              scope="signed official macOS KiCad 10.0.9 native CLI and live PCB Editor IPC; no manufacturing claim",
               versionVerified=False,
               installerSignature="unverified",
               testCount=0, failures=0, skips=0,
               verdict="infrastructure-invalid",
           )
-          Path("artifacts/kicad-10-0-7-macos/summary.json").write_text(
+          Path("artifacts/kicad-10-0-9-macos/summary.json").write_text(
               json.dumps(result, indent=2, sort_keys=True) + "\n"
           )
           PY
 
-      - name: Install isolated signed official KiCad 10.0.7 from DMG
+      - name: Install isolated signed official KiCad 10.0.9 from DMG
         shell: bash
         run: |
           set -euo pipefail
-          dmg="$RUNNER_TEMP/kicad-unified-universal-10.0.7.dmg"
+          dmg="$RUNNER_TEMP/kicad-unified-universal-10.0.9.dmg"
           mount_dir="$RUNNER_TEMP/kicad-107-volume"
           mkdir -p "$mount_dir"
           ok=false
           for src in \
-            'https://kicad-downloads.s3.cern.ch/osx/stable/kicad-unified-universal-10.0.7.dmg' \
-            'https://mirrors.mit.edu/kicad/osx/stable/kicad-unified-universal-10.0.7.dmg'; do
+            'https://kicad-downloads.s3.cern.ch/osx/stable/kicad-unified-universal-10.0.9.dmg' \
+            'https://mirrors.mit.edu/kicad/osx/stable/kicad-unified-universal-10.0.9.dmg'; do
             rm -f "$dmg"
-            if curl --fail --location --retry 0 --connect-timeout 20 \
+            if curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 0 --connect-timeout 20 \
               --max-time 1000 --speed-limit 131072 --speed-time 75 -o "$dmg" "$src"; then
               ok=true
               break
             fi
           done
           test "$ok" = true && test -s "$dmg"
-          # Pin the distribution bytes to the previously qualified, code-signed
-          # official KiCad 10.0.7 universal DMG (run #38170872908). A changed
-          # mirror artifact must fail BEFORE it is mounted or executed.
-          expected_sha256='fbc27419b841a9a2a8b143b5875a87b8bd943ffcf487d53c78a8fb6d24c59e27'
+          # Pin the complete official CERN DMG bytes reviewed on 2026-12-14.
+          # This digest is content integrity, not proof of an Apple signature.
+          # A changed mirror must fail before mount; verify code signing next.
+          expected_sha256='1d4ee0a26649559b257616255f1efbfbf4094ebd3fe493bb72cf7a5a6a8ec742'
           actual_sha256="$(shasum -a 256 "$dmg" | cut -d " " -f1)"
           if [[ "$actual_sha256" != "$expected_sha256" ]]; then
-            echo "Unexpected KiCad 10.0.7 DMG SHA-256" >&2
+            echo "Unexpected KiCad 10.0.9 DMG SHA-256" >&2
             exit 1
           fi
           export KICAD_MAC_INSTALLER_SHA256="$actual_sha256"
@@ -129,7 +131,7 @@ jobs:
           # unrelated demo's global library table to our isolated profile.
           template="$app/Contents/SharedSupport/template/sym-lib-table"
           test -x "$cli" && test -x "$pcb" && test -x "$eeschema" && test -s "$symbol" && test -s "$template"
-          test "$("$cli" version)" = '10.0.7'
+          test "$("$cli" version)" = '10.0.9'
           printf '%s\n' \
             "KICAD_MAC_MOUNT=$mount_dir" \
             "KICAD_MAC_CLI=$cli" \
@@ -140,9 +142,9 @@ jobs:
           python3 - <<'PY'
           import json, os
           from pathlib import Path
-          p = Path("artifacts/kicad-10-0-7-macos/summary.json")
+          p = Path("artifacts/kicad-10-0-9-macos/summary.json")
           j = json.loads(p.read_text())
-          j.update(versionVerified=True, installerSignature="valid",
+          j.update(versionVerified=True, installerSignature="valid", kicadVersion="10.0.9",
                    installerSha256=os.environ["KICAD_MAC_INSTALLER_SHA256"])
           p.write_text(json.dumps(j, indent=2, sort_keys=True) + "\n")
           PY
@@ -192,7 +194,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          uv run --all-extras --frozen python scripts/build_kicad_pcm.py --output-dir artifacts/kicad-10-0-7-macos/companion-pcm --verify
+          uv run --all-extras --frozen python scripts/build_kicad_pcm.py --output-dir artifacts/kicad-10-0-9-macos/companion-pcm --verify
           uv run --all-extras --frozen python - <<'PYCODE'
           import os
           import tomllib
@@ -200,7 +202,7 @@ jobs:
           from pathlib import Path
 
           version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
-          source = Path("artifacts/kicad-10-0-7-macos/companion-pcm") / f"kicad-mcp-pro-pcm-{version}.zip"
+          source = Path("artifacts/kicad-10-0-9-macos/companion-pcm") / f"kicad-mcp-pro-pcm-{version}.zip"
           destination = Path(os.environ["KICAD_MCP_COMPANION_PLUGIN_DIR"])
           destination.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(source) as archive:
@@ -235,7 +237,7 @@ jobs:
           for library in ("Device", "RF_Module"):
               if not (actual / f"{library}.kicad_sym").is_file():
                   raise SystemExit("An expected packaged KiCad library is missing")
-          p = Path("artifacts/kicad-10-0-7-macos/summary.json")
+          p = Path("artifacts/kicad-10-0-9-macos/summary.json")
           summary = json.loads(p.read_text())
           summary["symbolLibraryBinding"] = "signed-app-bundle"
           p.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
@@ -250,7 +252,7 @@ jobs:
           # the two acceptance commands, capture BOTH status codes, then
           # re-enable fail-closed behavior for the bounded evidence writer.
           set +e
-          target=artifacts/kicad-10-0-7-macos
+          target=artifacts/kicad-10-0-9-macos
           mkdir -p "$target/internal"
           export KICAD_GUI_SMOKE_ARTIFACTS="$target/internal"
           uv run --all-extras --frozen python scripts/kicad_canary.py run \
@@ -265,7 +267,7 @@ jobs:
           python3 - <<'PY'
           import json, os, re, xml.etree.ElementTree as ET
           from pathlib import Path
-          root=Path("artifacts/kicad-10-0-7-macos")
+          root=Path("artifacts/kicad-10-0-9-macos")
           p=root/"summary.json"
           out=json.loads(p.read_text())
           native=root/"internal/native/summary.json"
@@ -328,22 +330,23 @@ jobs:
           print("Bounded native GUI verdict:",out["verdict"])
           PY
           test "$native_rc" -eq 0 && test "$gui_rc" -eq 0
-          test "$(python3 -c 'import json;print(json.load(open("artifacts/kicad-10-0-7-macos/summary.json"))["verdict"])')" = pass
+          test "$(python3 -c 'import json;print(json.load(open("artifacts/kicad-10-0-9-macos/summary.json"))["verdict"])')" = pass
 
-      - name: Require real macOS 10.0.7 Schematic Editor BOM Cancel acceptance
+      - name: Require real macOS 10.0.9 Schematic Editor BOM Cancel acceptance
         shell: bash
         run: |
           set -euo pipefail
-          uv run --all-extras --frozen python -m scripts.kicad_107_macos_bom_gui             --output artifacts/kicad-10-0-7-macos/bom-gui.json
+          uv run --all-extras --frozen python -m scripts.kicad_107_macos_bom_gui \
+            --expected-version 10.0.9 --output artifacts/kicad-10-0-9-macos/bom-gui.json
 
       - name: Upload only bounded summary (never raw GUI logs)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: kicad-10-0-7-macos-native-gui-ipc
+          name: kicad-10-0-9-macos-native-gui-ipc
           path: |
-            artifacts/kicad-10-0-7-macos/summary.json
-            artifacts/kicad-10-0-7-macos/bom-gui.json
+            artifacts/kicad-10-0-9-macos/summary.json
+            artifacts/kicad-10-0-9-macos/bom-gui.json
           if-no-files-found: error
           retention-days: 7
 
@@ -355,6 +358,6 @@ jobs:
           if test -n "${KICAD_MAC_MOUNT:-}"; then
             hdiutil detach "$KICAD_MAC_MOUNT" -quiet || :
           fi
-          rm -rf "$RUNNER_TEMP/kicad-unified-universal-10.0.7.dmg" \
+          rm -rf "$RUNNER_TEMP/kicad-unified-universal-10.0.9.dmg" \
             "$RUNNER_TEMP/kicad-107-volume" "$RUNNER_TEMP/kicad-107-config" \
             "$RUNNER_TEMP/kicad-107-documents" "$RUNNER_TEMP/kicad-107-cache"

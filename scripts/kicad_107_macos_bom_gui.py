@@ -394,13 +394,18 @@ def _run(executable: Path) -> dict[str, object]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--expected-version", choices=(TARGET, "10.0.9"), default=TARGET)
     args = parser.parse_args(argv)
     source = os.environ.get("GITHUB_SHA", "")
     executable = Path(os.environ.get("KICAD_MAC_EESCHEMA", "/missing"))
     report: dict[str, object] = {
-        "schemaVersion": "macos-kicad-107-bom-gui.v1",
+        "schemaVersion": (
+            "macos-kicad-107-bom-gui.v1"
+            if args.expected_version == TARGET
+            else "macos-kicad-109-bom-gui.v1"
+        ),
         "sourceRevision": source,
-        "version": TARGET,
+        "version": args.expected_version,
         "status": "incomplete",
         "qualified": False,
     }
@@ -413,7 +418,12 @@ def main(argv: list[str] | None = None) -> int:
     summary["verdict"] = "infrastructure-invalid"
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     try:
-        if source != summary["sourceRevision"] or summary.get("versionVerified") is not True:
+        if (
+            source != summary["sourceRevision"]
+            or summary.get("versionVerified") is not True
+            or summary.get("installerSignature") != "valid"
+            or summary.get("kicadVersion") != args.expected_version
+        ):
             raise RuntimeError("source-or-signed-kicad-unverified")
         if summary.get("nativeExit") != 0 or summary.get("guiExit") != 0:
             raise RuntimeError("preceding-native-canary-incomplete")
