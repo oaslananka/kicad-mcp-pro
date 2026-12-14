@@ -1,0 +1,122 @@
+{
+  "binding": "0.9.3",
+  "checks": {
+    "create_read": true,
+    "delete_clear": true,
+    "embedded_add": true,
+    "embedded_replace": true,
+    "empty_read": true,
+    "fixture_unchanged": true,
+    "observed_roundtrip": true,
+    "persisted_delete_clear": true,
+    "reference_update": false,
+    "requested_roundtrip": false,
+    "rollback": true,
+    "save": true,
+    "table_update": false,
+    "user_config_unchanged": true
+  },
+  "deleted_sha256": "efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c",
+  "fixture_sha256": "efce7e87bda545a6a4e35c6fecebafca63c2a15c3f3fb7d31a56b261117a935c",
+  "native_version": "10.0.9 (10.0.9-10.0.9~ubuntu26.04.1)",
+  "platform": "linux",
+  "reference_before": {
+    "id": "b1227232-a247-4ac4-bb9e-09a151ff8904",
+    "position_nm": [
+      15000000,
+      15000000
+    ],
+    "size_nm": 1000000
+  },
+  "reference_observed": {
+    "id": "b1227232-a247-4ac4-bb9e-09a151ff8904",
+    "position_nm": [
+      15000000,
+      15000000
+    ],
+    "size_nm": 1000000
+  },
+  "reference_reopened": {
+    "id": "b1227232-a247-4ac4-bb9e-09a151ff8904",
+    "position_nm": [
+      15000000,
+      15000000
+    ],
+    "size_nm": 1000000
+  },
+  "reference_requested": {
+    "id": "b1227232-a247-4ac4-bb9e-09a151ff8904",
+    "position_nm": [
+      16000000,
+      16000000
+    ],
+    "size_nm": 1000000
+  },
+  "reference_returned": {
+    "id": "b1227232-a247-4ac4-bb9e-09a151ff8904",
+    "position_nm": [
+      15000000,
+      15000000
+    ],
+    "size_nm": 1000000
+  },
+  "saved_sha256": "d9d8f4471361e3c7e36568b0c435b37775982c1b8a41733df079757109dd1949",
+  "schema": "expanded-ipc-native-probe.v2",
+  "scope": "private native fixture; not MCP support",
+  "status": "blocked",
+  "table_before": {
+    "columns": 1,
+    "heights_nm": [
+      5000000
+    ],
+    "id": "aa999587-7432-4082-899f-2600dcc02a4d",
+    "text": "SDK090",
+    "widths_nm": [
+      10000000
+    ]
+  },
+  "table_observed": {
+    "columns": 1,
+    "heights_nm": [
+      5000000
+    ],
+    "id": "aa999587-7432-4082-899f-2600dcc02a4d",
+    "text": "SDK090",
+    "widths_nm": [
+      10000000
+    ]
+  },
+  "table_reopened": {
+    "columns": 1,
+    "heights_nm": [
+      5000000
+    ],
+    "id": "aa999587-7432-4082-899f-2600dcc02a4d",
+    "text": "SDK090",
+    "widths_nm": [
+      10000000
+    ]
+  },
+  "table_requested": {
+    "columns": 1,
+    "heights_nm": [
+      5000000
+    ],
+    "id": "aa999587-7432-4082-899f-2600dcc02a4d",
+    "text": "SDK090 updated",
+    "widths_nm": [
+      10000000
+    ]
+  },
+  "table_returned": {
+    "columns": 1,
+    "heights_nm": [
+      5000000
+    ],
+    "id": "aa999587-7432-4082-899f-2600dcc02a4d",
+    "text": "SDK090",
+    "widths_nm": [
+      10000000
+    ]
+  }
+}
