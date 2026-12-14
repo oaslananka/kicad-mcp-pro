@@ -1,4 +1,4 @@
-"""Explicit opt-in Windows native acceptance probe for expanded KiCad IPC.
+"""Explicit opt-in native acceptance probe for expanded KiCad IPC.
 
 Use the locked SDK environment and a local installed KiCad bin directory.
 Only disposable repository fixture copies, private settings and an owned editor
@@ -46,6 +46,7 @@ REQUIRED_CHECKS = frozenset(
         "observed_roundtrip",
         "requested_roundtrip",
         "delete_clear",
+        "persisted_delete_clear",
         "fixture_unchanged",
         "user_config_unchanged",
     }
@@ -66,7 +67,7 @@ def _sha(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
 
 
-def _prepare(root: Path, bin_dir: Path) -> tuple[Path, dict[str, str], str]:
+def _prepare(root: Path, bin_dir: Path, *, linux: bool = False) -> tuple[Path, dict[str, str], str]:
     if _sha(FIXTURE) != FIXTURE_SHA256:
         raise RuntimeError("Native fixture does not match the reviewed hash")
     profile = root / "config/10.0"
@@ -109,6 +110,15 @@ def _prepare(root: Path, bin_dir: Path) -> tuple[Path, dict[str, str], str]:
         KICAD10_SYMBOL_DIR=str(share / "symbols"),
         KICAD10_FOOTPRINT_DIR=str(share / "footprints"),
     )
+    if linux:
+        (root / "cache").mkdir()
+        env.update(
+            TMPDIR=str(root / "tmp"),
+            XDG_CONFIG_HOME=str(root / "config"),
+            XDG_CACHE_HOME=str(root / "cache"),
+            KICAD_CACHE_HOME=str(root / "cache"),
+            LIBGL_ALWAYS_SOFTWARE="1",
+        )
     return board, env, "ipc://" + str(root / "tmp/kicad/api.sock")
 
 
@@ -342,6 +352,20 @@ def _verify_reopen(
             and not live.get_reference_points()
             and not live.get_embedded_files().files
         )
+        live.save()
+        deleted_sha = _sha(board)
+        report["deleted_sha256"] = deleted_sha
+    with _editor(editor, board, env, endpoint) as (version, live):
+        if version != report["native_version"]:
+            raise RuntimeError("Editor version changed on deletion reopen")
+        checks["persisted_delete_clear"] = (
+            deleted_sha is not None
+            and deleted_sha != saved
+            and _sha(board) == deleted_sha
+            and not live.get_tables()
+            and not live.get_reference_points()
+            and not live.get_embedded_files().files
+        )
 
 
 def _exercise(
@@ -367,37 +391,61 @@ def _exercise(
     _verify_reopen(editor, board, env, endpoint, payload, report)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", type=Path, required=True)
-    args = parser.parse_args()
-    if sys.platform != "win32":
-        parser.error("This opt-in probe requires a Windows desktop session")
-    raw = args.bin_dir
+def _installed_editor(
+    parser: argparse.ArgumentParser, raw: Path, *, linux: bool
+) -> tuple[Path, Path]:
+    """Require a local non-redirected editor from the explicitly selected installation."""
     if not raw.is_absolute() or raw.drive.startswith("\\\\"):
         parser.error("Select a local absolute KiCad bin directory")
     bin_dir = raw.resolve(strict=True)
-    editor = bin_dir / "pcbnew.exe"
+    editor = bin_dir / ("pcbnew" if linux else "pcbnew.exe")
     if (
         bin_dir.drive.startswith("\\\\")
         or not editor.is_file()
         or editor.resolve(strict=True) != editor
     ):
         parser.error("Select the installed local PCB Editor")
-    if importlib.metadata.version("kicad-python") != "0.9.0":
-        parser.error("Use the reviewed kicad-python 0.9.0 environment")
-    config = Path(os.environ["APPDATA"]) / "kicad/10.0/kicad_common.json"
+    return bin_dir, editor
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin-dir", type=Path, required=True)
+    parser.add_argument(
+        "--linux-isolated",
+        action="store_true",
+        help="Opt in on Linux inside a disposable isolated Xvfb session (caller responsibility)",
+    )
+    args = parser.parse_args()
+    linux = sys.platform == "linux"
+    if sys.platform != "win32" and not linux:
+        parser.error("Use a Windows desktop or an isolated Linux Xvfb session")
+    if linux and (not args.linux_isolated or not os.environ.get("DISPLAY")):
+        parser.error("Linux requires --linux-isolated and a private Xvfb display")
+    if not linux and args.linux_isolated:
+        parser.error("--linux-isolated is only valid on Linux")
+    bin_dir, editor = _installed_editor(parser, args.bin_dir, linux=linux)
+    binding = importlib.metadata.version("kicad-python")
+    if binding not in ({"0.9.3"} if linux else {"0.9.0", "0.9.3"}):
+        parser.error("Use a reviewed kicad-python 0.9.0/0.9.3 environment (Linux 0.9.3)")
+    config_root = (
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+        if linux
+        else Path(os.environ["APPDATA"])
+    )
+    config = config_root / "kicad/10.0/kicad_common.json"
     before = _sha(config)
     report: dict[str, Any] = {
-        "schema": "expanded-ipc-native-probe.v1",
-        "binding": "0.9.0",
+        "schema": "expanded-ipc-native-probe.v2",
+        "binding": binding,
+        "platform": sys.platform,
         "scope": "private native fixture; not MCP support",
         "fixture_sha256": FIXTURE_SHA256,
         "checks": {},
     }
     try:
         with tempfile.TemporaryDirectory(prefix="kicad-expanded-ipc-") as scratch:
-            board, env, endpoint = _prepare(Path(scratch), bin_dir)
+            board, env, endpoint = _prepare(Path(scratch), bin_dir, linux=linux)
             _exercise(editor, board, env, endpoint, report)
     except Exception as exc:
         report["error"] = type(exc).__name__

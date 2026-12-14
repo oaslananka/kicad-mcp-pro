@@ -17,8 +17,9 @@ uv run --locked --all-extras python -m scripts.kicad_expanded_ipc_native_probe -
 
 The probe verifies the versioned repository fixture's SHA-256, creates a fresh
 private project/configuration/socket, validates the live board identity before
-mutations, and reuses the existing GUI smoke launcher to stop only the editor it owns. The caller IPC token is isolated for the private connection. It emits JSON and returns 2 on
-semantic mismatch; exit 0 requires all thirteen mandatory checks to be present and boolean true. It is not a new
+mutations, and reuses the existing GUI smoke launcher to stop only the editor it owns. The caller IPC token is isolated for the private connection. The original v1 probe emits JSON and returns 2 on
+semantic mismatch; exit 0 requires all thirteen mandatory checks to be present and boolean true.
+The current v2 probe additionally requires persisted deletion (fourteen checks). It is not a new
 required PR gate, and never promotes product compatibility automatically.
 
 ## Native observation
@@ -52,6 +53,50 @@ required PR gate, and never promotes product compatibility automatically.
 The exact probe returned 2 (`blocked`), ten checks true and three false. The
 same failure was observed in earlier independent single-item update calls. No
 exception was raised by those calls; the returned data itself exposed the mismatch.
+
+## Linux follow-up — 2026-12-14 (probe v2)
+
+The same opt-in probe now accepts an explicitly isolated Linux Xvfb session
+with kicad-python 0.9.3. Windows retains the reviewed 0.9.0 and 0.9.3 binding
+options; this v2 change is not new Windows native qualification. On Linux,
+use a private disposable display, profile, temp directory and network/IPC/PID
+namespace; `--linux-isolated` is the operator's opt-in, not an OS sandbox
+creator or proof of isolation. Do not use an existing production editor.
+For example, from the reviewed checkout with an already installed locked
+Python environment (`VENV` is its absolute path), on a host with Bubblewrap,
+Xvfb, an existing `$HOME/.cache`, and a local `/usr/bin/pcbnew`. Keep the
+scratch directory outside `/tmp` because the sandbox mounts a private `/tmp`:
+
+```bash
+scratch=$(mktemp -d "$HOME/.cache/kcp-ipc-linux-v2.XXXXXX")
+mkdir -p "$scratch/home/.config" "$scratch/cache" "$scratch/run"
+chmod 700 "$scratch/run"
+bwrap --unshare-net --unshare-ipc --unshare-pid --ro-bind / / \
+  --bind "$scratch" "$scratch" --tmpfs /tmp --tmpfs /run/user \
+  --proc /proc --dev /dev --die-with-parent --clearenv \
+  --setenv HOME "$scratch/home" --setenv PATH "$VENV/bin:/usr/bin:/bin" \
+  --setenv XDG_CONFIG_HOME "$scratch/home/.config" \
+  --setenv XDG_CACHE_HOME "$scratch/cache" \
+  --setenv XDG_RUNTIME_DIR "$scratch/run" --setenv LANG C.UTF-8 \
+  --setenv PYTHONPATH "$PWD/src:$PWD" --setenv PYTHONDONTWRITEBYTECODE 1 \
+  --chdir "$PWD" /usr/bin/xvfb-run -a -s '-screen 0 1280x900x24' \
+  "$VENV/bin/python" -m scripts.kicad_expanded_ipc_native_probe \
+  --bin-dir /usr/bin --linux-isolated > "$scratch/report.json"
+```
+
+Actual Ubuntu 26.04.1, KiCad 10.0.9, kicad-python 0.9.3 and MCP SDK 2.3.0
+run against the unchanged owned fixture on base
+`147b608452693e50e5dc2ea346b6d60001d4f3b7` with the v2 probe SHA-256
+`db057dfc55f4b9b93d19aa020ccb259999d3554f6fde008fb9d2116b10de8941`.
+[Original sanitized result](2026-12-14-expanded-ipc-native-linux.json), SHA-256
+`35b15cbc3981a842ed3f56e4d225632f37679280bfe31a85da8b93ed7610fa3e`:
+11/14 true, three false, exit 2, no execution exception. Reference and table
+requested values still differ from returned, independently read and reopened
+values with unchanged UUIDs; the new save-and-reopen deletion check passes.
+The final saved board's SHA-256 equals the pristine fixture. Original fixture
+and default common configuration are unchanged. The earlier Linux adapter
+observation is retained in [#2013](https://github.com/oaslananka/kicad-mcp-pro/issues/2013).
+No product mutation surface is promoted. The native update limitation remains.
 
 ## Source-supported explanation and acceptance boundary
 
