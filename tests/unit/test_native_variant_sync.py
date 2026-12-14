@@ -314,3 +314,59 @@ def test_native_population_read_fails_closed(tmp_path, reason) -> None:
         read_native_dnp_status(
             _source(tmp_path, override, extra=extra), [component], reference, variant
         )
+
+
+@pytest.mark.parametrize("baseline", [None, "yes", 1])
+def test_native_read_refuses_unverified_baseline(tmp_path: Path, baseline: object) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    with pytest.raises(ValueError, match="Missing verified native variant baseline"):
+        read_native_dnp_status(_source(tmp_path), [{**_component(), "dnp": baseline}], "R1", "lite")
+
+
+@pytest.mark.parametrize("scenario", ["stable", "metadata_changed", "sheet_changed"])
+def test_native_status_uses_saved_evidence_and_rejects_changed_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    import json
+
+    from kicad_mcp.tools import schematic_transfer, variants
+    from kicad_mcp.tools.schematic import SchematicChangedDuringAnalysisError
+
+    revisions = _source(tmp_path)
+    original = revisions[0].content
+    evidence = schematic_transfer._HierarchySyncEvidence(
+        components=[{**_component(), "dnp": False}], nets={}, revisions=revisions
+    )
+    state = {"default_variant": "default", "variants": {"lite": {"overrides": {}}}}
+    latest = {**state, "active_variant": "lite"} if scenario == "metadata_changed" else state
+    snapshots = iter([state, latest])
+    monkeypatch.setattr(variants, "_load_state", lambda: next(snapshots))
+
+    def hierarchy():
+        if scenario == "sheet_changed":
+            revisions[0].path.write_bytes(original + b"\n")
+        return evidence
+
+    monkeypatch.setattr(schematic_transfer, "_hierarchy_sync_evidence", hierarchy)
+    if scenario == "metadata_changed":
+        with pytest.raises(ValueError, match="Variant metadata changed"):
+            variants.variant_get_component_status("lite", "R1", native_kicad=True)
+    elif scenario == "sheet_changed":
+        with pytest.raises(SchematicChangedDuringAnalysisError, match="Schematic changed"):
+            variants.variant_get_component_status("lite", "R1", native_kicad=True)
+    else:
+        status = json.loads(variants.variant_get_component_status("lite", "R1", native_kicad=True))
+        assert status == {
+            "reference": "R1",
+            "variant": "lite",
+            "dnp": True,
+            "populated": False,
+            "override_source": "native_schematic_instance",
+            "status_scope": "saved_native_schematic_population",
+            "native_kicad_effective": True,
+            "pcb_population_verified": False,
+        }
+    assert revisions[0].path.read_bytes() == original + (
+        b"\n" if scenario == "sheet_changed" else b""
+    )
