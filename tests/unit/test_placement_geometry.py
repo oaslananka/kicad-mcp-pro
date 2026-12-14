@@ -6,6 +6,7 @@ import pytest
 
 from kicad_mcp.pcb.placement_geometry import (
     board_courtyard_rectangles,
+    conservative_courtyard_overlap,
     courtyard_rectangles,
     placement_rule_rectangles,
     rectangular_board_frame,
@@ -163,3 +164,44 @@ def test_board_frame_refuses_footprint_cutouts_and_non_graphic_edge_items() -> N
         '(gr_line (start 1 1) (end 2 2) (layer "Edge.Cuts" ))',
     ):
         assert rectangular_board_frame(f"(kicad_pcb {outline} {cutout})") is None
+
+
+@pytest.mark.parametrize(
+    ("angle", "expected"),
+    [(0, (7.95, 16.95, 14.05, 25.05)), (90, (6.95, 15.95, 15.05, 22.05))],
+)
+def test_board_courtyard_padding_preserves_quarter_turns(
+    angle: int, expected: tuple[float, float, float, float]
+) -> None:
+    item = f"(fp_rect (start -2 -3) (end 4 5) {_STROKE} (fill no))"
+    slabs = board_courtyard_rectangles(
+        _footprint(item, at=f"10 20 {angle}"), conservative_padding=True
+    )
+    assert slabs is not None
+    assert slabs[0] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "legacy", "measured", "expected"),
+    [
+        (None, ((0, 0, 1, 1),), True, True, True),
+        (((0, 0, 1, 1),), None, False, False, False),
+        (((0, 0, 1, 1),), ((2, 2, 3, 3),), True, True, False),
+        (((0, 0, 1, 1),), ((1, 1, 2, 2),), True, True, True),
+        (((0, 0, 1, 1),), ((1, 1, 2, 2),), False, True, False),
+        (((0, 0, 2, 2),), ((1, 1, 3, 3),), False, False, True),
+    ],
+)
+def test_courtyard_overlap_retains_conservative_fallback(
+    left: tuple[tuple[float, float, float, float], ...] | None,
+    right: tuple[tuple[float, float, float, float], ...] | None,
+    legacy: bool,
+    measured: bool,
+    expected: bool,
+) -> None:
+    assert (
+        conservative_courtyard_overlap(
+            left, right, legacy_overlap=legacy, both_bounds_measured=measured
+        )
+        is expected
+    )
