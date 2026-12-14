@@ -7780,16 +7780,23 @@ def set_symbol_dnp(reference: str, enabled: bool, reason: str | None = None) -> 
 def set_native_variant_dnp(reference: str, variant: str, dnp: bool) -> str:
     """Write one named native DNP variant override on a single saved instance."""
     from .native_variant_authoring import set_native_dnp_override
+    from .native_variant_sync import reject_sheet_variant_overrides
+    from .schematic_transfer import _capture_erc_sheet_revisions, _verify_erc_sheet_revisions
 
+    root = (_hierarchy_root_file() or _get_schematic_file()).resolve()
+    revisions = _capture_erc_sheet_revisions(root)
+    for revision in revisions:
+        reject_sheet_variant_overrides(revision.content.decode("utf-8"))
     target = _resolve_symbol_schematic_file(reference)
-    project_name = (_hierarchy_root_file() or _get_schematic_file()).resolve().stem
+    project_name = root.stem
 
     def mutator(current: str) -> str:
+        _verify_erc_sheet_revisions(revisions)
         return set_native_dnp_override(
             current, project_name=project_name, reference=reference, variant=variant, dnp=dnp
         )
 
-    _transactional_write_to_schematic_file(target, mutator)
+    _transactional_write_to_schematic_file(target, mutator, normalize_wires=False)
     state = "DNP" if dnp else "populated"
     return f"Set {reference} native variant '{variant}' override to {state} in {target.name}."
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -212,3 +213,30 @@ async def test_native_dnp_authoring_changes_only_the_selected_variant(
             (project / "main.kicad_pro").read_bytes(),
         ) == snapshot
     assert _bom_refs(executable, root, "lite") == {"R1", "R2"}
+
+    # KiCad's native sheet-level population override applies to the second
+    # instance even though the physical child file displays R1.
+    changed, count = re.subn(
+        r'(\(page\s+"3"\s*\))',
+        r'\1 (variant (name "lite") (dnp yes))',
+        root.read_text(encoding="utf-8"),
+        count=1,
+    )
+    assert count == 1
+    root.write_text(changed, encoding="utf-8")
+    assert _bom_refs(executable, root, "lite") == {"R1"}
+    assert _bom_refs(executable, root, None) == {"R1", "R2"}
+    # Remove only the metadata alias to reach the actual native boundary.
+    await call_tool_text(server, "variant_delete", {"name": "LITE"})
+    snapshot = (root.read_bytes(), child.read_bytes(), (project / "main.kicad_pro").read_bytes())
+    for tool, args in (
+        ("variant_get_component_status", {"variant": "lite", "reference": "R2"}),
+        ("variant_set_component_override", base),
+    ):
+        refused = await call_tool_text(server, tool, {**args, "native_kicad": True})
+        assert "sheet-instance variant" in refused, refused
+        assert (
+            root.read_bytes(),
+            child.read_bytes(),
+            (project / "main.kicad_pro").read_bytes(),
+        ) == snapshot

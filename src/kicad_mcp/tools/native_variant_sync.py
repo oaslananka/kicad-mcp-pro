@@ -98,6 +98,20 @@ def _source_path_overrides(
     return result
 
 
+def reject_sheet_variant_overrides(content: str) -> None:
+    """Sheet-instance variants can change descendant population and are not qualified."""
+    for kind, sheet in iter_root_children(content):
+        if kind != "sheet":
+            continue
+        # Inspect the same structural positions used by native instance records.
+        # Refuse unknown override forms too; do not interpret them as DNP.
+        nodes = [sheet]
+        for tag in ("instances", "project", "path"):
+            nodes.extend(child for node in list(nodes) for child in _children(node, tag))
+        if any(_children(node, "variant") for node in nodes):
+            raise ValueError("Native sheet-instance variant overrides are not qualified.")
+
+
 def _source_overrides(
     revisions: list[SchematicFileRevision],
 ) -> dict[tuple[str, str, str], dict[str, bool]]:
@@ -106,7 +120,9 @@ def _source_overrides(
         return result
     project_name = revisions[0].path.stem
     for revision in revisions:
-        for kind, symbol in iter_root_children(revision.content.decode("utf-8")):
+        content = revision.content.decode("utf-8")
+        reject_sheet_variant_overrides(content)
+        for kind, symbol in iter_root_children(content):
             if kind != "symbol":
                 continue
             for path, ref, overrides in _source_path_overrides(symbol, project_name):

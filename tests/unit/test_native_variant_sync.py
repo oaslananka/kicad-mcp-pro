@@ -370,3 +370,36 @@ def test_native_status_uses_saved_evidence_and_rejects_changed_state(
     assert revisions[0].path.read_bytes() == original + (
         b"\n" if scenario == "sheet_changed" else b""
     )
+
+
+@pytest.mark.parametrize(
+    "sheet_variant",
+    [
+        DNP,
+        '(variant (name "lite") (in_bom no))',
+        '(variant (name "lite") (field (name "Value") (value "2k")))',
+    ],
+)
+def test_sheet_variant_is_never_reported_as_verified_component_population(
+    tmp_path: Path, sheet_variant: str
+) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    revisions = _source(tmp_path)
+    source = revisions[0].path
+    content = source.read_text(encoding="utf-8")
+    source.write_text(
+        content[:-1]
+        + f'(sheet (uuid "{SHEET}") (instances (project "main" '
+        + f'(path "/{ROOT}" (page "2") {sheet_variant}))))'
+        + ")",
+        encoding="utf-8",
+    )
+    revisions = [SchematicFileRevision.capture(source)]
+    original = source.read_bytes()
+    component = {**_component(), "dnp": False}
+    with pytest.raises(ValueError, match="sheet-instance variant"):
+        read_native_dnp_status(revisions, [component], "R1", "lite")
+    with pytest.raises(ValueError, match="sheet-instance variant"):
+        plan_native_dnp_updates(revisions, [component], {"R1": _entry()})
+    assert source.read_bytes() == original
