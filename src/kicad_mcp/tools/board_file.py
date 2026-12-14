@@ -67,15 +67,18 @@ def _normalize_board_content(content: str) -> str:
 
 
 def _parse_root_at(block: str) -> tuple[float, float, int] | None:
-    for line in block.splitlines()[:12]:
-        match = re.match(
-            rf"\s*\(at\s+({FLOAT_PATTERN})\s+({FLOAT_PATTERN})(?:\s+({FLOAT_PATTERN}))?\)",
-            line,
-        )
-        if match:
-            rotation = int(round(float(match.group(3) or "0")))
-            return float(match.group(1)), float(match.group(2)), rotation
-    return None
+    """Read exactly one direct footprint placement, independent of whitespace."""
+    placements = [item for kind, item in iter_root_children(block) if kind == "at"]
+    if len(placements) != 1:
+        return None
+    match = re.fullmatch(
+        rf"\(at\s+({FLOAT_PATTERN})\s+({FLOAT_PATTERN})(?:\s+({FLOAT_PATTERN}))?\s*\)",
+        placements[0],
+    )
+    if match is None:
+        return None
+    rotation = int(round(float(match.group(3) or "0")))
+    return float(match.group(1)), float(match.group(2)), rotation
 
 
 def _iter_blocks(content: str, keyword: str) -> Iterable[str]:
