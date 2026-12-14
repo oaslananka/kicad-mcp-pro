@@ -10,6 +10,15 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.30.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.1...mcp-server-v4.30.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** keep Apps SDK Hono within upstream supported range ([#2137](https://github.com/oaslananka/kicad-mcp-pro/issues/2137)) ([147b608](https://github.com/oaslananka/kicad-mcp-pro/commit/147b608452693e50e5dc2ea346b6d60001d4f3b7))
+* **routing:** explain safe FreeRouting runtime recovery ([#2130](https://github.com/oaslananka/kicad-mcp-pro/issues/2130)) ([7f82f3c](https://github.com/oaslananka/kicad-mcp-pro/commit/7f82f3c9c142b28498745f2852485aca94e131e5))
+* **variants:** reject ambiguous native names and preserve override order ([#2135](https://github.com/oaslananka/kicad-mcp-pro/issues/2135)) ([1e650c2](https://github.com/oaslananka/kicad-mcp-pro/commit/1e650c2429813b10bde968981bd60f847b82d3cf))
+
 ## [4.30.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.0...mcp-server-v4.30.1) (2026-12-14)
 
 
