@@ -5172,8 +5172,9 @@ def _register_project_bundle_gate_tools(mcp: FastMCP) -> None:
         would catch a violation, attaches the gate evidence and full provenance
         (engine versions, rule profile, intent and source hashes), and returns one
         PASS/FAIL verdict. A board with no declared intent is UNVERIFIED, not a
-        silent PASS. ``export_manufacturing_package`` is hard-gated on the same
-        underlying project gate, so a PASS here means the package will export.
+        silent PASS. PASS is not manufacturing approval. Final package export
+        requires passing gates and separate human approval bound to the current
+        project state via ``approval_evidence_path``; export checks still apply.
         """
         return _project_signoff_report_impl(manufacturer=manufacturer, tier=tier)
 
