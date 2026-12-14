@@ -7,11 +7,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from kicad_mcp.config import get_config
+from kicad_mcp.discovery import discover_kicad_cli
 from kicad_mcp.pcb.route_drc_preflight import RoutePreflightError, run_route_drc_preflight
 from kicad_mcp.routing.differential_pair_rules import build_differential_pair_rule
 from kicad_mcp.routing.manual_tracks import TrackSpec
@@ -20,6 +21,28 @@ pytestmark = pytest.mark.skipif(
     os.environ.get("KICAD_MCP_RUN_ROUTING_NATIVE_PREFLIGHT") != "1",
     reason="Only run on an authorized KiCad host with native PCB Python and CLI",
 )
+
+
+@pytest.fixture(scope="module")
+def native_toolchain() -> tuple[Path, Path]:
+    """Select the installed CLI and its adjacent native Python, not the test venv."""
+    if sys.platform == "win32":
+        python_name = "python.exe"
+    elif sys.platform.startswith("linux"):
+        python_name = "python3"
+    else:
+        pytest.skip("Native routing Python test paths are qualified on Linux and Windows only")
+    cli = discover_kicad_cli(allow_ipc=False)
+    if not cli.is_absolute() or not cli.is_file():
+        pytest.skip("Installed KiCad CLI unavailable")
+    cli = cli.resolve(strict=True)
+    python = cli.parent / python_name
+    if not python.is_file():
+        pytest.skip("Adjacent native KiCad Python unavailable")
+    native = python.resolve(strict=True)
+    if native.parent != cli.parent:
+        pytest.skip("Native Python resolves outside the selected installation directory")
+    return cli, native
 
 
 _NATIVE_NORMALIZE = """
@@ -61,7 +84,9 @@ def _canonical_ipc_fixture(tmp_path: Path, source: Path, native_python: Path) ->
     return snapshot
 
 
-def test_native_preflight_accepts_connected_route_but_rejects_new_shorts(tmp_path: Path) -> None:
+def test_native_preflight_accepts_connected_route_but_rejects_new_shorts(
+    tmp_path: Path, native_toolchain: tuple[Path, Path]
+) -> None:
     root = (
         Path(__file__).resolve().parents[1]
         / "fixtures"
@@ -72,11 +97,7 @@ def test_native_preflight_accepts_connected_route_but_rejects_new_shorts(tmp_pat
     project = root / "demo.kicad_pro"
     source = pcb.read_bytes()
     digest = hashlib.sha256(source).hexdigest()
-    config = get_config()
-    cli = config.kicad_cli
-    native_python = cli.parent / "python.exe"
-    if not cli.is_file() or not native_python.is_file():
-        pytest.skip("KiCad-bundled native Python/CLI not installed")
+    cli, native_python = native_toolchain
 
     shutil.copy2(project, tmp_path / "demo.kicad_pro")
     snapshot = _canonical_ipc_fixture(tmp_path, pcb, native_python)
@@ -118,7 +139,7 @@ def test_native_preflight_accepts_connected_route_but_rejects_new_shorts(tmp_pat
 
 
 def test_native_preflight_connects_two_through_hole_pads_on_back_copper(
-    tmp_path: Path,
+    tmp_path: Path, native_toolchain: tuple[Path, Path]
 ) -> None:
     """Use a disposable native KiCad PTH board, preserving source fixture bytes."""
     root = (
@@ -134,10 +155,7 @@ def test_native_preflight_connects_two_through_hole_pads_on_back_copper(
     shutil.copy2(root / "demo.kicad_pro", project)
     shutil.copy2(source, pcb)
 
-    cli = get_config().kicad_cli
-    native_python = cli.parent / "python.exe"
-    if not cli.is_file() or not native_python.is_file():
-        pytest.skip("KiCad-bundled native Python and CLI unavailable")
+    cli, native_python = native_toolchain
     native_conversion = """
 import pcbnew
 import sys
@@ -182,7 +200,7 @@ pcbnew.SaveBoard(sys.argv[1], board)
 
 
 def test_native_custom_track_width_rules_cannot_be_silently_skipped(
-    tmp_path: Path,
+    tmp_path: Path, native_toolchain: tuple[Path, Path]
 ) -> None:
     source = (
         Path(__file__).resolve().parents[1]
@@ -202,10 +220,7 @@ def test_native_custom_track_width_rules_cannot_be_silently_skipped(
         ")\n"
     )
     rules_file.write_text(valid_rule, encoding="utf-8")
-    cli = get_config().kicad_cli
-    native_python = cli.parent / "python.exe"
-    if not cli.is_file() or not native_python.is_file():
-        pytest.skip("KiCad native Python/CLI not available")
+    cli, native_python = native_toolchain
     pcb_text = _canonical_ipc_fixture(tmp_path, source / "demo.kicad_pcb", native_python)
 
     too_thin = run_route_drc_preflight(
@@ -253,6 +268,7 @@ def test_native_usb_differential_pair_matched_skew_passes_and_mismatch_fails(
     rule_pair: tuple[str, str],
     board_pair: tuple[str, str],
     monkeypatch: pytest.MonkeyPatch,
+    native_toolchain: tuple[Path, Path],
 ) -> None:
     """KiCad's native pair-skew DRC is a separate gate from connectivity."""
     config_home = tmp_path / "kicad-config"
@@ -271,10 +287,7 @@ def test_native_usb_differential_pair_matched_skew_passes_and_mismatch_fails(
     shutil.copy2(source / "demo.kicad_pro", tmp_path / "demo.kicad_pro")
     rule_name, body = build_differential_pair_rule(*rule_pair, 0.25, 0.5, 0.1)
     (tmp_path / "demo.kicad_dru").write_text("(version 1)\n" + body + "\n", encoding="utf-8")
-    cli = get_config().kicad_cli
-    native_python = cli.parent / "python.exe"
-    if not cli.is_file() or not native_python.is_file():
-        pytest.skip("Native KiCad Python and CLI unavailable")
+    cli, native_python = native_toolchain
     fixture_builder = """
 import pcbnew
 import sys
@@ -441,7 +454,7 @@ for mode in ("matched", "mismatched"):
 
 @pytest.mark.anyio
 async def test_native_generated_reviewed_rail_rule(
-    sample_project: Path, monkeypatch: pytest.MonkeyPatch
+    sample_project: Path, monkeypatch: pytest.MonkeyPatch, native_toolchain: tuple[Path, Path]
 ) -> None:
     """Real generated rule catches just the undersized target track."""
     from kicad_mcp.pcb.route_drc_preflight import _run_drc
@@ -450,10 +463,7 @@ async def test_native_generated_reviewed_rail_rule(
     from kicad_mcp.tools.project import _persist_project_spec
     from tests.conftest import call_tool_payload, call_tool_text
 
-    cli = Path("C:/Program Files/KiCad/10.0/bin/kicad-cli.exe")
-    native = cli.parent / "python.exe"
-    if not cli.is_file() or not native.is_file():
-        pytest.skip("KiCad 10 native Python and CLI required")
+    cli, native = native_toolchain
     private = sample_project / "native-config"
     private.mkdir()
     monkeypatch.setenv("KICAD_CONFIG_HOME", str(private))
