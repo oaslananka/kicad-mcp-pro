@@ -10,6 +10,15 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.30.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.2...mcp-server-v4.30.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **evals:** reject dirty reviewed benchmark inputs ([#2143](https://github.com/oaslananka/kicad-mcp-pro/issues/2143)) ([306a858](https://github.com/oaslananka/kicad-mcp-pro/commit/306a8581a1b98edb27df01548c8b59c997335909))
+* **setup:** recognize shipped client config names in diagnostics ([#2142](https://github.com/oaslananka/kicad-mcp-pro/issues/2142)) ([8042b0f](https://github.com/oaslananka/kicad-mcp-pro/commit/8042b0f97b31bc0a82dadafe492d4a2855a5bb43))
+* **variants:** read verified saved native schematic population ([#2141](https://github.com/oaslananka/kicad-mcp-pro/issues/2141)) ([b1698b5](https://github.com/oaslananka/kicad-mcp-pro/commit/b1698b57e74e4e985b11c0f27c35b12ccbaa3ec6))
+
 ## [4.30.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.1...mcp-server-v4.30.2) (2026-12-14)
 
 
