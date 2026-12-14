@@ -7777,39 +7777,6 @@ def set_symbol_dnp(reference: str, enabled: bool, reason: str | None = None) -> 
     return _set_symbol_dnp_text_fallback(reference, enabled, reason)
 
 
-def set_native_variant_dnp(reference: str, variant: str, dnp: bool) -> str:
-    """Write one named native DNP variant override on a single saved instance."""
-    from .native_variant_authoring import set_native_dnp_override
-    from .native_variant_sync import native_dnp_target, reject_sheet_variant_overrides
-    from .schematic_transfer import (
-        _capture_erc_sheet_revisions,
-        _hierarchy_sync_evidence,
-        _verify_erc_sheet_revisions,
-    )
-
-    root = (_hierarchy_root_file() or _get_schematic_file()).resolve()
-    revisions = _capture_erc_sheet_revisions(root)
-    for revision in revisions:
-        reject_sheet_variant_overrides(revision.content.decode("utf-8"))
-    evidence = _hierarchy_sync_evidence(revisions)
-    target = (
-        native_dnp_target(revisions, evidence.components, reference)
-        if evidence is not None
-        else root
-    )
-    project_name = root.stem
-
-    def mutator(current: str) -> str:
-        _verify_erc_sheet_revisions(revisions)
-        return set_native_dnp_override(
-            current, project_name=project_name, reference=reference, variant=variant, dnp=dnp
-        )
-
-    _transactional_write_to_schematic_file(target, mutator, normalize_wires=False)
-    state = "DNP" if dnp else "populated"
-    return f"Set {reference} native variant '{variant}' override to {state} in {target.name}."
-
-
 def _find_all_placed_symbol_blocks(
     content: str,
 ) -> list[tuple[str, int, int, dict[str, Any]]]:
