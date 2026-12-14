@@ -454,14 +454,16 @@ kicad10FeatureParity:
           - path:scripts/kicad_expanded_ipc_native_probe.py
           - >-
             path:docs/evidence/kicad-10-0-7/2026-11-30-expanded-ipc-native-probe.md
+          - path:docs/evidence/kicad-10-0-7/2026-12-14-expanded-ipc-native-linux.json
           - source:https://pypi.org/project/kicad-python/
         notes: >-
           Historical Windows KiCad 10.0.8 used kicad-python 0.9.0; the current
           lock selects 0.9.3. Actual Linux KiCad 10.0.9 with binding 0.9.3
           reproduced silently retained table and reference-point fields despite
           returned items, including save/reopen. Creation, rollback and bounded
-          embedded-file roundtrips passed; requested update persistence failed.
-          Expanded objects remain blocked; this is not MCP product support.
+          embedded-file roundtrips and persisted deletion passed on Linux;
+          requested update persistence failed. Expanded objects remain blocked;
+          this is not MCP product support.
       swig_pcbnew_direct_dependency:
         status: blocked
         nativeSurface: Deprecated SWIG pcbnew Python bindings
