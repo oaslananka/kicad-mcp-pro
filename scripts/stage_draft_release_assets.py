@@ -27,6 +27,7 @@ from scripts.plan_draft_release_retry import _approved_manifest, _draft_metadata
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _INTERMEDIATE_INVENTORY_CHANGED = "draft asset inventory changed during upload"
+_ASSET_ID_CHANGED = "draft asset identity changed during upload"
 
 
 class DraftClient(Protocol):
@@ -280,11 +281,11 @@ def _asset_ids(release: dict[str, Any]) -> dict[str, int]:
     """Bind each observed draft asset to the specific GitHub asset ID."""
     assets = release.get("assets")
     if not isinstance(assets, list):
-        raise ValueError("draft asset identity changed during upload")
+        raise ValueError(_ASSET_ID_CHANGED)
     ids: dict[str, int] = {}
     for asset in assets:
         if not isinstance(asset, dict):
-            raise ValueError("draft asset identity changed during upload")
+            raise ValueError(_ASSET_ID_CHANGED)
         name, asset_id = asset.get("name"), asset.get("id")
         if (
             not isinstance(name, str)
@@ -293,7 +294,7 @@ def _asset_ids(release: dict[str, Any]) -> dict[str, int]:
             or asset_id <= 0
             or asset_id in ids.values()
         ):
-            raise ValueError("draft asset identity changed during upload")
+            raise ValueError(_ASSET_ID_CHANGED)
         ids[name] = asset_id
     return ids
 
@@ -302,7 +303,33 @@ def _verify_asset_ids(release: dict[str, Any], expected_ids: dict[str, int]) -> 
     """A same-byte replacement is still a competing writer's mutation."""
     observed = _asset_ids(release)
     if observed != expected_ids:
-        raise ValueError("draft asset identity changed during upload")
+        raise ValueError(_ASSET_ID_CHANGED)
+
+
+def _recheck_batch_asset_ids(
+    client: DraftClient,
+    *,
+    repo: str,
+    release_id: int,
+    tag: str,
+    source_commit: str,
+    approved: dict[str, dict[str, Any]],
+    expected_ids: dict[str, int],
+) -> None:
+    """Before a subsequent upload, reject a changed draft or asset identity."""
+    current = client.release(repo, release_id)
+    current_tag_sha = client.tag_commit(repo, tag)
+    _checked_target_draft(
+        current,
+        repo=repo,
+        release_id=release_id,
+        tag=tag,
+        source_commit=source_commit,
+        tag_commit=current_tag_sha,
+    )
+    # Exact pinned IDs include preserved and already uploaded items.
+    _check_intermediate_inventory(current, set(expected_ids), approved)
+    _verify_asset_ids(current, expected_ids)
 
 
 def _recheck_current_owner(owner_gate: Callable[[], None] | None) -> None:
@@ -376,22 +403,15 @@ def stage(
         if index:
             # Never continue a batch from an earlier draft snapshot. This
             # narrows the race window but does NOT replace an exclusive lock.
-            current = client.release(repo, release_id)
-            current_tag_sha = client.tag_commit(repo, tag)
-            _checked_target_draft(
-                current,
+            _recheck_batch_asset_ids(
+                client,
                 repo=repo,
                 release_id=release_id,
                 tag=tag,
                 source_commit=source_commit,
-                tag_commit=current_tag_sha,
+                approved=approved,
+                expected_ids=expected_ids,
             )
-            _check_intermediate_inventory(
-                current,
-                set(preserved) | set(missing[:index]),
-                approved,
-            )
-            _verify_asset_ids(current, expected_ids)
         if not isinstance(name, str) or name not in approved:
             raise ValueError("invalid draft asset name in upload plan")
         item = approved[name]
