@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 from ..utils.geometry import (
     DEFAULT_FONT_MM,
+    GLYPH_ASPECT,
     Box,
     TextField,
     body_box_from_pins,
@@ -135,6 +136,7 @@ class PlacedSymbol:
     angle: float
     body: Box
     fields: tuple[TextField, ...]
+    pin_name_boxes: tuple[Box, ...] = ()
 
     def extent(self) -> Box:
         return symbol_extent(self.body, self.fields)
@@ -330,9 +332,116 @@ def _parse_instance_fields(
     return reference, fields
 
 
+# Native KiCad stroke text is wider than the generic label-width proxy. These
+# bounds are deliberately review-only estimates, calibrated against native
+# ESP32/AMS1117 SVG text extents; do not change shared layout geometry.
+_PIN_TEXT_GLYPH_ASPECT = 1.05
+_PIN_TEXT_CLEARANCE_MM = 0.15
+_PIN_TEXT_MIN_AREA_MM2 = 0.2
+
+
+def _pin_text_width(text: str, font_mm: float) -> float:
+    return len(text) * font_mm * _PIN_TEXT_GLYPH_ASPECT
+
+
+def _local_pin_name_box(pin: str, offset: float) -> Box | None:
+    if re.search(r"\(hide\s+yes\)|\(hide\)", pin):
+        return None
+    geometry = re.match(
+        r"\(pin\s+\w+\s+\w+\s+\(at\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\)"
+        r"\s+\(length\s+([-\d.]+)\)",
+        pin,
+    )
+    name = re.search(r'\(name\s+"([^"]*)"', pin)
+    if geometry is None or name is None or name.group(1) in {"", "~"}:
+        return None
+    x, y, angle, length = map(float, geometry.groups())
+    if angle % 90 or length <= 0:
+        return None
+    font, _, hidden = _parse_effects(extract_balanced_block(pin, name.start()))
+    if hidden or font <= 0:
+        return None
+    width = _pin_text_width(name.group(1), font)
+    radians = math.radians(angle)
+    distance = length + offset + width / 2
+    cx, cy = x + distance * math.cos(radians), y + distance * math.sin(radians)
+    w, h = (font, width) if angle % 180 else (width, font)
+    return Box.from_center(cx, cy, w, h).expanded(_PIN_TEXT_CLEARANCE_MM)
+
+
+def _inside_pin_names(block: str) -> tuple[Box, ...]:
+    """Approximate visible inward names for ordinary single-unit symbols only."""
+    names = re.search(r"\(pin_names\b", block)
+    settings = extract_balanced_block(block, names.start()) if names else ""
+    if re.search(r"\bhide(?:\s+yes)?\s*\)", settings):
+        return ()
+    explicit_offset = re.search(r"\(offset\s+([-\d.]+)\)", settings)
+    offset = float(explicit_offset.group(1)) if explicit_offset else 0.508
+    if offset <= 0:
+        return ()  # Outside/above-pin text is not modeled by this check.
+    units = re.findall(r'\(symbol\s+"[^"]+_(\d+)_(\d+)"', block)
+    if any(int(unit) > 1 or int(style) > 1 for unit, style in units):
+        return ()
+    return tuple(
+        box
+        for match in re.finditer(r"\(pin\s+\w+\s+\w+\s+", block)
+        if (box := _local_pin_name_box(extract_balanced_block(block, match.start()), offset))
+        is not None
+    )
+
+
+def _cached_pin_name_boxes(sch_text: str) -> dict[str, tuple[Box, ...]]:
+    lib_match = re.search(r"\(lib_symbols\b", sch_text)
+    if lib_match is None:
+        return {}
+    cache = extract_balanced_block(sch_text, lib_match.start())
+    return {
+        match.group(1): _inside_pin_names(extract_balanced_block(cache, match.start()))
+        for match in re.finditer(r'\(symbol\s+"([^"]+)"', cache)
+        if ":" in match.group(1)
+    }
+
+
+def _placed_pin_names(
+    block: str, boxes: tuple[Box, ...], x: float, y: float, angle: float
+) -> tuple[Box, ...]:
+    if angle % 90 or re.search(r"\(mirror\s+[xy]\)", block):
+        return ()
+    result = []
+    for box in boxes:
+        cx, cy = _rotate_local(*box.center, angle)
+        width, height = (box.height, box.width) if angle % 180 else (box.width, box.height)
+        result.append(Box.from_center(x + cx, y + cy, width, height))
+    return tuple(result)
+
+
+def _field_pin_name_overlap(field: TextField, names: tuple[Box, ...]) -> float:
+    if not names:
+        return 0.0
+    # Preserve the existing field anchors and rotate-aware geometry; increase
+    # only the estimated glyph advance for this specific native-text check.
+    field_box = TextField(
+        field.text,
+        field.x,
+        field.y,
+        field.angle,
+        field.font_mm * (_PIN_TEXT_GLYPH_ASPECT / GLYPH_ASPECT),
+        field.bold,
+        field.justify,
+    ).box()
+    # The width calibration must not inflate the font's perpendicular height.
+    original = field.box()
+    if field.angle % 180 == 90:
+        field_box = Box(original.x_min, field_box.y_min, original.x_max, field_box.y_max)
+    else:
+        field_box = Box(field_box.x_min, original.y_min, field_box.x_max, original.y_max)
+    return max(field_box.expanded(_PIN_TEXT_CLEARANCE_MM).intersection_area(box) for box in names)
+
+
 def parse_placed_symbols(sch_text: str) -> list[PlacedSymbol]:
     """Extract every placed symbol with its real body box and visible fields."""
     local_points = parse_lib_symbol_local_points(sch_text)
+    pin_names = _cached_pin_name_boxes(sch_text)
     placed: list[PlacedSymbol] = []
     for match in re.finditer(r"\(symbol\s+\(lib_", sch_text):
         block = extract_balanced_block(sch_text, match.start())
@@ -346,7 +455,8 @@ def parse_placed_symbols(sch_text: str) -> list[PlacedSymbol]:
         lib_id = lib_match.group(1)
         reference, fields = _parse_instance_fields(block, angle)
         body = _instance_body_box(lib_id, x, y, angle, local_points)
-        placed.append(PlacedSymbol(reference, lib_id, x, y, angle, body, tuple(fields)))
+        names = _placed_pin_names(block, pin_names.get(lib_id, ()), x, y, angle)
+        placed.append(PlacedSymbol(reference, lib_id, x, y, angle, body, tuple(fields), names))
     return placed
 
 
@@ -573,7 +683,8 @@ def detect_field_body_intrusion(symbols: list[PlacedSymbol]) -> list[VisualFindi
     Pure text-text QA cannot see a long connector Value over its *own* pins,
     so it can report PASS for a visibly crowded schematic. Do not flag text
     wholly inside a roomy IC body (often intentional), nor clear text wholly
-    outside. This is a review warning, not proof of an electrical violation.
+    outside unless a measurable visible pin-name extent is obstructed.
+    This is a review warning, not proof of an electrical violation.
     """
     findings: list[VisualFinding] = []
     for symbol in symbols:
@@ -584,15 +695,22 @@ def detect_field_body_intrusion(symbols: list[PlacedSymbol]) -> list[VisualFindi
         for field in symbol.fields:
             extent = field.box()
             overlap = extent.intersection_area(symbol.body)
-            if overlap < TEXT_OVERLAP_MIN_AREA_MM2 or extent.inside(symbol.body):
+            pin_overlap = _field_pin_name_overlap(field, symbol.pin_name_boxes)
+            crosses_body = overlap >= TEXT_OVERLAP_MIN_AREA_MM2 and not extent.inside(symbol.body)
+            if not crosses_body and pin_overlap < _PIN_TEXT_MIN_AREA_MM2:
                 continue
+            target = (
+                f"visible pin-name text (~{pin_overlap:.1f} mm² estimated overlap)"
+                if pin_overlap >= _PIN_TEXT_MIN_AREA_MM2
+                else f"symbol/pin extent (~{overlap:.1f} mm²)"
+            )
             ref = symbol.reference or symbol.lib_id or "symbol"
             findings.append(
                 VisualFinding(
                     "WARN",
                     "field_body_intrusion",
                     f"Visible field '{field.text}' of {ref} crosses its own "
-                    f"symbol/pin extent (~{overlap:.1f} mm²). Review the native "
+                    f"{target}. Review the native "
                     "render and move this field clear of pins and body outlines.",
                     ref=ref,
                     x=field.x,

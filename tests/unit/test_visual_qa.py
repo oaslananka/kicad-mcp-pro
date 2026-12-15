@@ -307,6 +307,88 @@ def test_intentional_inbody_or_clear_external_fields_are_not_intrusions() -> Non
     assert detect_field_body_intrusion([symbol]) == []
 
 
+@pytest.mark.parametrize(
+    ("pin", "value", "position"),
+    [
+        (
+            '(at 15.24 -2.54 180) (length 2.54) (name "IO19" (effects (font (size 1.27 1.27))))',
+            "ESP32-WROOM-32E",
+            "100 103.81",
+        ),
+        (
+            '(at 0 -7.62 90) (length 2.54) (name "GND" (effects (font (size 1.27 1.27))))',
+            "AMS1117-3.3",
+            "100 103.81",
+        ),
+    ],
+)
+def test_native_inbody_pin_name_overlap_warns(pin: str, value: str, position: str) -> None:
+    sch = f"""
+(kicad_sch (paper "A4")
+  (title_block (title "Pin text"))
+  (lib_symbols
+    (symbol "Test:IC"
+      (symbol "IC_1_1"
+        (rectangle (start -12.7 33.02) (end 12.7 -33.02))
+        (pin bidirectional line {pin} (number "1"))
+      )
+    )
+  )
+  (symbol (lib_id "Test:IC") (at 100 100 0) (unit 1)
+    (property "Reference" "U1" (at 100 96.19 0))
+    (property "Value" "{value}" (at {position} 0))
+  )
+)
+"""
+    report = run_visual_qa(sch)
+    assert report["status"] == "WARN", report
+    assert any(
+        f["code"] == "field_body_intrusion" and f.get("ref") == "U1" for f in report["findings"]
+    ), report
+    repaired = sch.replace(f"(at {position} 0)", "(at 100 60 0)")
+    assert run_visual_qa(repaired)["status"] == "PASS"
+    hidden = sch.replace('(symbol "Test:IC"', '(symbol "Test:IC" (pin_names (hide yes))')
+    assert run_visual_qa(hidden)["status"] == "PASS"
+
+
+def test_pin_name_geometry_ignores_unsupported_or_invisible_names() -> None:
+    from kicad_mcp.models.visual_qa import _inside_pin_names, _placed_pin_names
+
+    pin = '(pin passive line (at 10 0 180) (length 2) (name "SIGNAL") (number "1"))'
+    assert len(_inside_pin_names(f'(symbol "IC" {pin})')) == 1
+    assert len(_inside_pin_names(f'(symbol "IC" (pin_names (hide no)) {pin})')) == 1
+    for options in ("(pin_names hide)", "(pin_names (offset 0))"):
+        assert _inside_pin_names(f'(symbol "IC" {options} {pin})') == ()
+    assert _inside_pin_names(f'(symbol "IC" (symbol "IC_2_1" {pin}))') == ()
+    assert _inside_pin_names(f'(symbol "IC" (symbol "IC_1_2" {pin}))') == ()
+    assert _inside_pin_names(pin.replace('"SIGNAL"', '"~"')) == ()
+    assert _inside_pin_names(pin.replace('(number "1")', '(hide yes) (number "1")')) == ()
+    assert _inside_pin_names(pin.replace("10 0 180", "10 0 45")) == ()
+    assert _inside_pin_names(pin.replace("(length 2)", "(length 0)")) == ()
+    assert (
+        _inside_pin_names(
+            pin.replace('(name "SIGNAL")', '(name "SIGNAL" (effects (font (size -1 -1))))')
+        )
+        == ()
+    )
+    boxes = _inside_pin_names(pin)
+    assert _placed_pin_names("(mirror x)", boxes, 100, 100, 0) == ()
+    assert _placed_pin_names("", boxes, 100, 100, 45) == ()
+    rotated = _placed_pin_names("", boxes, 100, 100, 90)
+    assert rotated[0].width == pytest.approx(boxes[0].height)
+    assert rotated[0].height == pytest.approx(boxes[0].width)
+
+
+def test_vertical_field_pin_overlap_uses_vertical_text_extent() -> None:
+    from kicad_mcp.models.visual_qa import _field_pin_name_overlap
+    from kicad_mcp.utils.geometry import Box, TextField
+
+    names = (Box(99.4, 96.0, 100.6, 104.0),)
+    vertical = TextField("VALUE", 100, 100, 90)
+    assert _field_pin_name_overlap(vertical, names) > 1.0
+    assert _field_pin_name_overlap(TextField("VALUE", 110, 100, 90), names) == 0.0
+
+
 def test_overlap_schematic_run_warns() -> None:
     report = run_visual_qa(OVERLAP_SCH)
     assert report["status"] == "WARN"
