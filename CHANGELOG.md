@@ -10,6 +10,32 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.31.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.4...mcp-server-v4.31.0) (2026-12-15)
+
+
+### Features
+
+* **eval:** qualify copper zone operations in private PCB transport ([#2169](https://github.com/oaslananka/kicad-mcp-pro/issues/2169)) ([4435a40](https://github.com/oaslananka/kicad-mcp-pro/commit/4435a404dec56a1e9b1c7ca81821873f46f51fe8)), closes [#1214](https://github.com/oaslananka/kicad-mcp-pro/issues/1214)
+* **validation:** bound ERC/DRC report responses and verify saved continuation ([#2162](https://github.com/oaslananka/kicad-mcp-pro/issues/2162)) ([83a5ff0](https://github.com/oaslananka/kicad-mcp-pro/commit/83a5ff06d6852032e07279472ed515c75c438a50))
+
+
+### Bug Fixes
+
+* **agents:** validate complete reviewed example environment ([#2168](https://github.com/oaslananka/kicad-mcp-pro/issues/2168)) ([8c7b514](https://github.com/oaslananka/kicad-mcp-pro/commit/8c7b514fc1d89d08e647fb0407c6543f20359bd1)), closes [#1219](https://github.com/oaslananka/kicad-mcp-pro/issues/1219)
+* **dfm:** report definite saved routing profile violations without IPC ([#2160](https://github.com/oaslananka/kicad-mcp-pro/issues/2160)) ([19e8d79](https://github.com/oaslananka/kicad-mcp-pro/commit/19e8d79d18f8a7ee8c50cb17cb415450050a4edf))
+* **eval:** constrain reviewed reference launch environment ([#2167](https://github.com/oaslananka/kicad-mcp-pro/issues/2167)) ([0d4476d](https://github.com/oaslananka/kicad-mcp-pro/commit/0d4476d1ceb0eb8368252f0b7d7fe5af4180603e)), closes [#1214](https://github.com/oaslananka/kicad-mcp-pro/issues/1214)
+* **eval:** verify physical pad multiplicity in native handoff ([#2170](https://github.com/oaslananka/kicad-mcp-pro/issues/2170)) ([23c7ac8](https://github.com/oaslananka/kicad-mcp-pro/commit/23c7ac8a9fdd28875bbe5557876938a3f2c73deb)), closes [#1214](https://github.com/oaslananka/kicad-mcp-pro/issues/1214)
+* **pcb:** parse direct footprint placement independent of formatting ([#2158](https://github.com/oaslananka/kicad-mcp-pro/issues/2158)) ([dfab3e6](https://github.com/oaslananka/kicad-mcp-pro/commit/dfab3e67e1a39e918305e3f6e6a64a4a56d85212))
+* **placement:** resolve crystal companion from exact shared nets ([#2165](https://github.com/oaslananka/kicad-mcp-pro/issues/2165)) ([0755a28](https://github.com/oaslananka/kicad-mcp-pro/commit/0755a2889ffc39b5dcee6f3f96869d7c765b9e8f)), closes [#2072](https://github.com/oaslananka/kicad-mcp-pro/issues/2072)
+* **quality:** detect schematic pin text and missing critical-net evidence ([#2166](https://github.com/oaslananka/kicad-mcp-pro/issues/2166)) ([fcdfc33](https://github.com/oaslananka/kicad-mcp-pro/commit/fcdfc3349db3d1427ca091eac198dc8b9e9bcc29))
+* **schematic:** resolve native symbol directories and require embedded definitions ([#2163](https://github.com/oaslananka/kicad-mcp-pro/issues/2163)) ([bde8183](https://github.com/oaslananka/kicad-mcp-pro/commit/bde81831e60188e26cb637e848ba1ea351a04aba))
+* **validation:** recognize proven direct global-label connectivity ([#2154](https://github.com/oaslananka/kicad-mcp-pro/issues/2154)) ([926c75d](https://github.com/oaslananka/kicad-mcp-pro/commit/926c75dd3c9c3d8b26828b4373a4864251b8b976))
+* **validation:** use qualified courtyard contours for overlap checks ([#2155](https://github.com/oaslananka/kicad-mcp-pro/issues/2155)) ([0bffbb2](https://github.com/oaslananka/kicad-mcp-pro/commit/0bffbb25795d0bb3846c31948faca456986c2a5e))
+* **variants:** verify native declarations and repeated-instance identity ([#2164](https://github.com/oaslananka/kicad-mcp-pro/issues/2164)) ([9670079](https://github.com/oaslananka/kicad-mcp-pro/commit/9670079334b824434f43cbc0552753e943b8ca10))
+* **web:** preserve MCP execution failure status ([#2173](https://github.com/oaslananka/kicad-mcp-pro/issues/2173)) ([f61c6cd](https://github.com/oaslananka/kicad-mcp-pro/commit/f61c6cd3128274d32178df20c89cac3db6d19bd0)), closes [#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)
+* **web:** preserve MCP tool schema aliases in dashboard ([#2171](https://github.com/oaslananka/kicad-mcp-pro/issues/2171)) ([e819209](https://github.com/oaslananka/kicad-mcp-pro/commit/e81920973207b71215b49069746c9061f8364fd4)), closes [#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)
+* **web:** validate dashboard tool arguments without execution ([#2172](https://github.com/oaslananka/kicad-mcp-pro/issues/2172)) ([f5f973f](https://github.com/oaslananka/kicad-mcp-pro/commit/f5f973fd55e561725629639ab08ab4f3fc9dc83b)), closes [#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)
+
 ## [4.30.4](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.3...mcp-server-v4.30.4) (2026-12-14)
 
 
