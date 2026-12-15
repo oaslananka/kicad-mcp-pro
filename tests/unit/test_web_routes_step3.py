@@ -410,6 +410,37 @@ class TestAPIToolDryRun:
         handle.call_tool.assert_not_called()
 
 
+class TestAPIToolExecution:
+    """Do not confuse successful HTTP delivery with successful MCP execution."""
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("is_error", [True, False])
+    async def test_execution_reports_mcp_result_status(self, is_error: bool) -> None:
+        from unittest.mock import AsyncMock
+
+        from mcp import types
+
+        from kicad_mcp.web.routes import api_tool_test
+
+        result = types.CallToolResult(
+            isError=is_error,
+            content=[types.TextContent(type="text", text="Tool result")],
+        )
+        handle = MagicMock()
+        handle.call_tool = AsyncMock(return_value=result)
+        request = MagicMock()
+        request.path_params = {"tool_name": "project_probe"}
+        request.json = AsyncMock(return_value={"dry_run": False, "arguments": {}})
+        with patch("kicad_mcp.web.routes.get_server_handle", return_value=handle):
+            response = await api_tool_test(request)
+        assert response.status_code == 200
+        data = json.loads(response.body)
+        assert data["ok"] is not is_error
+        assert data["dry_run"] is False
+        assert data["result"] == result.model_dump(mode="json", exclude_none=True)
+        handle.call_tool.assert_awaited_once_with("project_probe", {})
+
+
 class TestAPIConfig:
     """Test GET and POST /api/config."""
 
