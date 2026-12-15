@@ -358,7 +358,9 @@ async def test_pcb_placement_quality_gate_passes_clean_intent_aware_board(
             width_mm=6.0,
             height_mm=6.0,
             net_name="/3V3",
-        ),
+        ).removesuffix("\t)\n")
+        + '\t\t(pad "2" smd rect (at 1 0) (size 1 1) '
+        '(layers "F.Cu" "F.Mask" "F.Paste") (net 2 "USB_DP"))\n\t)\n',
         _footprint_block(
             "C1",
             "100n",
@@ -398,6 +400,42 @@ async def test_pcb_placement_quality_gate_passes_clean_intent_aware_board(
     assert "- Sensor-cluster refs checked: 2" in score
     assert "- Critical-net Manhattan proxy:" in score
     assert "- Thermal hotspot proximity:" in score
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("net", "second_net", "expected_status", "expected_length"),
+    [
+        ("RF_PATH", "RF_PATH", "PASS", 6.0),
+        ("RF_MISSING", "RF_PATH", "WARN", 0.0),
+        ("RF_PATH", "OTHER", "WARN", 0.0),
+    ],
+)
+async def test_critical_net_proxy_requires_measurable_endpoints(
+    sample_project: Path,
+    mock_kicad,
+    net: str,
+    second_net: str,
+    expected_status: str,
+    expected_length: float,
+) -> None:
+    _write_board(
+        sample_project,
+        _footprint_block("R1", "10k", 10, 10, net_name="RF_PATH"),
+        _footprint_block("R2", "10k", 16, 10, net_name=second_net),
+    )
+    board = sample_project / "demo.kicad_pcb"
+    before = board.read_bytes()
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    await call_tool_text(server, "project_set_design_intent", {"critical_nets": [net]})
+    report = await call_tool_payload(server, "pcb_placement_quality_report", {})
+    assert report["status"] == expected_status
+    assert report["critical_net_proxy_mm"] == expected_length
+    assert not report["hard_failures"]
+    if expected_status == "WARN":
+        assert any(net in warning and "unverified" in warning for warning in report["warnings"])
+    assert board.read_bytes() == before
 
 
 @pytest.mark.anyio

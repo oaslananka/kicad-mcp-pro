@@ -2826,6 +2826,10 @@ class _PlacementEvaluator:
                 and entry["y_mm"] is not None
             )
             if len(refs) < 2:
+                self.warnings.append(
+                    f"Critical net '{net_name}' placement proxy unverified: "
+                    f"found {len(refs)} positioned footprint(s); at least two are required."
+                )
                 continue
             points = [
                 (
