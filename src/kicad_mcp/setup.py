@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404  # Fixed CLI argv, shell=False, bounded timeout.
 import sys
@@ -216,12 +217,24 @@ def configured_stdio_parameters(
     """Validate and execute exactly the owned entry saved for the selected host."""
     from mcp import StdioServerParameters
 
+    from . import __version__
+
     text = resolve_path(agent, scope, project_dir).read_text(encoding="utf-8")
-    expected, fmt = generate_config(agent, str(project_dir), "readonly")
+    unpinned, fmt = generate_config(agent, str(project_dir), "readonly")
     parse = tomllib.loads if fmt == "toml" else json.loads
     actual = _stdio_entry(parse(text), agent)
-    baseline = _stdio_entry(parse(expected), agent)
     command = actual["command"]
+    raw_args = command[1:] if isinstance(command, list) else actual["args"]
+    if raw_args and raw_args[0] == "--from":
+        expected_version = f"kicad-mcp-pro=={__version__}"
+        if raw_args[:2] != ["--from", expected_version]:
+            raise ValueError("The saved MCP runtime version differs; rerun quickstart")
+        expected, _ = generate_config(
+            agent, str(project_dir), "readonly", stdio_version=__version__
+        )
+    else:
+        expected = unpinned
+    baseline = _stdio_entry(parse(expected), agent)
     executable = command[0] if isinstance(command, list) else command
     launcher = shutil.which("uvx")
     if executable not in {"uvx", launcher}:
@@ -442,6 +455,30 @@ def _override_stdio_command(text: str, agent_key: str, fmt: ConfigFormat, comman
     return json.dumps(data, indent=2)
 
 
+def _pin_stdio_package(text: str, agent_key: str, fmt: ConfigFormat, version: str) -> str:
+    """Lock only the generated quickstart launcher to the running package version."""
+    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z0-9.+-]+)?", version) is None:
+        raise ValueError("invalid installed KiCad MCP package version")
+    package = f"kicad-mcp-pro=={version}"
+    if fmt == "toml":
+        original = 'args = ["kicad-mcp-pro", "--transport", "stdio"]'
+        if text.count(original) != 1:
+            raise ValueError("unsupported Codex MCP command template")
+        pinned = f'args = ["--from", "{package}", "kicad-mcp-pro", "--transport", "stdio"]'
+        return text.replace(original, pinned, 1)
+    data = json.loads(text)
+    if agent_key == "opencode":
+        entry = data["mcp"].get("servers", data["mcp"])["kicad"]
+    else:
+        entry = data["servers" if agent_key == "vscode" else "mcpServers"]["kicad"]
+    command = entry["command"]
+    if isinstance(command, list):
+        entry["command"] = [command[0], "--from", package, *command[1:]]
+    else:
+        entry["args"] = ["--from", package, *entry["args"]]
+    return json.dumps(data, indent=2)
+
+
 def generate_config(
     agent_key: str,
     project_dir: str,
@@ -450,6 +487,7 @@ def generate_config(
     transport: str = "stdio",
     url: str = "",
     stdio_command: str | None = None,
+    stdio_version: str | None = None,
 ) -> tuple[str, ConfigFormat]:
     """Generate a configuration snippet for the specified agent.
 
@@ -464,8 +502,11 @@ def generate_config(
         return _generate_remote_config(agent_key, url), info.format
 
     text = _generate_local_config(agent_key, project_dir, mode, transport, url=url)
-    if stdio_command is not None and transport == "stdio":
-        text = _override_stdio_command(text, agent_key, info.format, stdio_command)
+    if transport == "stdio":
+        if stdio_command is not None:
+            text = _override_stdio_command(text, agent_key, info.format, stdio_command)
+        if stdio_version is not None:
+            text = _pin_stdio_package(text, agent_key, info.format, stdio_version)
     return text, info.format
 
 
@@ -1171,6 +1212,7 @@ def setup_agent(
     url: str = "",
     transport: str = "stdio",
     stdio_command: str | None = None,
+    stdio_version: str | None = None,
 ) -> str:
     """Configure kicad-mcp for a specific agent.
 
@@ -1188,7 +1230,13 @@ def setup_agent(
     project = project_dir or os.environ.get("KICAD_MCP_PROJECT_DIR", os.getcwd())
 
     config_str, fmt = generate_config(
-        agent, project, mode, transport=transport, url=url, stdio_command=stdio_command
+        agent,
+        project,
+        mode,
+        transport=transport,
+        url=url,
+        stdio_command=stdio_command,
+        stdio_version=stdio_version,
     )
 
     if write:
