@@ -1,0 +1,29 @@
+{
+  "cadFilesUnchanged": 4,
+  "discoveryConnected": true,
+  "host": "codex",
+  "hostToolCalls": 2,
+  "hostToolInventory": 25,
+  "independentFullSmokeAccepted": false,
+  "ipcSocketBound": false,
+  "modelTurnStarted": false,
+  "observedOn": "2026-12-15",
+  "officialRelease": {
+    "asset": "codex-x86_64-unknown-linux-musl.zst",
+    "assetSha256": "5144cc0854bacf5c10ee9b263ff119184e6dbd63b455a3c7233316c06f5d9d82",
+    "installedExecutableSha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+    "repository": "openai/codex",
+    "tag": "rust-v0.172.0"
+  },
+  "os": "linux",
+  "releaseSource": "8a2c01dbe08e931bccb605eed5ad32114b40a204",
+  "sanitizedObservationLogSha256": "9151e0d306d7667509801ef81b94f144864729bd10f180980ad38800d771e991",
+  "schemaVersion": "reviewed-agent-native-observation.v1",
+  "scope": "native-readonly-tool-call",
+  "serverVersion": "4.31.0",
+  "sourceSkillsDiscovered": 7,
+  "transport": "stdio",
+  "verifiedReadOnlyToolCalls": true,
+  "version": "0.172.0",
+  "writesAttempted": false
+}

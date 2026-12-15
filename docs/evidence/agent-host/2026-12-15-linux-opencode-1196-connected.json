@@ -1,0 +1,29 @@
+{
+  "cadFilesUnchanged": 4,
+  "discoveryConnected": true,
+  "host": "opencode",
+  "hostToolCalls": 0,
+  "hostToolInventory": null,
+  "independentFullSmokeAccepted": false,
+  "ipcSocketBound": false,
+  "modelTurnStarted": false,
+  "observedOn": "2026-12-15",
+  "officialRelease": {
+    "asset": "opencode-linux-x64.tar.gz",
+    "assetSha256": "47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057",
+    "installedExecutableSha256": "aab0a58cd7fc5a1f17495b76c08e79989d331653d8b63156aca2f6e9e36d1173",
+    "repository": "anomalyco/opencode",
+    "tag": "v1.19.6"
+  },
+  "os": "linux",
+  "releaseSource": "8a2c01dbe08e931bccb605eed5ad32114b40a204",
+  "sanitizedObservationLogSha256": "5a881c0504f7598fb6db8c333284468f0fed95a612a030007e001498050a28c2",
+  "schemaVersion": "reviewed-agent-native-observation.v1",
+  "scope": "native-connected-skills-only",
+  "serverVersion": "4.31.0",
+  "sourceSkillsDiscovered": 7,
+  "transport": "stdio",
+  "verifiedReadOnlyToolCalls": false,
+  "version": "1.19.6",
+  "writesAttempted": false
+}

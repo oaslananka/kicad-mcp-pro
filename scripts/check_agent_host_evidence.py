@@ -250,6 +250,112 @@ _INSTALLED_CODEX_OBSERVATIONS = [
 ]
 
 
+# Bound separately observed real-client behavior to immutable, reviewed bytes.
+# Only Codex was observed invoking native readonly tool RPCs. Gemini and
+# OpenCode reached host MCP connection/skill discovery, not tool invocation.
+_REVIEWED_2026_NATIVE_OBSERVATIONS = [
+    {
+        "host": "codex",
+        "version": "0.172.0",
+        "os": "linux",
+        "transport": "stdio",
+        "scope": "native-readonly-tool-call",
+        "report": "2026-12-15-linux-codex-4310-verified.json",
+        "sha256": "180ddfb3aa93c35b8c5d7b00530f9600dfedfa2877f09317b64f49e7f749e374",
+    },
+    {
+        "host": "gemini-cli",
+        "version": "0.73.0",
+        "os": "linux",
+        "transport": "stdio",
+        "scope": "native-connected-skills-only",
+        "report": "2026-12-15-linux-gemini-0730-connected.json",
+        "sha256": "be45f973431b847bada7053011694a60f43bd1b22db0a1cc2cdebba5ee91a3e7",
+    },
+    {
+        "host": "opencode",
+        "version": "1.19.6",
+        "os": "linux",
+        "transport": "stdio",
+        "scope": "native-connected-skills-only",
+        "report": "2026-12-15-linux-opencode-1196-connected.json",
+        "sha256": "90070e95e3c4c2e3251c3d223ba5c494062e1f343859d35a09f70597f0f2737a",
+    },
+]
+
+
+def _load_2026_native_report(path: Path, expected_sha: str) -> object:
+    """Accept only the exact reviewed ordinary report bytes; never follow a link."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 16_384:
+        raise ValueError("unreviewed-file")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha:
+        raise ValueError("changed-file")
+    from scripts.check_agent_native_smoke_evidence import (
+        _unique_json_object,  # noqa: PLC0415
+    )
+
+    return json.loads(raw, object_pairs_hook=_unique_json_object)
+
+
+def _matches_2026_native_report(
+    data: object, row: dict[str, str], shared: dict[str, object]
+) -> bool:
+    """Keep the observed host and narrow non-acceptance contract independent."""
+    if not isinstance(data, dict) or any(data.get(k) != v for k, v in shared.items()):
+        return False
+    if (data.get("host"), data.get("version"), data.get("scope")) != (
+        row["host"],
+        row["version"],
+        row["scope"],
+    ):
+        return False
+    calls = 2 if row["host"] == "codex" else 0
+    if data.get("hostToolCalls") != calls or data.get("verifiedReadOnlyToolCalls") is not (
+        calls == 2
+    ):
+        return False
+    if data.get("hostToolInventory") != (25 if calls else None):
+        return False
+    official = data.get("officialRelease")
+    return (
+        isinstance(official, dict)
+        and isinstance(official.get("assetSha256"), str)
+        and len(official["assetSha256"]) == 64
+    )
+
+
+def _check_2026_native_observations(
+    root: Path, catalog: dict[str, Any], problems: list[str]
+) -> None:
+    if catalog.get("reviewed2026NativeObservations") != _REVIEWED_2026_NATIVE_OBSERVATIONS:
+        problems.append("Invalid or unreviewed current native observation catalog")
+        return
+    folder = root / "docs/evidence/agent-host"
+    shared = {
+        "schemaVersion": "reviewed-agent-native-observation.v1",
+        "observedOn": "2026-12-15",
+        "os": "linux",
+        "transport": "stdio",
+        "serverVersion": "4.31.0",
+        "releaseSource": "8a2c01dbe08e931bccb605eed5ad32114b40a204",
+        "sourceSkillsDiscovered": 7,
+        "discoveryConnected": True,
+        "writesAttempted": False,
+        "cadFilesUnchanged": 4,
+        "ipcSocketBound": False,
+        "modelTurnStarted": False,
+        "independentFullSmokeAccepted": False,
+    }
+    for row in _REVIEWED_2026_NATIVE_OBSERVATIONS:
+        try:
+            data = _load_2026_native_report(folder / row["report"], row["sha256"])
+            if not _matches_2026_native_report(data, row, shared):
+                raise ValueError("unsafe-report")
+        except (OSError, ValueError, TypeError):
+            problems.append("Missing, modified or unsafe current native observation")
+
+
 def _check_reviewed_native_observation(
     root: Path, catalog: dict[str, Any], problems: list[str]
 ) -> None:
@@ -370,6 +476,7 @@ def check(root: Path = ROOT) -> list[str]:
     if ids != set(_HOST_CONFIGS):
         problems.append("Missing or unreviewed agent host in catalog")
     _check_reviewed_native_observation(root, catalog, problems)
+    _check_2026_native_observations(root, catalog, problems)
     _check_extension(root, problems)
     return problems
 
