@@ -40,6 +40,22 @@ def test_current_published_first_workflows_are_unmodified_by_guard() -> None:
     assert validate_cutover(ROOT) == []
 
 
+@pytest.mark.parametrize("where", ["root", "server", "npm", "schemas"])
+def test_draft_cutover_rejects_skipped_package_release(tmp_path: Path, where: str) -> None:
+    root = _fixture(tmp_path)
+    _draft(root)
+    path = root / "release-please-config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    package = {"server": ".", "npm": "packages/mcp-npm", "schemas": "packages/protocol-schemas"}
+    target = config if where == "root" else config["packages"][package[where]]
+    target["skip-github-release"] = True
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert any(
+        "creating every package draft" in e or "no release-producing packages" in e
+        for e in validate_cutover(root)
+    )
+
+
 def test_force_tag_creation_alone_does_not_enable_drafts(tmp_path: Path) -> None:
     root = _fixture(tmp_path)
     path = root / "release-please-config.json"
@@ -72,6 +88,26 @@ def test_cutover_rejects_mixed_modes(tmp_path: Path) -> None:
     config["packages"]["packages/mcp-npm"]["draft"] = False
     config_path.write_text(json.dumps(config), encoding="utf-8")
     assert any("no mixed-mode" in e for e in validate_cutover(root))
+
+
+def test_draft_cutover_rejects_owner_that_skips_draft_creation(tmp_path: Path) -> None:
+    """Release Please skip-github-release=true creates neither draft nor tag."""
+    root = _fixture(tmp_path)
+    _draft(root)
+    _ready_owner(root)
+    owner = _safe_release_please_owner(root)
+    owner.write_text(
+        owner.read_text().replace("skip-github-release: false", "skip-github-release: true")
+    )
+    for filename in _PUBLISHERS:
+        (root / ".github" / "workflows" / filename).write_text(
+            "on:\n  workflow_call:\n", encoding="utf-8"
+        )
+    _wire_owner_callees(root)
+    assert any(
+        "must create draft" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
 
 
 def test_cutover_rejects_rogue_release_and_tag_triggers(tmp_path: Path) -> None:
@@ -191,19 +227,14 @@ def test_draft_cutover_requires_serialized_non_lossy_owner(tmp_path: Path, mutat
 
 
 def _safe_release_please_owner(root: Path) -> Path:
-    """Model the future owner where Release Please cannot publish before staging."""
+    """Draft mode comes from the config, not skipping Release creation."""
     path = root / ".github" / "workflows" / "publish-release.yml"
-    original = path.read_text(encoding="utf-8")
-    assert "skip-github-release: false" in original
-    path.write_text(
-        original.replace("skip-github-release: false", "skip-github-release: true"),
-        encoding="utf-8",
-    )
+    assert "skip-github-release: false" in path.read_text(encoding="utf-8")
     return path
 
 
-@pytest.mark.parametrize("setting", ["false", "'false'", "missing", "numeric-true"])
-def test_draft_cutover_rejects_early_release_please_publication(
+@pytest.mark.parametrize("setting", ["true", "'true'", "missing", "numeric-true", "'false'"])
+def test_draft_cutover_rejects_skipped_or_ambiguous_draft_creator(
     tmp_path: Path, setting: str
 ) -> None:
     root = _fixture(tmp_path)
@@ -212,20 +243,84 @@ def test_draft_cutover_rejects_early_release_please_publication(
     source = owner.read_text(encoding="utf-8")
     if setting == "missing":
         source = source.replace("          skip-github-release: false\n", "")
-    elif setting == "'false'":
-        source = source.replace("skip-github-release: false", "skip-github-release: 'false'")
-    elif setting == "numeric-true":
-        source = source.replace("skip-github-release: false", "skip-github-release: 1")
+    else:
+        value = "1" if setting == "numeric-true" else setting
+        source = source.replace("skip-github-release: false", f"skip-github-release: {value}")
     owner.write_text(source, encoding="utf-8")
     for publisher in _PUBLISHERS:
         (root / ".github" / "workflows" / publisher).write_text(
             "on:\n  workflow_call:\n", encoding="utf-8"
         )
     problems = validate_cutover(root, {"release_asset_mutations": []})
-    assert any("Release Please" in problem and "publish" in problem for problem in problems)
+    assert any("Release Please" in problem and "create draft" in problem for problem in problems)
 
 
-def test_draft_cutover_accepts_owner_that_blocks_release_please_early_publish(
+@pytest.mark.parametrize("mutation", ["no-needs", "wrong-needs", "no-if", "always-if"])
+def test_draft_cutover_rejects_unauthorized_release_creator(tmp_path: Path, mutation: str) -> None:
+    root = _fixture(tmp_path)
+    _draft(root)
+    owner = _ready_owner(root)
+    content = owner.read_text(encoding="utf-8")
+    before = (
+        "  publish:\n    needs: authorize\n    if: needs.authorize.outputs.approved == 'true'\n"
+    )
+    assert before in content
+    changes = {
+        "no-needs": "  publish:\n    if: needs.authorize.outputs.approved == 'true'\n",
+        "wrong-needs": (
+            "  publish:\n    needs: nothing\n    if: needs.authorize.outputs.approved == 'true'\n"
+        ),
+        "no-if": "  publish:\n    needs: authorize\n",
+        "always-if": "  publish:\n    needs: authorize\n    if: always()\n",
+    }
+    owner.write_text(content.replace(before, changes[mutation], 1))
+    for publisher in _PUBLISHERS:
+        (root / ".github" / "workflows" / publisher).write_text("on:\n  workflow_call:\n")
+    _wire_owner_callees(root)
+    assert any(
+        "must await owner authorize" in problem
+        for problem in validate_cutover(root, {"release_asset_mutations": []})
+    )
+
+
+@pytest.mark.parametrize("variant", ["missing", "duplicate", "other-job"])
+def test_draft_cutover_requires_exact_draft_creating_step(tmp_path: Path, variant: str) -> None:
+    root = _fixture(tmp_path)
+    _draft(root)
+    owner = _ready_owner(root)
+    text = owner.read_text(encoding="utf-8")
+    signature = "        uses: googleapis/release-please-action@"
+    assert signature in text
+    if variant == "missing":
+        text = text.replace(signature, "        uses: actions/checkout@", 1)
+    elif variant == "duplicate":
+        # Add a second owner job with the same action, outside the gated job.
+        text += (
+            "  untrusted-draft-creation:\n    runs-on: ubuntu-24.04\n    steps:\n"
+            "      - uses: googleapis/release-please-action@"
+            + "a" * 40
+            + "\n        with:\n          skip-github-release: false\n"
+        )
+    else:
+        # The owner action cannot run from the authorize gate itself.
+        text = text.replace(signature, "        uses: actions/checkout@", 1)
+        text += (
+            "  untrusted-draft-creation:\n    runs-on: ubuntu-24.04\n    steps:\n"
+            "      - uses: googleapis/release-please-action@"
+            + "a" * 40
+            + "\n        with:\n          skip-github-release: false\n"
+        )
+    owner.write_text(text, encoding="utf-8")
+    for publisher in _PUBLISHERS:
+        (root / ".github" / "workflows" / publisher).write_text(
+            "on:\n  workflow_call:\n", encoding="utf-8"
+        )
+    _wire_owner_callees(root)
+    errors = validate_cutover(root, {"release_asset_mutations": []})
+    assert any("exactly one Release Please step" in error for error in errors)
+
+
+def test_draft_cutover_accepts_owner_that_creates_drafts(
     tmp_path: Path,
 ) -> None:
     root = _fixture(tmp_path)
@@ -320,7 +415,7 @@ def _wire_owner_callees(root: Path) -> None:
         for index, publisher in enumerate(_PUBLISHERS, 1):
             stream.write(
                 f"  draft-family-{index}:\n"
-                f"    needs: authorize\n"
+                f"    needs: [authorize, publish]\n"
                 f"    if: needs.authorize.outputs.approved == 'true'\n"
                 f"    uses: ./.github/workflows/{publisher}\n"
             )
@@ -372,6 +467,7 @@ def test_draft_cutover_rejects_incorrect_owner_family_calls(tmp_path: Path, drif
     "drift",
     [
         "missing-needs",
+        "missing-publish",
         "other-needs",
         "no-condition",
         "always-true",
@@ -397,9 +493,13 @@ def test_draft_cutover_rejects_unauthorized_family_job(tmp_path: Path, drift: st
     assert next_marker
     workflow = marker + segment
     if drift == "missing-needs":
-        workflow = workflow.replace("    needs: authorize\n", "", 1)
+        workflow = workflow.replace("    needs: [authorize, publish]\n", "", 1)
+    elif drift == "missing-publish":
+        workflow = workflow.replace(
+            "    needs: [authorize, publish]\n", "    needs: authorize\n", 1
+        )
     elif drift == "other-needs":
-        workflow = workflow.replace("    needs: authorize\n", "    needs: publish\n", 1)
+        workflow = workflow.replace("    needs: [authorize, publish]\n", "    needs: publish\n", 1)
     elif drift == "no-condition":
         workflow = workflow.replace("    if: needs.authorize.outputs.approved == 'true'\n", "", 1)
     elif drift == "always-true":
@@ -430,8 +530,8 @@ def test_draft_cutover_rejects_unauthorized_family_job(tmp_path: Path, drift: st
 @pytest.mark.parametrize(
     ("needs", "condition"),
     [
-        ("[authorize, source-check]", "needs.authorize.outputs.approved == 'true'"),
-        ("authorize", "${{ needs.authorize.outputs.approved == 'true' }}"),
+        ("[authorize, publish, source-check]", "needs.authorize.outputs.approved == 'true'"),
+        ("[authorize, publish]", "${{ needs.authorize.outputs.approved == 'true' }}"),
     ],
 )
 def test_draft_cutover_accepts_gated_owner_family_calls(
@@ -449,7 +549,7 @@ def test_draft_cutover_accepts_gated_owner_family_calls(
     owner = root / ".github" / "workflows" / "publish-release.yml"
     source = owner.read_text()
     source = source.replace(
-        "  draft-family-1:\n    needs: authorize\n"
+        "  draft-family-1:\n    needs: [authorize, publish]\n"
         "    if: needs.authorize.outputs.approved == 'true'\n",
         "  draft-family-1:\n    needs: " + needs + "\n    if: " + condition + "\n",
     )

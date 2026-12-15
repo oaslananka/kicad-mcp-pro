@@ -287,6 +287,18 @@ owner-invoked `workflow_call` publishers instead of autonomous
 `push`, `release`, `schedule`, `workflow_run` or `repository_dispatch`
 writers. Only `workflow_call` and PR validation events remain permitted
 for migrated publishers; manual recovery dispatch belongs to the owner.
+The publication owner must keep the Release Please action option
+skip-github-release: false while each release-producing package declares
+draft: true and force-tag-creation: true. The action then creates a draft
+GitHub Release and a tag, without publishing it. Changing the owner option to
+skip-github-release: true does not postpone publication: upstream Release
+Please documents that it creates no GitHub Release at all in that mode.
+The independent daily release-please.yml PR-preparation workflow correctly
+uses skip-github-release: true, because it must not create any release.
+Each migrated family job must depend on both the owner authorize job and
+the completed draft-creating publish job, never owner approval alone.
+The checker rejects skipped package families, duplicate/missing/wrong-job
+draft creators, unapproved creation and ambiguous YAML settings.
 The check also requires retirement
 of the existing published-release mutation allowlist, using exactly the same
 effective policy supplied to the GitHub Actions checker (including overrides).

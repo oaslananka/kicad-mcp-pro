@@ -102,7 +102,7 @@ def _authorized_reusable_call(job: dict[str, Any]) -> bool:
     condition = job.get("if")
     approved = "needs.authorize.outputs.approved == 'true'"
     return (
-        "authorize" in dependencies
+        {"authorize", "publish"} <= dependencies
         and isinstance(condition, str)
         and condition.strip() in (approved, "${{ " + approved + " }}")
     )
@@ -136,37 +136,61 @@ def _owner_callee_errors(jobs: object) -> list[str]:
     return errors
 
 
-def _release_please_step_error(step: object) -> str | None:
-    if not isinstance(step, dict):
-        return "publish-release.yml: invalid owner step"
-    action = step.get("uses")
-    if not isinstance(action, str) or action.split("@", 1)[0] != "googleapis/release-please-action":
-        return None
-    options = step.get("with")
-    setting = options.get("skip-github-release") if isinstance(options, dict) else None
-    if setting is True or setting == "true":
-        return None
-    return (
-        "publish-release.yml: draft-first Release Please must disable "
-        "early publish with skip-github-release=true"
-    )
-
-
 def _owner_release_please_errors(jobs: object) -> list[str]:
-    """Reject early publication; tag creation needs separate owner acceptance."""
+    """Require exactly one draft-creating Release Please owner step.
+
+    The config's draft=true prevents publication; the action still needs to
+    create a draft and its tag. skip-github-release=true creates neither.
+    """
     if not isinstance(jobs, dict):
         return ["publish-release.yml: owner jobs must be a mapping"]
-    errors: list[str] = []
-    for job in jobs.values():
+    locations: list[tuple[str, dict[str, Any]]] = []
+    for job_name, job in jobs.items():
         if not isinstance(job, dict):
             return ["publish-release.yml: invalid owner job definition"]
         steps = job.get("steps", [])
         if not isinstance(steps, list):
             return ["publish-release.yml: owner job steps must be a list"]
         for step in steps:
-            if error := _release_please_step_error(step):
-                errors.append(error)
-    return errors
+            if not isinstance(step, dict):
+                return ["publish-release.yml: invalid owner step"]
+            action = step.get("uses")
+            if (
+                isinstance(action, str)
+                and action.split("@", 1)[0] == "googleapis/release-please-action"
+            ):
+                locations.append((job_name, step))
+    if len(locations) != 1 or locations[0][0] != "publish":
+        return [
+            "publish-release.yml: owner must create draft Releases with exactly "
+            "one Release Please step in the gated publish job"
+        ]
+    publish = jobs.get("publish")
+    if not isinstance(publish, dict):
+        return ["publish-release.yml: missing gated release-creating job"]
+    needs = publish.get("needs")
+    dependencies = (
+        {needs}
+        if isinstance(needs, str)
+        else (
+            set(needs)
+            if isinstance(needs, list) and all(isinstance(v, str) for v in needs)
+            else set()
+        )
+    )
+    approval = "needs.authorize.outputs.approved == 'true'"
+    if "authorize" not in dependencies or publish.get("if") not in (
+        approval,
+        "$" + "{{ " + approval + " }}",
+    ):
+        return ["publish-release.yml: Release Please draft creator must await owner authorize"]
+    options = locations[0][1].get("with")
+    if not isinstance(options, dict) or options.get("skip-github-release") is not False:
+        return [
+            "publish-release.yml: draft-first Release Please must create draft "
+            "Releases (skip-github-release: false)"
+        ]
+    return []
 
 
 def _publisher_trigger_errors(root: Path) -> list[str]:
@@ -273,6 +297,15 @@ def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[s
         errors.append(
             "draft cutover requires draft=true and force-tag-creation=true "
             "for every release-producing package, with no mixed-mode releases"
+        )
+
+    if any(
+        settings.get("skip-github-release", config.get("skip-github-release")) is True
+        for settings in config["packages"].values()
+    ):
+        errors.append(
+            "draft cutover requires creating every package draft "
+            "(skip-github-release must be false)"
         )
 
     errors.extend(_owner_concurrency_errors(root))
