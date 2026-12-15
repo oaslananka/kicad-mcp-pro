@@ -40,8 +40,8 @@ from pydantic import Field
 
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_board, get_connection_epoch, get_kicad
-from ..errors import KiCadNotRunningError
-from ..export.output_safety import require_safe_export_file
+from ..errors import KiCadNotRunningError, UnsafePathError
+from ..export.output_safety import require_safe_export_file, safe_export_file
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, upgrade_generated_file
 from ..library_resolution import footprint_file as _footprint_file
 from ..models.common import _FootprintLike, _PadLike
@@ -4123,6 +4123,28 @@ def _file_backed_ratsnest_report(exc: Exception) -> str:
     )
 
 
+def _read_design_rule_text(path: Path, limit: int) -> str:
+    """Read a bounded UTF-8 prefix from a regular, singly linked file."""
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_BINARY", 0)
+    )
+    try:
+        with os.fdopen(os.open(path, flags), "r", encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink != 1
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                raise ValueError("Refusing redirected or non-regular design rules file.")
+            return stream.read(limit + 1)
+    except (OSError, UnicodeError):
+        raise ValueError("Cannot safely read selected PCB design rules.") from None
+
+
 def _register_board_rules_inspection_tools(mcp: FastMCP) -> None:
     """Register the board rules inspection tools."""
 
@@ -4158,26 +4180,34 @@ def _register_board_rules_inspection_tools(mcp: FastMCP) -> None:
                 ]
             )
 
-        matches = sorted(cfg.project_dir.glob("*.kicad_dru"))
-        if not matches:
+        board_file = cfg.pcb_file
+        target = board_file.with_suffix(".kicad_dru") if board_file is not None else None
+        if target is not None:
+            try:
+                resolved = cfg.resolve_within_project(target)
+            except (UnsafePathError, OSError, RuntimeError):
+                raise ValueError("Refusing unsafe design rules path.") from None
+            if resolved != target or not safe_export_file(target):
+                raise ValueError("Refusing redirected or non-regular design rules file.")
+        if target is None or not target.exists():
             return "\n".join(
                 [
-                    "No .kicad_dru design rules file was found in the active project.",
+                    "No .kicad_dru design rules file was found for the selected PCB.",
                     *_format_board_file_diagnostics(
-                        board_file=_configured_board_file(),
+                        board_file=board_file,
                         status="design rules file not present",
                     ),
                 ]
             )
 
-        content = matches[0].read_text(encoding="utf-8", errors="ignore")
+        content = _read_design_rule_text(target, cfg.max_text_response_chars)
         if len(content) > cfg.max_text_response_chars:
             content = f"{content[: cfg.max_text_response_chars]}\n... [truncated]"
         return "\n".join(
             [
                 "Design rules (file-backed):",
                 _FILE_BACKED_SOURCE_LABEL,
-                f"- Design rules file: {matches[0]}",
+                f"- Design rules file: {target}",
                 "",
                 content,
             ]

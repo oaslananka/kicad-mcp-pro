@@ -824,3 +824,107 @@ async def test_pcb_file_footprint_tool_preserves_native_identity_after_edit(
     invalid = await call_tool_text(server, "pcb_get_footprints", {})
     assert "inventory unavailable" in invalid
     assert "2 total" not in invalid
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("selected_rules_present", [True, False])
+async def test_design_rules_follow_selected_board(
+    sample_project: Path, selected_rules_present: bool
+) -> None:
+    """An unrelated board's rules must not stand in for the selected PCB."""
+    selected = sample_project / "selected.kicad_pcb"
+    selected.write_text("(kicad_pcb)\n", encoding="utf-8")
+    (sample_project / "aaa.kicad_dru").write_text("OTHER_BOARD_RULE\n", encoding="utf-8")
+    if selected_rules_present:
+        selected.with_suffix(".kicad_dru").write_text("SELECTED_BOARD_RULE\n", encoding="utf-8")
+    server = build_server("pcb")
+    await call_tool_text(
+        server,
+        "kicad_set_project",
+        {"project_dir": str(sample_project), "pcb_file": str(selected)},
+    )
+    result = await call_tool_text(server, "pcb_get_design_rules", {})
+    assert "OTHER_BOARD_RULE" not in result
+    if selected_rules_present:
+        assert "SELECTED_BOARD_RULE" in result
+    else:
+        assert "No .kicad_dru" in result
+
+
+@pytest.mark.asyncio
+async def test_design_rules_refuse_redirected_file(sample_project: Path) -> None:
+    """A companion rule path must not redirect outside the selected project."""
+    outside = sample_project.parent / "unrelated.kicad_dru"
+    outside.write_text("OUTSIDE_RULE_MARKER\n", encoding="utf-8")
+    rules = sample_project / "demo.kicad_dru"
+    rules.unlink()
+    try:
+        rules.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await server.call_tool("pcb_get_design_rules", {})
+    assert result.is_error
+    assert "OUTSIDE_RULE_MARKER" not in str(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["directory", "hardlink"])
+async def test_design_rules_refuse_nonregular_or_aliased_file(
+    sample_project: Path, entry: str
+) -> None:
+    rules = sample_project / "demo.kicad_dru"
+    rules.unlink()
+    if entry == "directory":
+        rules.mkdir()
+    else:
+        outside = sample_project.parent / "unrelated.kicad_dru"
+        outside.write_text("ALIASED_RULE_MARKER\n", encoding="utf-8")
+        try:
+            rules.hardlink_to(outside)
+        except OSError:
+            pytest.skip("hard links unavailable")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await server.call_tool("pcb_get_design_rules", {})
+    assert result.is_error
+    assert "ALIASED_RULE_MARKER" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_design_rules_preserve_response_limit(sample_project: Path) -> None:
+    rules = sample_project / "demo.kicad_dru"
+    rules.write_text("a" * 1000 + "NOT_INCLUDED", encoding="utf-8")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    get_config().max_text_response_chars = 1000
+    result = await call_tool_text(server, "pcb_get_design_rules", {})
+    assert "a" * 1000 in result
+    assert "[truncated]" in result
+    assert "NOT_INCLUDED" not in result
+
+
+@pytest.mark.asyncio
+async def test_design_rules_reject_invalid_utf8(sample_project: Path) -> None:
+    rules = sample_project / "demo.kicad_dru"
+    rules.write_bytes(b"\xff" * 4096 + b"UNEXPECTED_RULE_CONTENT")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    get_config().max_text_response_chars = 1000
+    result = await server.call_tool("pcb_get_design_rules", {})
+    assert result.is_error
+    assert "UNEXPECTED_RULE_CONTENT" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_design_rules_truncate_multibyte_text(sample_project: Path) -> None:
+    rules = sample_project / "demo.kicad_dru"
+    rules.write_text("Ω" * 1000 + "NOT_INCLUDED", encoding="utf-8")
+    server = build_server("pcb")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    get_config().max_text_response_chars = 1000
+    result = await call_tool_text(server, "pcb_get_design_rules", {})
+    assert "Ω" * 1000 in result
+    assert "[truncated]" in result
+    assert "NOT_INCLUDED" not in result
