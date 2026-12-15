@@ -421,7 +421,7 @@ async def api_tools(request: Request) -> JSONResponse:  # noqa: S7503 -- starlet
         payload: list[dict[str, object]] = []
         for tool in raw_tools:
             if hasattr(tool, "model_dump"):
-                dumped = tool.model_dump(mode="json", exclude_none=True)
+                dumped = tool.model_dump(mode="json", exclude_none=True, by_alias=True)
             else:
                 dumped = {"name": str(tool)}
             payload.append(
