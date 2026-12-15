@@ -42,6 +42,10 @@ print(json.dumps({
     "outline": [[int(d.GetStart().x), int(d.GetStart().y),
                  int(d.GetEnd().x), int(d.GetEnd().y)]
                 for d in board.GetDrawings() if d.GetLayer() == pcbnew.Edge_Cuts],
+    "zones": sorted([[z.GetZoneName(), z.GetNetname(), z.GetLayerName(),
+                      z.IsFilled(), z.HasFilledPolysForLayer(z.GetLayer()),
+                      z.GetFilledPolysList(z.GetLayer()).OutlineCount()]
+                     for z in board.Zones()]),
     "tracks": sorted([[t.GetNetname(), int(t.GetStart().x), int(t.GetStart().y),
                        int(t.GetEnd().x), int(t.GetEnd().y), int(t.GetWidth())]
                       for t in board.GetTracks()]),
@@ -111,12 +115,13 @@ def _prepare(source: Path, profile: Path) -> None:
     reason="explicit Linux private native reference transport acceptance required",
 )
 @pytest.mark.asyncio
-@pytest.mark.parametrize("rules_mode", ["default", "pinned", "invalid"])
+@pytest.mark.parametrize("rules_mode", ["default", "pinned", "invalid", "zones"])
 async def test_private_reference_transport_layout_and_retention(
     tmp_path: Path, rules_mode: str
 ) -> None:
-    pinned_rules = rules_mode != "default"
+    pinned_rules = rules_mode in {"pinned", "invalid"}
     invalid_rules = rules_mode == "invalid"
+    zones = rules_mode == "zones"
     revision = os.environ.get("KICAD_MCP_NATIVE_REFERENCE_REVISION", "")
     assert launcher._source_clean(_ROOT, revision)
     temp = launcher._system_temp_root()
@@ -277,6 +282,26 @@ async def test_private_reference_transport_layout_and_retention(
                 else:
                     assert final_drc["structuredContent"]["verdict"] == "FAIL"
                     assert final_drc["structuredContent"]["metadata"]["unconnected_items"] == 1
+                if zones:
+                    zone_args = {
+                        "net_name": "TEST_B",
+                        "layer": "F_Cu",
+                        "corners": [
+                            {"x_mm": 12, "y_mm": 12},
+                            {"x_mm": 48, "y_mm": 12},
+                            {"x_mm": 48, "y_mm": 33},
+                            {"x_mm": 12, "y_mm": 33},
+                        ],
+                        "name": "REFERENCE_TEST_B",
+                        "thermal_relief": False,
+                    }
+                    await call("pcb_add_copper_zone", zone_args)
+                    await call("run_drc", {}, denied=True)
+                    await call("pcb_refill_zones", {})
+                    await call("run_drc", {}, denied=True)
+                    await call("pcb_save", {})
+                    final_drc = await call("run_drc", {"save_report": True})
+                    assert final_drc["structuredContent"]["metadata"]["unconnected_items"] == 0
             finally:
                 proc.stdin.close()
                 await proc.stdin.wait_closed()
@@ -299,9 +324,8 @@ async def test_private_reference_transport_layout_and_retention(
         assert manifest["source_revision"] == revision
         assert manifest["input_project_digest"] == snapshot.digest
         assert not manifest["counts_as_task_success"] and not manifest["attempt_reserved"]
-        assert manifest["tool_calls"] == 18 and manifest["failed_calls"] == (
-            7 if invalid_rules else 5
-        )
+        assert manifest["tool_calls"] == (24 if zones else 18)
+        assert manifest["failed_calls"] == (7 if invalid_rules or zones else 5)
         retained = read_project_snapshot(output / "project")
         assert retained.digest == manifest["retained_project_digest"]
         if invalid_rules:
@@ -315,7 +339,7 @@ async def test_private_reference_transport_layout_and_retention(
                 == manifest["saved_drc"]["report_sha256"]
             )
             drc_report = json.loads((output / "drc_report.json").read_text())
-            assert len(drc_report["unconnected_items"]) == 1
+            assert len(drc_report["unconnected_items"]) == (0 if zones else 1)
             widths = [
                 v
                 for v in drc_report["violations"]
@@ -346,6 +370,12 @@ async def test_private_reference_transport_layout_and_retention(
             [["1", "TEST_A"], ["2", "TEST_B"]],
             [["1", "TEST_A"], ["2", "TEST_B"]],
         ]
+        if zones:
+            assert len(state["zones"]) == 1
+            assert state["zones"][0][:5] == ["REFERENCE_TEST_B", "TEST_B", "F.Cu", True, True]
+            assert state["zones"][0][5] > 0
+        else:
+            assert state["zones"] == []
         assert state["tracks"] == [
             ["TEST_A", 20000000, 20912500, 30000000, 20912500, 250000],
             ["TEST_A", 30000000, 20912500, 34087500, 20000000, 250000],
@@ -354,7 +384,7 @@ async def test_private_reference_transport_layout_and_retention(
         events = [
             json.loads(line) for line in (output / "ops-mcp-trace.jsonl").read_text().splitlines()
         ]
-        assert len(events) == 36
+        assert len(events) == (48 if zones else 36)
         expected_failures = (
             [
                 ("run_drc", "failed"),
@@ -364,6 +394,7 @@ async def test_private_reference_transport_layout_and_retention(
             + ([("run_drc", "failed")] if invalid_rules else [])
             + [("run_drc", "failed"), ("run_drc", "failed")]
             + ([("run_drc", "failed")] if invalid_rules else [])
+            + ([("run_drc", "failed")] * 2 if zones else [])
         )
         assert [
             (event["name"], event["status"]) for event in events if event["status"] == "failed"

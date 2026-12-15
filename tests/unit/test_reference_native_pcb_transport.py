@@ -35,6 +35,17 @@ async def test_serialized_dispatch_verifies_before_and_after() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["pcb_add_copper_zone", "pcb_refill_zones"])
+async def test_reviewed_zone_operations_use_guarded_dispatch(name: str) -> None:
+    verify = Mock()
+    guard = PrivatePcbDispatch(verify=verify)
+    invoke = AsyncMock(return_value=CallToolResult(content=[]))
+    assert not (await guard(request(name), invoke)).is_error
+    assert verify.call_count == 2
+    invoke.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_unverified_peer_denies_and_latches() -> None:
     verify = Mock(side_effect=ValueError("private path"))
     guard = PrivatePcbDispatch(verify=verify)
