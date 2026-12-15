@@ -179,12 +179,22 @@ def _check_local_server(
 
     if not known_local_command or any(key in server for key in ("url", "httpUrl", "trust")):
         problems.append(f"Unsafe or unexpected kicad MCP launch for {name}")
-    if (
-        not isinstance(env, dict)
-        or env.get("KICAD_MCP_PROFILE") != "default"
-        or env.get("KICAD_MCP_OPERATING_MODE") != "readonly"
-    ):
-        problems.append(f"Unsafe kicad MCP profile/mode for {name}: expected readonly/default")
+    expected_env = {
+        "KICAD_MCP_PROFILE": "default",
+        "KICAD_MCP_OPERATING_MODE": "readonly",
+    }
+    project_dirs = {
+        "claude-code": "${CLAUDE_PROJECT_DIR:-.}",
+        "cursor": ".",
+        "vscode-copilot": "${workspaceFolder}",
+        "opencode": ".",
+    }
+    if name in project_dirs:
+        expected_env["KICAD_MCP_PROJECT_DIR"] = project_dirs[name]
+    if env != expected_env:
+        problems.append(
+            f"Unsafe kicad MCP environment for {name}: expected reviewed readonly/default"
+        )
 
 
 # Only explicitly reviewed, fixed archives can appear in the catalog.

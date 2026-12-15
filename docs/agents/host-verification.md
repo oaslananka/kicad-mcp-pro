@@ -19,9 +19,13 @@ CI never silently downloads agent binaries, registers plugins, acquires auth
 tokens, enables shell permissions, or accesses private KiCad projects.
 
 The static host gate also fails closed if any of the six checked-in client
-examples changes its local `kicad` stdio command, arguments, or explicit
-`readonly/default` environment. This checks repository configuration, **not**
-a genuine host-originated tool call or agent Skill discovery.
+examples changes its local `kicad` stdio command, arguments, or reviewed
+`readonly/default` environment, including the existing host-specific project
+directory where configured. Additional launcher environment variables are
+not accepted by this repository-example check. It does not constrain
+individual user configuration or attest inherited process environments.
+This checks repository configuration, **not** a genuine host-originated
+tool call or agent Skill discovery.
 
 ## Reviewed native-host observation catalog — 2026-12-01 (#1219)
 
