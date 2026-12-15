@@ -578,3 +578,36 @@ def test_published_4301_codex_observation_is_archived_without_promotion() -> Non
     assert len(result["skills"]) == 7
     assert len(result["tools"]) == 25
     assert {host["smokeStatus"] for host in manifest["hosts"]} == {"not-run"}
+
+
+@pytest.mark.parametrize(("host", "container", "env_key"), _HOST_CONFIGS)
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("PYTHONPATH", "unreviewed"),
+        ("UV_PROJECT", "unreviewed"),
+        ("KICAD_MCP_PROJECT_DIR", "unreviewed"),
+    ],
+)
+def test_every_host_rejects_unreviewed_launch_environment(
+    tmp_path: Path, host: str, container: str, env_key: str, field: str, value: str
+) -> None:
+    repo = _temp_host_repo(tmp_path)
+    if host == "codex":
+        _alter_host_server(
+            repo,
+            host,
+            container,
+            lambda text: text.replace(
+                "[mcp_servers.kicad.env]\n",
+                f'[mcp_servers.kicad.env]\n{field} = "{value}"\n',
+            ),
+        )
+    else:
+        _alter_host_server(
+            repo,
+            host,
+            container,
+            lambda server: server[env_key].update({field: value}),
+        )
+    assert any("readonly/default" in msg for msg in verifier.check(repo))
