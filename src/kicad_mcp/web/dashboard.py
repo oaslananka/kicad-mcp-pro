@@ -733,33 +733,33 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <span class="status-dot ok" id="navStatusDot" aria-hidden="true"></span>
     <span id="navStatusText">Checking...</span>
   </div>
-  <div class="nav-items-container" role="tablist" aria-label="Dashboard views">
+  <div class="nav-items-container" role="tablist" aria-label="Dashboard views" aria-orientation="vertical">
     <div class="nav-label nav-label-strong">GET STARTED</div>
-    <button type="button" class="nav-item" data-view="setup-wizard" role="tab" aria-selected="false" aria-controls="view-setup-wizard" aria-label="Connect an AI client setup wizard">
+    <button type="button" class="nav-item" data-view="setup-wizard" id="tab-setup-wizard" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-setup-wizard" aria-label="Connect an AI client setup wizard">
       <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
       <span>Connect an AI</span>
     </button>
     <div class="nav-sep"></div>
     <div class="nav-label">MY WORKSPACE</div>
-    <button type="button" class="nav-item active" data-view="dashboard" role="tab" aria-selected="true" aria-controls="view-dashboard" aria-label="Workspace overview dashboard">
+    <button type="button" class="nav-item active" data-view="dashboard" id="tab-dashboard" role="tab" aria-selected="true" tabindex="0" aria-controls="view-dashboard" aria-label="Workspace overview dashboard">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
       <span>Overview</span>
     </button>
-    <button type="button" class="nav-item" data-view="tools-catalog" role="tab" aria-selected="false" aria-controls="view-tools-catalog" aria-label="MCP tools catalog and schemas">
+    <button type="button" class="nav-item" data-view="tools-catalog" id="tab-tools-catalog" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-tools-catalog" aria-label="MCP tools catalog and schemas">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
       <span>Tools</span>
     </button>
-    <button type="button" class="nav-item" data-view="preview" role="tab" aria-selected="false" aria-controls="view-preview" aria-label="Schematic live preview gallery">
+    <button type="button" class="nav-item" data-view="preview" id="tab-preview" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-preview" aria-label="Schematic live preview gallery">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
       <span>Preview</span>
     </button>
     <div class="nav-sep"></div>
     <div class="nav-label">DIAGNOSTICS</div>
-    <button type="button" class="nav-item" data-view="log-viewer" role="tab" aria-selected="false" aria-controls="view-log-viewer" aria-label="Activity and diagnostic log viewer">
+    <button type="button" class="nav-item" data-view="log-viewer" id="tab-log-viewer" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-log-viewer" aria-label="Activity and diagnostic log viewer">
       <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
       <span>Activity log</span>
     </button>
-    <button type="button" class="nav-item" data-view="settings" role="tab" aria-selected="false" aria-controls="view-settings" aria-label="Configuration settings and maintenance">
+    <button type="button" class="nav-item" data-view="settings" id="tab-settings" role="tab" aria-selected="false" tabindex="-1" aria-controls="view-settings" aria-label="Configuration settings and maintenance">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>Settings &amp; repair</span>
     </button>
@@ -803,7 +803,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Dashboard -->
-  <div class="view active" id="view-dashboard">
+  <div class="view active" id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
     <section class="local-workspace-intro" aria-label="Start using KiCad MCP Pro">
       <div>
         <span class="local-workspace-kicker">GET STARTED</span>
@@ -932,7 +932,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Log Viewer -->
-  <div class="view" id="view-log-viewer">
+  <div class="view" id="view-log-viewer" role="tabpanel" aria-labelledby="tab-log-viewer">
     <h2>Log Viewer</h2>
     <div class="log-controls" role="toolbar" aria-label="Log viewer controls">
       <input type="text" id="logSearch" placeholder="Search logs or /regex/" aria-label="Search logs or regular expression" oninput="applyLogFilters()" style="max-width:240px;">
@@ -950,7 +950,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Tools Catalog -->
-  <div class="view" id="view-tools-catalog">
+  <div class="view" id="view-tools-catalog" role="tabpanel" aria-labelledby="tab-tools-catalog">
     <h2>Tools Catalog</h2>
     <div class="tool-search form-row">
       <input type="text" id="toolSearch" placeholder="Search tools by name or keyword..." aria-label="Search MCP tools by name or keyword" oninput="filterTools()">
@@ -970,7 +970,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Preview -->
-  <div class="view" id="view-preview">
+  <div class="view" id="view-preview" role="tabpanel" aria-labelledby="tab-preview">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap;">
       <h2 style="margin-bottom:0;">Preview</h2>
       <button type="button" class="btn btn-sm" aria-label="Refresh schematic previews" onclick="loadPreview()">Refresh</button>
@@ -983,7 +983,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Settings -->
-  <div class="view" id="view-settings">
+  <div class="view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings">
     <h2>Settings</h2>
     <div id="settings-msg" role="status" aria-live="polite"></div>
     <form id="settingsForm" onsubmit="saveSettings(event)">
@@ -1078,7 +1078,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   </div>
 
   <!-- Setup Wizard -->
-  <div class="view" id="view-setup-wizard">
+  <div class="view" id="view-setup-wizard" role="tabpanel" aria-labelledby="tab-setup-wizard">
     <h2>Setup Wizard</h2>
     <ol class="wizard-steps" id="wizardSteps" aria-label="Setup steps" style="list-style:none;">
       <li class="wizard-step active" data-step="0" aria-current="step"><div class="step-num">1</div><span>KiCad Detection</span></li>
@@ -1181,6 +1181,7 @@ function navigate(view) {
   document.querySelectorAll('.nav-item[data-view]').forEach(v => {
     v.classList.remove('active');
     v.setAttribute('aria-selected', 'false');
+    v.tabIndex = -1;
   });
   const targetView = document.getElementById('view-' + hash);
   const targetNav = document.querySelector('[data-view="' + hash + '"]');
@@ -1188,6 +1189,7 @@ function navigate(view) {
   if (targetNav) {
     targetNav.classList.add('active');
     targetNav.setAttribute('aria-selected', 'true');
+    targetNav.tabIndex = 0;
   }
   if (hash === 'tools-catalog' && !document.getElementById('toolGrid').children.length) {
     loadTools();
@@ -1202,6 +1204,32 @@ document.querySelectorAll('.nav-item').forEach(el => {
     const view = el.dataset.view;
     if (view) window.location.hash = view;
   });
+});
+const dashboardTablist = document.querySelector('.nav-items-container[role="tablist"]');
+const compactDashboardNav = window.matchMedia('(max-width: 768px)');
+function updateDashboardTabOrientation() {
+  dashboardTablist.setAttribute('aria-orientation', compactDashboardNav.matches ? 'horizontal' : 'vertical');
+}
+updateDashboardTabOrientation();
+compactDashboardNav.addEventListener('change', updateDashboardTabOrientation);
+dashboardTablist.addEventListener('keydown', event => {
+  const tab = event.target.closest('[role="tab"]');
+  if (!tab || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tabs = Array.from(dashboardTablist.querySelectorAll('[role="tab"]'));
+  const index = tabs.indexOf(tab);
+  if (index < 0) return;
+  const previous = compactDashboardNav.matches ? 'ArrowLeft' : 'ArrowUp';
+  const next = compactDashboardNav.matches ? 'ArrowRight' : 'ArrowDown';
+  let targetIndex;
+  if (event.key === 'Home') targetIndex = 0;
+  else if (event.key === 'End') targetIndex = tabs.length - 1;
+  else if (event.key === previous) targetIndex = (index + tabs.length - 1) % tabs.length;
+  else if (event.key === next) targetIndex = (index + 1) % tabs.length;
+  else return;
+  event.preventDefault();
+  const target = tabs[targetIndex];
+  target.focus();
+  window.location.hash = target.dataset.view;
 });
 window.addEventListener('hashchange', () => navigate());
 window.addEventListener('DOMContentLoaded', () => navigate());

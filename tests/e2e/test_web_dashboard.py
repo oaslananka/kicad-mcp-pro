@@ -390,6 +390,45 @@ class TestDashboardSPA:
             "() => document.querySelector('#view-settings').classList.contains('active')"
         )
 
+    def test_tablist_keyboard_navigation(self, page: Page, dashboard_url: str) -> None:
+        """The tab list must provide accessible keyboard navigation on both layouts."""
+        page.set_viewport_size({"width": 1200, "height": 820})
+        page.goto(dashboard_url)
+        tabs = page.get_by_role("tablist", name="Dashboard views")
+        dashboard = tabs.get_by_role("tab", name="Workspace overview dashboard")
+        tools = tabs.get_by_role("tab", name="MCP tools catalog and schemas")
+        setup = tabs.get_by_role("tab", name="Connect an AI client setup wizard")
+        settings = tabs.get_by_role("tab", name="Configuration settings and maintenance")
+        assert tabs.get_attribute("aria-orientation") == "vertical"
+        assert dashboard.get_attribute("tabindex") == "0"
+        assert tools.get_attribute("tabindex") == "-1"
+        dashboard.focus()
+        dashboard.press("ArrowDown")
+        page.wait_for_function("() => location.hash === '#tools-catalog'")
+        assert tools.evaluate("el => el === document.activeElement")
+        assert tools.get_attribute("aria-selected") == "true"
+        assert page.locator("#view-tools-catalog").get_attribute("role") == "tabpanel"
+        panel = page.locator("#view-tools-catalog")
+        assert panel.get_attribute("aria-labelledby") == tools.get_attribute("id")
+        tools.press("Home")
+        page.wait_for_function("() => location.hash === '#setup-wizard'")
+        assert setup.evaluate("el => el === document.activeElement")
+        setup.press("ArrowUp")
+        page.wait_for_function("() => location.hash === '#settings'")
+        assert settings.evaluate("el => el === document.activeElement")
+        page.set_viewport_size({"width": 390, "height": 820})
+        page.wait_for_function(
+            "() => document.querySelector('[role=tablist]')"
+            ".getAttribute('aria-orientation') === 'horizontal'"
+        )
+        settings.press("ArrowRight")
+        page.wait_for_function("() => location.hash === '#setup-wizard'")
+        assert setup.evaluate("el => el === document.activeElement")
+        setup.press("End")
+        page.wait_for_function("() => location.hash === '#settings'")
+        assert settings.evaluate("el => el === document.activeElement")
+        assert tabs.locator('[tabindex="0"]').count() == 1
+
     def test_browser_support_link_navigates(self, page: Page, dashboard_url: str) -> None:
         """The browser dashboard opens support links with regular navigation."""
         destination = "https://github.com/sponsors/oaslananka"
@@ -1228,14 +1267,23 @@ class TestDashboardSPA:
     def test_setup_wizard_finish_step(self, page: Page, dashboard_url: str) -> None:
         """Setup wizard verifies local health without claiming an AI connection."""
 
-        def save_project(route: Route) -> None:
+        expected_saves = [
+            {"project_dir": "/home/user/project"},
+            {"transport": "streamable-http", "host": "127.0.0.1", "port": 9090},
+        ]
+        saves: list[dict[str, Any]] = []
+
+        def save_config(route: Route) -> None:
             if route.request.method == "POST":
-                assert route.request.post_data_json == {"project_dir": "/home/user/project"}
-                route.fulfill(json={"applied": ["project_dir"]})
+                payload = route.request.post_data_json
+                assert len(saves) < len(expected_saves)
+                assert payload == expected_saves[len(saves)]
+                saves.append(payload)
+                route.fulfill(json={"applied": list(payload)})
             else:
                 route.fulfill(json=MOCK_CONFIG)
 
-        page.route("**/api/config", save_project)
+        page.route("**/api/config", save_config)
         page.goto(dashboard_url)
         page.wait_for_selector("#navVersion")
         page.evaluate('window.location.hash = "#setup-wizard"')
@@ -1257,6 +1305,7 @@ class TestDashboardSPA:
         assert "make a real MCP request" in result_text
         page.get_by_role("button", name="Finish setup wizard and return to overview").click()
         page.locator("#view-dashboard").wait_for(state="visible")
+        assert saves == expected_saves
 
     def test_setup_wizard_cancel(self, page: Page, dashboard_url: str) -> None:
         """Cancel button returns to dashboard."""
