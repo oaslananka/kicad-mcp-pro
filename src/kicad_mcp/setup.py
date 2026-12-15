@@ -534,8 +534,7 @@ def _generate_local_config(
             return json.dumps({"mcp": {"servers": {"kicad": entry}}}, indent=2)
         entry = {
             "type": "local",
-            "command": stdio_cmd,
-            "args": list(stdio_args),
+            "command": [stdio_cmd, *stdio_args],
             "enabled": True,
             "environment": env,
         }

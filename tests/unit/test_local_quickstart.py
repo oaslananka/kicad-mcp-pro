@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -113,6 +114,15 @@ def test_opencode_v1_quickstart_does_not_offer_v2_reload(tmp_path: Path, monkeyp
         ["quickstart", "--agent", "opencode", "--project-dir", str(tmp_path), "--no-skills"],
     )
     assert result.exit_code == 0, result.output
+    config = json.loads((tmp_path / "opencode.json").read_text())
+    entry = config["mcp"]["kicad"]
+    assert entry["command"][1:] == ["kicad-mcp-pro"]
+    assert "args" not in entry
+    from kicad_mcp.setup import configured_stdio_parameters
+
+    parameters = configured_stdio_parameters(tmp_path.resolve(), agent="opencode", scope="project")
+    assert parameters.args == ["kicad-mcp-pro"]
+    assert parameters.env["KICAD_MCP_OPERATING_MODE"] == "readonly"
     assert "MCP launch verified" in result.output
     assert "opencode reload" not in result.output
 
