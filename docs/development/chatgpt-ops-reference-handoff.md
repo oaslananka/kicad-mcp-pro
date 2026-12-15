@@ -58,7 +58,16 @@ must fail closed rather than inheriting a shared server.
 The named local Ops MCP server must be enabled, permission-restricted, stdio,
 launched from this exact checkout, and use the reviewed
 schematic_authoring/write profile/mode, no-dev installation and the
-phase-gated Python module in reference_ops_server. The gateway restricts both
+phase-gated Python module in reference_ops_server. For the non-executing
+preflight and inventory check, the descriptor environment must contain
+exactly `KICAD_MCP_PROFILE` and `KICAD_MCP_OPERATING_MODE` for the reviewed
+phase. Additional launcher variables (including Python/uv overrides and
+trace settings) are refused. The inventory subprocess receives only those
+descriptor variables plus the MCP SDK's platform-specific inherited
+environment; arbitrary caller variables are not forwarded. This is not a
+hermetic runtime attestation. Configure the separately authorized recording
+session only after this non-recording inventory check.
+The gateway restricts both
 MCP discovery AND server-side execution to the canonical reviewed tool set.
 The schematic phase now exposes the deliberately narrow
 `sch_get_wires` + `sch_delete_wire` recovery pair. First inspect wire UUIDs,

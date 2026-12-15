@@ -435,6 +435,41 @@ def test_chatgpt_ops_preflight_rejects_unsafe_or_unpinned_servers(
     assert outcome["counts_as_task_success"] is False
 
 
+@pytest.mark.parametrize(
+    "extra_key",
+    [
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "UV_PROJECT",
+        "UV_PYTHON",
+        "LD_PRELOAD",
+        "KICAD_MCP_WORKSPACE_ROOT",
+        "KICAD_MCP_REFERENCE_TRACE_PATH",
+        "KICAD_MCP_REFERENCE_ATTEMPT_ID",
+    ],
+)
+def test_chatgpt_ops_preflight_rejects_unreviewed_launcher_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra_key: str
+) -> None:
+    _safe_checks(monkeypatch)
+    config = _write_ops_server_config(tmp_path)
+    data = json.loads(config.read_text())
+    data["mcpServers"]["kicad-msi-schematic-review"]["env"][extra_key] = "unreviewed"
+    config.write_text(json.dumps(data))
+    outcome = cli.preflight(
+        root=ROOT,
+        board_id="stm32f072-usbc",
+        attempt_number=812,
+        phase_name="schematic",
+        agent_runtime="chatgpt-ops",
+        ops_server_name="kicad-msi-schematic-review",
+        ops_config_path=config,
+        approved_source_revision="a" * 40,
+    )
+    assert outcome["status"] == "blocked"
+    assert outcome["blocking_reasons"] == ["reviewed_ops_mcp_server_unavailable"]
+
+
 def test_chatgpt_ops_manufacturing_remains_blocked_even_with_server(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

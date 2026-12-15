@@ -1,10 +1,14 @@
 """Tool attestation is a bounded, fail-closed, non-scoring handoff check."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from scripts import attest_reference_ops_tool_surface as cli
+from scripts.check_reference_board_attempt_readiness import _ops_descriptor_matches
 
 
 @pytest.mark.parametrize(
@@ -148,20 +152,77 @@ def test_second_config_read_must_remain_reviewed(
         "KICAD_MCP_KICAD_TOKEN",
         "KICAD_MCP_REFERENCE_TRACE_PATH",
         "KICAD_MCP_REFERENCE_ATTEMPT_ID",
+        "PYTHONPATH",
+        "PYTHONHOME",
+        "UV_PROJECT",
+        "UV_PYTHON",
+        "LD_PRELOAD",
+        "KICAD_MCP_WORKSPACE_ROOT",
     ],
 )
-def test_live_inventory_must_reject_trace_or_socket_enabled_launchers(
+def test_live_inventory_must_reject_unreviewed_launcher_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, unsafe_name: str
 ) -> None:
     _mock_preflight(monkeypatch)
+
+    def modified_descriptor(entry, args, phase):
+        return _ops_descriptor_matches(
+            {
+                "enabled": True,
+                "type": "stdio",
+                "command": str(Path.home() / ".local/bin/uv"),
+                "args": args,
+                "env": {
+                    "KICAD_MCP_PROFILE": phase.profile,
+                    "KICAD_MCP_OPERATING_MODE": phase.mode,
+                    **entry["env"],
+                },
+            },
+            args,
+            phase,
+        )
+
     monkeypatch.setattr(
         cli, "_read_ops_server_descriptor", lambda *_: {"env": {unsafe_name: "active"}}
     )
+    monkeypatch.setattr(cli, "_ops_descriptor_matches", modified_descriptor)
 
     async def collector(_: object) -> list[str]:
-        raise AssertionError("tool listing must not start a recording/IPC session")
+        raise AssertionError("tool listing must not start an unreviewed launcher")
 
     monkeypatch.setattr(cli, "list_live_tools", collector)
     result = cli.attest(**_args(tmp_path))
     assert result["status"] == "blocked"
     assert result["blocking_reasons"] == ["reviewed_ops_mcp_server_unavailable"]
+
+
+def test_inventory_does_not_forward_unreviewed_parent_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mcp.client import stdio
+
+    for key in ("PYTHONPATH", "UV_PROJECT", "KICAD_MCP_WORKSPACE_ROOT", "PRIVATE_TEST_SECRET"):
+        monkeypatch.setenv(key, "unreviewed")
+    env = {"KICAD_MCP_PROFILE": "schematic_authoring", "KICAD_MCP_OPERATING_MODE": "write"}
+
+    @asynccontextmanager
+    async def transport(params):
+        assert set(params.env or {}) == set(env)
+        assert params.env == env
+        yield None, None
+
+    @asynccontextmanager
+    async def session(*_args: object):
+        async def initialize():
+            pass
+
+        async def list_tools():
+            return SimpleNamespace(tools=[SimpleNamespace(name="read")])
+
+        yield SimpleNamespace(initialize=initialize, list_tools=list_tools)
+
+    import mcp
+
+    monkeypatch.setattr(stdio, "stdio_client", transport)
+    monkeypatch.setattr(mcp, "ClientSession", session)
+    assert asyncio.run(cli.list_live_tools({"command": "uv", "args": [], "env": env})) == ["read"]
