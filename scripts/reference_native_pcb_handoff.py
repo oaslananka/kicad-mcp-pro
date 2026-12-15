@@ -1,6 +1,6 @@
 """Experimental initial handoff inside the disposable private native launcher.
 
-Only a fully assigned, fully mapped simple pad graph is accepted. No project
+Only fully assigned, fully mapped stock footprint pad graphs are accepted. No project
 copy, caller-selected CLI, live-editor reload or benchmark approval is provided.
 """
 
@@ -288,6 +288,83 @@ def _expected_graph(xml: Path) -> dict[str, Any]:
     }
 
 
+_STOCK_FOOTPRINT_ROOT = Path("/usr/share/kicad/footprints")
+_STOCK_PAD_READER = """
+import json, pcbnew, sys
+result = {}
+for identity, path in json.load(sys.stdin).items():
+    from pathlib import Path
+    source = Path(path)
+    footprint = pcbnew.FootprintLoad(str(source.parent), source.stem)
+    if footprint is None:
+        raise ValueError("stock footprint unavailable")
+    result[identity] = [pad.GetNumber() for pad in footprint.Pads()]
+print(json.dumps(result))
+"""
+
+
+def _stock_footprint_path(identity: str) -> Path:
+    parts = identity.split(":")
+    if len(parts) != 2 or any(
+        not part
+        or part in {".", ".."}
+        or len(part) > 255
+        or "/" in part
+        or "\\" in part
+        or any(ord(char) < 32 or ord(char) == 127 for char in part)
+        for part in parts
+    ):
+        raise NativeWriteError("unreviewed stock footprint identity")
+    library, name = parts
+    path = _STOCK_FOOTPRINT_ROOT / f"{library}.pretty" / f"{name}.kicad_mod"
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise NativeWriteError("unreviewed stock footprint path")
+    return path
+
+
+def _stock_pad_numbers(identities: tuple[str, ...]) -> dict[str, list[str]]:
+    """Read physical pad multiplicity from the independent native stock library."""
+    try:
+        paths = {identity: str(_stock_footprint_path(identity)) for identity in identities}
+        result = subprocess.run(  # nosec B603
+            ["/usr/bin/python3", "-I", "-c", _STOCK_PAD_READER],
+            input=json.dumps(paths),
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=True,
+        )
+        numbers = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise NativeWriteError("native stock physical pad inventory unavailable") from exc
+    if (
+        not isinstance(numbers, dict)
+        or set(numbers) != set(identities)
+        or any(
+            not isinstance(pads, list) or any(not isinstance(pad, str) for pad in pads)
+            for pads in numbers.values()
+        )
+    ):
+        raise NativeWriteError("native stock physical pad inventory invalid")
+    return numbers
+
+
+def _expected_physical_graph(xml: Path) -> dict[str, Any]:
+    """Expand logical pin nets using independent, exact stock pad multiplicity."""
+    graph = _expected_graph(xml)
+    footprints = graph["footprints"]
+    inventory = _stock_pad_numbers(tuple(sorted({entry[1] for entry in footprints})))
+    for entry in footprints:
+        logical = dict(entry[3])
+        physical = inventory[entry[1]]
+        # No new acceptance of unmapped or mechanical pads: preserve the
+        # existing fully-mapped boundary and require every physical instance.
+        if not physical or "" in physical or set(physical) != logical.keys():
+            raise NativeWriteError("physical pad inventory does not match schematic pins")
+        entry[3] = sorted([number, logical[number]] for number in physical)
+    return graph
+
+
 def _source_snapshot(board: Path) -> dict[Path, str]:
     project = board.with_suffix(_PRO_SUFFIX)
     schematic = board.with_suffix(_SCH_SUFFIX)
@@ -379,7 +456,7 @@ def prepare_initial_board(board: Path) -> dict[str, Any]:
         timeout=30,
         check=True,
     )
-    expected = _expected_graph(xml)
+    expected = _expected_physical_graph(xml)
     asyncio.run(_sync_offline(board))
     observed = _native_board_graph(board)
     if observed != expected or _source_snapshot(board) != sources:
