@@ -464,7 +464,12 @@ not merely a self-consistent partial manifest: missing wheel/sdist, SBOM,
 checksum, evidence or other required family roles stop before any GitHub
 release API read. The CLI refuses writes outside the exact trusted GitHub Actions `publish-release.yml` main context,
 and rechecks the live owner run identity and protected-tag rules before the
-first GitHub read, before each upload, and after final readback. A missing,
+first GitHub read, before each upload, and after final readback. Successful
+uploads also bind the exact numeric asset ID from the GitHub upload response
+to later snapshots; even a same-byte delete/recreate of an existing or newly
+uploaded asset must stop the batch instead of silently being treated as
+unchanged. This narrows competing-writer races but is **not** an exclusive lock.
+A missing,
 completed, retargeted or re-run owner fails closed. Staging also rechecks
 draft identity and existing assets, uploads only missing approved files through
 the authenticated **numeric release-ID asset upload API** (no tag lookup or

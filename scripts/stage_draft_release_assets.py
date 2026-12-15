@@ -36,7 +36,7 @@ class DraftClient(Protocol):
 
     def download_asset(self, repo: str, asset_id: int, destination: Path) -> None: ...
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None: ...
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int: ...
 
 
 class GitHubCLI:
@@ -99,7 +99,7 @@ class GitHubCLI:
         if result.returncode:
             raise ValueError(f"GitHub draft asset download failed (exit {result.returncode})")
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None:
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int:
         # Use the independently verified *numeric release ID*, never a tag lookup.
         # The upload API responds 422 to a name collision and never clobbers.
         url = (
@@ -128,6 +128,7 @@ class GitHubCLI:
             or response.get("state") != "uploaded"
         ):
             raise ValueError("GitHub asset upload did not confirm expected file")
+        return int(response["id"])
 
 
 def _valid_inputs(repo: str, release_id: int, tag: str, source_commit: str) -> None:
@@ -275,6 +276,35 @@ def _check_intermediate_inventory(
         raise ValueError(_INTERMEDIATE_INVENTORY_CHANGED)
 
 
+def _asset_ids(release: dict[str, Any]) -> dict[str, int]:
+    """Bind each observed draft asset to the specific GitHub asset ID."""
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError("draft asset identity changed during upload")
+    ids: dict[str, int] = {}
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise ValueError("draft asset identity changed during upload")
+        name, asset_id = asset.get("name"), asset.get("id")
+        if (
+            not isinstance(name, str)
+            or name in ids
+            or type(asset_id) is not int
+            or asset_id <= 0
+            or asset_id in ids.values()
+        ):
+            raise ValueError("draft asset identity changed during upload")
+        ids[name] = asset_id
+    return ids
+
+
+def _verify_asset_ids(release: dict[str, Any], expected_ids: dict[str, int]) -> None:
+    """A same-byte replacement is still a competing writer's mutation."""
+    observed = _asset_ids(release)
+    if observed != expected_ids:
+        raise ValueError("draft asset identity changed during upload")
+
+
 def _recheck_current_owner(owner_gate: Callable[[], None] | None) -> None:
     """An upload/retry success must not outlive the trusted owner run."""
     if owner_gate is None:
@@ -321,7 +351,7 @@ def stage(
         }
     # Recheck the live draft immediately before any write. Concurrent release
     # publication is still possible; callers MUST hold an exclusive release lock.
-    _, fresh = _reconcile_snapshot(
+    baseline, fresh = _reconcile_snapshot(
         client,
         repo=repo,
         release_id=release_id,
@@ -334,6 +364,7 @@ def stage(
     )
     missing = fresh["uploadMissingOnly"]
     preserved = fresh["preserveExisting"]
+    expected_ids = _asset_ids(baseline)
     if (
         not isinstance(missing, list)
         or not all(isinstance(name, str) for name in missing)
@@ -360,6 +391,7 @@ def stage(
                 set(preserved) | set(missing[:index]),
                 approved,
             )
+            _verify_asset_ids(current, expected_ids)
         if not isinstance(name, str) or name not in approved:
             raise ValueError("invalid draft asset name in upload plan")
         item = approved[name]
@@ -373,8 +405,11 @@ def stage(
         # Owner run may be cancelled/replaced after the last snapshot.
         # A successful earlier identity check is not reusable upload authority.
         _recheck_current_owner(owner_gate)
-        client.upload_asset(repo, release_id, path)
-    _, final = _reconcile_snapshot(
+        uploaded_id = client.upload_asset(repo, release_id, path)
+        if type(uploaded_id) is not int or uploaded_id <= 0 or uploaded_id in expected_ids.values():
+            raise ValueError("GitHub upload did not bind a unique asset identity")
+        expected_ids[name] = uploaded_id
+    final_release, final = _reconcile_snapshot(
         client,
         repo=repo,
         release_id=release_id,
@@ -387,6 +422,7 @@ def stage(
     )
     if not final["readyForFinalInventoryCheck"]:
         raise ValueError("draft still has missing assets after upload")
+    _verify_asset_ids(final_release, expected_ids)
     _recheck_current_owner(owner_gate)
     return {
         **final,

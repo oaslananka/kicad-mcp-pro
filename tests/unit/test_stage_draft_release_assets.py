@@ -84,7 +84,7 @@ class FakeGitHub:
             payload = b"malformed bytes"
         destination.write_bytes(payload)
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None:
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int:
         assert repo == REPO
         assert release_id == self.id
         self.upload_calls.append(path.name)
@@ -93,6 +93,7 @@ class FakeGitHub:
         if path.name in self.remote:
             raise ValueError("overwrite would be required")
         self.remote[path.name] = path.read_bytes()
+        return 100 + sorted(self.remote).index(path.name)
 
 
 def _case(tmp_path: Path, *, existing: tuple[str, ...] = ()) -> tuple[FakeGitHub, dict[str, Any]]:
@@ -189,10 +190,10 @@ def test_all_family_drafts_readback_and_idempotent_retry(tmp_path: Path, tag: st
     first_asset = sorted(client.files)[0]
     upload = client.upload_asset
 
-    def interrupt_after_first(repo: str, release_id: int, path: Path) -> None:
+    def interrupt_after_first(repo: str, release_id: int, path: Path) -> int:
         if client.upload_calls:
             raise ValueError("simulated transport interruption")
-        upload(repo, release_id, path)
+        return upload(repo, release_id, path)
 
     client.upload_asset = interrupt_after_first
     with pytest.raises(ValueError, match="interruption"):
@@ -318,13 +319,14 @@ def test_draft_rechecked_between_sequential_uploads(
     client, args = _case(tmp_path)
     upload = client.upload_asset
 
-    def change_after_first(repo: str, release_id: int, path: Path) -> None:
-        upload(repo, release_id, path)
+    def change_after_first(repo: str, release_id: int, path: Path) -> int:
+        uploaded_id = upload(repo, release_id, path)
         if len(client.upload_calls) == 1:
             if concurrent_change == "published":
                 client.published = True
             else:
                 client.commit_sha = "b" * 40
+        return uploaded_id
 
     monkeypatch.setattr(client, "upload_asset", change_after_first)
     with pytest.raises(ValueError, match="draft|published|tag commit"):
@@ -389,8 +391,8 @@ def test_batch_aborts_before_second_write_on_concurrent_asset_drift(
     client, args = _case(tmp_path)
     original_upload = client.upload_asset
 
-    def competing_writer(repo: str, release_id: int, path: Path) -> None:
-        original_upload(repo, release_id, path)
+    def competing_writer(repo: str, release_id: int, path: Path) -> int:
+        uploaded_id = original_upload(repo, release_id, path)
         if len(client.upload_calls) == 1:
             if drift == "unreviewed-asset":
                 client.extra_asset = "unreviewed-evidence.zip"
@@ -398,12 +400,80 @@ def test_batch_aborts_before_second_write_on_concurrent_asset_drift(
                 client.remote["A.whl"] = b"x" * len(client.files["A.whl"])
             else:
                 client.remote["B.tar.gz"] = client.files["B.tar.gz"]
+        return uploaded_id
 
     monkeypatch.setattr(client, "upload_asset", competing_writer)
     with pytest.raises(ValueError, match="inventory changed"):
         stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == ["A.whl"]
     assert not client.published
+
+
+def test_batch_detects_same_bytes_replaced_asset_id_before_next_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recreating an approved asset with identical bytes is still a competing write."""
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    original_release = client.release
+    first = sorted(client.files)[0]
+
+    def replayed_asset_id(repo: str, release_id: int) -> dict[str, Any]:
+        response = original_release(repo, release_id)
+        if client.upload_calls:
+            for asset in response["assets"]:
+                if asset["name"] == first:
+                    asset["id"] += 9000
+        return response
+
+    monkeypatch.setattr(client, "release", replayed_asset_id)
+    with pytest.raises(ValueError, match="asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first]
+    assert client.published is False
+
+
+def test_batch_detects_replaced_preserved_asset_id_before_next_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Existing approved assets remain bound to their initial GitHub asset IDs."""
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    existing = sorted(client.files)[0]
+    client.remote[existing] = client.files[existing]
+    first_upload = sorted(set(client.files) - {existing})[0]
+    original_release = client.release
+
+    def replaced_existing(repo: str, release_id: int) -> dict[str, Any]:
+        response = original_release(repo, release_id)
+        if client.upload_calls:
+            for asset in response["assets"]:
+                if asset["name"] == existing:
+                    asset["id"] += 5000
+        return response
+
+    monkeypatch.setattr(client, "release", replaced_existing)
+    with pytest.raises(ValueError, match="asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first_upload]
+    assert client.published is False
+
+
+@pytest.mark.parametrize("bad_id", [None, 0, True, 999999])
+def test_untrusted_upload_ack_id_aborts_remaining_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_id: object
+) -> None:
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    first = sorted(client.files)[0]
+    original_upload = client.upload_asset
+
+    def untrusted_ack(repo: str, release_id: int, path: Path) -> object:
+        original_upload(repo, release_id, path)
+        return bad_id
+
+    monkeypatch.setattr(client, "upload_asset", untrusted_ack)
+    with pytest.raises(ValueError, match="unique asset identity|asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first]
+    assert client.published is False
 
 
 def test_never_replaces_corrupted_existing_asset(tmp_path: Path) -> None:
@@ -647,7 +717,7 @@ def test_github_cli_upload_never_clobbers(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.setattr("scripts.stage_draft_release_assets.subprocess.run", fake_run)
     monkeypatch.setattr("scripts.stage_draft_release_assets.shutil.which", lambda _: "/usr/bin/gh")
     client = GitHubCLI()
-    client.upload_asset(REPO, 42, tmp_path / "A.whl")
+    assert client.upload_asset(REPO, 42, tmp_path / "A.whl") == 101
     assert len(commands) == 1
     assert commands[0][:3] == [str(Path("/usr/bin/gh").resolve()), "api", "-X"]
     assert commands[0][-1] == (
