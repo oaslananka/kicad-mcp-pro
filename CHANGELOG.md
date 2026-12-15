@@ -10,6 +10,15 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.31.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.0...mcp-server-v4.31.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **export:** complete gated assembly package ODB++ export ([#2177](https://github.com/oaslananka/kicad-mcp-pro/issues/2177)) ([eee4cd7](https://github.com/oaslananka/kicad-mcp-pro/commit/eee4cd7eb133221b2197b27e77b8c00c7dec013d))
+* **setup:** preserve OpenCode v1 MCP launch command ([#2176](https://github.com/oaslananka/kicad-mcp-pro/issues/2176)) ([4fa7112](https://github.com/oaslananka/kicad-mcp-pro/commit/4fa71126846ca7504cedfae4744f5a85f601889e))
+* **web:** make dashboard tabs keyboard accessible ([#2175](https://github.com/oaslananka/kicad-mcp-pro/issues/2175)) ([4bc4c2f](https://github.com/oaslananka/kicad-mcp-pro/commit/4bc4c2f1f2f98112330d742a5a7110deef6dc81e))
+
 ## [4.31.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.30.4...mcp-server-v4.31.0) (2026-12-15)
 
 
