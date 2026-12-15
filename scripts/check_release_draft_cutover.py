@@ -31,7 +31,7 @@ _PUBLISHERS = (
 class _UniqueMappingLoader(yaml.SafeLoader):
     """Preserve safe YAML construction while rejecting duplicate mappings."""
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         self.flatten_mapping(node)
         keys: set[Any] = set()
         for key_node, _ in node.value:
@@ -208,14 +208,46 @@ def _legacy_mutation_errors(root: Path, policy: dict[str, Any] | None) -> list[s
     return []
 
 
+def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous Release Please keys instead of using last-key-wins."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate Release Please JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _release_mode_errors(config: dict[str, Any]) -> list[str]:
+    """Never interpret coercible booleans as a safe published/draft mode."""
+    packages = config.get("packages")
+    if not isinstance(packages, dict) or not packages:
+        return ["release-please-config.json: packages must be a non-empty object"]
+    choices = ("draft", "force-tag-creation", "skip-github-release")
+    errors = []
+    for label, settings in (("root", config), *packages.items()):
+        if not isinstance(settings, dict):
+            errors.append(f"release-please-config.json: invalid package settings: {label}")
+            continue
+        for name in choices:
+            if name in settings and type(settings[name]) is not bool:
+                errors.append(f"release-please-config.json: {label} {name} must be a boolean")
+    return errors
+
+
 def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[str]:
     """Reject a partial draft-first switch without changing release state."""
     try:
-        config = json.loads((root / "release-please-config.json").read_text(encoding="utf-8"))
+        config = json.loads(
+            (root / "release-please-config.json").read_text(encoding="utf-8"),
+            object_pairs_hook=_strict_json_object,
+        )
     except (OSError, ValueError) as exc:
         return [f"release-please-config.json: cannot read draft cutover configuration: {exc}"]
-    if not isinstance(config, dict) or not isinstance(config.get("packages"), dict):
-        return ["release-please-config.json: packages must be an object"]
+    if not isinstance(config, dict):
+        return ["release-please-config.json: root must be an object"]
+    if mode_errors := _release_mode_errors(config):
+        return mode_errors
     packages = [
         (path, settings)
         for path, settings in config["packages"].items()

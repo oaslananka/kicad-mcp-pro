@@ -445,9 +445,18 @@ uv run python -m scripts.stage_draft_release_assets \
 After **human-reviewed evidence, exclusive per-release orchestration and
 explicit operator authorization**, the same command can be invoked with
 --execute-uploads plus --confirm-repository and --confirm-release-id matching
-the exact repo and numeric ID. This separately rechecks draft identity and
-existing assets, uploads only missing approved files through the authenticated **numeric
-release-ID asset upload API** (no tag lookup or asset replacement), downloads them independently and applies the full
+the exact repo and numeric ID, and --owner-run-id, --owner-run-attempt and
+--owner-head-sha identifying the active owner dispatch. Write mode also
+requires an independently pinned *complete* release-family asset inventory,
+not merely a self-consistent partial manifest: missing wheel/sdist, SBOM,
+checksum, evidence or other required family roles stop before any GitHub
+release API read. The CLI refuses writes outside the exact trusted GitHub Actions `publish-release.yml` main context,
+and rechecks the live owner run identity and protected-tag rules before the
+first GitHub read, before each upload, and after final readback. A missing,
+completed, retargeted or re-run owner fails closed. Staging also rechecks
+draft identity and existing assets, uploads only missing approved files through
+the authenticated **numeric release-ID asset upload API** (no tag lookup or
+asset replacement), downloads them independently, and applies the full
 prepublication inventory verifier. A failed/partial upload leaves the Release
 a draft, so an authorized retry must revalidate the pinned artifacts.
 

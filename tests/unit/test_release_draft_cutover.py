@@ -455,3 +455,59 @@ def test_draft_cutover_accepts_gated_owner_family_calls(
     )
     owner.write_text(source)
     assert validate_cutover(root, {"release_asset_mutations": []}) == []
+
+
+@pytest.mark.parametrize(
+    ("scope", "field", "value"),
+    [
+        ("root", "draft", '"true"'),
+        ("root", "draft", "1"),
+        ("root", "force-tag-creation", '"true"'),
+        ("root", "skip-github-release", '"false"'),
+        ("package", "draft", '"true"'),
+        ("package", "force-tag-creation", '"true"'),
+        ("package", "skip-github-release", "0"),
+    ],
+)
+def test_release_draft_cutover_rejects_ambiguous_release_modes(
+    tmp_path: Path, scope: str, field: str, value: str
+) -> None:
+    root = _fixture(tmp_path)
+    path = root / "release-please-config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    target = config if scope == "root" else config["packages"]["."]
+    target[field] = json.loads(value)
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert any("boolean" in issue for issue in validate_cutover(root))
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        '"draft": true, "draft": false',
+        '"force-tag-creation": false, "force-tag-creation": true',
+        '"packages": {}, "packages": {}',
+    ],
+)
+def test_draft_cutover_rejects_ambiguous_duplicate_json_keys(
+    tmp_path: Path, duplicate: str
+) -> None:
+    root = _fixture(tmp_path)
+    (root / "release-please-config.json").write_text(
+        "{" + duplicate + ', "group-pull-request-title-pattern": "release"}',
+        encoding="utf-8",
+    )
+    assert any("duplicate" in issue for issue in validate_cutover(root))
+
+
+def test_draft_cutover_rejects_malformed_package_without_bypassing_gate(
+    tmp_path: Path,
+) -> None:
+    root = _fixture(tmp_path)
+    path = root / "release-please-config.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["draft"] = True
+    config["force-tag-creation"] = True
+    config["packages"]["."] = None
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert any("package" in issue for issue in validate_cutover(root))
