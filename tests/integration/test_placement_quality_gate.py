@@ -597,19 +597,32 @@ async def test_pcb_critique_placement_decap_far_from_ic(
 
 
 @pytest.mark.anyio
-async def test_pcb_critique_placement_crystal_far_from_ic(
+@pytest.mark.parametrize("nets", [("OSC_IN", "OSC_OUT"), ("/N001", "/N002")])
+async def test_pcb_critique_placement_crystal_far_from_connected_ic(
     sample_project: Path,
     mock_kicad,
+    nets: tuple[str, str],
 ) -> None:
-    """PLR-002 fires when a crystal is > 8 mm from all ICs."""
+    """PLR-002 follows actual shared nets, not names or the nearest unrelated IC."""
     _ = mock_kicad
     import json
 
+    def connected(ref: str, value: str, x: float) -> str:
+        block = _footprint_block(ref, value, x, 0.0, net_name=nets[0])
+        pad = (
+            '\t\t(pad "2" smd rect (at 2 0) (size 1 1) '
+            f'(layers "F.Cu" "F.Mask" "F.Paste") (net 2 "{nets[1]}"))\n'
+        )
+        return block.removesuffix("\t)\n") + pad + "\t)\n"
+
     _write_board(
         sample_project,
-        _footprint_block("U1", "STM32F4", 0.0, 0.0),
-        _footprint_block("Y1", "16MHz", 50.0, 0.0),
+        _footprint_block("U1", "Unrelated", 5.0, 0.0),
+        connected("U2", "MCU", 20.0),
+        connected("Y1", "16MHz", 0.0),
     )
+    board = sample_project / "demo.kicad_pcb"
+    before = board.read_bytes()
     server = build_server("full")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 
@@ -618,7 +631,10 @@ async def test_pcb_critique_placement_crystal_far_from_ic(
 
     plr002 = [f for f in payload["findings"] if f["rule_id"] == "PLR-002"]
     assert len(plr002) == 1
-    assert "Y1" in plr002[0]["refs"]
+    assert plr002[0]["refs"] == ["Y1", "U2"]
+    assert plr002[0]["distance_mm"] == 20.0
+    assert payload["verdict"] == "warn"
+    assert board.read_bytes() == before
 
 
 @pytest.mark.anyio
