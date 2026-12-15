@@ -1529,7 +1529,9 @@ function selectTool(tool) {
     '<div class="row"><span class="label">Category</span><span class="value">' + esc(tool.category || toolCategory(tool)) + '</span></div>' +
     '<div class="row"><span class="label">Parameters</span><span class="value">' + Object.keys(params).length + '</span></div>' +
     '<pre style="margin-top:10px;">' + esc(JSON.stringify({required, properties: params}, null, 2)) + '</pre>' +
-    '<div class="actions" style="margin-top:12px;"><button type="button" class="btn btn-sm btn-primary" aria-label="Dry-run test selected tool" onclick="testSelectedTool()">Test</button>' +
+    '<label for="tool-test-arguments" style="display:block;margin-top:12px;">Arguments (JSON)</label>' +
+    '<textarea id="tool-test-arguments" rows="4" style="width:100%;margin-top:6px;">{}</textarea>' +
+    '<div class="actions" style="margin-top:12px;"><button type="button" class="btn btn-sm btn-primary" aria-label="Validate selected tool arguments without executing" onclick="testSelectedTool()">Validate arguments</button>' +
     '<button type="button" class="btn btn-sm" aria-label="Copy input schema to clipboard" onclick="copySelectedSchema()">Copy Schema</button></div>' +
     '<div id="tool-test-result" style="margin-top:12px;"></div>';
   document.querySelectorAll('#toolGrid .tool-card').forEach(el => {
@@ -1550,11 +1552,19 @@ function copySelectedSchema() {
 function testSelectedTool() {
   if (!selectedTool) return;
   const result = byId('tool-test-result');
-  result.innerHTML = '<div class="msg info">Testing schema...</div>';
+  let args;
+  try {
+    args = JSON.parse(byId('tool-test-arguments').value);
+    if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error();
+  } catch {
+    result.textContent = 'Enter a valid JSON object.';
+    return;
+  }
+  result.innerHTML = '<div class="msg info">Validating arguments without execution...</div>';
   fetch('/api/tools/' + encodeURIComponent(selectedTool.name) + '/test', {
     method: 'POST',
     headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({dry_run: true, arguments: {}}),
+    body: JSON.stringify({dry_run: true, arguments: args}),
   }).then(r => r.json()).then(d => {
     result.innerHTML = '<pre>' + esc(JSON.stringify(d, null, 2)) + '</pre>';
   }).catch(() => {
