@@ -905,6 +905,14 @@ contract: image entrypoint, ordered command arguments and working directory.
 The disposable fixture derives defaults from the selected immutable image
 and applies its explicit create-time command overrides, not observed
 container defaults. Missing execution metadata or a changed command
-blocks attestation. The bounded inspect projection does not read environment
-variables or print command arguments. Environment identity, bind source
-file identity and actual production controller integration remain separate.
+blocks attestation. The bounded inspect projection compares the exact independently reviewed
+environment in memory, with no environment values or command arguments in
+results or logs. Duplicate, missing, extra or changed environment entries
+block attestation. Read-only file bind mounts additionally require the
+reviewed host file metadata and, while running, matching metadata through
+the container's procfs root. Unavailable metadata, symlinked source paths,
+replacement files or mismatched inode/metadata block attestation. This is
+metadata observation within the cooperative lease, not a file-content
+signature, a barrier against hostile concurrent host writers or an actual
+production controller integration. The disposable fixture uses a synthetic
+file, not a provider credential.

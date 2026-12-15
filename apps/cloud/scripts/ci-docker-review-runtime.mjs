@@ -6,13 +6,15 @@ import {execFileSync} from "node:child_process";
 import {generateKeyPairSync,randomBytes,sign} from "node:crypto";
 import {pairingStatusProof,redemptionProof} from "../dist/device-pairing.js";
 import {isDeepStrictEqual} from "node:util";
+import {writeFileSync,realpathSync} from "node:fs";
+import {join} from "node:path";
 import {withDeploymentLease} from "../dist/app-egress-deployment-lease.js";
 import {observeStartupPreflight} from "../dist/app-egress-preflight.js";
 import {readStartupRoutes} from "../dist/app-egress-route-state.js";
 import {readStartupBridges} from "../dist/app-egress-bridge-state.js";
 import {readStartupMembership} from "../dist/app-egress-startup-membership.js";
 import {startReviewedWorkloads} from "../dist/app-egress-reviewed-lifecycle.js";
-import {readReviewedWorkload} from "../dist/app-egress-workload-attestation.js";
+import {readReviewedWorkload,reviewedCreationEnvironment,captureReviewedBindSource} from "../dist/app-egress-workload-attestation.js";
 import {createReviewedHostPort} from "../dist/app-egress-host-lifecycle.js";
 import {readFirewallInventory} from "../dist/app-egress-firewall-inventory.js";
 import {buildAppEgressPolicy} from "../dist/app-egress-policy.js";
@@ -85,21 +87,23 @@ function network(name,...args){
   networkIds.push(id);
   return {name,id};
 }
-// Read only execution defaults from the independently selected image ID.
+// Read execution/environment defaults from the independently selected image ID.
 // Container metadata never supplies its own expected command.
 function imageExecution(image){
   const config=JSON.parse(docker("image","inspect","--format",
-    '{"Entrypoint":{{json (index .Config "Entrypoint")}},"Cmd":{{json (index .Config "Cmd")}},"WorkingDir":{{json (index .Config "WorkingDir")}}}',image));
+    '{"Entrypoint":{{json (index .Config "Entrypoint")}},"Cmd":{{json (index .Config "Cmd")}},"WorkingDir":{{json (index .Config "WorkingDir")}},"Env":{{json (index .Config "Env")}}}',image));
   const entrypoint=config.Entrypoint??[],command=config.Cmd??[],workingDirectory=config.WorkingDir??"";
   assert.ok(Array.isArray(entrypoint)&&entrypoint.every(value=>typeof value==="string"));
   assert.ok(Array.isArray(command)&&command.every(value=>typeof value==="string"));
   assert.equal(typeof workingDirectory,"string");
-  return {entrypoint,command,workingDirectory};
+  const environment=config.Env??[];
+  assert.ok(Array.isArray(environment)&&environment.every(value=>typeof value==="string"));
+  return {entrypoint,command,workingDirectory,environment};
 }
 function create(name,networks,expected,options,{command=[],entrypoint}={}){
   const defaults=imageExecution(expected.image);
   const execution={entrypoint:entrypoint?[entrypoint]:defaults.entrypoint,
-    command:command.length?command:defaults.command,workingDirectory:defaults.workingDirectory};
+    command:command.length?command:defaults.command,workingDirectory:defaults.workingDirectory,environment:reviewedCreationEnvironment(defaults.environment,options)};
   const args=networks.flatMap(value=>["--network",value]);
   const id=docker("create","--name",name,"--pull=never","--restart","no",
     "--security-opt","no-new-privileges:true","--pids-limit","128",...args,...options,...(entrypoint?["--entrypoint",entrypoint]:[]),
@@ -340,6 +344,13 @@ function observeAfterStop(targets,lease){
   throw new Error("UNREACHABLE_OBSERVATION");
 }
 function createFixture(){
+  // The wrapper owns this private temporary directory. Synthetic marker only;
+  // no provider credential or real token is read or printed.
+  const source=join(realpathSync(process.cwd()),"review-bind-fixture");
+  const destination="/run/kcp-review-fixture";
+  writeFileSync(source,"synthetic fixture\n",{mode:0o400,flag:"wx"});
+  const identity=captureReviewedBindSource(source);
+  assert.ok(identity);
   const networks={
     ingress:network("kcp-review-ingress","--internal","--subnet",ingressSubnet.cidr,"--opt","com.docker.network.bridge.gateway_mode_ipv4=isolated"),
     database:network("kcp-review-data","--internal","--subnet",databaseSubnet.cidr),
@@ -369,8 +380,9 @@ function createFixture(){
       {command:["node","--input-type=module","-e",fixtureBootstrap]}),
     proxy:create(names.proxy,["name="+networks.ingress.name+",ip="+peerIp,
       "name="+networks.proxyEgress.name+",gw-priority=1"],
-      {image:imageId,user:"65534:65534",mounts:[],tmpfs:{}},
-      ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m"],
+      {image:imageId,user:"65534:65534",mounts:[{type:"bind",source,destination,rw:false,identity}],tmpfs:{}},
+      ["--read-only","--cap-drop","ALL","--user","65534:65534","--memory","96m",
+        "--mount","type=bind,source="+source+",target="+destination+",readonly"],
       {command:["-e","setInterval(()=>{},1000)"],entrypoint:"node"}),
     database:create(names.database,["name="+networks.database.name+",ip="+dbIp],
       {image:postgresImage,user:"",mounts:[{type:"volume",name:volume,source:volumeInfo.Mountpoint,destination:"/var/lib/postgresql/data",rw:true}],tmpfs:{}},
@@ -394,6 +406,15 @@ function reviewPort(targets,lease,selectors,cycle){
     verifyRuntime:()=>{
       runtimeStep("private application and database",()=>verifyApp(targets.app,targets.proxy));
       runtimeStep("structural topology, hardening and filter",()=>inspectRuntime(targets,selectors));
+      runtimeStep("actual environment and mounted-file identity",()=>{
+        for(const id of [targets.app,targets.proxy,targets.database])attest(id,true);
+        const app=expectations.get(targets.app),proxy=expectations.get(targets.proxy);
+        const unexpected={...app,execution:{...app.execution,environment:[...app.execution.environment,"KCP_UNREVIEWED_FIXTURE=1"]}};
+        assert.equal(readReviewedWorkload(targets.app,unexpected,true).status,"BLOCKED");
+        const mount=proxy.mounts[0];
+        const wrongFile={...proxy,mounts:[{...mount,identity:{...mount.identity,inode:"0"}}]};
+        assert.equal(readReviewedWorkload(targets.proxy,wrongFile,true).status,"BLOCKED");
+      });
       runtimeStep("signed pending device journey",()=>verifyPairing(targets,cycle));
     }
   });
