@@ -42,6 +42,100 @@ def test_duplicate_pin_membership_is_refused(tmp_path: Path) -> None:
         handoff._expected_graph(xml)
 
 
+@pytest.mark.parametrize("physical", [["A1", "SH", "SH", "SH", "SH"], ["A1", "SH"]])
+def test_expected_graph_uses_independent_physical_pad_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, physical: list[str]
+) -> None:
+    xml = tmp_path / "graph.xml"
+    xml.write_text(
+        '<export><components><comp ref="J1"><value>USB</value>'
+        "<footprint>Connector_USB:USB_C_Receptacle_GCT_USB4085</footprint></comp>"
+        '</components><nets><net name="GND"><node ref="J1" pin="A1"/></net>'
+        '<net name="SHIELD"><node ref="J1" pin="SH"/></net></nets></export>',
+        encoding="utf-8",
+    )
+    fp = "Connector_USB:USB_C_Receptacle_GCT_USB4085"
+    inventory = Mock(return_value={fp: physical})
+    monkeypatch.setattr(handoff, "_stock_pad_numbers", inventory)
+    expected = handoff._expected_physical_graph(xml)
+    assert expected["footprints"] == [
+        ["J1", fp, "USB", sorted([n, "GND" if n == "A1" else "SHIELD"] for n in physical)]
+    ]
+    inventory.assert_called_once_with((fp,))
+
+
+@pytest.mark.parametrize("physical", [["A1"], ["A1", "SH", "EXTRA"], ["A1", "SH", ""]])
+def test_physical_graph_refuses_incomplete_or_unmapped_library(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, physical: list[str]
+) -> None:
+    xml = tmp_path / "graph.xml"
+    xml.write_text(
+        '<export><components><comp ref="J1"><value>USB</value>'
+        "<footprint>Connector_USB:USB_C_Receptacle_GCT_USB4085</footprint></comp>"
+        '</components><nets><net name="GND"><node ref="J1" pin="A1"/></net>'
+        '<net name="SHIELD"><node ref="J1" pin="SH"/></net></nets></export>',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        handoff,
+        "_stock_pad_numbers",
+        lambda _: {"Connector_USB:USB_C_Receptacle_GCT_USB4085": physical},
+    )
+    with pytest.raises(handoff.NativeWriteError, match="physical pad"):
+        handoff._expected_physical_graph(xml)
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        "../Connector_USB:USB",
+        "Connector_USB:../USB",
+        "Connector_USB:USB/extra",
+        "Connector_USB:USB\\extra",
+        "Connector_USB:USB:extra",
+        ":USB",
+        "Connector_USB:",
+        "Connector_USB:..",
+    ],
+)
+def test_stock_footprint_identity_refuses_path_escape(identity: str) -> None:
+    with pytest.raises(handoff.NativeWriteError, match="stock footprint identity"):
+        handoff._stock_footprint_path(identity)
+
+
+@pytest.mark.parametrize("mutation", ["missing", "extra", "wrong_net"])
+def test_initial_handoff_rejects_wrong_physical_multiplicity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    from copy import deepcopy
+
+    board = tmp_path / "main.kicad_pcb"
+    empty = {"tracks": 0, "zones": 0, "footprints": []}
+    expected = {
+        "tracks": 0,
+        "zones": 0,
+        "footprints": [["J1", "Connector_USB:USB", "USB", [["SH", "SHIELD"]] * 4]],
+    }
+    observed = deepcopy(expected)
+    pads = observed["footprints"][0][3]
+    if mutation == "missing":
+        pads.pop()
+    elif mutation == "extra":
+        pads.append(["SH", "SHIELD"])
+    else:
+        pads[0] = ["SH", "GND"]
+    monkeypatch.setattr(handoff.launcher, "_private_mounts", lambda: True)
+    monkeypatch.setattr(handoff, "_source_snapshot", lambda _: {})
+    monkeypatch.setattr(handoff, "_native_board_graph", Mock(side_effect=[empty, observed]))
+    monkeypatch.setattr(handoff, "_expected_physical_graph", lambda _: expected)
+    monkeypatch.setattr(handoff.subprocess, "run", Mock())
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(handoff, "_sync_offline", AsyncMock())
+    with pytest.raises(handoff.NativeWriteError, match="native graph or source mismatch"):
+        handoff.prepare_initial_board(board)
+
+
 def _project(root: Path) -> Path:
     root.mkdir(mode=0o700)
     for name in ("main.kicad_sch", "child.kicad_sch", "main.kicad_pcb", "main.kicad_pro"):
