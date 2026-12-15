@@ -7,8 +7,8 @@ Rules implemented
 -----------------
 PLR-001  Decoupling-cap-to-power-pin distance: each bypass cap should be ≤ 5 mm from
          the nearest IC it serves.
-PLR-002  Crystal-to-IC distance: oscillator crystals should be ≤ 8 mm from the
-         companion MCU/IC to minimise parasitic trace inductance.
+PLR-002  Crystal-to-IC distance: heuristic origin distance to a unique IC sharing
+         the crystal's signal nets; warn if the companion cannot be determined.
 PLR-003  SMPS hot-loop area: switch, input cap, and output cap should form a tight
          loop; if the bounding box of those parts exceeds the threshold, EMI risk rises.
 PLR-004  Analog / digital region mixing: components that carry AGND / AVCC nets should
@@ -179,44 +179,75 @@ def _check_decap_distance(
     return findings
 
 
+def _crystal_signal_nets(fp: dict[str, Any]) -> set[str]:
+    """Keep exact net identities; omit recognisable rails and unconnected pads."""
+    return {
+        net
+        for net in fp.get("net_names", [])
+        if net
+        and not net.rsplit("/", 1)[-1]
+        .upper()
+        .startswith(
+            ("GND", "AGND", "DGND", "VSS", "VDD", "VCC", "VEE", "VBUS", "UNCONNECTED", "+", "-")
+        )
+        and net.rsplit("/", 1)[-1].upper() != "0V"
+    }
+
+
+def _crystal_companion(
+    xtal_ref: str, xtal_fp: dict[str, Any], ic_nets: dict[str, set[str]]
+) -> str | None:
+    nets = _crystal_signal_nets(xtal_fp)
+    # A single shared net could be a clock output, ground or unrelated supply.
+    if len(nets) < 2:
+        return None
+    matches = [ref for ref, shared in ic_nets.items() if ref != xtal_ref and nets <= shared]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _check_crystal_distance(
     footprints: FootprintMap, cfg: PlacementThresholds
 ) -> list[PlacementFinding]:
     findings: list[PlacementFinding] = []
     crystals = {r: fp for r, fp in footprints.items() if _is_crystal(r, fp)}
-    ics = {r: fp for r, fp in footprints.items() if _is_ic(r)}
-    if not crystals or not ics:
-        return findings
+    ic_nets = {r: _crystal_signal_nets(fp) for r, fp in footprints.items() if _is_ic(r)}
     for xtal_ref, xtal_fp in crystals.items():
-        xtal_osc_nets = {
-            n.lstrip("/").upper()
-            for n in xtal_fp.get("net_names", [])
-            if any(token in n.upper() for token in ("OSC", "XTAL", "CLK", "XI", "XO"))
-        }
-        eligible_ics = ics
-        if xtal_osc_nets:
-            matched_ics = {
-                r: ifp
-                for r, ifp in ics.items()
-                if xtal_osc_nets & {n.lstrip("/").upper() for n in ifp.get("net_names", [])}
-            }
-            if matched_ics:
-                eligible_ics = matched_ics
-
-        nearest_ref = _nearest_ic(xtal_fp, eligible_ics)
-        d = _dist(xtal_fp, eligible_ics[nearest_ref])
-        if d > cfg.crystal_max_distance_mm:
+        companion_ref = _crystal_companion(xtal_ref, xtal_fp, ic_nets)
+        if companion_ref is None:
             findings.append(
                 PlacementFinding(
                     rule_id="PLR-002",
                     severity="warning",
                     message=(
-                        f"Crystal {xtal_ref} is {d:.1f} mm from companion IC {nearest_ref} "
-                        f"(threshold {cfg.crystal_max_distance_mm} mm). "
-                        "Long crystal traces add parasitic inductance"
-                        " and hurt oscillator stability."
+                        f"Crystal {xtal_ref} companion unverified: expected a unique IC "
+                        "sharing at least two signal nets. Review oscillator connections."
                     ),
-                    refs=(xtal_ref, nearest_ref),
+                    refs=(xtal_ref,),
+                )
+            )
+            continue
+
+        d = _dist(xtal_fp, footprints[companion_ref])
+        if not math.isfinite(d):
+            findings.append(
+                PlacementFinding(
+                    rule_id="PLR-002",
+                    severity="warning",
+                    message=f"Crystal {xtal_ref} origin distance unverified: missing coordinates.",
+                    refs=(xtal_ref, companion_ref),
+                )
+            )
+        elif d > cfg.crystal_max_distance_mm:
+            findings.append(
+                PlacementFinding(
+                    rule_id="PLR-002",
+                    severity="warning",
+                    message=(
+                        f"Crystal {xtal_ref} is {d:.1f} mm from companion IC {companion_ref} "
+                        f"(threshold {cfg.crystal_max_distance_mm} mm, footprint origins). "
+                        "Review actual oscillator pad spacing and routing."
+                    ),
+                    refs=(xtal_ref, companion_ref),
                     detail={
                         "distance_mm": round(d, 3),
                         "threshold_mm": cfg.crystal_max_distance_mm,
