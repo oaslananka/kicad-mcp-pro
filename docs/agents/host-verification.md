@@ -481,3 +481,38 @@ and its same-stem `sanitized-log.json`. The structural result remains
 independent executable provenance, macOS/Windows applicability, verified PyPI
 wheel execution, actual graphical KiCad integration, or full real-host
 compatibility. The six-host catalog remains `repository-static/not-run`.
+
+## Independent-release provenance and native host observations — 15 December 2026 (#1219)
+
+The reviewed archive now separates **real host-executed readonly calls** from
+**host-native connection and skill discovery**. The three exact observations
+are SHA-256 bound in `integrations/common/agent-host-evidence.json` and
+validated without downloading or running an agent in ordinary CI. The six
+host rows deliberately remain `not-run`: model-originated full-host acceptance,
+all platforms, and supported vendor authentication have not been established.
+
+| Actual host (isolated Linux) | Official binary / release provenance | Host-observed result | Remaining |
+| --- | --- | --- | --- |
+| Codex CLI 0.172.0 | Official `openai/codex` `rust-v0.172.0` Zstd archive digest and decompressed executable match the installed host SHA-256 byte-for-byte | Seven source Skills, 25 readonly tools, native `mcpServer/tool/call` for `kicad_get_server_info` and `kicad_get_version`, both PASS, server 4.31.0 / KiCad CLI 10.0.9 | No model turn, unbound IPC, no independent full-host acceptance |
+| Gemini CLI 0.73.0 | Exact official `google-gemini/gemini-cli` `v0.73.0` bundle SHA-256 verified | Installed reviewed 4.31.0 extension in private HOME; seven source Skills and native `gemini mcp list` **Connected** | No Gemini-origin tool call; no real provider login |
+| OpenCode 1.19.6 | Official `anomalyco/opencode` `v1.19.6` archive and extracted executable match the installed host SHA-256 byte-for-byte | Native seven source Skills and real `uvx` stdio **Connected** to the pinned verified 4.31.0 wheel under offline constraints | No OpenCode-origin tool call; no model turn |
+
+Both `codex` and `opencode` binary matches compare bytes computed from the
+**official release archives**, rather than trusting `--version` output or
+self-reported evidence. A separate Windows Codex 0.169.0 installed executable
+also matched its official `rust-v0.169.0` Windows release SHA-256
+`ce1945eb440b5481ed1233ebaf32b7056ee7e4e452fa62ffe1cbfb26103cdee0`;
+that check did not rerun Windows host MCP tool calls.
+
+All Linux host observations used isolated project files, private configuration,
+no network and unbound KiCad IPC. Four disposable CAD files remained unchanged;
+no user project, model inference, paid provider, token or production service was
+used. The new evidence does not promote Claude, Cursor, VS Code/Copilot, or
+any other untested host. It cannot certify a real model-selected action or a
+production GUI session. Exact output hashes, fixed release asset identities,
+and scope-limited observations are retained in the three dated JSON reports.
+
+The repository's normal host checker now fails closed if any archive bytes,
+reviewed scope, host identity, source version, or non-promotion condition drift.
+This is reproducible repository evidence, **not** a universal compatibility
+claim or independently performed third-party host acceptance.

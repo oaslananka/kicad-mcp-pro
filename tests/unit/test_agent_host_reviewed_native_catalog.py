@@ -31,6 +31,8 @@ def _fixture(tmp_path: Path) -> Path:
     ]
     for row in catalog["reviewedNativeObservations"]:
         paths.append(EVIDENCE / row["report"])
+    for row in catalog["reviewed2026NativeObservations"]:
+        paths.append(EVIDENCE / row["report"])
     for row in catalog["hosts"]:
         paths.extend([Path(row["configuration"]), Path(row["guide"])])
     for path in paths:

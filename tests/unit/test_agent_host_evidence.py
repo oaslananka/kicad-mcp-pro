@@ -25,6 +25,8 @@ def _temp_host_repo(tmp_path: Path) -> Path:
     }
     for row in catalog["reviewedNativeObservations"]:
         paths.add("docs/evidence/agent-host/" + row["report"])
+    for row in catalog["reviewed2026NativeObservations"]:
+        paths.add("docs/evidence/agent-host/" + row["report"])
     for row in catalog["hosts"]:
         paths.add(row["configuration"])
         paths.add(row["guide"])
@@ -611,3 +613,28 @@ def test_every_host_rejects_unreviewed_launch_environment(
             lambda server: server[env_key].update({field: value}),
         )
     assert any("readonly/default" in msg for msg in verifier.check(repo))
+
+
+def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) -> None:
+    repo = _temp_host_repo(tmp_path)
+    assert verifier.check(repo) == []
+    catalog = json.loads((repo / "integrations/common/agent-host-evidence.json").read_text())
+    assert all(host["smokeStatus"] == "not-run" for host in catalog["hosts"])
+    for row in catalog["reviewed2026NativeObservations"]:
+        path = repo / "docs/evidence/agent-host" / row["report"]
+        report = json.loads(path.read_text())
+        assert report["independentFullSmokeAccepted"] is False
+        assert report["modelTurnStarted"] is False
+        assert report["verifiedReadOnlyToolCalls"] is (row["host"] == "codex")
+        original = path.read_bytes()
+        path.write_bytes(
+            original.replace(
+                b'"independentFullSmokeAccepted": false', b'"independentFullSmokeAccepted": true'
+            )
+        )
+        assert any("unsafe current native observation" in x for x in verifier.check(repo))
+        path.write_bytes(original)
+        assert verifier.check(repo) == []
+    catalog["reviewed2026NativeObservations"][0]["scope"] = "full-smoke"
+    (repo / "integrations/common/agent-host-evidence.json").write_text(json.dumps(catalog))
+    assert any("unreviewed current native observation catalog" in x for x in verifier.check(repo))

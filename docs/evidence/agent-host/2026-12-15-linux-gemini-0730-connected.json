@@ -1,0 +1,29 @@
+{
+  "cadFilesUnchanged": 4,
+  "discoveryConnected": true,
+  "host": "gemini-cli",
+  "hostToolCalls": 0,
+  "hostToolInventory": null,
+  "independentFullSmokeAccepted": false,
+  "ipcSocketBound": false,
+  "modelTurnStarted": false,
+  "observedOn": "2026-12-15",
+  "officialRelease": {
+    "asset": "gemini-cli-bundle.zip",
+    "assetSha256": "e938d0f8867f18a0a04597252dc7cc65d3a1ee784d5e243605a21223ca147d16",
+    "installedExecutableSha256": null,
+    "repository": "google-gemini/gemini-cli",
+    "tag": "v0.73.0"
+  },
+  "os": "linux",
+  "releaseSource": "8a2c01dbe08e931bccb605eed5ad32114b40a204",
+  "sanitizedObservationLogSha256": "7d720076163a92310920ed90c948bc16685da21d86efd1320d31e7db4e8ba09e",
+  "schemaVersion": "reviewed-agent-native-observation.v1",
+  "scope": "native-connected-skills-only",
+  "serverVersion": "4.31.0",
+  "sourceSkillsDiscovered": 7,
+  "transport": "stdio",
+  "verifiedReadOnlyToolCalls": false,
+  "version": "0.73.0",
+  "writesAttempted": false
+}

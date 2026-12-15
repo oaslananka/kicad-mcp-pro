@@ -91,5 +91,34 @@
       "verification": "installed-readonly-not-independently-attested",
       "sha256": "c1cb06b906f91af5a07030714be7f10d104678c42244f5441b7a771526ff2ebc"
     }
+  ],
+  "reviewed2026NativeObservations": [
+    {
+      "host": "codex",
+      "version": "0.172.0",
+      "os": "linux",
+      "transport": "stdio",
+      "scope": "native-readonly-tool-call",
+      "report": "2026-12-15-linux-codex-4310-verified.json",
+      "sha256": "180ddfb3aa93c35b8c5d7b00530f9600dfedfa2877f09317b64f49e7f749e374"
+    },
+    {
+      "host": "gemini-cli",
+      "version": "0.73.0",
+      "os": "linux",
+      "transport": "stdio",
+      "scope": "native-connected-skills-only",
+      "report": "2026-12-15-linux-gemini-0730-connected.json",
+      "sha256": "be45f973431b847bada7053011694a60f43bd1b22db0a1cc2cdebba5ee91a3e7"
+    },
+    {
+      "host": "opencode",
+      "version": "1.19.6",
+      "os": "linux",
+      "transport": "stdio",
+      "scope": "native-connected-skills-only",
+      "report": "2026-12-15-linux-opencode-1196-connected.json",
+      "sha256": "90070e95e3c4c2e3251c3d223ba5c494062e1f343859d35a09f70597f0f2737a"
+    }
   ]
 }
