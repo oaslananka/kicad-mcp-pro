@@ -397,7 +397,8 @@ def _cached_pin_name_boxes(sch_text: str) -> dict[str, tuple[Box, ...]]:
     cache = extract_balanced_block(sch_text, lib_match.start())
     return {
         match.group(1): _inside_pin_names(extract_balanced_block(cache, match.start()))
-        for match in re.finditer(r'\(symbol\s+"([^"]+:[^"]+)"', cache)
+        for match in re.finditer(r'\(symbol\s+"([^"]+)"', cache)
+        if ":" in match.group(1)
     }
 
 
