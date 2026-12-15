@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
-from mcp.types import Tool
+from mcp.types import CallToolResult, Tool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
@@ -661,9 +661,10 @@ async def api_tool_test(request: Request) -> JSONResponse:
         result = call_tool(tool_name, arguments)
         if inspect.isawaitable(result):
             result = await result
+        ok = not isinstance(result, CallToolResult) or not result.is_error
         if hasattr(result, "model_dump"):
             result = result.model_dump(mode="json", exclude_none=True)
-        return JSONResponse({"ok": True, "dry_run": False, "tool": tool_name, "result": result})
+        return JSONResponse({"ok": ok, "dry_run": False, "tool": tool_name, "result": result})
     except Exception as exc:
         logger.warning("api_tool_test_error", tool=tool_name, error=str(exc))
         return JSONResponse({"ok": False, "error": str(exc), "tool": tool_name}, status_code=500)
