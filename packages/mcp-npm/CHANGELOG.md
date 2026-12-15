@@ -16,6 +16,7 @@ published.
 ### Miscellaneous Chores
 
 * **mcp-npm:** Synchronize kicad-mcp-pro versions
+* Uses the matching 4.31.0 server runtime; see the [server changelog](https://github.com/oaslananka/kicad-mcp-pro/blob/main/CHANGELOG.md#4310) for runtime changes.
 
 ## [4.30.4](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.30.3...mcp-npm-v4.30.4) (2026-12-14)
 
