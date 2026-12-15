@@ -90,21 +90,24 @@ def _owner_concurrency_errors(root: Path) -> list[str]:
     return _owner_release_please_errors(jobs) + _owner_callee_errors(jobs)
 
 
-def _authorized_reusable_call(job: dict[str, Any]) -> bool:
-    """Require the owner's positive gate before executing a child publisher."""
+def _job_dependencies(job: dict[str, Any]) -> set[str]:
+    """Reject malformed GitHub job needs without coercing YAML values."""
     needs = job.get("needs")
     if isinstance(needs, str):
-        dependencies = {needs}
-    elif isinstance(needs, list) and all(isinstance(item, str) for item in needs):
-        dependencies = set(needs)
-    else:
-        return False
+        return {needs}
+    if isinstance(needs, list) and all(isinstance(item, str) for item in needs):
+        return set(needs)
+    return set()
+
+
+def _authorized_reusable_call(job: dict[str, Any]) -> bool:
+    """Require both the owner's approval and draft creation before publishing."""
     condition = job.get("if")
     approved = "needs.authorize.outputs.approved == 'true'"
     return (
-        {"authorize", "publish"} <= dependencies
+        {"authorize", "publish"} <= _job_dependencies(job)
         and isinstance(condition, str)
-        and condition.strip() in (approved, "${{ " + approved + " }}")
+        and condition.strip() in (approved, "$" + "{{ " + approved + " }}")
     )
 
 
@@ -136,30 +139,35 @@ def _owner_callee_errors(jobs: object) -> list[str]:
     return errors
 
 
-def _owner_release_please_errors(jobs: object) -> list[str]:
-    """Require exactly one draft-creating Release Please owner step.
-
-    The config's draft=true prevents publication; the action still needs to
-    create a draft and its tag. skip-github-release=true creates neither.
-    """
-    if not isinstance(jobs, dict):
-        return ["publish-release.yml: owner jobs must be a mapping"]
+def _release_please_steps(jobs: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Find draft creator Actions; refuse invalid job and step definitions."""
     locations: list[tuple[str, dict[str, Any]]] = []
     for job_name, job in jobs.items():
         if not isinstance(job, dict):
-            return ["publish-release.yml: invalid owner job definition"]
+            raise ValueError("invalid owner job definition")
         steps = job.get("steps", [])
         if not isinstance(steps, list):
-            return ["publish-release.yml: owner job steps must be a list"]
+            raise ValueError("owner job steps must be a list")
         for step in steps:
             if not isinstance(step, dict):
-                return ["publish-release.yml: invalid owner step"]
+                raise ValueError("invalid owner step")
             action = step.get("uses")
             if (
                 isinstance(action, str)
                 and action.split("@", 1)[0] == "googleapis/release-please-action"
             ):
                 locations.append((job_name, step))
+    return locations
+
+
+def _owner_release_please_errors(jobs: object) -> list[str]:
+    """Require one approved draft-creating owner step, never a skipped Release."""
+    if not isinstance(jobs, dict):
+        return ["publish-release.yml: owner jobs must be a mapping"]
+    try:
+        locations = _release_please_steps(jobs)
+    except ValueError as exc:
+        return [f"publish-release.yml: {exc}"]
     if len(locations) != 1 or locations[0][0] != "publish":
         return [
             "publish-release.yml: owner must create draft Releases with exactly "
@@ -168,18 +176,8 @@ def _owner_release_please_errors(jobs: object) -> list[str]:
     publish = jobs.get("publish")
     if not isinstance(publish, dict):
         return ["publish-release.yml: missing gated release-creating job"]
-    needs = publish.get("needs")
-    dependencies = (
-        {needs}
-        if isinstance(needs, str)
-        else (
-            set(needs)
-            if isinstance(needs, list) and all(isinstance(v, str) for v in needs)
-            else set()
-        )
-    )
     approval = "needs.authorize.outputs.approved == 'true'"
-    if "authorize" not in dependencies or publish.get("if") not in (
+    if "authorize" not in _job_dependencies(publish) or publish.get("if") not in (
         approval,
         "$" + "{{ " + approval + " }}",
     ):
