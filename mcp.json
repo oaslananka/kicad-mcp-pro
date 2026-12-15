@@ -6,7 +6,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "kicad-mcp-pro==4.31.0",
+        "kicad-mcp-pro==4.31.1",
         "kicad-mcp-pro",
         "--transport",
         "stdio"
