@@ -370,3 +370,197 @@ def test_native_status_uses_saved_evidence_and_rejects_changed_state(
     assert revisions[0].path.read_bytes() == original + (
         b"\n" if scenario == "sheet_changed" else b""
     )
+
+
+@pytest.mark.parametrize(
+    "sheet_variant",
+    [
+        DNP,
+        '(variant (name "lite") (in_bom no))',
+        '(variant (name "lite") (field (name "Value") (value "2k")))',
+    ],
+)
+def test_sheet_variant_is_never_reported_as_verified_component_population(
+    tmp_path: Path, sheet_variant: str
+) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    revisions = _source(tmp_path)
+    source = revisions[0].path
+    content = source.read_text(encoding="utf-8")
+    source.write_text(
+        content[:-1]
+        + f'(sheet (uuid "{SHEET}") (instances (project "main" '
+        + f'(path "/{ROOT}" (page "2") {sheet_variant}))))'
+        + ")",
+        encoding="utf-8",
+    )
+    revisions = [SchematicFileRevision.capture(source)]
+    original = source.read_bytes()
+    component = {**_component(), "dnp": False}
+    with pytest.raises(ValueError, match="sheet-instance variant"):
+        read_native_dnp_status(revisions, [component], "R1", "lite")
+    with pytest.raises(ValueError, match="sheet-instance variant"):
+        plan_native_dnp_updates(revisions, [component], {"R1": _entry()})
+    assert source.read_bytes() == original
+
+
+def test_native_declared_variant_without_instance_override(tmp_path: Path) -> None:
+    from kicad_mcp.tools.native_variant_sync import read_native_dnp_status
+
+    revisions = _source(tmp_path, "")
+    component = {**_component(), "dnp": False}
+    assert read_native_dnp_status(
+        revisions, [component], "R1", "Full", declared_names={"Full"}
+    ) == (False, False)
+    with pytest.raises(ValueError, match="Missing or ambiguous"):
+        read_native_dnp_status(revisions, [component], "R1", "Unknown", declared_names={"Full"})
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        None,
+        {},
+        [{"name": "Full"}, {"name": "full"}],
+        [{"name": "default"}],
+        [{"name": "bad/name"}],
+        [{"name": "Full", "description": 2}],
+        [{"description": "missing name"}],
+    ],
+)
+def test_native_project_registry_rejects_malformed_entries(entries: object) -> None:
+    from kicad_mcp.tools.native_variant_sync import native_variant_names
+
+    with pytest.raises(ValueError, match="native variant"):
+        native_variant_names({"schematic": {"variants": entries}})
+
+
+def test_native_project_registry_preserves_independent_metadata() -> None:
+    from kicad_mcp.tools.native_variant_sync import native_variant_names
+
+    payload = {
+        "schematic": {"variants": [{"name": "Full", "description": "baseline", "future": 42}]},
+        "variants": {"variants": {"custom": {}}},
+    }
+    assert native_variant_names(payload) == {"Full"}
+    assert native_variant_names({"variants": payload["variants"]}) == set()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_native_registry_readback_checks_project_revision(tmp_path, monkeypatch, changed) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from kicad_mcp.tools import schematic_transfer, variants
+    from kicad_mcp.tools.schematic import SchematicChangedDuringAnalysisError
+
+    revisions = _source(tmp_path, "")
+    project = tmp_path / "main.kicad_pro"
+    project.write_text(
+        json.dumps({"schematic": {"variants": [{"name": "NativeFull"}]}}), encoding="utf-8"
+    )
+    state = {"default_variant": "default", "variants": {"default": {"overrides": {}}}}
+    monkeypatch.setattr(variants, "_load_state", lambda: state)
+    monkeypatch.setattr(
+        variants, "get_config", lambda: SimpleNamespace(project_dir=tmp_path, project_file=project)
+    )
+
+    def hierarchy():
+        if changed:
+            project.write_text("{}", encoding="utf-8")
+        return schematic_transfer._HierarchySyncEvidence(
+            components=[{**_component(), "dnp": False}], nets={}, revisions=revisions
+        )
+
+    monkeypatch.setattr(schematic_transfer, "_hierarchy_sync_evidence", hierarchy)
+    if changed:
+        with pytest.raises(SchematicChangedDuringAnalysisError):
+            variants.variant_get_component_status("NativeFull", "R1", native_kicad=True)
+    else:
+        status = json.loads(
+            variants.variant_get_component_status("NativeFull", "R1", native_kicad=True)
+        )
+        assert status["populated"] is True
+        assert status["pcb_population_verified"] is False
+
+
+def test_native_target_requires_unique_verified_instance(tmp_path) -> None:
+    from kicad_mcp.tools.native_variant_sync import native_dnp_target
+
+    revisions = _source(tmp_path)
+    component = {**_component(), "dnp": False}
+    assert native_dnp_target(revisions, [component], "R1") == revisions[0].path
+    for components in ([], [component, component]):
+        with pytest.raises(ValueError, match="Missing or ambiguous"):
+            native_dnp_target(revisions, components, "R1")
+
+
+@pytest.mark.parametrize("payload", [{"schematic": []}, {"schematic": {"variants": [42]}}])
+def test_native_registry_rejects_invalid_structure(payload: dict) -> None:
+    from kicad_mcp.tools.native_variant_sync import native_variant_names
+
+    with pytest.raises(ValueError, match="native variant"):
+        native_variant_names(payload)
+
+
+@pytest.mark.parametrize(
+    "scenario", ["redirect", "oversize", "changed_size", "non_object", "switch"]
+)
+def test_native_registry_rejects_unverified_project(tmp_path, monkeypatch, scenario) -> None:
+    import json
+    from types import SimpleNamespace
+
+    from kicad_mcp.tools import schematic_transfer, variants
+
+    revisions = _source(tmp_path, "")
+    project = tmp_path / "main.kicad_pro"
+    payload = {"schematic": {"variants": [{"name": "NativeFull"}]}}
+    project.write_text(json.dumps(payload), encoding="utf-8")
+    state = {"default_variant": "default", "variants": {"default": {"overrides": {}}}}
+    cfg = SimpleNamespace(project_dir=tmp_path, project_file=project)
+    monkeypatch.setattr(variants, "_load_state", lambda: state)
+    monkeypatch.setattr(variants, "get_config", lambda: cfg)
+    if scenario == "redirect":
+        cfg.project_dir = None
+        message = "Redirected"
+    elif scenario == "oversize":
+        with project.open("wb") as stream:
+            stream.truncate(32 * 1024 * 1024 + 1)
+        message = "size limit"
+    elif scenario == "changed_size":
+        captured = SchematicFileRevision.capture(project)
+        monkeypatch.setattr(
+            SchematicFileRevision,
+            "capture",
+            lambda _path: SchematicFileRevision(
+                captured.path, captured.identity, b" " * (32 * 1024 * 1024 + 1)
+            ),
+        )
+        message = "size limit"
+    elif scenario == "non_object":
+        project.write_text("[]", encoding="utf-8")
+        message = "Malformed"
+    else:
+        message = "selection changed"
+
+        def hierarchy():
+            cfg.project_file = None
+            return schematic_transfer._HierarchySyncEvidence(
+                components=[{**_component(), "dnp": False}], nets={}, revisions=revisions
+            )
+
+        monkeypatch.setattr(schematic_transfer, "_hierarchy_sync_evidence", hierarchy)
+    with pytest.raises(ValueError, match=message):
+        variants.variant_get_component_status("NativeFull", "R1", native_kicad=True)
+
+
+def test_native_target_rejects_duplicate_physical_uuid(tmp_path: Path) -> None:
+    from kicad_mcp.tools.native_variant_sync import native_dnp_target
+
+    revisions = _source(tmp_path)
+    other = tmp_path / "other.kicad_sch"
+    other.write_text(f'(kicad_sch (symbol (uuid "{SYMBOL}")))', encoding="utf-8")
+    revisions.append(SchematicFileRevision.capture(other))
+    with pytest.raises(ValueError, match="ambiguous native variant source file"):
+        native_dnp_target(revisions, [_component()], "R1")

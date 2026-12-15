@@ -8,7 +8,7 @@ from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from mcp.server.mcpserver import MCPServer as FastMCP
 
@@ -18,7 +18,10 @@ from ..export.manufacturing_package import ManufacturingApprovalService
 from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from .metadata import headless_compatible
-from .schematic import native_population_flags, parse_schematic_file, set_native_variant_dnp
+from .schematic import native_population_flags, parse_schematic_file
+
+if TYPE_CHECKING:
+    from .schematic import SchematicFileRevision
 
 _VARIANTS_DIRNAME = ".kicad-mcp"
 _VARIANTS_FILENAME = "variants.json"
@@ -337,6 +340,44 @@ def variant_set_active(name: str) -> str:
     return f"Active variant set to '{name}' in {path}."
 
 
+def set_native_variant_dnp(reference: str, variant: str, dnp: bool) -> str:
+    """Write one named native DNP variant override on a single saved instance."""
+    from .native_variant_authoring import set_native_dnp_override
+    from .native_variant_sync import native_dnp_target, reject_sheet_variant_overrides
+    from .schematic import (
+        _get_schematic_file,
+        _hierarchy_root_file,
+        _transactional_write_to_schematic_file,
+    )
+    from .schematic_transfer import (
+        _capture_erc_sheet_revisions,
+        _hierarchy_sync_evidence,
+        _verify_erc_sheet_revisions,
+    )
+
+    root = (_hierarchy_root_file() or _get_schematic_file()).resolve()
+    revisions = _capture_erc_sheet_revisions(root)
+    for revision in revisions:
+        reject_sheet_variant_overrides(revision.content.decode("utf-8"))
+    evidence = _hierarchy_sync_evidence(revisions)
+    target = (
+        native_dnp_target(revisions, evidence.components, reference)
+        if evidence is not None
+        else root
+    )
+    project_name = root.stem
+
+    def mutator(current: str) -> str:
+        _verify_erc_sheet_revisions(revisions)
+        return set_native_dnp_override(
+            current, project_name=project_name, reference=reference, variant=variant, dnp=dnp
+        )
+
+    _transactional_write_to_schematic_file(target, mutator, normalize_wires=False)
+    state = "DNP" if dnp else "populated"
+    return f"Set {reference} native variant '{variant}' override to {state} in {target.name}."
+
+
 @headless_compatible
 @serialized_metadata_write
 def variant_set_component_override(
@@ -485,20 +526,52 @@ def variant_delete(name: str) -> str:
     )
 
 
+def _native_project_registry_snapshot(project_path: Path) -> tuple[SchematicFileRevision, set[str]]:
+    """Read and validate saved native declarations without trusting custom metadata."""
+    from .native_variant_sync import native_variant_names
+    from .schematic import SchematicFileRevision
+
+    cfg = get_config()
+    if cfg.project_dir is None or resolve_under(cfg.project_dir, project_path) != project_path:
+        raise ValueError("Redirected native variant project requires review.")
+    if project_path.stat().st_size > 32 * 1024 * 1024:
+        raise ValueError("Native variant project exceeds the evidence size limit.")
+    revision = SchematicFileRevision.capture(project_path)
+    if len(revision.content) > 32 * 1024 * 1024:
+        raise ValueError("Native variant project exceeds the evidence size limit.")
+    payload = json.loads(revision.content)
+    if not isinstance(payload, dict):
+        raise ValueError("Malformed native variant project.")
+    return revision, native_variant_names(payload)
+
+
 def _native_population_status(state: dict[str, Any], variant: str, reference: str) -> str:
     from .native_variant_sync import read_native_dnp_status
     from .schematic_transfer import _hierarchy_sync_evidence, _verify_erc_sheet_revisions
 
-    _require_verified_assembly_state(state, variant)
+    project_path = _project_variants_path()
+    project_revision = None
+    declared_names: set[str] = set()
+    if project_path is not None:
+        project_revision, declared_names = _native_project_registry_snapshot(project_path)
+    # Preserve custom-metadata refusal, including case aliases. A native-only
+    # declared name is independent of the legacy MCP registry.
+    aliases = [name for name in _variant_names(state) if name.casefold() == variant.casefold()]
+    if aliases or not any(name.casefold() == variant.casefold() for name in declared_names):
+        _require_verified_assembly_state(state, variant)
     evidence = _hierarchy_sync_evidence()
     if evidence is None:
         raise ValueError(
             "Native variant population requires a verified linked schematic hierarchy."
         )
     dnp, overridden = read_native_dnp_status(
-        evidence.revisions, evidence.components, reference, variant
+        evidence.revisions, evidence.components, reference, variant, declared_names=declared_names
     )
     _verify_erc_sheet_revisions(evidence.revisions)
+    if _project_variants_path() != project_path:
+        raise ValueError("Native variant project selection changed during readback; retry.")
+    if project_revision is not None:
+        _verify_erc_sheet_revisions([project_revision])
     if _load_state() != state:
         raise ValueError("Variant metadata changed during native readback; retry.")
     return json.dumps(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -98,6 +99,20 @@ def _source_path_overrides(
     return result
 
 
+def reject_sheet_variant_overrides(content: str) -> None:
+    """Sheet-instance variants can change descendant population and are not qualified."""
+    for kind, sheet in iter_root_children(content):
+        if kind != "sheet":
+            continue
+        # Inspect the same structural positions used by native instance records.
+        # Refuse unknown override forms too; do not interpret them as DNP.
+        nodes = [sheet]
+        for tag in ("instances", "project", "path"):
+            nodes.extend(child for node in nodes.copy() for child in _children(node, tag))
+        if any(_children(node, "variant") for node in nodes):
+            raise ValueError("Native sheet-instance variant overrides are not qualified.")
+
+
 def _source_overrides(
     revisions: list[SchematicFileRevision],
 ) -> dict[tuple[str, str, str], dict[str, bool]]:
@@ -106,7 +121,9 @@ def _source_overrides(
         return result
     project_name = revisions[0].path.stem
     for revision in revisions:
-        for kind, symbol in iter_root_children(revision.content.decode("utf-8")):
+        content = revision.content.decode("utf-8")
+        reject_sheet_variant_overrides(content)
+        for kind, symbol in iter_root_children(content):
             if kind != "symbol":
                 continue
             for path, ref, overrides in _source_path_overrides(symbol, project_name):
@@ -194,6 +211,30 @@ def _count_source_links(
             seen[key] += 1
 
 
+def native_dnp_target(
+    revisions: list[SchematicFileRevision],
+    components: list[dict[str, Any]],
+    reference: str,
+) -> Path:
+    """Locate the unique physical source of a verified logical instance."""
+    by_ref = {str(component["reference"]): component for component in components}
+    if len(by_ref) != len(components) or reference not in by_ref:
+        raise ValueError(f"Missing or ambiguous native variant reference '{reference}'.")
+    instance = _require_source_links(revisions, by_ref, {reference})[reference]
+    stamp = instance.symbol_uuids[0]
+    matching = [
+        revision.path
+        for revision in revisions
+        if any(
+            kind == "symbol" and _single_field(symbol, "uuid") == stamp
+            for kind, symbol in iter_root_children(revision.content.decode("utf-8"))
+        )
+    ]
+    if len(matching) != 1:
+        raise ValueError("Missing or ambiguous native variant source file.")
+    return matching[0]
+
+
 def _board_identity_counts(
     existing: dict[str, dict[str, Any]],
 ) -> tuple[Counter[str], Counter[str]]:
@@ -231,23 +272,54 @@ def _verify_link(
         raise ValueError("Ambiguous native variant footprint identity.")
 
 
+def native_variant_names(payload: dict[str, Any]) -> set[str]:
+    """Read the native KiCad project registry, not MCP's custom metadata."""
+    schematic = payload.get("schematic", {})
+    if not isinstance(schematic, dict):
+        raise ValueError("Malformed native variant project settings.")
+    entries = schematic.get("variants", [])
+    if not isinstance(entries, list):
+        raise ValueError("Malformed native variant registry.")
+    names: set[str] = set()
+    identities: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("Malformed native variant definition.")
+        name = entry.get("name")
+        if (
+            not isinstance(name, str)
+            or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_. -]{0,127}", name) is None
+            or name.casefold() == "default"
+            or not isinstance(entry.get("description", ""), str)
+        ):
+            raise ValueError("Malformed or unsupported native variant definition.")
+        identity = name.casefold()
+        if identity in identities:
+            raise ValueError("Ambiguous native variant definitions.")
+        identities.add(identity)
+        names.add(name)
+    return names
+
+
 def read_native_dnp_status(
     revisions: list[SchematicFileRevision],
     components: list[dict[str, Any]],
     reference: str,
     variant: str,
+    *,
+    declared_names: set[str] | None = None,
 ) -> tuple[bool, bool]:
     """Resolve saved single-unit schematic population, never PCB/assembly approval.
 
-    Components must already be bound to the native hierarchy export. Require
-    a saved named override somewhere in that hierarchy before interpreting a
-    selected name: the CLI can otherwise silently fall back to the default.
+    A selected name must be declared in native project settings or occur in a
+    verified saved instance override; CLI fallback alone is not evidence.
     """
     desired = _desired_overrides(components, _source_overrides(revisions))
     by_ref = {str(component["reference"]): component for component in components}
     if len(by_ref) != len(components) or reference not in by_ref:
         raise ValueError("Missing or ambiguous native variant reference.")
     names = {name for overrides in desired.values() for name in overrides}
+    names.update(declared_names or ())
     if any(name.casefold() == "default" for name in names):
         raise ValueError("Native variant conflicts with the reserved default baseline.")
     identity = variant.casefold()
