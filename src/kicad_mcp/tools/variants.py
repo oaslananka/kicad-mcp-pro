@@ -8,7 +8,7 @@ from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from mcp.server.mcpserver import MCPServer as FastMCP
 
@@ -19,6 +19,9 @@ from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from .metadata import headless_compatible
 from .schematic import native_population_flags, parse_schematic_file
+
+if TYPE_CHECKING:
+    from .schematic import SchematicFileRevision
 
 _VARIANTS_DIRNAME = ".kicad-mcp"
 _VARIANTS_FILENAME = "variants.json"
@@ -523,27 +526,34 @@ def variant_delete(name: str) -> str:
     )
 
 
-def _native_population_status(state: dict[str, Any], variant: str, reference: str) -> str:
-    from .native_variant_sync import native_variant_names, read_native_dnp_status
+def _native_project_registry_snapshot(project_path: Path) -> tuple[SchematicFileRevision, set[str]]:
+    """Read and validate saved native declarations without trusting custom metadata."""
+    from .native_variant_sync import native_variant_names
     from .schematic import SchematicFileRevision
-    from .schematic_transfer import _hierarchy_sync_evidence, _verify_erc_sheet_revisions
 
     cfg = get_config()
+    if cfg.project_dir is None or resolve_under(cfg.project_dir, project_path) != project_path:
+        raise ValueError("Redirected native variant project requires review.")
+    if project_path.stat().st_size > 32 * 1024 * 1024:
+        raise ValueError("Native variant project exceeds the evidence size limit.")
+    revision = SchematicFileRevision.capture(project_path)
+    if len(revision.content) > 32 * 1024 * 1024:
+        raise ValueError("Native variant project exceeds the evidence size limit.")
+    payload = json.loads(revision.content)
+    if not isinstance(payload, dict):
+        raise ValueError("Malformed native variant project.")
+    return revision, native_variant_names(payload)
+
+
+def _native_population_status(state: dict[str, Any], variant: str, reference: str) -> str:
+    from .native_variant_sync import read_native_dnp_status
+    from .schematic_transfer import _hierarchy_sync_evidence, _verify_erc_sheet_revisions
+
     project_path = _project_variants_path()
     project_revision = None
     declared_names: set[str] = set()
     if project_path is not None:
-        if cfg.project_dir is None or resolve_under(cfg.project_dir, project_path) != project_path:
-            raise ValueError("Redirected native variant project requires review.")
-        if project_path.stat().st_size > 32 * 1024 * 1024:
-            raise ValueError("Native variant project exceeds the evidence size limit.")
-        project_revision = SchematicFileRevision.capture(project_path)
-        if len(project_revision.content) > 32 * 1024 * 1024:
-            raise ValueError("Native variant project exceeds the evidence size limit.")
-        payload = json.loads(project_revision.content)
-        if not isinstance(payload, dict):
-            raise ValueError("Malformed native variant project.")
-        declared_names = native_variant_names(payload)
+        project_revision, declared_names = _native_project_registry_snapshot(project_path)
     # Preserve custom-metadata refusal, including case aliases. A native-only
     # declared name is independent of the legacy MCP registry.
     aliases = [name for name in _variant_names(state) if name.casefold() == variant.casefold()]

@@ -108,7 +108,7 @@ def reject_sheet_variant_overrides(content: str) -> None:
         # Refuse unknown override forms too; do not interpret them as DNP.
         nodes = [sheet]
         for tag in ("instances", "project", "path"):
-            nodes.extend(child for node in list(nodes) for child in _children(node, tag))
+            nodes.extend(child for node in nodes.copy() for child in _children(node, tag))
         if any(_children(node, "variant") for node in nodes):
             raise ValueError("Native sheet-instance variant overrides are not qualified.")
 
