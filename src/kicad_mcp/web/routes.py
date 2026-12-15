@@ -10,11 +10,12 @@ import platform
 import sys
 import threading
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 import structlog
+from mcp.types import Tool
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Route
@@ -577,6 +578,43 @@ async def api_config_export(request: Request) -> JSONResponse:  # noqa: S7503 --
     )
 
 
+def _validate_tool_arguments(
+    list_tools: Callable[[], Iterable[Tool]], tool_name: str, arguments: dict[str, Any]
+) -> JSONResponse:
+    """Validate only the visible published schema, without invoking the tool."""
+    # Use the same JSON Schema implementation already required by the MCP SDK.
+    # Only validate the published local schema; never invoke the tool or its resolvers.
+    from jsonschema import ValidationError, validate  # type: ignore[import-untyped]
+
+    try:
+        tool = next((item for item in list_tools() if item.name == tool_name), None)
+        if tool is None:
+            return JSONResponse(
+                {"ok": False, "error": "Tool is not available.", "tool": tool_name},
+                status_code=404,
+            )
+        validate(instance=arguments, schema=tool.input_schema)
+    except ValidationError as exc:
+        return JSONResponse(
+            {"ok": False, "dry_run": True, "tool": tool_name, "error": exc.message},
+            status_code=400,
+        )
+    except Exception:
+        return JSONResponse(
+            {"ok": False, "error": "Tool schema validation unavailable.", "tool": tool_name},
+            status_code=503,
+        )
+    return JSONResponse(
+        {
+            "ok": True,
+            "dry_run": True,
+            "tool": tool_name,
+            "arguments": arguments,
+            "result": "Arguments match the published input schema. No tool executed.",
+        }
+    )
+
+
 async def api_tool_test(request: Request) -> JSONResponse:
     """Validate or execute a dashboard tool test request.
 
@@ -590,7 +628,7 @@ async def api_tool_test(request: Request) -> JSONResponse:
     try:
         body = await request.json()
     except Exception:
-        body = {}
+        return JSONResponse({"ok": False, "error": "Invalid JSON body."}, status_code=400)
     if not isinstance(body, dict):
         return JSONResponse({"error": "Body must be a JSON object."}, status_code=400)
 
@@ -600,7 +638,9 @@ async def api_tool_test(request: Request) -> JSONResponse:
     if not isinstance(arguments, dict):
         return JSONResponse({"error": "arguments must be an object."}, status_code=400)
 
-    dry_run = body.get("dry_run", True) is True
+    dry_run = body.get("dry_run", True)
+    if not isinstance(dry_run, bool):
+        return JSONResponse({"ok": False, "error": "dry_run must be a boolean."}, status_code=400)
     if not dry_run:
         _, denial = _authorize_mutation(request)
         if denial is not None:
@@ -609,15 +649,7 @@ async def api_tool_test(request: Request) -> JSONResponse:
     if handle is None:
         return JSONResponse({"error": "Server not initialized"}, status_code=503)
     if dry_run:
-        return JSONResponse(
-            {
-                "ok": True,
-                "dry_run": True,
-                "tool": tool_name,
-                "arguments": arguments,
-                "result": "Tool form validated. Set dry_run=false to execute.",
-            }
-        )
+        return _validate_tool_arguments(lambda: handle.list_tools(), tool_name, arguments)
 
     call_tool = getattr(handle, "call_tool", None)
     if not callable(call_tool):

@@ -331,6 +331,85 @@ class TestAPITools:
             assert data["tools"] == []
 
 
+class TestAPIToolDryRun:
+    """Validate against the visible tool schema without executing anything."""
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("name", "body", "status"),
+        [
+            ("project_probe", {"arguments": {}}, 400),
+            ("project_probe", {"arguments": {"project_dir": 42}}, 400),
+            ("missing_tool", {"arguments": {}}, 404),
+            ("project_probe", {"arguments": {"project_dir": "/example"}}, 200),
+            ("project_probe", {"dry_run": "false", "arguments": {}}, 400),
+        ],
+    )
+    async def test_dry_run(self, name: str, body: dict[str, object], status: int) -> None:
+        from unittest.mock import AsyncMock
+
+        from mcp import types
+
+        from kicad_mcp.web.routes import api_tool_test
+
+        tool = types.Tool(
+            name="project_probe",
+            inputSchema={
+                "type": "object",
+                "properties": {"project_dir": {"type": "string"}},
+                "required": ["project_dir"],
+            },
+        )
+        handle = MagicMock()
+        handle.list_tools.return_value = [tool]
+        request = MagicMock()
+        request.path_params = {"tool_name": name}
+        request.json = AsyncMock(return_value=body)
+        with patch("kicad_mcp.web.routes.get_server_handle", return_value=handle):
+            response = await api_tool_test(request)
+        assert response.status_code == status
+        data = json.loads(response.body)
+        assert data["ok"] is (status == 200)
+        handle.call_tool.assert_not_called()
+
+    @pytest.mark.anyio
+    async def test_invalid_json_never_executes(self) -> None:
+        from unittest.mock import AsyncMock
+
+        from kicad_mcp.web.routes import api_tool_test
+
+        handle = MagicMock()
+        request = MagicMock()
+        request.path_params = {"tool_name": "project_probe"}
+        request.json = AsyncMock(side_effect=ValueError("malformed JSON"))
+        with patch("kicad_mcp.web.routes.get_server_handle", return_value=handle):
+            response = await api_tool_test(request)
+        assert response.status_code == 400
+        assert json.loads(response.body)["ok"] is False
+        handle.call_tool.assert_not_called()
+
+    @pytest.mark.anyio
+    async def test_invalid_schema_fails_closed(self) -> None:
+        from unittest.mock import AsyncMock
+
+        from mcp import types
+
+        from kicad_mcp.web.routes import api_tool_test
+
+        handle = MagicMock()
+        handle.list_tools.return_value = [
+            types.Tool(name="project_probe", inputSchema={"type": "not-a-type"})
+        ]
+        request = MagicMock()
+        request.path_params = {"tool_name": "project_probe"}
+        request.json = AsyncMock(return_value={"arguments": {}})
+        with patch("kicad_mcp.web.routes.get_server_handle", return_value=handle):
+            response = await api_tool_test(request)
+        assert response.status_code == 503
+        assert json.loads(response.body)["ok"] is False
+        handle.call_tool.assert_not_called()
+
+
 class TestAPIConfig:
     """Test GET and POST /api/config."""
 
