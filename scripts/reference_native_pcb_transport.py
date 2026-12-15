@@ -67,6 +67,8 @@ _NATIVE_TOOLS = frozenset(
         "pcb_add_tracks_bulk",
         "pcb_add_track",
         "pcb_add_via",
+        "pcb_add_copper_zone",
+        "pcb_refill_zones",
         "pcb_push_commit",
         "pcb_drop_commit",
         "pcb_save",
