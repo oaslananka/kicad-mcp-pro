@@ -615,6 +615,14 @@ def _validate_tool_arguments(
     )
 
 
+def _tool_execution_response(tool_name: str, result: object) -> JSONResponse:
+    """Preserve MCP failure status independently of HTTP delivery."""
+    ok = not isinstance(result, CallToolResult) or not result.is_error
+    if hasattr(result, "model_dump"):
+        result = result.model_dump(mode="json", exclude_none=True)
+    return JSONResponse({"ok": ok, "dry_run": False, "tool": tool_name, "result": result})
+
+
 async def api_tool_test(request: Request) -> JSONResponse:
     """Validate or execute a dashboard tool test request.
 
@@ -661,10 +669,7 @@ async def api_tool_test(request: Request) -> JSONResponse:
         result = call_tool(tool_name, arguments)
         if inspect.isawaitable(result):
             result = await result
-        ok = not isinstance(result, CallToolResult) or not result.is_error
-        if hasattr(result, "model_dump"):
-            result = result.model_dump(mode="json", exclude_none=True)
-        return JSONResponse({"ok": ok, "dry_run": False, "tool": tool_name, "result": result})
+        return _tool_execution_response(tool_name, result)
     except Exception as exc:
         logger.warning("api_tool_test_error", tool=tool_name, error=str(exc))
         return JSONResponse({"ok": False, "error": str(exc), "tool": tool_name}, status_code=500)
