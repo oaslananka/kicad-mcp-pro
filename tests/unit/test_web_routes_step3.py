@@ -264,6 +264,33 @@ class TestAPITools:
             assert data["tools"][0]["description"] == "Place a footprint"
 
     @pytest.mark.anyio
+    async def test_tools_preserve_sdk_v2_schema_and_annotations(self) -> None:
+        """The actual SDK model serializes snake_case unless aliases are requested."""
+        from mcp import types
+
+        from kicad_mcp.web.routes import api_tools
+
+        schema = {
+            "type": "object",
+            "properties": {"project_dir": {"type": "string"}},
+            "required": ["project_dir"],
+        }
+        tool = types.Tool(
+            name="project_probe",
+            description="Project probe",
+            inputSchema=schema,
+            annotations=types.ToolAnnotations(readOnlyHint=True),
+        )
+        handle = MagicMock()
+        handle.list_tools.return_value = [tool]
+        with patch("kicad_mcp.web.routes.get_server_handle", return_value=handle):
+            response = await api_tools(MagicMock())
+        assert response.status_code == 200
+        item = json.loads(response.body)["tools"][0]
+        assert item["inputSchema"] == schema
+        assert item["annotations"]["readOnlyHint"] is True
+
+    @pytest.mark.anyio
     async def test_tools_fallback_no_model_dump(self) -> None:
         """Returns name-only when tool has no model_dump."""
         from kicad_mcp.web.routes import api_tools
