@@ -379,7 +379,7 @@ async def test_export_odb_uses_kicad_10_odb_cli_surface(sample_project, monkeypa
     assert "ODB++ exported" in text
     assert commands
     assert commands[0][3] == "odb"
-    assert "--compression" in commands[0]
+    assert commands[0][commands[0].index("--compression") + 1] == "zip"
     assert "--variant" in commands[0]
     assert "fab" in commands[0]
 

@@ -51,7 +51,7 @@ _ODB = _SingleFileSpec(
     output_subdir="odb",
     default_name="board.odb",
     support_name="supports_odb_export",
-    extra_args=("--compression",),
+    extra_args=("--compression", "zip"),
 )
 _POSITION_FILE_NAMES = {"csv": "board-pos.csv", "gerber": "board-pos.gbr"}
 _DEFAULT_POSITION_FILE_NAME = "board.pos"
