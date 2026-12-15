@@ -220,8 +220,8 @@ class TestGenerateConfig:
         config, _ = generate_config("opencode", "/home/user/project")
         server = json.loads(config)["mcp"]["kicad"]
         assert server["type"] == "local"
-        assert server["command"] == "uvx"
-        assert server["args"] == ["kicad-mcp-pro"]
+        assert server["command"] == ["uvx", "kicad-mcp-pro"]
+        assert "args" not in server
         assert server["enabled"] is True
 
     @pytest.mark.parametrize(
@@ -822,6 +822,31 @@ def test_opencode_named_local_and_cloud_can_coexist(nested) -> None:
     servers = {"kicad-mcp-pro": {"type": "local"}, "kicad-cloud": {"type": "remote"}}
     mcp = {"servers": servers} if nested else servers
     assert validate_config(json.dumps({"mcp": mcp}), "opencode", "json") == []
+
+
+def test_opencode_v1_repairs_owned_launcher_preserving_other_settings(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "opencode.json"
+    original = {
+        "theme": "system",
+        "mcp": {
+            "kicad": {"type": "local", "command": "uvx", "args": ["kicad-mcp-pro"]},
+            "unrelated": {"enabled": False},
+        },
+    }
+    path.write_text(json.dumps(original), encoding="utf-8")
+    before = path.read_bytes()
+    monkeypatch.setenv("KICAD_MCP_OPENCODE_CONFIG_VERSION", "1")
+    config, _ = generate_config("opencode", str(tmp_path))
+    _, ok = write_config("opencode", config, "project", project_dir=str(tmp_path))
+    assert ok
+    updated = json.loads(path.read_text(encoding="utf-8"))
+    assert updated["theme"] == original["theme"]
+    assert updated["mcp"]["unrelated"] == original["mcp"]["unrelated"]
+    assert updated["mcp"]["kicad"]["command"] == ["uvx", "kicad-mcp-pro"]
+    assert "args" not in updated["mcp"]["kicad"]
+    assert any(p.read_bytes() == before for p in tmp_path.iterdir() if p != path and p.is_file())
 
 
 def test_opencode_setup_refuses_ambiguous_layout_without_writing(tmp_path, monkeypatch) -> None:
