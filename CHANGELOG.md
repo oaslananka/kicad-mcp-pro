@@ -10,6 +10,21 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.2...mcp-server-v4.32.0) (2026-12-16)
+
+
+### Features
+
+* **ui:** refine local workspace appearance and theme controls ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2190](https://github.com/oaslananka/kicad-mcp-pro/issues/2190)) ([b8cdccb](https://github.com/oaslananka/kicad-mcp-pro/commit/b8cdccb6b769909e6e25b92017ac858d8d7dd287))
+
+
+### Bug Fixes
+
+* **apps:** report uploaded project evidence without false passes ([#412](https://github.com/oaslananka/kicad-mcp-pro/issues/412)) ([#2189](https://github.com/oaslananka/kicad-mcp-pro/issues/2189)) ([22f2df4](https://github.com/oaslananka/kicad-mcp-pro/commit/22f2df45b43e9e95e0165e251c20518fe074527f))
+* **cloud:** preserve reviewed host isolation through startup ([#2056](https://github.com/oaslananka/kicad-mcp-pro/issues/2056)) ([#2188](https://github.com/oaslananka/kicad-mcp-pro/issues/2188)) ([303a7e1](https://github.com/oaslananka/kicad-mcp-pro/commit/303a7e1218cb1449645ff158f738e0a122658be8))
+* **export:** validate native board statistics JSON ([#2185](https://github.com/oaslananka/kicad-mcp-pro/issues/2185)) ([#2186](https://github.com/oaslananka/kicad-mcp-pro/issues/2186)) ([7a39b1b](https://github.com/oaslananka/kicad-mcp-pro/commit/7a39b1b842b462767099613b4c472fe75edc402b))
+* **onboarding:** bind client consent to reviewed launch plan ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2187](https://github.com/oaslananka/kicad-mcp-pro/issues/2187)) ([2513644](https://github.com/oaslananka/kicad-mcp-pro/commit/2513644dbc23676edbb3b740229f035f0dc6791c))
+
 ## [4.31.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.1...mcp-server-v4.31.2) (2026-12-16)
 
 
