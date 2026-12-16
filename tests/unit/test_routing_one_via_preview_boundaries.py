@@ -13,7 +13,7 @@ import pytest
 from kipy.geometry import Vector2
 from kipy.proto.board.board_types_pb2 import BoardLayer
 
-from kicad_mcp.routing.path_planner import CircleObstacle
+from kicad_mcp.routing.path_planner import BoardBoundary, CircleObstacle
 from kicad_mcp.tools import routing_one_via as adapter
 
 
@@ -232,3 +232,18 @@ def test_preview_rejects_duplicate_physical_pad_label(monkeypatch: pytest.Monkey
     assert "Ambiguous" in result["reason"]
     assert "candidateId" not in result
     assert all(count == 0 for count in calls.values())
+
+
+def test_preview_refuses_invalid_board_outline_before_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _arrange(monkeypatch)
+    invalid = BoardBoundary(
+        ((0, 0), (50, 0), (50, 50), (0, 50)),
+        holes=(((60, 60), (61, 60), (61, 61)),),
+    )
+    monkeypatch.setattr(adapter, "snapshot_route_obstacles", lambda *_a, **_kw: (invalid,))
+    result = _preview()
+    assert result["status"] == "refused"
+    assert "outside" in result["reason"]
+    assert "candidateId" not in result

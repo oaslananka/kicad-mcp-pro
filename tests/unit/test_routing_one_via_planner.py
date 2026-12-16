@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from kicad_mcp.routing.path_planner import CircleObstacle, RoutePlanningError
+from kicad_mcp.routing.path_planner import (
+    BoardBoundary,
+    CircleObstacle,
+    Obstacle,
+    PolygonObstacle,
+    RoutePlanningError,
+    SegmentObstacle,
+)
 
 
 def _plan(
@@ -75,6 +82,60 @@ def test_invalid_diameter_and_layer_are_refused() -> None:
             back_obstacles=(),
             start_layer="F_Cu",
             end_layer="In1_Cu",
+            net_name="MID",
+            width_mm=0.25,
+            clearance_mm=0.2,
+            diameter_mm=0.8,
+            drill_mm=0.4,
+        )
+
+
+@pytest.mark.parametrize(
+    "snapshot", ["front_obstacles", "back_obstacles", "front_via_obstacles", "back_via_obstacles"]
+)
+@pytest.mark.parametrize(
+    ("obstacles", "reason"),
+    [
+        ((CircleObstacle(15, 10, -1),), "Invalid obstacle"),
+        ((SegmentObstacle(15, 0, 15, 20, -1),), "Invalid obstacle"),
+        ((CircleObstacle(float("inf"), 10, 1),), "Invalid obstacle"),
+        ((PolygonObstacle(((30, 30), (34, 34), (30, 34), (34, 30))),), "zero area|self-intersects"),
+        (
+            (
+                PolygonObstacle(
+                    ((30, 30), (35, 30), (35, 35), (30, 35)),
+                    holes=(((40, 40), (41, 40), (41, 41)),),
+                ),
+            ),
+            "outside",
+        ),
+        (
+            (
+                BoardBoundary(
+                    ((0, 0), (50, 0), (50, 50), (0, 50)), holes=(((60, 60), (61, 60), (61, 61)),)
+                ),
+            ),
+            "outside",
+        ),
+        ((CircleObstacle(50, 50, 0.1),) * 2001, "budget"),
+    ],
+)
+def test_every_via_snapshot_validated(
+    snapshot: str, obstacles: tuple[Obstacle, ...], reason: str
+) -> None:
+    from kicad_mcp.routing.through_via_planner import plan_one_through_via
+
+    snapshots: dict[str, tuple[Obstacle, ...]] = dict.fromkeys(
+        ("front_obstacles", "back_obstacles", "front_via_obstacles", "back_via_obstacles"), ()
+    )
+    snapshots[snapshot] = obstacles
+    with pytest.raises(RoutePlanningError, match=reason):
+        plan_one_through_via(
+            (10.95, 10),
+            (19.05, 10),
+            **snapshots,
+            start_layer="F_Cu",
+            end_layer="B_Cu",
             net_name="MID",
             width_mm=0.25,
             clearance_mm=0.2,
