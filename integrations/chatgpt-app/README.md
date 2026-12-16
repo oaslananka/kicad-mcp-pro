@@ -22,13 +22,22 @@ user's local KiCad process by itself.
 
 ## Public-safe profile (supported)
 
-The supported profile is read-only. It provides project summary, DRC/ERC
+The supported profile is read-only. It provides project file inspection, DRC/ERC
 explanation, manufacturing-readiness reporting, documentation search, and agent
 configuration generation. All six tools publish MCP annotations that identify
 them as read-only, non-destructive, and idempotent.
 
 Project paths must resolve below the OS temp directory or an operator-provided
 `KICAD_MCP_UPLOAD_ROOTS` entry. The `/api/analyze` endpoint is rate limited.
+
+The standalone uploaded-project inspection accepts an extracted directory with
+a modern .kicad_pro project (legacy .kicad_proj naming is retained). It
+reports project metadata/file presence, not native board measurements.
+PCB statistics, ERC/DRC and unrouted counts are unavailable unless independently
+obtained through the local KiCad server. Missing check evidence is never a PASS.
+The dashboard consumes the tool's structured summary. Run the tool with an explicit\nproject directory to refresh it; duplicate registered project names are rejected\nas ambiguous rather than silently selecting another project. This is not tenant isolation.
+The manufacturing checklist only summarizes supplied check results. It cannot
+independently verify DFM, artifacts, or authorize a production release.
 
 ## Remote-to-local bridge (not currently supported)
 
