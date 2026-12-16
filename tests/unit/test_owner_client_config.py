@@ -247,3 +247,87 @@ def test_guided_apply_handles_write_failure_without_claiming_connection(
     assert result.status_code == 409
     assert "no connection was claimed" in result.text
     assert not target.exists()
+
+
+@pytest.mark.parametrize("changed", ["project", "mode", "profile", "launcher"])
+def test_guided_apply_rejects_changed_reviewed_launch_plan(
+    owner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, changed: str
+) -> None:
+    browser, target = owner
+    project_a = tmp_path / "project-a"
+    project_b = tmp_path / "project-b"
+    project_a.mkdir()
+    project_b.mkdir()
+    monkeypatch.setenv("KICAD_MCP_PROJECT_DIR", str(project_a))
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
+    monkeypatch.setenv("KICAD_MCP_PROFILE", "default")
+    monkeypatch.delenv("KICAD_MCP_DESKTOP_UV", raising=False)
+    reset_config()
+    previous = b'{"mcpServers":{"other":{"command":"unrelated"}}}'
+    target.write_bytes(previous)
+    headers = headers_for(browser)
+    url = "/api/owner/client-config/"
+    first = browser.get(url + "preview/cursor")
+    assert first.status_code == 200
+    assert first.json()["reviewed_scope"] == {
+        "project_dir": str(project_a),
+        "operating_mode": "readonly",
+        "profile": "default",
+    }
+    if changed == "project":
+        monkeypatch.setenv("KICAD_MCP_PROJECT_DIR", str(project_b))
+    elif changed == "mode":
+        monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "write")
+    elif changed == "profile":
+        monkeypatch.setenv("KICAD_MCP_PROFILE", "full")
+    else:
+        launcher = tmp_path / "uv"
+        launcher.write_bytes(b"fixture launcher")
+        monkeypatch.setenv("KICAD_MCP_DESKTOP_UV", str(launcher))
+    reset_config()
+    denied = browser.post(
+        url + "apply/cursor",
+        headers=headers,
+        json={"confirmation": first.json()["confirmation"]},
+    )
+    assert denied.status_code == 409
+    assert target.read_bytes() == previous
+    assert "changed" in denied.text
+    fresh = browser.get(url + "preview/cursor")
+    assert fresh.status_code == 200
+    applied = browser.post(
+        url + "apply/cursor",
+        headers=headers,
+        json={"confirmation": fresh.json()["confirmation"]},
+    )
+    assert applied.status_code == 200
+    assert json.loads(target.read_bytes())["mcpServers"]["other"] == {"command": "unrelated"}
+
+
+def test_guided_apply_writes_the_exact_revalidated_snippet_once(
+    owner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.web import routes
+
+    browser, target = owner
+    headers = headers_for(browser)
+    original = {"mcpServers": {"kicad-mcp-pro": {"command": "uvx", "args": ["reviewed"]}}}
+    changed = {"mcpServers": {"kicad-mcp-pro": {"command": "uvx", "args": ["unreviewed"]}}}
+    calls = 0
+
+    def snippet(_client: str) -> tuple[object, str]:
+        nonlocal calls
+        calls += 1
+        return (original if calls <= 2 else changed), "json"
+
+    monkeypatch.setattr(routes, "_mcp_snippet_for_client", snippet)
+    preview = browser.get("/api/owner/client-config/preview/cursor")
+    assert preview.status_code == 200
+    applied = browser.post(
+        "/api/owner/client-config/apply/cursor",
+        headers=headers,
+        json={"confirmation": preview.json()["confirmation"]},
+    )
+    assert applied.status_code == 200
+    assert calls == 2
+    assert json.loads(target.read_bytes()) == original
