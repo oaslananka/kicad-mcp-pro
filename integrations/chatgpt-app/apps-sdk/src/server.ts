@@ -379,7 +379,7 @@ function analyzeErcReport(text: string): ReportSummary {
 // ---------------------------------------------------------------------------
 
 interface ManufacturingChecklist {
-  overall: "ready" | "not_ready";
+  overall: "reported_checks_passed" | "reported_issues";
   checks: Array<{ name: string; passed: boolean; detail: string }>;
 }
 
@@ -390,7 +390,7 @@ function generateReadinessChecklist(drcErrors: number, ercErrors: number, hasBom
     { name: "BOM Generated", passed: hasBom, detail: hasBom ? "BOM available" : "BOM not generated" },
     { name: "Gerbers Exported", passed: hasGerbers, detail: hasGerbers ? "Gerber files available" : "Gerber files not exported" },
   ];
-  const overall = checks.every((c) => c.passed) ? "ready" : "not_ready";
+  const overall = checks.every((c) => c.passed) ? "reported_checks_passed" : "reported_issues";
   return { overall, checks };
 }
 
@@ -609,11 +609,11 @@ function createMcpServer(): McpServer {
     {
       annotations: LOCAL_READ_ONLY_ANNOTATIONS,
       description:
-        "Generate a manufacturing readiness report for a KiCad project. " +
-        "Evaluates DRC/ERC status, BOM, and Gerber availability.",
+        "Summarize caller-reported DRC/ERC counts and BOM/Gerber availability. " +
+        "Does not independently verify artifacts, run DFM, or authorize manufacturing.",
       inputSchema: {
-        drcErrors: z.number().describe("Number of DRC errors"),
-        ercErrors: z.number().describe("Number of ERC errors"),
+        drcErrors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).describe("Reported number of DRC errors"),
+        ercErrors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).describe("Reported number of ERC errors"),
         hasBom: z.boolean().describe("Whether BOM is available"),
         hasGerbers: z.boolean().describe("Whether Gerber files are available"),
         projectName: z.string().optional().describe("Project name"),
@@ -629,22 +629,40 @@ function createMcpServer(): McpServer {
       const header = input.projectName
         ? `## Manufacturing Readiness: ${input.projectName}`
         : "## Manufacturing Readiness Report";
-      const statusLine = overall === "ready"
-        ? "✅ **Ready for manufacturing**"
-        : "❌ **Not ready for manufacturing**";
-      const lines = [header, "", statusLine, "", "### Checklist", ""];
+      const statusLine = overall === "reported_checks_passed"
+        ? "All four supplied checks are reported as passing."
+        : "One or more supplied checks are reported as failing or missing.";
+      const lines = [header, "", statusLine, "",
+        "**Not independently verified.** DFM, manufacturing gate, and other required artifacts are not evaluated. Human manufacturing approval is still required.",
+        "", "### Reported checklist", ""];
       for (const check of checks) {
         const icon = check.passed ? "✅" : "❌";
         lines.push(`| ${icon} | ${check.name} | ${check.detail} |`);
       }
-      if (overall !== "ready") {
+      if (overall === "reported_issues") {
         lines.push(
           "",
           "### Next Steps",
           ...checks.filter((c) => !c.passed).map((c) => `- Fix: ${c.name} — ${c.detail}`),
         );
       }
-      return { content: [{ type: "text" as const, text: lines.join("\n") }] };
+      return {
+        structuredContent: {
+          analysisStatus: "reported_only",
+          project: input.projectName ?? null,
+          drc_ok: input.drcErrors === 0,
+          erc_ok: input.ercErrors === 0,
+          bom_ok: input.hasBom,
+          gerbers_ok: input.hasGerbers,
+          dfm_ok: null,
+          mfg_ok: null,
+          drill_ok: null,
+          place_ok: null,
+          step_ok: null,
+          pdf_ok: null,
+        },
+        content: [{ type: "text" as const, text: lines.join("\n") }],
+      };
     },
   );
 

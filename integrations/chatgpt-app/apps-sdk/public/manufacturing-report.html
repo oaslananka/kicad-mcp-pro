@@ -43,16 +43,15 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="var(--accent)" stroke-width="2" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
       Manufacturing Readiness
     </h1>
-    <button type="button" class="btn" id="refreshBtn">Refresh</button>
   </div>
 
   <div class="card">
     <div class="progress-container">
-      <div class="progress-bar" role="progressbar" id="progressBar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="10" aria-label="Manufacturing checks completion">
+      <div class="progress-bar" role="progressbar" id="progressBar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="10" aria-label="Reported passing checks">
         <div class="progress-fill" id="progressFill"></div>
       </div>
       <div class="progress-label">
-        <span>Completion</span>
+        <span>Reported passing checks</span>
         <span><strong id="completedCount" class="progress-count">0</strong> / <span id="totalCount">10</span> checks</span>
       </div>
     </div>
@@ -82,7 +81,7 @@
 
   <output class="card verdict" id="verdict" aria-live="polite">
     <h2 id="verdictHeading">Evaluation Pending</h2>
-    <div class="sub" id="verdictText">Run quality checks in chat to get a manufacturing readiness verdict.</div>
+    <div class="sub" id="verdictText">Supply actual check results in chat. This checklist does not authorize manufacturing.</div>
   </output>
 </main>
 
@@ -95,7 +94,7 @@ window.addEventListener('message', (event) => {
   if (window.parent !== window && event.source !== window.parent) return;
   if (event.data?.type === 'mcp-tool-result') {
     const payload = event.data.result?.structuredContent ?? event.data.result?.content?.[0]?.text;
-    if (payload != null) updateReport(payload);
+    updateReport(event.data.result?.isError ? null : payload);
   }
 });
 
@@ -116,10 +115,16 @@ function formatCheckRow(title, value, passLabel, failLabel) {
 }
 
 function updateReport(data) {
-  try {
-    const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-    if (!parsed || typeof parsed !== 'object') {
-      throw new Error('non-object');
+    let parsed;
+    let invalid = false;
+    try {
+      parsed = typeof data === 'string' ? JSON.parse(data) : data;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('non-object');
+      }
+    } catch {
+      parsed = {};
+      invalid = true;
     }
     const checks = {
       'erc': parsed.erc_ok ?? parsed.ercPassed,
@@ -151,55 +156,37 @@ function updateReport(data) {
     const gates = ['erc', 'drc', 'dfm', 'mfg'];
     const gateLabels = ['ERC', 'DRC', 'DFM Check', 'Manufacturing Gate'];
     const gateList = document.getElementById('qualityGateList');
-    gateList.innerHTML = gates.map((key, i) => formatCheckRow(gateLabels[i], checks[key], 'Pass', 'Fail')).join('');
+    gateList.innerHTML = gates.map((key, i) => formatCheckRow(gateLabels[i], checks[key], 'Reported pass', 'Reported fail')).join('');
 
     const exports = ['gerbers', 'drill', 'bom', 'pnplace', 'step', 'pdf'];
     const exportLabels = ['Gerber Files', 'NC Drill Files', 'BOM (CSV)', 'Pick & Place', '3D STEP', 'PDF Documentation'];
     const exportList = document.getElementById('exportList');
-    exportList.innerHTML = exports.map((key, i) => formatCheckRow(exportLabels[i], checks[key], 'Done', 'Missing')).join('');
+    exportList.innerHTML = exports.map((key, i) => formatCheckRow(exportLabels[i], checks[key], 'Reported available', 'Reported missing')).join('');
 
     const allPassed = completed === total;
     const vHeading = document.getElementById('verdictHeading');
     vHeading.className = '';
-    if (allPassed) {
-      vHeading.textContent = 'Manufacturing Ready';
-      vHeading.classList.add('verdict-ok');
-      document.getElementById('verdictText').textContent = 'All 10 quality gates and export artifacts verified.';
+    if (invalid) {
+      vHeading.textContent = 'Unable to Read Report';
+      vHeading.classList.add('verdict-warn');
+      document.getElementById('verdictText').textContent = 'Provide actual check results in chat. Previous results have been cleared.';
+    } else if (allPassed) {
+      vHeading.textContent = 'Reported Checks Passed — Unverified';
+      vHeading.classList.add('verdict-warn');
+      document.getElementById('verdictText').textContent = 'All 10 checks are reported as passing, not independently verified. Human manufacturing approval is required.';
     } else if (failed > 0) {
       vHeading.textContent = 'Action Required';
       vHeading.classList.add('verdict-error');
-      document.getElementById('verdictText').textContent = `${failed} check(s) failed or missing; ${total - completed} remaining before release.`;
+      document.getElementById('verdictText').textContent = `${failed} check(s) failed or missing; ${total - completed} not reported as passing. Independent verification and human approval remain required.`;
     } else if (completed > 0) {
       vHeading.textContent = 'Checks Incomplete';
       vHeading.classList.add('verdict-warn');
-      document.getElementById('verdictText').textContent = `${total - completed} check(s) remaining before manufacturing release.`;
+      document.getElementById('verdictText').textContent = `${total - completed} check(s) not reported as passing. Results are not independently verified.`;
     } else {
       vHeading.textContent = 'Evaluation Pending';
-      document.getElementById('verdictText').textContent = 'Run quality checks in chat to get a manufacturing readiness verdict.';
+      document.getElementById('verdictText').textContent = 'Supply actual check results in chat. This checklist does not authorize manufacturing.';
     }
-  } catch {
-    const vHeading = document.getElementById('verdictHeading');
-    vHeading.textContent = 'Unable to Read Report';
-    vHeading.className = 'verdict-warn';
-    document.getElementById('verdictText').textContent = 'Run generate_manufacturing_readiness_report in chat to populate this checklist.';
-  }
 }
-
-function requestReadiness() {
-  if (window.parent === window) {
-    document.getElementById('verdictText').textContent = 'Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect readiness.';
-    return;
-  }
-  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
-  window.parent.postMessage({
-    type: 'call-tool',
-    tool: 'generate_manufacturing_readiness_report',
-    arguments: {}
-  }, targetOrigin);
-}
-
-document.getElementById('refreshBtn').addEventListener('click', requestReadiness);
-requestReadiness();
 </script>
 </body>
 </html>

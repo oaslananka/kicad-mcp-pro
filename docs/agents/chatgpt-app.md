@@ -52,6 +52,8 @@ reports project metadata/file presence, not native board measurements.
 PCB statistics, ERC/DRC and unrouted counts are unavailable unless independently
 obtained through the local KiCad server. Missing check evidence is never a PASS.
 The dashboard consumes the tool's structured summary. Run the tool with an explicit\nproject directory to refresh it; duplicate registered project names are rejected\nas ambiguous rather than silently selecting another project. This is not tenant isolation.
+The manufacturing checklist only summarizes supplied check results. It cannot
+independently verify DFM, artifacts, or authorize a production release.
 
 ## Remote-to-local bridge (not currently supported)
 

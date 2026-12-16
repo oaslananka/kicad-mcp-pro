@@ -410,3 +410,57 @@ test("same-named uploads do not silently replace another project's identity", as
     await rm(fixture, {recursive:true,force:true});
   }
 });
+
+test("manufacturing checklist cannot certify release from caller assertions", async () => {
+  const server = await startServer();
+  const client = await connect(server.port);
+  try {
+    const args = {drcErrors:0,ercErrors:0,hasBom:true,hasGerbers:true};
+    const call = arguments_ => client.callTool({name:"generate_manufacturing_readiness_report",arguments:arguments_});
+    const result = await call(args);
+    assert.equal(result.isError ?? false,false);
+    assert.equal(result.structuredContent.analysisStatus,"reported_only");
+    assert.equal(result.structuredContent.mfg_ok,null);
+    assert.equal(result.structuredContent.dfm_ok,null);
+    assert.equal(result.structuredContent.drill_ok,null);
+    assert.equal(result.structuredContent.drc_ok,true);
+    assert.equal(result.structuredContent.erc_ok,true);
+    assert.doesNotMatch(result.content[0].text,/\*\*Ready for manufacturing\*\*/);
+    assert.match(result.content[0].text,/not independently verified/i);
+    for (const invalid of [-1,0.5,Number.MAX_SAFE_INTEGER+1]) {
+      const denied = await call({...args,drcErrors:invalid});
+      assert.equal(denied.isError,true);
+    }
+    const missing = await call({...args,hasBom:false,ercErrors:2});
+    assert.equal(missing.structuredContent.bom_ok,false);
+    assert.equal(missing.structuredContent.erc_ok,false);
+  } finally {
+    await client.close();
+    await stopServer(server.child);
+  }
+});
+
+test("manufacturing widget never certifies production and clears old reported checks on errors", async () => {
+  const html = await readFile(new URL("../public/manufacturing-report.html",import.meta.url),"utf8");
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes = new Map();
+  const get = id => {
+    if(!nodes.has(id)) nodes.set(id,{textContent:"",innerHTML:"",className:"",style:{},classList:{toggle(){},add(){}},setAttribute(){},addEventListener(){}});
+    return nodes.get(id);
+  };
+  let onMessage;
+  const window = {addEventListener(_name,fn){onMessage=fn;}};
+  window.parent={postMessage(){assert.fail("Must not request readiness without inputs");}};
+  const context={window,document:{getElementById:get}};
+  runInNewContext(script,context);
+  context.updateReport({erc_ok:true,drc_ok:true,bom_ok:true,gerbers_ok:true});
+  assert.equal(get("completedCount").textContent,"4");
+  assert.match(get("verdictHeading").textContent,/unverified|incomplete/i);
+  context.updateReport({erc_ok:true,drc_ok:true,dfm_ok:true,mfg_ok:true,gerbers_ok:true,drill_ok:true,bom_ok:true,place_ok:true,step_ok:true,pdf_ok:true});
+  assert.notEqual(get("verdictHeading").textContent,"Manufacturing Ready");
+  assert.match(get("verdictText").textContent,/not independently verified/i);
+  onMessage({source:window.parent,data:{type:"mcp-tool-result",result:{isError:true}}});
+  assert.equal(get("completedCount").textContent,"0");
+  assert.equal(get("progressFill").style.width,"0%");
+  assert.doesNotMatch(get("qualityGateList").innerHTML,/status-label pass/);
+});
