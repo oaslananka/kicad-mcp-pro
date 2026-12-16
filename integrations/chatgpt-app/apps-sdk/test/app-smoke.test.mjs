@@ -357,7 +357,7 @@ test("dashboard cannot pass missing or invalid check evidence and clears stale m
   const element = () => ({textContent:"",className:"",innerHTML:"",addEventListener(){},appendChild(){}});
   const get = id => { if(!nodes.has(id)) nodes.set(id,element()); return nodes.get(id); };
   const window = {addEventListener(){}};
-  window.parent = window;
+  window.parent = {postMessage(){assert.fail("Widget must not invoke tools without a selected project");}};
   const context = {window,document:{getElementById:get,createElement:element}};
   runInNewContext(script,context);
   const update = data => context.updateDashboard(data);
@@ -369,8 +369,44 @@ test("dashboard cannot pass missing or invalid check evidence and clears stale m
     assert.doesNotMatch(get("issueList").innerHTML,/badge-ok/);
   }
   update({project:"partial",drcErrors:2});
-  assert.notEqual(get("healthBadge").textContent,"PASS");
+  assert.equal(get("healthBadge").textContent,"2 ISSUES");
+  assert.match(get("qualityStatus").textContent,/Unknown ERC/);
   update("invalid payload");
   assert.equal(get("boardName").textContent,"—");
   assert.equal(get("componentCount").textContent,"—");
+});
+
+test("same-named uploads do not silently replace another project's identity", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-identity-"));
+  let server;
+  let client;
+  try {
+    const a = path.join(fixture, "a");
+    const b = path.join(fixture, "b");
+    await Promise.all([mkdir(a), mkdir(b)]);
+    await writeFile(path.join(a, "same.kicad_pro"), "{}");
+    await writeFile(path.join(b, "same.kicad_pro"), "{}");
+    await writeFile(path.join(a, "same.kicad_pcb"), "(kicad_pcb)");
+    await writeFile(path.join(b, "same.kicad_sch"), "(kicad_sch)");
+    server = await startServer();
+    client = await connect(server.port);
+    const first = await (await analyze(server.port, a)).json();
+    const second = await (await analyze(server.port, b)).json();
+    assert.equal(first.name, second.name);
+    const ambiguous = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"same"}});
+    assert.equal(ambiguous.isError, true);
+    assert.match(ambiguous.content[0].text,/ambiguous/);
+    assert.equal((await analyze(server.port, a)).status, 200);
+    const stillAmbiguous = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"same"}});
+    assert.equal(stillAmbiguous.isError, true);
+    for (const [dir, board, sch] of [[a,true,false],[b,false,true]]) {
+      const result = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:dir}});
+      assert.equal(result.structuredContent.boardPresent, board);
+      assert.equal(result.structuredContent.schematicPresent, sch);
+    }
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive:true,force:true});
+  }
 });

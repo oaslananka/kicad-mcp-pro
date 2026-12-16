@@ -320,7 +320,9 @@ function projectSummary(project: KiCadProject) {
   };
 }
 
-const projects = new Map<string, KiCadProject>();
+// Retain the legacy name lookup only while it is unambiguous. A collision
+// stays ambiguous until restart; selecting a directory bypasses name lookup.
+const projects = new Map<string, SafeFsPath | null>();
 
 // ---------------------------------------------------------------------------
 // Helpers — DRC / ERC report interpretation
@@ -440,7 +442,9 @@ app.post("/api/analyze", analyzeRateLimiter, async (req: Request, res: Response)
     }
     const projPath = await extractProject(projectDir, "projectDir");
     const project = readProject(projPath);
-    projects.set(project.name, project);
+    const previous = projects.get(project.name);
+    projects.set(project.name, previous === undefined || previous === project.path
+      ? project.path : null);
     return res.json(project);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -493,8 +497,14 @@ function createMcpServer(): McpServer {
     },
     async ({ fileId }) => {
       try {
-        const cached = projects.get(fileId);
-        const project = readProject(cached ? cached.path : await extractProject(fileId, "fileId"));
+        const cached = isAbsolute(fileId) ? undefined : projects.get(fileId);
+        if (cached === null) {
+          return {
+            isError: true,
+            content: [{type: "text" as const, text: "Project name is ambiguous. Select the explicit extracted project directory."}],
+          };
+        }
+        const project = readProject(cached ?? await extractProject(fileId, "fileId"));
         const summary = projectSummary(project);
         return {
           structuredContent: summary,

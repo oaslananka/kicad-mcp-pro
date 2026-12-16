@@ -60,11 +60,10 @@
     </h1>
     <div class="header-actions">
       <output id="healthBadge" class="badge badge-neutral" aria-live="polite">Waiting for project…</output>
-      <button type="button" class="btn" id="refreshBtn">Refresh</button>
     </div>
   </div>
 
-  <output class="status-note" id="bridgeNote" aria-live="polite">Connect a KiCad project in chat or click Refresh to load board telemetry.</output>
+  <output class="status-note" id="bridgeNote" aria-live="polite">Ask the assistant to inspect an explicit KiCad project directory in chat.</output>
 
   <div class="grid" aria-label="Board summary metrics">
     <div class="card">
@@ -201,13 +200,13 @@ function updateDashboard(data) {
     const qualityEl = document.getElementById('qualityScore');
     const badgeEl = document.getElementById('healthBadge');
 
-    if (!complete) {
+    if (!complete && totalErrors === 0 && !(unrouted > 0)) {
       qualityEl.textContent = '—';
       qualityEl.className = 'value';
       document.getElementById('qualityStatus').textContent = 'Incomplete or unverified checks';
       badgeEl.textContent = 'Not evaluated';
       badgeEl.className = 'badge badge-neutral';
-    } else if (totalErrors === 0 && unrouted === 0) {
+    } else if (complete && totalErrors === 0 && unrouted === 0) {
       qualityEl.textContent = 'PASS';
       qualityEl.className = 'value status-ok';
       document.getElementById('qualityStatus').textContent = 'No reported errors or unrouted nets';
@@ -222,7 +221,7 @@ function updateDashboard(data) {
     } else {
       qualityEl.textContent = `${totalErrors}`;
       qualityEl.className = 'value status-error';
-      document.getElementById('qualityStatus').textContent = `${ercErrors} ERC, ${drcErrors} DRC errors`;
+      document.getElementById('qualityStatus').textContent = `${ercErrors ?? 'Unknown'} ERC, ${drcErrors ?? 'Unknown'} DRC errors`;
       badgeEl.textContent = `${totalErrors} ISSUES`;
       badgeEl.className = 'badge badge-error';
     }
@@ -267,21 +266,6 @@ function updateDashboard(data) {
   }
 }
 
-function requestProjectInfo() {
-  if (window.parent === window) {
-    document.getElementById('bridgeNote').textContent = 'Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect live project data.';
-    return;
-  }
-  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
-  window.parent.postMessage({
-    type: 'call-tool',
-    tool: 'analyze_uploaded_kicad_project',
-    arguments: {}
-  }, targetOrigin);
-}
-
-document.getElementById('refreshBtn').addEventListener('click', requestProjectInfo);
-requestProjectInfo();
 </script>
 </body>
 </html>
