@@ -10,6 +10,16 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.0...mcp-server-v4.32.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **agents:** align public workspace example and onboarding evidence ([#2193](https://github.com/oaslananka/kicad-mcp-pro/issues/2193)) ([3612225](https://github.com/oaslananka/kicad-mcp-pro/commit/3612225c14887f1ae5a267be5fbad8809fea223d))
+* **cloud:** verify deployment and rollback image health ([#2194](https://github.com/oaslananka/kicad-mcp-pro/issues/2194)) ([6d7159e](https://github.com/oaslananka/kicad-mcp-pro/commit/6d7159e538b4fd39c0f6afcf84f619ebe3179928))
+* **pcb:** refuse known lossy footprint resubmissions ([#1946](https://github.com/oaslananka/kicad-mcp-pro/issues/1946), [#1954](https://github.com/oaslananka/kicad-mcp-pro/issues/1954), [#1964](https://github.com/oaslananka/kicad-mcp-pro/issues/1964)) ([#2192](https://github.com/oaslananka/kicad-mcp-pro/issues/2192)) ([7380198](https://github.com/oaslananka/kicad-mcp-pro/commit/738019877e4c8873293c709fa43b1868ac4af258))
+* **routing:** validate all one-via obstacle snapshots ([#2195](https://github.com/oaslananka/kicad-mcp-pro/issues/2195)) ([134d01d](https://github.com/oaslananka/kicad-mcp-pro/commit/134d01d6a8de18d8eb069c0c371ed1d602acf3c4))
+
 ## [4.32.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.2...mcp-server-v4.32.0) (2026-12-16)
 
 
