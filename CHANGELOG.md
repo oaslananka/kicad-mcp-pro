@@ -10,6 +10,15 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.31.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.1...mcp-server-v4.31.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cloud:** attest reviewed environment and bound file identities ([#2179](https://github.com/oaslananka/kicad-mcp-pro/issues/2179)) ([377414a](https://github.com/oaslananka/kicad-mcp-pro/commit/377414a47d16487da713d98794e15f563b46a427))
+* **onboarding:** pin quickstart MCP runtime to the running CLI ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2182](https://github.com/oaslananka/kicad-mcp-pro/issues/2182)) ([140b81b](https://github.com/oaslananka/kicad-mcp-pro/commit/140b81b0acc2c561a36776e24dd8181f48b0bec9))
+* **onboarding:** verify effective MCP runtime in quickstart ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2184](https://github.com/oaslananka/kicad-mcp-pro/issues/2184)) ([0aba424](https://github.com/oaslananka/kicad-mcp-pro/commit/0aba42445985cbded4e6fa6dd6c012e7880b02d0))
+
 ## [4.31.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.0...mcp-server-v4.31.1) (2026-12-15)
 
 
