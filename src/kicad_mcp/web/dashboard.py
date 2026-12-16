@@ -21,7 +21,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 <title>KiCad MCP Pro Dashboard</title>
 <style>
   :root {
-    color-scheme: dark light;
+    color-scheme: dark;
     --bg-canvas: #0e0d0b;
     --bg: #0e0d0b;
     --surface: #171510;
@@ -45,7 +45,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --error: #f2706a;
     --error-subtle: rgba(242,112,106, 0.14);
     --error-strong: #b3261e;
-    --info: #e0924a;
+    --info: #9adcd6;
+    --on-success: #1c1004;
     --sidebar-w: 232px;
     --radius-sm: 6px;
     --radius-md: 10px;
@@ -78,10 +79,12 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     --error: #b3261e;
     --error-subtle: rgba(179,38,30, 0.10);
     --error-strong: #991b1b;
-    --info: #a8531a;
+    --info: #0f766e;
+    --on-success: #ffffff;
   }
   @media (prefers-color-scheme: light) {
     :root[data-theme="system"] {
+      color-scheme: light;
       --bg-canvas: #faf6ef;
       --bg: #faf6ef;
       --surface: #ffffff;
@@ -105,7 +108,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       --error: #b3261e;
       --error-subtle: rgba(179,38,30, 0.10);
       --error-strong: #991b1b;
-      --info: #a8531a;
+      --info: #0f766e;
+      --on-success: #ffffff;
     }
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -146,14 +150,14 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     width: 28px; height: 28px; flex-shrink: 0;
     display: flex; align-items: center; justify-content: center;
     border-radius: var(--radius-sm); background: var(--accent-subtle);
-    border: 1px solid rgba(56, 189, 248, 0.25);
+    border: 1px solid var(--accent-border);
   }
   .sidebar .brand-icon svg { width: 18px; height: 18px; }
   .sidebar .brand-title { display: flex; flex-direction: column; gap: 2px; }
   .sidebar .brand h1 { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
   .sidebar .brand .badge {
     align-self: flex-start; font-size: 10px; padding: 1px 6px; border-radius: 10px;
-    background: var(--accent-subtle); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3);
+    background: var(--accent-subtle); color: var(--accent); border: 1px solid var(--accent-border);
     font-weight: 600; font-family: var(--font-mono);
   }
   .sidebar .status-row {
@@ -204,7 +208,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .nav-support.coffee { border-color: #d1b700; color: #171717; background: #e1c678; }
   .nav-support.coffee:hover { background: #ead38c; }
 
-  .local-workspace-intro { padding: 26px 27px 20px; margin-bottom: 25px; border: 1px solid rgba(121,169,241,.23); border-radius: 12px; background: radial-gradient(ellipse 67% 90% at 12% 2%,rgba(121,169,241,.08),transparent),var(--surface); }
+  .local-workspace-intro { padding: 26px 27px 20px; margin-bottom: 25px; border: 1px solid var(--accent-border); border-radius: 12px; background: radial-gradient(ellipse 67% 90% at 12% 2%,var(--accent-subtle),transparent),var(--surface); }
   .local-workspace-kicker { display: block; margin-bottom: 8px; color:var(--accent);font-size:10px;font-weight:700;letter-spacing:.11em; }
   .local-workspace-intro h2 { font-size:clamp(22px,2.2vw,30px);margin-bottom:9px;letter-spacing:-.035em; }
   .local-workspace-intro p { font-size:13px;line-height:1.6;color:var(--text-muted);max-width:750px; }
@@ -298,8 +302,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
   .btn-danger { background: var(--error-subtle); border-color: var(--error); color: var(--error); }
   .btn-danger:hover { background: var(--error-strong); border-color: var(--error-strong); color: #ffffff; }
-  .btn-success { background: var(--success); border-color: var(--success); color: var(--on-accent); font-weight: 600; }
-  .btn-success:hover { filter: brightness(1.06); color: var(--on-accent); }
+  .btn-success { background: var(--success); border-color: var(--success); color: var(--on-success); font-weight: 600; }
+  .btn-success:hover { filter: brightness(1.06); color: var(--on-success); }
   .btn-sm { padding: 6px 12px; font-size: 12px; min-height: 36px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
@@ -329,7 +333,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   .log-controls button:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-strong); }
   .log-controls button.active {
-    background: var(--accent); color: #0b1828; border-color: var(--accent); font-weight: 600;
+    background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600;
   }
   .live-badge {
     color: var(--success); font-size: 12px; font-weight: 600; margin-left: auto;
@@ -349,7 +353,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .recent-call .ok { color: var(--success); font-weight: 600; }
   .recent-call .error { color: var(--error); font-weight: 600; }
   #log-container {
-    background: #06090e; border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--radius-md);
     height: 480px; overflow-y: auto; font-family: var(--font-mono);
     font-size: 12px; padding: 14px; line-height: 1.6;
   }
@@ -357,7 +361,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     padding: 4px 8px; border-radius: 4px; white-space: pre-wrap; word-break: break-all; cursor: pointer;
     transition: background 0.1s ease;
   }
-  #log-container .line:hover { background: rgba(255,255,255,0.04); }
+  #log-container .line:hover { background: var(--surface-hover); }
   #log-container .line.hidden { display: none; }
   #log-container .line .detail {
     display: none; color: var(--text-muted); padding: 8px 0 8px 24px;
@@ -365,10 +369,10 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   }
   #log-container .line.expanded .detail { display: block; }
   #log-container .line.debug { color: var(--text-dim); }
-  #log-container .line.info { color: #9adcd6; }
+  #log-container .line.info { color: var(--info); }
   #log-container .line.warning { color: var(--warning); }
   #log-container .line.error { color: var(--error); }
-  #log-container .line.critical { color: #f2706a; font-weight: bold; }
+  #log-container .line.critical { color: var(--error); font-weight: bold; }
 
   /* Tools catalog */
   .tool-search { margin-bottom: 14px; }
@@ -404,7 +408,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .tool-detail pre {
     background: var(--bg-canvas); border: 1px solid var(--border); border-radius: var(--radius-sm);
     padding: 12px; font-size: 11px; font-family: var(--font-mono); overflow: auto; max-height: 280px;
-    color: #e2e8f0; line-height: 1.5;
+    color: var(--text); line-height: 1.5;
   }
   @media (max-width: 960px) {
     .tool-layout { grid-template-columns: 1fr; }
@@ -427,11 +431,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     transition: all 0.2s ease;
   }
   .wizard-step.active .step-num {
-    background: var(--accent); color: #0b1828; border-color: var(--accent);
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+    background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+    box-shadow: 0 0 10px var(--glow);
   }
   .wizard-step.completed .step-num {
-    background: var(--success); color: #0b1828; border-color: var(--success);
+    background: var(--success); color: var(--on-success); border-color: var(--success);
   }
   .wizard-step.active { color: var(--text); font-weight: 600; }
   .wizard-step.completed { color: var(--success); font-weight: 500; }
@@ -454,7 +458,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 12px;
     font-size: 13px; line-height: 1.5; display: flex; align-items: center; gap: 8px;
   }
-  .msg.info { background: var(--accent-subtle); border: 1px solid rgba(121,169,241,0.3); color: var(--text); }
+  .msg.info { background: var(--accent-subtle); border: 1px solid var(--accent-border); color: var(--text); }
   .msg.success { background: var(--success-subtle); border: 1px solid rgba(34,197,94,0.3); color: var(--text); }
   .msg.warn { background: var(--warning-subtle); border: 1px solid rgba(245,158,11,0.3); color: var(--text); }
   .msg.error { background: var(--error-subtle); border: 1px solid rgba(239,68,68,0.3); color: var(--text); }
@@ -528,7 +532,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .gp-heading h3 { font-size:16px; margin:1px 0 4px; font-weight:650; }
   .gp-heading p, .gp-hint { font-size:12px; color:var(--text-muted); line-height:1.55; }
   .gp-number { width:28px; height:28px; flex:none; border-radius:9px; background:var(--accent-subtle);
-    border:1px solid rgba(121,169,241,.3); color:var(--accent); display:grid; place-items:center; font-weight:700; }
+    border:1px solid var(--accent-border); color:var(--accent); display:grid; place-items:center; font-weight:700; }
   .gp-card label { display:block; font-size:12px; color:var(--text-muted); margin-bottom:7px; }
   .gp-field { display:flex; gap:8px; flex-wrap:wrap; align-items:stretch; margin-bottom:10px; }
   .gp-field input, .gp-field select { flex:1 1 200px; min-width:0; background:var(--bg-canvas); color:var(--text);
@@ -658,11 +662,11 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .btn { border-radius: 10px; box-shadow: var(--hl); }
   .btn:hover { transform: translateY(-1px); }
   .btn-primary {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #ffffff), var(--accent));
+    background: linear-gradient(180deg, var(--accent), var(--accent-hover));
     box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 10px 24px -12px var(--glow);
   }
   .btn-primary:hover {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--accent-hover) 88%, #ffffff), var(--accent-hover));
+    background: var(--accent-hover);
   }
   input, textarea, select { border-radius: 10px; }
   input:focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: 0 0 0 4px var(--accent-subtle); }
@@ -688,17 +692,50 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
   .live-badge::before { animation: kmc-pulse 2.4s ease-in-out infinite; }
   @keyframes kmc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
   #log-container {
-    background: linear-gradient(180deg, rgba(255,255,255,.02), transparent 40%), #06090e;
-    border-radius: 14px; box-shadow: var(--hl), inset 0 2px 14px rgba(0,0,0,.4);
+    background: var(--bg-canvas);
+    border-radius: 14px; box-shadow: var(--hl);
   }
-  @media (prefers-color-scheme: light) { #log-container { background: #0e0d0b; } }
   .tool-detail pre, .wizard-result, .card .row .value { font-variant-ligatures: none; }
   .msg { border-radius: 10px; box-shadow: var(--hl); }
   #externalLinkMessage { border-radius: 14px; backdrop-filter: blur(10px); }
-  .theme-switch { margin-top: auto; padding-top: 10px; }
-  .theme-switch + .nav-support-group { margin-top: 0; }
+  /* Visible workspace controls, consistent with the Cloud shell. */
+  .workspace-bar { display:flex; align-items:center; justify-content:space-between;
+    gap:16px; margin-bottom:24px; padding:0 0 16px; border-bottom:1px solid var(--border); }
+  .workspace-context { display:grid; gap:4px; min-width:0; }
+  .workspace-eyebrow { color:var(--text-dim); font-size:11px; font-weight:650;
+    letter-spacing:.08em; text-transform:uppercase; }
+  .workspace-name { font-size:20px; font-weight:700; letter-spacing:-.035em; color:var(--text); }
+  .theme-switch { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:10px; }
+  .theme-label { font-size:12px; color:var(--text-muted); font-weight:600; }
+  .theme-options { min-width:174px; }
+  .local-workspace-intro { padding:28px; margin-bottom:24px; }
+  .local-workspace-intro h2 { max-width:820px; line-height:1.16; margin-bottom:12px; }
+  .local-workspace-intro p { font-size:14px; line-height:1.65; }
+  .local-workspace-kicker { display:inline-flex; gap:8px; align-items:center; }
+  .local-workspace-kicker::before { content:""; width:22px; height:1px; background:var(--accent); }
+  .local-workspace-intro .local-workspace-safety { font-size:12px; }
+  .gp-steps { gap:16px; }
+  .gp-card { padding:22px; }
+  .gp-heading h3 { font-size:16px; }
+  .gp-number { width:34px; height:34px; border-radius:10px; }
+  .gp-review { border:1px solid var(--border); }
+  .gp-hint { font-size:12px; }
+  .card .row { border-bottom-color:var(--hair); }
+  @media(max-width:768px) {
+    .workspace-bar { margin-bottom:16px; padding-bottom:12px; gap:8px; }
+    .workspace-eyebrow { font-size:10px; }
+    .workspace-name { font-size:16px; }
+    .theme-label { display:none; }
+    .theme-options { min-width:150px; }
+    .local-workspace-intro { padding:20px; margin-bottom:18px; }
+    .gp-card { padding:16px; }
+  }
+  @media(max-width:360px) {
+    .workspace-bar { flex-wrap:wrap; }
+    .theme-switch { justify-content:flex-start; }
+  }
   .theme-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
-  .theme-opt { min-height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--text-dim); font: 600 11px var(--font-sans); cursor: pointer; transition: background .15s ease, color .15s ease; }
+  .theme-opt { min-height: 36px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text-dim); font: 600 11px var(--font-sans); cursor: pointer; transition: background .15s ease, color .15s ease; }
   .theme-opt:hover { color: var(--text); }
   .theme-opt[aria-pressed="true"] { background: var(--accent-subtle); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-border); }
   @media (prefers-reduced-motion: reduce) {
@@ -771,14 +808,6 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       <svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="margin-left:auto;"><path d="M6 3h7v7M13 3 7 9"/></svg>
     </a>
   </div>
-  <div class="theme-switch" role="group" aria-label="Theme">
-    <span class="nav-label">Theme</span>
-    <div class="theme-options">
-      <button type="button" class="theme-opt" data-theme-choice="dark">Dark</button>
-      <button type="button" class="theme-opt" data-theme-choice="light">Light</button>
-      <button type="button" class="theme-opt" data-theme-choice="system">Auto</button>
-    </div>
-  </div>
   <div class="nav-support-group">
     <div class="nav-label">Support</div>
     <a class="nav-item nav-support github" href="https://github.com/sponsors/oaslananka" target="_blank" rel="noopener noreferrer" aria-label="Support KiCad MCP Pro through GitHub Sponsors">
@@ -796,6 +825,20 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
 
 <!-- Main content -->
 <main class="main" id="mainContent">
+  <header class="workspace-bar">
+    <div class="workspace-context">
+      <span class="workspace-eyebrow">KiCad MCP Pro</span>
+      <span class="workspace-name">Local workspace</span>
+    </div>
+  <div class="theme-switch" role="group" aria-label="Theme">
+    <span class="theme-label">Appearance</span>
+    <div class="theme-options">
+      <button type="button" class="theme-opt" data-theme-choice="dark">Dark</button>
+      <button type="button" class="theme-opt" data-theme-choice="light">Light</button>
+      <button type="button" class="theme-opt" data-theme-choice="system">Auto</button>
+    </div>
+  </div>
+  </header>
   <div class="msg warn" role="status" aria-live="polite" id="externalLinkMessage" style="display:none">
     <span id="externalLinkText"></span>
     <button type="button" class="btn btn-sm" id="externalLinkCopy">Copy link</button>
