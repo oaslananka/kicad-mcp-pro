@@ -44,12 +44,21 @@ class ExportBoardStatsService:
                 return "Board stats export failed: redirected or non-regular output file."
             # The output directory has already been validated by configuration.
             # Run the CLI on a fresh private artifact, never on a pre-existing target.
+            format_args = ["--format", "json"] if json_output else []
             with TemporaryDirectory(prefix=".board-stats-", dir=out_file.parent) as stage:
                 for attempt in ("primary", "fallback"):
                     staged = Path(stage) / attempt / out_file.name
                     staged.parent.mkdir()
                     command = (
-                        ["pcb", "export", "stats", "--output", str(staged), str(pcb_file)]
+                        [
+                            "pcb",
+                            "export",
+                            "stats",
+                            "--output",
+                            str(staged),
+                            *format_args,
+                            str(pcb_file),
+                        ]
                         if attempt == "primary"
                         else [
                             "pcb",
@@ -59,6 +68,7 @@ class ExportBoardStatsService:
                             str(pcb_file),
                             "--output",
                             str(staged),
+                            *format_args,
                         ]
                     )
                     code, stdout, stderr = self.run_cli_variants([command])
@@ -76,11 +86,12 @@ class ExportBoardStatsService:
                 # Read only the fresh staged result; atomically replace the destination.
                 if json_output:
                     try:
-                        result = json.dumps(
-                            json.loads(staged.read_text(encoding="utf-8")), indent=2
-                        )
-                    except json.JSONDecodeError:
-                        result = f"Board stats exported to {out_file}."
+                        report = json.loads(staged.read_text(encoding="utf-8"))
+                        if not isinstance(report, dict):
+                            raise ValueError("Expected a JSON object")
+                        result = json.dumps(report, indent=2, allow_nan=False)
+                    except ValueError:
+                        return "Board stats export failed: CLI did not produce a valid JSON object."
                 else:
                     result = self.read_preview(staged)
                 if not safe_export_file(out_file):
