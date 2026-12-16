@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import shutil
 import subprocess  # nosec B404  # Fixed CLI argv, shell=False, bounded timeout.
 import sys
@@ -24,6 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+
+from packaging.version import InvalidVersion, Version
 
 if TYPE_CHECKING:
     from mcp import StdioServerParameters
@@ -457,7 +458,13 @@ def _override_stdio_command(text: str, agent_key: str, fmt: ConfigFormat, comman
 
 def _pin_stdio_package(text: str, agent_key: str, fmt: ConfigFormat, version: str) -> str:
     """Lock only the generated quickstart launcher to the running package version."""
-    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[A-Za-z0-9.+-]+)?", version) is None:
+    # The package already depends on packaging. Bound input size and require a
+    # canonical PEP 440 triplet instead of running an ambiguous regex.
+    try:
+        parsed = Version(version) if 0 < len(version) <= 64 and version.isascii() else None
+    except InvalidVersion:
+        parsed = None
+    if parsed is None or len(parsed.release) != 3 or str(parsed) != version:
         raise ValueError("invalid installed KiCad MCP package version")
     package = f"kicad-mcp-pro=={version}"
     if fmt == "toml":
