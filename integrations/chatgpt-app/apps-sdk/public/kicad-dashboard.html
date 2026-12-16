@@ -200,7 +200,7 @@ function updateDashboard(data) {
     const qualityEl = document.getElementById('qualityScore');
     const badgeEl = document.getElementById('healthBadge');
 
-    if (!complete && totalErrors === 0 && !(unrouted > 0)) {
+    if (!complete && totalErrors === 0 && (unrouted ?? 0) <= 0) {
       qualityEl.textContent = '—';
       qualityEl.className = 'value';
       document.getElementById('qualityStatus').textContent = 'Incomplete or unverified checks';

@@ -455,12 +455,15 @@ test("manufacturing widget never certifies production and clears old reported ch
   runInNewContext(script,context);
   context.updateReport({erc_ok:true,drc_ok:true,bom_ok:true,gerbers_ok:true});
   assert.equal(get("completedCount").textContent,"4");
+  assert.equal(get("progressBar").value,4);
+  assert.equal(get("progressBar").max,10);
+  assert.match(html,/<progress[^>]+id="progressBar"/);
   assert.match(get("verdictHeading").textContent,/unverified|incomplete/i);
   context.updateReport({erc_ok:true,drc_ok:true,dfm_ok:true,mfg_ok:true,gerbers_ok:true,drill_ok:true,bom_ok:true,place_ok:true,step_ok:true,pdf_ok:true});
   assert.notEqual(get("verdictHeading").textContent,"Manufacturing Ready");
   assert.match(get("verdictText").textContent,/not independently verified/i);
   onMessage({source:window.parent,data:{type:"mcp-tool-result",result:{isError:true}}});
   assert.equal(get("completedCount").textContent,"0");
-  assert.equal(get("progressFill").style.width,"0%");
+  assert.equal(get("progressBar").value,0);
   assert.doesNotMatch(get("qualityGateList").innerHTML,/status-label pass/);
 });
