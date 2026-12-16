@@ -55,6 +55,26 @@ def test_start_failure_reports_generic_error_without_path_or_credentials(
     assert "private-key-file" not in response.text
 
 
+def test_existing_device_only_pairing_has_safe_owner_action(browser: TestClient) -> None:
+    from kicad_mcp.services.cloud_onboarding import ExistingCloudDeviceError
+
+    svc = browser.app.state.owner_services.onboarding
+    svc.start_setup.side_effect = ExistingCloudDeviceError("secret local device marker path")
+    response = browser.post(
+        "/api/cloud/setup/start",
+        headers=approved(browser),
+        json={"project_path": "C:/Project"},
+    )
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": (
+            "A Cloud device is already paired. Use Add Project in Cloud Devices "
+            "instead of pairing another device."
+        )
+    }
+    assert "secret" not in response.text
+
+
 def test_cancel_failed_session_does_not_report_success(browser: TestClient) -> None:
     headers = approved(browser)
     svc = browser.app.state.owner_services.onboarding

@@ -21,6 +21,7 @@ from kicad_mcp.cloud_windows_local_selection import (
 )
 from kicad_mcp.services.cloud_onboarding import (
     DEFAULT_CLOUD_ORIGIN,
+    ExistingCloudDeviceError,
     OnboardingStep,
     SetupProgress,
     SetupSession,
@@ -74,7 +75,7 @@ class WindowsCloudOnboardingService:
                 self._statuses[session.session_id] = SetupStatus.PROJECT_REGISTERED
                 return session
             if selected_device() is not None:
-                raise ValueError(
+                raise ExistingCloudDeviceError(
                     "A Cloud device is already paired. Use Add Project in Cloud Devices; "
                     "do not pair another device."
                 )

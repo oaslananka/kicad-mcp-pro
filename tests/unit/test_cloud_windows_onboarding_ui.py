@@ -159,7 +159,7 @@ def test_device_only_owner_setup_cannot_start_second_device_pairing(
         lambda **_kwargs: pytest.fail("Must not enroll a second Cloud device"),
     )
     service = onboarding.WindowsCloudOnboardingService()
-    with pytest.raises(ValueError, match="Add Project"):
+    with pytest.raises(onboarding.ExistingCloudDeviceError, match="Add Project"):
         service.start_setup(project)
     assert service._sessions == {}
     assert service._statuses == {}
