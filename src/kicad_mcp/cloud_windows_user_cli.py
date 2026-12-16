@@ -513,6 +513,14 @@ def show_status() -> None:
             )
     except (OSError, ValueError):
         typer.echo("Existing local registration needs repair. Cloud access not verified.")
+        typer.echo(
+            "Restore the original owner-selected KiCad folder if it was moved. "
+            "Do not re-pair this device to bypass an unavailable project selection."
+        )
+        typer.echo(
+            "For a different owner-approved project, use Cloud Devices -> Add Project. "
+            "This status check does not replace saved keys or change Cloud grants."
+        )
         raise typer.Exit(code=1) from None
 
 
