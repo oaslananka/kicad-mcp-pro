@@ -6,7 +6,7 @@ from math import atan2, cos, hypot, sin
 from types import SimpleNamespace
 
 import pytest
-from kipy.board_types import BoardArc, BoardLayer, Pad, Track
+from kipy.board_types import ArcTrack, BoardArc, BoardLayer, Pad, Track
 from kipy.geometry import Vector2
 
 from kicad_mcp.pcb.routing_obstacle_snapshot import _sample_arc, snapshot_route_obstacles
@@ -109,6 +109,38 @@ def test_copper_arc_tessellation_preserves_true_clearance() -> None:
         isinstance(obstacle, SegmentObstacle) and obstacle.radius_mm == pytest.approx(0.11)
         for obstacle in obstacles
     )
+
+
+def test_native_arc_track_blocks_real_curved_copper_not_just_endpoint_chord() -> None:
+    arc = ArcTrack()
+    arc.layer = BoardLayer.BL_F_Cu
+    arc.start = Vector2.from_xy_mm(10, 0)
+    arc.mid = Vector2.from_xy_mm(0, 10)
+    arc.end = Vector2.from_xy_mm(-10, 0)
+    arc.width = 200_000
+
+    obstacles = snapshot_route_obstacles(_board(tracks=[arc]), "F_Cu", frozenset())
+
+    assert len(obstacles) >= 3
+    assert all(
+        isinstance(obstacle, SegmentObstacle) and obstacle.radius_mm == pytest.approx(0.11)
+        for obstacle in obstacles
+    )
+    # A straight chord from (-10, 0) to (10, 0) misses all actual copper
+    # near the midpoint of the 10 mm radius semicircular track.
+    assert not _segment_clear((-1, 10), (1, 10), obstacles, 0.325)
+
+
+def test_invalid_native_arc_track_refuses_instead_of_routing_across_it() -> None:
+    arc = ArcTrack()
+    arc.layer = BoardLayer.BL_F_Cu
+    arc.start = Vector2.from_xy_mm(0, 0)
+    arc.mid = Vector2.from_xy_mm(1, 0)
+    arc.end = Vector2.from_xy_mm(2, 0)
+    arc.width = 200_000
+
+    with pytest.raises(RoutePlanningError, match="degenerate"):
+        snapshot_route_obstacles(_board(tracks=[arc]), "F_Cu", frozenset())
 
 
 def test_existing_submillimeter_track_remains_a_copper_obstacle() -> None:
