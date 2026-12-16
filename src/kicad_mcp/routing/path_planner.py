@@ -328,6 +328,14 @@ def _validate_obstacle(obstacle: Obstacle) -> None:
         raise RoutePlanningError("Unsupported obstacle type")
 
 
+def validate_obstacles(obstacles: tuple[Obstacle, ...]) -> None:
+    """Apply the same conservative geometry and count checks to every planner."""
+    if len(obstacles) > 2000:
+        raise RoutePlanningError("Obstacle count exceeds supported planning budget")
+    for obstacle in obstacles:
+        _validate_obstacle(obstacle)
+
+
 def _validate_input(
     start: Point,
     end: Point,
@@ -347,10 +355,7 @@ def _validate_input(
         raise RoutePlanningError("Pad endpoints overlap")
     if not 1 <= max_nodes <= 50000:
         raise RoutePlanningError("Invalid node budget")
-    if len(obstacles) > 2000:
-        raise RoutePlanningError("Obstacle count exceeds supported planning budget")
-    for obstacle in obstacles:
-        _validate_obstacle(obstacle)
+    validate_obstacles(obstacles)
 
 
 type GridKey = tuple[int, int]
