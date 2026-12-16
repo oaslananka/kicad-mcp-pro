@@ -192,8 +192,9 @@ KiCad test board and verify its independent on-disk state.
 account. For scripts, use `kicad-mcp-pro setup --agent claude-code`; the
 existing `init` and `quickstart` aliases remain supported. `quickstart` pins the
 configured `uvx` launcher to the **exact running CLI version**, then tests
-that saved command. After upgrading KiCad MCP Pro, rerun `quickstart` to
-refresh the version pin. A fully offline first launch requires the matching
+that saved command, including the reported server identity, exact version and
+effective read-only stdio mode. After upgrading KiCad MCP Pro, rerun
+`quickstart` to refresh the version pin. A fully offline first launch requires the matching
 distribution to already be cached; it never silently substitutes an older release.
 
 To check for a stable update or safely remove a CLI installation:

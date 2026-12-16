@@ -213,7 +213,7 @@ def _stdio_entry(data: dict[str, Any], agent: str) -> dict[str, Any]:
 
 
 def configured_stdio_parameters(
-    project_dir: Path, *, agent: str, scope: str
+    project_dir: Path, *, agent: str, scope: str, require_version_pin: bool = False
 ) -> StdioServerParameters:
     """Validate and execute exactly the owned entry saved for the selected host."""
     from mcp import StdioServerParameters
@@ -234,6 +234,8 @@ def configured_stdio_parameters(
             agent, str(project_dir), "readonly", stdio_version=__version__
         )
     else:
+        if require_version_pin:
+            raise ValueError("The saved MCP runtime pin is missing; rerun quickstart")
         expected = unpinned
     baseline = _stdio_entry(parse(expected), agent)
     executable = command[0] if isinstance(command, list) else command
@@ -258,13 +260,31 @@ def configured_stdio_parameters(
     )
 
 
+def _matches_readonly_server_info(info: dict[str, Any] | None, version: str) -> bool:
+    """Compare the server's reported runtime contract without exposing response data."""
+    if info is None or info.get("server") != "kicad-mcp-pro" or info.get("version") != version:
+        return False
+    mode = info.get("operatingMode")
+    transport = info.get("transport")
+    return (
+        isinstance(mode, dict)
+        and mode.get("active") == "readonly"
+        and isinstance(transport, dict)
+        and transport.get("type") == "stdio"
+    )
+
+
 async def run_local_mcp_smoke(project_dir: Path, *, agent: str, scope: str) -> tuple[bool, str]:
-    """Verify the saved agent launch, not a different Python environment."""
+    """Verify the saved quickstart launcher and the effective MCP runtime."""
     from mcp import ClientSession, Implementation
     from mcp.client.stdio import stdio_client
 
+    from . import __version__
+
     try:
-        params = configured_stdio_parameters(project_dir, agent=agent, scope=scope)
+        params = configured_stdio_parameters(
+            project_dir, agent=agent, scope=scope, require_version_pin=True
+        )
         async with (
             asyncio.timeout(35),
             stdio_client(params) as streams,
@@ -275,13 +295,20 @@ async def run_local_mcp_smoke(project_dir: Path, *, agent: str, scope: str) -> t
                 write_stream,
                 client_info=Implementation(name="kicad-mcp-pro-quickstart", version="1"),
             ) as session:
-                await session.initialize()
+                initialized = await session.initialize()
+                if (
+                    initialized.server_info.name != "kicad-mcp-pro"
+                    or initialized.server_info.version != __version__
+                ):
+                    return False, "MCP runtime identity differs from the running CLI; run doctor."
                 available = {tool.name for tool in (await session.list_tools()).tools}
                 if "kicad_get_server_info" not in available:
                     return False, "MCP connected, but the server-info tool was not advertised."
                 result = await session.call_tool("kicad_get_server_info", {})
                 if result.is_error or not result.content:
                     return False, "MCP connected, but the read-only server-info call failed."
+                if not _matches_readonly_server_info(result.structured_content, __version__):
+                    return False, "MCP server-info did not confirm the expected readonly runtime."
                 return True, "Saved MCP launch initialized; kicad_get_server_info succeeded."
     except (OSError, ValueError, KeyError) as exc:
         return False, f"Saved MCP launch failed: {exc}"
