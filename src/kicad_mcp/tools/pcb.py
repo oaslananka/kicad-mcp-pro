@@ -93,6 +93,7 @@ from ..pcb.footprint_transform import (
     footprint_pose_matches,
     get_current_footprint_rotation,
     native_text_rotation,
+    reject_lossy_polygon_resubmission,
     verify_footprint_rotation,
 )
 from ..pcb.groups_inspection import PcbGroupsInspectionService
@@ -5038,6 +5039,7 @@ def _move_footprint_on_board(
         attribute, degrees = get_current_footprint_rotation(footprint)
         return native_id, attribute, degrees, False
 
+    reject_lossy_polygon_resubmission(footprint)
     footprint.position = Vector2.from_xy(mm_to_nm(x_mm), mm_to_nm(y_mm))
     if rotation_deg is None:
         attribute, degrees = get_current_footprint_rotation(footprint)
@@ -5214,6 +5216,8 @@ def _footprint_side_support_error(board: object, action: _FootprintSideAction) -
 def _mutate_footprint_side(
     board: object, footprint: object, expected_layer: int, action: _FootprintSideAction
 ) -> list[object]:
+    if action in {"restore_tag", "restore_children"}:
+        reject_lossy_polygon_resubmission(footprint)
     if action == "restore_tag":
         return _set_footprint_layer_tag(board, footprint, expected_layer)
     return _flip_footprint_native(

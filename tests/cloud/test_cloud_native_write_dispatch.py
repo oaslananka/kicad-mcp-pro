@@ -17,7 +17,8 @@ from typing import cast
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kipy.board import Board
-from kipy.geometry import Angle, Vector2
+from kipy.board_types import BoardPolygon, FootprintInstance
+from kipy.geometry import Angle, PolygonWithHoles, Vector2
 
 from kicad_mcp.cloud_native_write_dispatch import execute_verified_signed_pcb_move
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
@@ -636,3 +637,64 @@ def test_posix_signed_native_fake_uses_same_private_revision_and_replay_guard(
         execute(proof)
     assert board.calls == ["begin", "update", "push"]
     assert file.read_bytes() == original
+
+
+def test_signed_move_refuses_lossy_polygon_before_native_transaction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder, board, signed, execute = _fixture(monkeypatch, tmp_path)
+    footprint = FootprintInstance()
+    footprint.reference_field.text.value = "R1"
+    footprint.position = Vector2.from_xy_mm(1, 1)
+    shape = BoardPolygon()
+    shape.polygons.append(PolygonWithHoles())
+    outline = shape.polygons[0].proto.outline
+    outline.closed = True
+    for x, y in [(1, 1), (2, 1), (2, 2), (1, 1)]:
+        outline.nodes.add().point.CopyFrom(Vector2.from_xy_mm(x, y).proto)
+    footprint.definition.items = [shape]
+    monkeypatch.setattr(board, "get_footprints", lambda: [footprint])
+    before = footprint.proto.SerializeToString(deterministic=True)
+
+    with pytest.raises(LocalWriteDeniedError, match="request denied"):
+        execute(signed())
+
+    assert board.calls == []
+    assert footprint.proto.SerializeToString(deterministic=True) == before
+    assert (folder / "disposable.kicad_pcb").read_bytes() == START.encode()
+
+
+def test_signed_move_rechecks_polygon_after_preflight(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    folder, board, signed, execute = _fixture(monkeypatch, tmp_path)
+    footprint = FootprintInstance()
+    footprint.reference_field.text.value = "R1"
+    footprint.position = Vector2.from_xy_mm(1, 1)
+    shape = BoardPolygon()
+    shape.polygons.append(PolygonWithHoles())
+    outline = shape.polygons[0].proto.outline
+    outline.closed = True
+    for x, y in [(1, 1), (2, 1), (2, 2)]:
+        outline.nodes.add().point.CopyFrom(Vector2.from_xy_mm(x, y).proto)
+    footprint.definition.items = [shape]
+    reads = 0
+
+    def read_footprints() -> list[FootprintInstance]:
+        nonlocal reads
+        reads += 1
+        if reads == 3:
+            current = footprint.definition.items[0]
+            assert isinstance(current, BoardPolygon)
+            ring = current.polygons[0].proto.outline
+            ring.nodes.add().point.CopyFrom(ring.nodes[0].point)
+        return [footprint]
+
+    monkeypatch.setattr(board, "get_footprints", read_footprints)
+    with pytest.raises(LocalWriteDeniedError, match="request denied"):
+        execute(signed())
+    assert reads == 3
+    assert board.calls == ["begin", "drop"]
+    assert footprint.position.x == footprint.position.y == 1_000_000
+    assert board.contents == START
+    assert (folder / "disposable.kicad_pcb").read_bytes() == START.encode()
