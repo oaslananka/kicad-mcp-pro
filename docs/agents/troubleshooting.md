@@ -29,7 +29,10 @@ export KICAD_MCP_KICAD_CLI=/usr/bin/kicad-cli
    - **Claude Code:** Run `/mcp` to verify. Check `.mcp.json` or `~/.claude.json`
    - **Codex CLI:** Check `~/.codex/config.toml` for `[mcp_servers.kicad]`
    - **Gemini CLI:** Run `/mcp`. Check `~/.gemini/settings.json`
-   - **OpenCode:** Run `opencode mcp list`. Check `opencode.json`
+   - **OpenCode:** Repeat `opencode mcp list` in the same project after
+     startup if the first response is empty or `pending`. Inspect the loaded
+     file with `opencode debug config` before reloading; `pending` is not
+     `connected`.
    - **VS Code:** **MCP: List Servers** command palette
    - **Cursor:** Check `.cursor/mcp.json`
    - **Claude Desktop:** Check `claude_desktop_config.json` for syntax errors
