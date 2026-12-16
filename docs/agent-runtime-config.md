@@ -36,7 +36,7 @@ Use `.codex/config.example.toml` as a starting point. Copy the `[mcp_servers.kic
 
 ## VS Code / GitHub Copilot
 
-Use `.vscode/mcp.example.json` as a workspace MCP configuration example. If your VS Code profile already has MCP servers configured globally, copy only the `kicad-mcp-pro` server block.
+Use `.vscode/mcp.example.json` as the workspace MCP configuration example. It matches the reviewed integration example (local stdio, explicit readonly/default and project scope). Merge the `kicad` server entry into an existing configuration instead of replacing unrelated settings; preserve existing sandbox policy. If the host does not expand the workspace path, supply the absolute KiCad project directory or use guided setup. A configured server is not proof of native Copilot connection.
 
 ## OpenCode
 

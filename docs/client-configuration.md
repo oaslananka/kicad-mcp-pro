@@ -96,30 +96,17 @@ gemini mcp add --scope project --transport stdio `
 
 VS Code uses `.vscode/mcp.json` for workspace-level configuration and a user profile MCP
 configuration for global setup. GitHub Copilot in VS Code uses the same MCP server setup.
-The repository ships `.vscode/mcp.example.json` as the copyable workspace example; place
-the same shape in `.vscode/mcp.json` for your own project.
 
-`.vscode/mcp.example.json`:
-
-```json
-{
-  "servers": {
-    "kicad": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": ["kicad-mcp-pro"],
-      "env": {
-        "KICAD_MCP_PROJECT_DIR": "/absolute/path/to/your/kicad-project",
-        "KICAD_MCP_PROFILE": "pcb_only",
-        "KICAD_MCP_OPERATING_MODE": "readonly"
-      }
-    }
-  }
-}
-```
-
-Use an absolute KiCad project path for `KICAD_MCP_PROJECT_DIR`. Some VS Code MCP setups do
-not expand `${workspaceFolder}` and may fail at server startup.
+Use the [reviewed workspace example](https://github.com/oaslananka/kicad-mcp-pro/blob/main/.vscode/mcp.example.json), which matches
+[the integration example](https://github.com/oaslananka/kicad-mcp-pro/blob/main/integrations/vscode/mcp.example.json). Merge the
+`kicad` entry into the existing `servers` object; keep unrelated entries and
+sandbox policy intact. The example uses local stdio and explicit
+`readonly/default` mode, with the workspace as the project directory.
+If workspace substitution is unavailable, use an absolute KiCad project path.
+The [guided setup](agents/install.md#configure-an-agent-without-losing-existing-settings)
+can merge the configuration and validate its saved launcher instead.
+Do not copy a second entry under a different name for the same server.
+Actual VS Code/Copilot host connection remains separately unverified.
 
 ## Destination Paths
 

@@ -23,6 +23,7 @@ LOG = "2026-10-31-linux-codex-native-sanitized-log.json"
 def _fixture(tmp_path: Path) -> Path:
     catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
     paths = [
+        Path(".vscode/mcp.example.json"),
         CATALOG,
         Path("integrations/gemini-cli/kicad-mcp-pro/gemini-extension.json"),
         Path("packages/mcp-npm/package.json"),

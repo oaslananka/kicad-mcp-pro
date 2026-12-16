@@ -909,3 +909,64 @@ def test_opencode_setup_refuses_ambiguous_layout_without_writing(tmp_path, monke
     assert not ok and "Ambiguous" in message
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_vscode_setup_preserves_sandbox_and_requires_native_host_verification(
+    tmp_path: Path,
+) -> None:
+    from kicad_mcp.setup import configured_stdio_parameters
+
+    target = resolve_path("vscode", "project", tmp_path)
+    target.parent.mkdir()
+    target.write_text(
+        json.dumps(
+            {
+                "servers": {
+                    "kicad": {
+                        "type": "stdio",
+                        "command": "uvx",
+                        "sandboxEnabled": True,
+                    }
+                },
+                "sandbox": {"filesystem": {"denyRead": ["private"]}},
+            }
+        )
+    )
+    config, _ = generate_config("vscode", str(tmp_path))
+    message, ok = write_config("vscode", config, "project", project_dir=tmp_path)
+    assert ok, message
+    saved = json.loads(target.read_text())
+    assert saved["servers"]["kicad"]["sandboxEnabled"] is True
+    assert saved["sandbox"] == {"filesystem": {"denyRead": ["private"]}}
+    with pytest.raises(ValueError, match="verify.*VS Code"):
+        configured_stdio_parameters(tmp_path, agent="vscode", scope="project")
+
+
+def test_vscode_setup_refuses_second_alias_without_writing(tmp_path: Path) -> None:
+    target = resolve_path("vscode", "project", tmp_path)
+    target.parent.mkdir()
+    original = b'{"servers":{"kicad-mcp-pro":{"type":"stdio","command":"uvx"}}}'
+    target.write_bytes(original)
+    config, _ = generate_config("vscode", str(tmp_path))
+    message, ok = write_config("vscode", config, "project", project_dir=tmp_path)
+    assert not ok
+    assert "aliases" in message
+    assert target.read_bytes() == original
+
+
+def test_vscode_explicit_disabled_sandbox_keeps_direct_readonly_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.setup import configured_stdio_parameters
+
+    target = resolve_path("vscode", "project", tmp_path)
+    target.parent.mkdir()
+    target.write_text(json.dumps({"servers": {"kicad": {"sandboxEnabled": False}}}))
+    config, _ = generate_config("vscode", str(tmp_path))
+    message, ok = write_config("vscode", config, "project", project_dir=tmp_path)
+    assert ok, message
+    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _command: "/fixture/uvx")
+    params = configured_stdio_parameters(tmp_path, agent="vscode", scope="project")
+    assert params.command == "/fixture/uvx"
+    assert params.env["KICAD_MCP_OPERATING_MODE"] == "readonly"
+    assert json.loads(target.read_text())["servers"]["kicad"]["sandboxEnabled"] is False

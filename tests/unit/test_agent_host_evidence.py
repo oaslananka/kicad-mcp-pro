@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def _temp_host_repo(tmp_path: Path) -> Path:
     catalog = json.loads(verifier.EVIDENCE.read_text(encoding="utf-8"))
     paths = {
+        ".vscode/mcp.example.json",
         "integrations/common/agent-host-evidence.json",
         "integrations/gemini-cli/kicad-mcp-pro/gemini-extension.json",
         "packages/mcp-npm/package.json",
@@ -638,3 +639,37 @@ def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) ->
     catalog["reviewed2026NativeObservations"][0]["scope"] = "full-smoke"
     (repo / "integrations/common/agent-host-evidence.json").write_text(json.dumps(catalog))
     assert any("unreviewed current native observation catalog" in x for x in verifier.check(repo))
+
+
+def test_workspace_vscode_example_matches_reviewed_integration() -> None:
+    workspace = ROOT / ".vscode/mcp.example.json"
+    reviewed = ROOT / "integrations/vscode/mcp.example.json"
+    assert json.loads(workspace.read_text()) == json.loads(reviewed.read_text())
+
+
+@pytest.mark.parametrize("change", ["write", "missing", "remote", "sandbox", "both"])
+def test_workspace_vscode_example_drift_fails_closed(tmp_path: Path, change: str) -> None:
+    repo = _temp_host_repo(tmp_path)
+    relative = ".vscode/mcp.example.json"
+    reviewed = repo / "integrations/vscode/mcp.example.json"
+    shutil.copyfile(reviewed, repo / relative)
+    assert verifier.check(repo) == []
+    if change == "missing":
+        (repo / relative).unlink()
+    elif change == "remote":
+        _update_json(
+            repo,
+            relative,
+            lambda d: d["servers"]["kicad"].update(url="https://example.invalid/mcp"),
+        )
+    elif change in {"write", "both"}:
+
+        def mutation(data):
+            data["servers"]["kicad"]["env"]["KICAD_MCP_OPERATING_MODE"] = "write"
+
+        _update_json(repo, relative, mutation)
+        if change == "both":
+            _update_json(repo, "integrations/vscode/mcp.example.json", mutation)
+    else:
+        _update_json(repo, relative, lambda d: d["servers"]["kicad"].update(sandboxEnabled=False))
+    assert verifier.check(repo)
