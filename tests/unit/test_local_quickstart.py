@@ -16,7 +16,13 @@ from kicad_mcp.setup import detect_installed_agents, detect_kicad_project_direct
 
 @pytest.fixture(autouse=True)
 def isolated_environment(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    # Path.expanduser() uses HOME/USERPROFILE, not Path.home(); isolate both.
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("APPDATA", str(home / "AppData"))
+    monkeypatch.setattr(Path, "home", lambda: home)
     for name in ("OPENCODE", "CLAUDE_CODE", "CURSOR", "VSCODE_MCP", "CODEX", "GEMINI_CLI"):
         monkeypatch.delenv(name, raising=False)
 
@@ -35,6 +41,86 @@ def test_agent_detection_uses_available_cli_executables(monkeypatch) -> None:
     )
     monkeypatch.setattr("kicad_mcp.server._detect_client", lambda: None)
     assert detect_installed_agents() == ["codex"]
+
+
+@pytest.mark.parametrize(
+    ("agent", "scope", "opencode_version"),
+    [
+        ("codex", "user", "2"),
+        ("cursor", "project", "2"),
+        ("gemini", "project", "2"),
+        ("vscode", "project", "2"),
+        ("claude-code", "project", "2"),
+        ("opencode", "project", "1"),
+        ("opencode", "project", "2"),
+    ],
+)
+def test_quickstart_pins_its_own_version_before_saved_stdio_smoke(
+    tmp_path: Path, monkeypatch, agent: str, scope: str, opencode_version: str
+) -> None:
+    """The running CLI's version, not a stale uvx cache entry, is used for the smoke."""
+    from kicad_mcp import __version__
+    from kicad_mcp.setup import configured_stdio_parameters
+
+    monkeypatch.setenv("KICAD_MCP_OPENCODE_CONFIG_VERSION", opencode_version)
+    monkeypatch.setattr(
+        "kicad_mcp.server.shutil.which",
+        lambda name: "/trusted/uvx" if name in {"uvx", "/trusted/uvx"} else None,
+    )
+    (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf-8")
+    called: list[bool] = []
+
+    async def verify_saved(project: Path, **kwargs: object) -> tuple[bool, str]:
+        assert kwargs == {"agent": agent, "scope": scope}
+        parameters = configured_stdio_parameters(project, agent=agent, scope=scope)
+        assert parameters.command == "/trusted/uvx"
+        assert parameters.args[:3] == [
+            "--from",
+            f"kicad-mcp-pro=={__version__}",
+            "kicad-mcp-pro",
+        ]
+        called.append(True)
+        return True, "Version-pinned MCP server connected."
+
+    monkeypatch.setattr("kicad_mcp.setup.run_local_mcp_smoke", verify_saved)
+    result = CliRunner().invoke(
+        app,
+        [
+            "quickstart",
+            "--agent",
+            agent,
+            "--project-dir",
+            str(tmp_path),
+            "--scope",
+            scope,
+            "--no-skills",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "MCP runtime pinned to" in result.output
+    assert "rerun quickstart after upgrading" in result.output
+    assert called == [True]
+
+
+def test_pinned_quickstart_rejects_saved_older_runtime(tmp_path: Path, monkeypatch) -> None:
+    from kicad_mcp import __version__
+    from kicad_mcp.setup import configured_stdio_parameters, setup_agent
+
+    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda name: "/trusted/uvx")
+    setup_agent(
+        "cursor",
+        str(tmp_path),
+        scope="project",
+        write=True,
+        stdio_command="/trusted/uvx",
+        stdio_version=__version__,
+    )
+    path = tmp_path / ".cursor/mcp.json"
+    text = path.read_text()
+    assert f"kicad-mcp-pro=={__version__}" in text
+    path.write_text(text.replace(f"kicad-mcp-pro=={__version__}", "kicad-mcp-pro==4.26.0"))
+    with pytest.raises(ValueError, match="runtime version"):
+        configured_stdio_parameters(tmp_path, agent="cursor", scope="project")
 
 
 def test_quickstart_installs_readonly_and_runs_stdio_smoke(tmp_path: Path, monkeypatch) -> None:
@@ -69,6 +155,7 @@ def test_quickstart_installs_readonly_and_runs_stdio_smoke(tmp_path: Path, monke
             "scope": "project",
             "transport": "stdio",
             "stdio_command": __import__("shutil").which("uvx"),
+            "stdio_version": __import__("kicad_mcp").__version__,
         }
     ]
     assert smoke == [tmp_path.resolve()]
@@ -116,12 +203,22 @@ def test_opencode_v1_quickstart_does_not_offer_v2_reload(tmp_path: Path, monkeyp
     assert result.exit_code == 0, result.output
     config = json.loads((tmp_path / "opencode.json").read_text())
     entry = config["mcp"]["kicad"]
-    assert entry["command"][1:] == ["kicad-mcp-pro"]
+    from kicad_mcp import __version__
+
+    assert entry["command"][1:] == [
+        "--from",
+        f"kicad-mcp-pro=={__version__}",
+        "kicad-mcp-pro",
+    ]
     assert "args" not in entry
     from kicad_mcp.setup import configured_stdio_parameters
 
     parameters = configured_stdio_parameters(tmp_path.resolve(), agent="opencode", scope="project")
-    assert parameters.args == ["kicad-mcp-pro"]
+    assert parameters.args == [
+        "--from",
+        f"kicad-mcp-pro=={__version__}",
+        "kicad-mcp-pro",
+    ]
     assert parameters.env["KICAD_MCP_OPERATING_MODE"] == "readonly"
     assert "MCP launch verified" in result.output
     assert "opencode reload" not in result.output
