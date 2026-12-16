@@ -55,12 +55,14 @@ scripts/doppler-runtime.sh docker compose "${production_compose_files[@]}" confi
 
 old=$(docker image inspect kicad-mcp-pro-cloud:production --format '{{.Id}}')
 running=$(docker inspect kicad-cloud-app-1 --format '{{.Image}}')
-[[ "$old" == "$running" ]] || { echo 'Production tag and active container differ'; exit 1; }
+[[ "$old" =~ ^sha256:[a-f0-9]{64}$ && "$old" == "$running" ]] || { echo 'Production tag and active container differ'; exit 1; }
 previous_rollback=$(docker image inspect kicad-mcp-pro-cloud:rollback --format '{{.Id}}' 2>/dev/null || true)
 config_fingerprint=$(scripts/doppler-runtime.sh node scripts/portable-config.mjs runtime-fingerprint)
 assert_deployment_lease
 docker build --pull=false --build-arg "APP_REVISION=$target" \
   -t kicad-mcp-pro-cloud:candidate .
+candidate=$(docker image inspect kicad-mcp-pro-cloud:candidate --format '{{.Id}}')
+[[ "$candidate" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Candidate image identity unavailable' >&2; exit 1; }
 [[ $(git ls-remote origin refs/heads/main | awk '{print $1}') == "$target" ]] || {
   echo 'Main advanced before deployment; candidate left for safe cleanup'; exit 0;
 }
@@ -70,29 +72,45 @@ scripts/doppler-runtime.sh node scripts/portable-config.mjs target
 }
 # Recheck after the build, before any image tag or workload mutation.
 verify_production_app_topology "$configured_network"
+wait_for_app_health() {
+  local expected_image=$1 attempt observed
+  for attempt in $(seq 1 25); do
+    if ! observed=$(docker inspect --type container --format '{{.Image}} {{.State.Health.Status}}' kicad-cloud-app-1); then
+      echo 'Unable to inspect active application health' >&2
+      return 1
+    fi
+    if [[ "$observed" == "$expected_image healthy" ]]; then
+      return 0
+    fi
+    if [[ "$observed" != "$expected_image starting" && "$observed" != "$expected_image unhealthy" ]]; then
+      echo 'Unexpected application image or health state' >&2
+      return 1
+    fi
+    echo "Waiting for app health ($attempt/25)"
+    sleep 3 || return 1
+  done
+  return 1
+}
 restore() {
-  assert_deployment_lease
   echo 'Deployment verification failed. Restoring previous application image.' >&2
-  docker image tag "$old" kicad-mcp-pro-cloud:production
-  scripts/doppler-runtime.sh \
-    docker compose "${production_compose_files[@]}" up -d --no-deps --force-recreate app
+  if ! assert_deployment_lease ||
+     ! docker image tag "$old" kicad-mcp-pro-cloud:production ||
+     ! scripts/doppler-runtime.sh docker compose "${production_compose_files[@]}" up -d --no-deps --force-recreate app ||
+     ! wait_for_app_health "$old"; then
+    echo 'Rollback could not be verified; operator review required' >&2
+    return 1
+  fi
+  echo 'Previous application image is healthy locally; deployment failed.' >&2
 }
 assert_deployment_lease
 docker image tag "$old" kicad-mcp-pro-cloud:rollback
-docker image tag kicad-mcp-pro-cloud:candidate kicad-mcp-pro-cloud:production
+docker image tag "$candidate" kicad-mcp-pro-cloud:production
 if ! scripts/doppler-runtime.sh \
-  docker compose "${production_compose_files[@]}" up -d --no-deps --force-recreate app; then
-  restore; exit 1
-fi
-healthy=false
-for attempt in $(seq 1 25); do
-  status=$(docker inspect kicad-cloud-app-1 --format '{{.State.Health.Status}}')
-  if [[ "$status" == healthy ]]; then healthy=true; break; fi
-  echo "Waiting for app health ($attempt/25): $status"
-  sleep 3
-done
-if [[ "$healthy" != true ]] || ! PUBLIC_ORIGIN="$public_origin" EXPECTED_GOOGLE_OAUTH="$expected_google" EXPECTED_REVISION="$target" node scripts/production-smoke.mjs; then
-  restore; exit 1
+  docker compose "${production_compose_files[@]}" up -d --no-deps --force-recreate app ||
+   ! wait_for_app_health "$candidate" ||
+   ! PUBLIC_ORIGIN="$public_origin" EXPECTED_GOOGLE_OAUTH="$expected_google" EXPECTED_REVISION="$target" node scripts/production-smoke.mjs; then
+  restore
+  exit 1
 fi
 assert_deployment_lease
 # Keep only active + one rollback tag; never prune unrelated applications.
