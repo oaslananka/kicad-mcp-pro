@@ -29,6 +29,15 @@ from kicad_mcp.services.cloud_onboarding import (
 )
 
 
+def _refuse_duplicate_device() -> None:
+    """A device-only owner identity must use explicit Cloud Add Project."""
+    if selected_device() is not None:
+        raise ExistingCloudDeviceError(
+            "A Cloud device is already paired. Use Add Project in Cloud Devices; "
+            "do not pair another device."
+        )
+
+
 class WindowsCloudOnboardingService:
     """One owner-approved pairing at a time, asynchronously and fail-closed."""
 
@@ -74,11 +83,7 @@ class WindowsCloudOnboardingService:
                 self._sessions[session.session_id] = session
                 self._statuses[session.session_id] = SetupStatus.PROJECT_REGISTERED
                 return session
-            if selected_device() is not None:
-                raise ExistingCloudDeviceError(
-                    "A Cloud device is already paired. Use Add Project in Cloud Devices; "
-                    "do not pair another device."
-                )
+            _refuse_duplicate_device()
             for sid, state in self._statuses.items():
                 if state == SetupStatus.PAIRING_PENDING:
                     previous = self._sessions[sid]
