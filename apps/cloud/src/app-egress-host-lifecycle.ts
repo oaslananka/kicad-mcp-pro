@@ -8,6 +8,7 @@ import {readFirewallInventory} from "./app-egress-firewall-inventory.js";
 import {reviewAppEgressFirewall,validOwnedChain} from "./app-egress-firewall-review.js";
 import {buildAppEgressPolicy,type AppEgressSelectors} from "./app-egress-policy.js";
 import {startupMembershipTargets,type PreflightTargets} from "./app-egress-preflight.js";
+import {readStartupHardening} from "./app-egress-hardening.js";
 import {readRunningMembership} from "./app-egress-startup-membership.js";
 import {readReviewedWorkload,type WorkloadExpectation} from "./app-egress-workload-attestation.js";
 import type {ReviewedLifecyclePort} from "./app-egress-reviewed-lifecycle.js";
@@ -53,6 +54,9 @@ export function createReviewedHostPort(
   return {
     prepare:()=>prepareHostStartupFirewall(selected,chain,lease,undefined,expected).status==="POLICY_VERIFIED",
     verifyPolicy:()=>{
+      lease.assertHeld();
+      if(readStartupHardening(selected).status!=="HARDENING_VERIFIED")
+        throw new Error("REVIEWED_HARDENING_CHANGED");
       lease.assertHeld();
       const inventory=readFirewallInventory(chain);
       if(!inventory.ownedExists||inventory.snapshot.chain!==chain||
