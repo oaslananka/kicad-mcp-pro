@@ -7,6 +7,7 @@ type Host={
   Privileged?:unknown;PublishAllPorts?:unknown;PortBindings?:unknown;ReadonlyRootfs?:unknown;
   CapAdd?:unknown;CapDrop?:unknown;SecurityOpt?:unknown;PidMode?:unknown;IpcMode?:unknown;
   UTSMode?:unknown;Devices?:unknown;DeviceRequests?:unknown;NetworkMode?:unknown;
+  DeviceCgroupRules?:unknown;CgroupnsMode?:unknown;UsernsMode?:unknown;
 };
 type RecordState={Id?:unknown;Host?:Host};
 const format='{"Id":{{json .Id}},"Host":{'+
@@ -16,7 +17,8 @@ const format='{"Id":{{json .Id}},"Host":{'+
   '"SecurityOpt":{{json .HostConfig.SecurityOpt}},"PidMode":{{json .HostConfig.PidMode}},'+
   '"IpcMode":{{json .HostConfig.IpcMode}},"UTSMode":{{json .HostConfig.UTSMode}},'+
   '"Devices":{{json .HostConfig.Devices}},"DeviceRequests":{{json .HostConfig.DeviceRequests}},'+
-  '"NetworkMode":{{json .HostConfig.NetworkMode}}}}';
+  '"DeviceCgroupRules":{{json .HostConfig.DeviceCgroupRules}},"CgroupnsMode":{{json .HostConfig.CgroupnsMode}},'+
+  '"UsernsMode":{{json .HostConfig.UsernsMode}},"NetworkMode":{{json .HostConfig.NetworkMode}}}}';
 function localRead(args:string[]):unknown{
   return JSON.parse(execFileSync("/usr/bin/docker",["--host","unix:///var/run/docker.sock",...args],{
     encoding:"utf8",timeout:5_000,maxBuffer:32*1024,
@@ -36,6 +38,7 @@ function networkMode(value:unknown):boolean{
 function minimum(host:Host):boolean{
   return host.Privileged===false&&host.PublishAllPorts===false&&noPorts(host.PortBindings)&&
     host.PidMode===""&&host.UTSMode===""&&host.IpcMode==="private"&&networkMode(host.NetworkMode)&&
+    host.CgroupnsMode==="private"&&host.UsernsMode===""&&emptyList(host.DeviceCgroupRules)&&
     emptyList(host.Devices)&&emptyList(host.DeviceRequests)&&emptyList(host.CapAdd)&&
     Array.isArray(host.SecurityOpt)&&host.SecurityOpt.length===1&&
     (host.SecurityOpt.includes("no-new-privileges:true")||host.SecurityOpt.includes("no-new-privileges"));
