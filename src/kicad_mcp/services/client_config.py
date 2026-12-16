@@ -150,19 +150,8 @@ def vscode_server_updates(existing: dict[str, Any], incoming: dict[str, Any]) ->
     return updates
 
 
-def _prepare_config_contents(
-    client: str, config_path: Path, snippet: dict[str, Any]
-) -> tuple[dict[str, Any], Path | None]:
-    """Read/backup a user-owned config before any replacement is attempted."""
-    if not config_path.exists():
-        config_path.parent.mkdir(parents=True, exist_ok=True)
-        return snippet, None
-    try:
-        data = json.loads(config_path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            raise ClientConfigError(f"Configuration file root must be a JSON object: {config_path}")
-    except json.JSONDecodeError as err:
-        raise ClientConfigError(f"Malformed JSON in existing config {config_path}: {err}") from err
+def _merge_client_entries(client: str, data: dict[str, Any], snippet: dict[str, Any]) -> None:
+    """Validate and merge server entries before backing up or replacing the file."""
     for namespace in ("mcpServers", "servers", "context_servers"):
         if namespace not in snippet:
             continue
@@ -176,6 +165,22 @@ def _prepare_config_contents(
     for key, value in snippet.items():
         if key not in ("mcpServers", "servers", "context_servers"):
             data[key] = value
+
+
+def _prepare_config_contents(
+    client: str, config_path: Path, snippet: dict[str, Any]
+) -> tuple[dict[str, Any], Path | None]:
+    """Read/backup a user-owned config before any replacement is attempted."""
+    if not config_path.exists():
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        return snippet, None
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ClientConfigError(f"Configuration file root must be a JSON object: {config_path}")
+    except json.JSONDecodeError as err:
+        raise ClientConfigError(f"Malformed JSON in existing config {config_path}: {err}") from err
+    _merge_client_entries(client, data, snippet)
     backup_path = config_path.with_suffix(".json.bak")
     try:
         shutil.copy2(config_path, backup_path)

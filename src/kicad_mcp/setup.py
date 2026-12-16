@@ -212,20 +212,17 @@ def _stdio_entry(data: dict[str, Any], agent: str) -> dict[str, Any]:
     return dict(data["mcpServers"]["kicad"])
 
 
-def configured_stdio_parameters(
-    project_dir: Path, *, agent: str, scope: str, require_version_pin: bool = False
-) -> StdioServerParameters:
-    """Validate and execute exactly the owned entry saved for the selected host."""
-    from mcp import StdioServerParameters
-
+def _expected_stdio_entry(
+    agent: str,
+    project_dir: Path,
+    raw_args: list[str],
+    require_version_pin: bool,
+    unpinned: str,
+    fmt: ConfigFormat,
+) -> dict[str, Any]:
     from . import __version__
 
-    text = resolve_path(agent, scope, project_dir).read_text(encoding="utf-8")
-    unpinned, fmt = generate_config(agent, str(project_dir), "readonly")
     parse = tomllib.loads if fmt == "toml" else json.loads
-    actual = _stdio_entry(parse(text), agent)
-    command = actual["command"]
-    raw_args = command[1:] if isinstance(command, list) else actual["args"]
     if raw_args and raw_args[0] == "--from":
         expected_version = f"kicad-mcp-pro=={__version__}"
         if raw_args[:2] != ["--from", expected_version]:
@@ -237,7 +234,24 @@ def configured_stdio_parameters(
         if require_version_pin:
             raise ValueError("The saved MCP runtime pin is missing; rerun quickstart")
         expected = unpinned
-    baseline = _stdio_entry(parse(expected), agent)
+    return _stdio_entry(parse(expected), agent)
+
+
+def configured_stdio_parameters(
+    project_dir: Path, *, agent: str, scope: str, require_version_pin: bool = False
+) -> StdioServerParameters:
+    """Validate and execute exactly the owned entry saved for the selected host."""
+    from mcp import StdioServerParameters
+
+    text = resolve_path(agent, scope, project_dir).read_text(encoding="utf-8")
+    unpinned, fmt = generate_config(agent, str(project_dir), "readonly")
+    parse = tomllib.loads if fmt == "toml" else json.loads
+    actual = _stdio_entry(parse(text), agent)
+    command = actual["command"]
+    raw_args = command[1:] if isinstance(command, list) else actual["args"]
+    baseline = _expected_stdio_entry(
+        agent, project_dir, raw_args, require_version_pin, unpinned, fmt
+    )
     executable = command[0] if isinstance(command, list) else command
     launcher = shutil.which("uvx")
     if executable not in {"uvx", launcher}:
