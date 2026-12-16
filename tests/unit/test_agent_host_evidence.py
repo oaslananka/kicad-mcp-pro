@@ -28,6 +28,7 @@ def _temp_host_repo(tmp_path: Path) -> Path:
         paths.add("docs/evidence/agent-host/" + row["report"])
     for row in catalog["reviewed2026NativeObservations"]:
         paths.add("docs/evidence/agent-host/" + row["report"])
+    paths.add("docs/evidence/agent-host/2026-12-16-linux-opencode-243-readonly-sanitized-log.json")
     for row in catalog["hosts"]:
         paths.add(row["configuration"])
         paths.add(row["guide"])
@@ -625,8 +626,15 @@ def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) ->
         path = repo / "docs/evidence/agent-host" / row["report"]
         report = json.loads(path.read_text())
         assert report["independentFullSmokeAccepted"] is False
-        assert report["modelTurnStarted"] is False
-        assert report["verifiedReadOnlyToolCalls"] is (row["host"] == "codex")
+        if row["host"] == "opencode" and row["version"] == "2.4.3":
+            assert report["verifiedReadOnlyToolCalls"] is True
+            assert report["hostToolCalls"] == 1
+            assert report["externalModelUsed"] is False
+            assert report["localDeterministicModelUsed"] is True
+            assert report["independentBinaryAttestation"] is False
+        else:
+            assert report["modelTurnStarted"] is False
+            assert report["verifiedReadOnlyToolCalls"] is (row["host"] == "codex")
         original = path.read_bytes()
         path.write_bytes(
             original.replace(
@@ -639,6 +647,25 @@ def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) ->
     catalog["reviewed2026NativeObservations"][0]["scope"] = "full-smoke"
     (repo / "integrations/common/agent-host-evidence.json").write_text(json.dumps(catalog))
     assert any("unreviewed current native observation catalog" in x for x in verifier.check(repo))
+
+
+@pytest.mark.parametrize("tamper", ["edit", "delete", "symlink", "claim"])
+def test_opencode_243_sanitized_log_is_required_and_narrow(tmp_path: Path, tamper: str) -> None:
+    repo = _temp_host_repo(tmp_path)
+    assert verifier.check(repo) == []
+    folder = repo / "docs/evidence/agent-host"
+    log = folder / "2026-12-16-linux-opencode-243-readonly-sanitized-log.json"
+    if tamper == "delete":
+        log.unlink()
+    elif tamper == "symlink":
+        log.unlink()
+        log.symlink_to(folder / "2026-12-16-linux-opencode-243-readonly.json")
+    elif tamper == "claim":
+        report = "docs/evidence/agent-host/2026-12-16-linux-opencode-243-readonly.json"
+        _update_json(repo, report, lambda d: d.update(independentFullSmokeAccepted=True))
+    else:
+        _update_json(repo, str(log.relative_to(repo)), lambda d: d.update(runExitCode=1))
+    assert any("unsafe current native observation" in x for x in verifier.check(repo))
 
 
 def test_workspace_vscode_example_matches_reviewed_integration() -> None:
