@@ -27,6 +27,10 @@ DEFAULT_CLOUD_ORIGIN = "https://kicad-mcp-pro.oaslananka.dev"
 _DEFAULT_DEVICE_ALIAS = "My computer"
 
 
+class ExistingCloudDeviceError(ValueError):
+    """Already paired device requires an explicit owner Add Project action."""
+
+
 class SetupStatus(StrEnum):
     NOT_ENROLLED = "not_enrolled"
     PAIRING_PENDING = "pairing_pending"

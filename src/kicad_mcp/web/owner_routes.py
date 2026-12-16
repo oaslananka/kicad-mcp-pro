@@ -30,7 +30,11 @@ from kicad_mcp.services.client_config import (
     vscode_server_updates,
     write_client_config_safe,
 )
-from kicad_mcp.services.cloud_onboarding import DEFAULT_CLOUD_ORIGIN, CloudOnboardingService
+from kicad_mcp.services.cloud_onboarding import (
+    DEFAULT_CLOUD_ORIGIN,
+    CloudOnboardingService,
+    ExistingCloudDeviceError,
+)
 from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
 from kicad_mcp.services.local_project_preference import remember_project
 from kicad_mcp.services.maintenance import (
@@ -273,6 +277,16 @@ async def api_cloud_setup_start(request: Request) -> JSONResponse:
     try:
         session = _services(request).onboarding.start_setup(
             project_dir=Path(path), cloud_origin=DEFAULT_CLOUD_ORIGIN, alias=alias
+        )
+    except ExistingCloudDeviceError:
+        return _response(
+            {
+                "error": (
+                    "A Cloud device is already paired. Use Add Project in Cloud Devices "
+                    "instead of pairing another device."
+                )
+            },
+            409,
         )
     except (ValueError, OSError):
         return _response({"error": "Unable to begin setup for this project"}, 400)
