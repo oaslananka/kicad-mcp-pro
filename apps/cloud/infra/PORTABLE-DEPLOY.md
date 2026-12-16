@@ -812,6 +812,15 @@ legacy update. This prevents accidentally replacing a reviewed separate
 egress topology through the older Compose lifecycle. It is not a
 production direct-egress controller or approval to cut over.
 
+The legacy watcher also binds local application health to the exact candidate
+image ID, not just the health label or a mutable image tag. A failed health
+inspection, unexpected image, unhealthy timeout, failed Compose recreation or
+failed public smoke enters the existing image rollback path under the same
+lease. Rollback checks the old image ID and local health; if it cannot verify
+either, it reports operator review required and retains the recovery images.
+A verified local rollback is not proof of restored public traffic. Neither
+path changes the accepted ingress profile or enables direct-egress production.
+
 The hosted lifecycle review now uses one independently selected network
 membership contract before and after startup. Stopped containers can have
 empty endpoint NetworkID fields; running containers must report the exact

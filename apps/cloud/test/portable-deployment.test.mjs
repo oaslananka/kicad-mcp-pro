@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import {execFileSync,spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import {dirname,resolve} from "node:path";
-import {hostname} from "node:os";
+import {hostname,tmpdir} from "node:os";
 import {createHash} from "node:crypto";
-import {readFileSync} from "node:fs";
+import {readFileSync,copyFileSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {deploymentAddressFixture} from "../scripts/deployment-address-fixture.mjs";
 const addresses=deploymentAddressFixture();
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
@@ -242,4 +242,109 @@ test("direct egress review model is separate from production and binds only priv
   }
   assert.equal(config.services.app.environment.TRUSTED_CLOUDFLARED_PEERS,"");
   assert.equal(config.services.app.environment.AUTH_MODE,"external");
+});
+
+
+// Run the actual watcher and lease launcher against a disposable command
+// fixture. No real Docker, Git, Doppler, network or production worktree.
+const oldImage="sha256:"+"a".repeat(64);
+const newImage="sha256:"+"b".repeat(64);
+const nextRevision="c".repeat(40);
+function watcherFixture(scenario){
+  const directory=mkdtempSync(resolve(tmpdir(),"kcp-watcher-"));
+  const cloud=resolve(directory,"apps/cloud"),scripts=resolve(cloud,"scripts");
+  const bin=resolve(directory,"bin"),runtime=resolve(directory,"runtime");
+  for(const path of [scripts,bin,runtime,resolve(directory,"scripts")])
+    mkdirSync(path,{recursive:true,mode:0o700});
+  for(const name of ["production-deploy-if-ready.sh","production-compose-files.sh","production-deployment-lease.py"])
+    copyFileSync(resolve(root,"scripts",name),resolve(scripts,name));
+  const executable=(path,body)=>writeFileSync(path,"#!/usr/bin/bash\nset -eu\n"+body+"\n",{mode:0o700});
+  const mockDir=directory;
+  writeFileSync(resolve(directory,"scripts/cloud_deploy.py"),
+    "import sys\nassert sys.argv[1:]==['--verify-only','--sha','"+nextRevision+"']\n");
+  executable(resolve(bin,"git"),[
+    'case "$1" in',
+    'status|fetch|switch) exit 0;;',
+    'remote) echo https://github.com/oaslananka/kicad-mcp-pro.git;;',
+    'ls-remote|rev-parse) echo "$FIXTURE_REVISION";;',
+    '*) exit 93;; esac'
+  ].join("\n"));
+  executable(resolve(bin,"node"),[
+    'case "$1" in',
+    'scripts/read-public-health-revision.mjs) echo old-revision;;',
+    'scripts/portable-config.mjs) case "$2" in',
+    'target) exit 0;; origin) echo https://fixture.example.test;; google) echo false;;',
+    'network) echo fixture-ingress;; runtime-fingerprint) echo fixture-fingerprint;;',
+    '*) exit 94;; esac;;',
+    'scripts/production-smoke.mjs) [[ "$FIXTURE_SCENARIO" != smoke-fails ]];;',
+    '*) exit 95;; esac'
+  ].join("\n"));
+  executable(resolve(scripts,"doppler-runtime.sh"),'exec "$@"');
+  executable(resolve(bin,"sleep"),'exit 0');
+  writeFileSync(resolve(directory,"active"),oldImage);
+  writeFileSync(resolve(directory,"production"),oldImage);
+  executable(resolve(bin,"docker"),[
+    'printf "%s\\n" "$*" >> "$FIXTURE_DIR/calls"',
+    'case "$1:$2" in',
+    'image:inspect) case "$3" in',
+    'kicad-mcp-pro-cloud:production) cat "$FIXTURE_DIR/production";;',
+    'kicad-mcp-pro-cloud:candidate) echo "$FIXTURE_NEW";;',
+    'kicad-mcp-pro-cloud:rollback) exit 1;;',
+    '*) exit 96;; esac;;',
+    'image:tag) if [[ "$4" == kicad-mcp-pro-cloud:production ]]; then',
+    'if [[ "$3" == kicad-mcp-pro-cloud:candidate ]]; then printf "%s" "$FIXTURE_NEW" > "$FIXTURE_DIR/production";',
+    'else printf "%s" "$3" > "$FIXTURE_DIR/production"; fi; fi;;',
+    'image:rm|build:--pull=false) exit 0;;',
+    'compose:-f) if [[ " $* " == *" up "* ]]; then',
+    'cat "$FIXTURE_DIR/production" > "$FIXTURE_DIR/active";',
+    'if [[ "$FIXTURE_SCENARIO" == compose-fails && "$(cat "$FIXTURE_DIR/production")" == "$FIXTURE_NEW" ]]; then exit 1; fi;',
+    'if [[ "$FIXTURE_SCENARIO" == wrong-image && "$(cat "$FIXTURE_DIR/production")" == "$FIXTURE_NEW" ]]; then printf "%s" "$FIXTURE_OLD" > "$FIXTURE_DIR/active"; fi;',
+    'fi;;',
+    'inspect:--type) if [[ "$5" == *RestartPolicy* ]]; then printf "unless-stopped 0\\nfixture-ingress\\nkicad-cloud_database\\n";',
+    'else active=$(cat "$FIXTURE_DIR/active");',
+    'if [[ "$FIXTURE_SCENARIO" == inspect-fails && "$active" == "$FIXTURE_NEW" ]]; then exit 1; fi;',
+    'if [[ "$FIXTURE_SCENARIO" == rollback-inspect-fails ]]; then exit 1; fi;',
+    'if [[ "$FIXTURE_SCENARIO" == unhealthy && "$active" == "$FIXTURE_NEW" ]]; then printf "%s unhealthy\\n" "$active";',
+    'else printf "%s healthy\\n" "$active"; fi; fi;;',
+    'inspect:kicad-cloud-app-1) active=$(cat "$FIXTURE_DIR/active");',
+    'if [[ "$4" == *Health.Status* ]]; then',
+    'if [[ "$FIXTURE_SCENARIO" == inspect-fails || "$FIXTURE_SCENARIO" == rollback-inspect-fails ]]; then exit 1; fi; echo healthy;',
+    'else echo "$active"; fi;;',
+    '*) exit 97;; esac'
+  ].join("\n"));
+  try {
+    const result=spawnSync("/usr/bin/bash",[resolve(scripts,"production-deploy-if-ready.sh")],{
+      cwd:cloud,env:{PATH:bin+":/usr/bin:/bin",HOME:mockDir,XDG_RUNTIME_DIR:runtime,
+        KICAD_DOPPLER_SCOPED:"true",FIXTURE_DIR:directory,FIXTURE_SCENARIO:scenario,
+        FIXTURE_OLD:oldImage,FIXTURE_NEW:newImage,FIXTURE_REVISION:nextRevision},
+      encoding:"utf8",timeout:10000});
+    return {result,active:readFileSync(resolve(directory,"active"),"utf8"),
+      production:readFileSync(resolve(directory,"production"),"utf8"),
+      calls:readFileSync(resolve(directory,"calls"),"utf8")};
+  } finally {rmSync(directory,{recursive:true,force:true});}
+}
+for(const scenario of ["inspect-fails","wrong-image","smoke-fails","rollback-inspect-fails","compose-fails","unhealthy"]){
+  test("watcher restores prior image on "+scenario,{skip:process.platform!=="linux"},()=>{
+    const {result,active,production,calls}=watcherFixture(scenario);
+    assert.equal(result.status,1,result.stdout+result.stderr);
+    assert.equal(active,oldImage);
+    assert.equal(production,oldImage);
+    assert.match(calls,/image tag sha256:a{64} kicad-mcp-pro-cloud:production/);
+    assert.doesNotMatch(result.stdout,/Successfully deployed/);
+    assert.doesNotMatch(calls,/image rm/);
+    if(scenario==="unhealthy")
+      assert.equal(result.stdout.match(/Waiting for app health/g)?.length,25);
+
+    if(scenario==="rollback-inspect-fails")
+      assert.match(result.stderr,/Rollback could not be verified/);
+    else
+      assert.match(result.stderr,/Previous application image is healthy/);
+  });
+}
+test("watcher accepts exact healthy candidate and verified public smoke",{skip:process.platform!=="linux"},()=>{
+  const {result,active,production}=watcherFixture("success");
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  assert.equal(active,newImage);
+  assert.equal(production,newImage);
+  assert.match(result.stdout,/Successfully deployed and verified/);
 });
