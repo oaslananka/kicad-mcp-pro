@@ -113,6 +113,28 @@ bindings; linked issue observations are a separate, lower-assurance record.
 The maintained host rows remain `not-run`. Cursor has only configuration
 transaction evidence.
 
+### OpenCode 2.4.3 native readonly dispatch — 16 Dec 2026
+
+The [bounded archived observation](../evidence/agent-host/2026-12-16-linux-opencode-243-readonly.json)
+and its SHA-256-linked [sanitized log](../evidence/agent-host/2026-12-16-linux-opencode-243-readonly-sanitized-log.json)
+record real installed OpenCode 2.4.3 on isolated Linux (mount, PID, network
+namespaces). The reviewed `default`/`readonly` stdio server was imported from
+signed source `a1dfd7a8` (4.32.1), **not** a separately published wheel. The
+native host exposed 25 KiCad tools and successfully dispatched
+`kicad_kicad_get_version`; the Markdown diagnostic reported KiCad CLI 10.0.9,
+KiCad MCP Pro 4.32.1 and no bound IPC. An intentionally deterministic offline
+model supplied the tool-call instruction, and the host forwarded the actual
+result; a completed CLI replay exited 0. A separate host Skill API inspection
+reported all seven maintained source Skills in a disposable project.
+See [#1219](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7768286163).
+
+The installed executable was **hashed but not independently matched to an
+official release asset**; there was no external model, user CAD data, physical
+KiCad workflow or production connection. These are separate bounded host
+observations, **not** independently attested full-smoke or model-selected tool
+acceptance. The host catalog remains `repository-static` with
+`smokeStatus=not-run`. The existing 15 Dec observations remain unmodified.
+
 Native binary installation in ordinary untrusted PR CI remains prohibited.
 Promoting a host to validated compatibility requires a separately reviewed,
 reproducible native run under the real host with dated OS/transport/provenance

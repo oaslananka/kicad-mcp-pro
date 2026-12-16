@@ -34,6 +34,7 @@ def _fixture(tmp_path: Path) -> Path:
         paths.append(EVIDENCE / row["report"])
     for row in catalog["reviewed2026NativeObservations"]:
         paths.append(EVIDENCE / row["report"])
+    paths.append(EVIDENCE / "2026-12-16-linux-opencode-243-readonly-sanitized-log.json")
     for row in catalog["hosts"]:
         paths.extend([Path(row["configuration"]), Path(row["guide"])])
     for path in paths:
