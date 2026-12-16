@@ -339,6 +339,27 @@ def _recheck_current_owner(owner_gate: Callable[[], None] | None) -> None:
     owner_gate()
 
 
+def _upload_approved_asset(
+    client: DraftClient,
+    *,
+    repo: str,
+    release_id: int,
+    path: Path,
+    item: dict[str, Any],
+    owner_gate: Callable[[], None] | None,
+    expected_ids: dict[str, int],
+) -> None:
+    """Bind a missing-only upload to the reviewed file bytes and GitHub ID."""
+    if path.is_symlink() or path.stat().st_size != item["size"] or digest(path) != item["sha256"]:
+        raise ValueError("approved asset changed before upload")
+    # A previous approval never authorizes the next upload.
+    _recheck_current_owner(owner_gate)
+    uploaded_id = client.upload_asset(repo, release_id, path)
+    if type(uploaded_id) is not int or uploaded_id <= 0 or uploaded_id in expected_ids.values():
+        raise ValueError("GitHub upload did not bind a unique asset identity")
+    expected_ids[path.name] = uploaded_id
+
+
 def stage(
     client: DraftClient,
     *,
@@ -414,21 +435,15 @@ def stage(
             )
         if not isinstance(name, str) or name not in approved:
             raise ValueError("invalid draft asset name in upload plan")
-        item = approved[name]
-        path = approved_dir / name
-        if (
-            path.is_symlink()
-            or path.stat().st_size != item["size"]
-            or digest(path) != item["sha256"]
-        ):
-            raise ValueError("approved asset changed before upload")
-        # Owner run may be cancelled/replaced after the last snapshot.
-        # A successful earlier identity check is not reusable upload authority.
-        _recheck_current_owner(owner_gate)
-        uploaded_id = client.upload_asset(repo, release_id, path)
-        if type(uploaded_id) is not int or uploaded_id <= 0 or uploaded_id in expected_ids.values():
-            raise ValueError("GitHub upload did not bind a unique asset identity")
-        expected_ids[name] = uploaded_id
+        _upload_approved_asset(
+            client,
+            repo=repo,
+            release_id=release_id,
+            path=approved_dir / name,
+            item=approved[name],
+            owner_gate=owner_gate,
+            expected_ids=expected_ids,
+        )
     final_release, final = _reconcile_snapshot(
         client,
         repo=repo,
