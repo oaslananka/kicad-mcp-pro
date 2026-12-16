@@ -5,8 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from kipy.board_types import Footprint3DModel, FootprintInstance
-from kipy.geometry import Angle, Vector2
+from kipy.board_types import BoardPolygon, Footprint3DModel, FootprintInstance
+from kipy.geometry import Angle, PolygonWithHoles, Vector2
 from kipy.proto.board.board_commands_pb2 import BoardFlipDirection
 from kipy.proto.board.board_types_pb2 import BoardLayer
 
@@ -15,12 +15,14 @@ from kicad_mcp.pcb.footprint_transform import (
     apply_footprint_rotation,
     footprint_pose_matches,
     get_current_footprint_rotation,
+    reject_lossy_polygon_resubmission,
     verify_footprint_rotation,
 )
 from kicad_mcp.server import build_server
 from kicad_mcp.tools.pcb import (
     _footprint_flip_layer_map,
     _footprint_item_key,
+    _mutate_footprint_side,
     _verify_footprint_flip,
 )
 from tests.conftest import call_tool_text
@@ -1571,3 +1573,117 @@ def test_native_rounding_handles_half_boundaries(value: float, expected: int) ->
     from kicad_mcp.pcb.footprint_transform import _native_round
 
     assert _native_round(value) == expected
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("field", ["observed", "requested", "tolerance"])
+def test_rotation_readback_requires_finite_values(invalid: float, field: str) -> None:
+    footprint = SimpleNamespace(orientation=invalid if field == "observed" else 0.0)
+    with pytest.raises(FootprintRotationError, match="finite"):
+        verify_footprint_rotation(
+            footprint,
+            "orientation",
+            invalid if field == "requested" else 0.0,
+            tolerance_deg=invalid if field == "tolerance" else 0.001,
+        )
+
+
+def _stock_polygon_footprint(*, repeat: bool, closed: bool = True) -> FootprintInstance:
+    footprint = FootprintInstance()
+    footprint.id.value = "11111111-1111-4111-8111-111111111111"
+    footprint.reference_field.text.value = "X2"
+    footprint.position = Vector2.from_xy_mm(10, 20)
+    shape = BoardPolygon()
+    shape.polygons.append(PolygonWithHoles())
+    outline = shape.polygons[0].proto.outline
+    outline.closed = closed
+    points = [(10, 20), (11, 20), (11, 21)]
+    if repeat:
+        points.append(points[0])
+    for x, y in points:
+        outline.nodes.add().point.CopyFrom(Vector2.from_xy_mm(x, y).proto)
+    footprint.definition.items = [shape]
+    return footprint
+
+
+@pytest.mark.anyio
+@pytest.mark.mcp_mode("write")
+@pytest.mark.parametrize(
+    "tool", ["pcb_move_footprint", "pcb_move_component", "pcb_place_component"]
+)
+async def test_changed_pose_refuses_known_lossy_closed_polygon(
+    mock_board: object, tool: str
+) -> None:
+    footprint = _stock_polygon_footprint(repeat=True)
+    before = footprint.proto.SerializeToString(deterministic=True)
+    mock_board.get_footprints.return_value = [footprint]
+    result = await call_tool_text(
+        build_server("full"),
+        tool,
+        {"reference": "X2", "x_mm": 12.0, "y_mm": 20.0, "rotation_deg": 90.0},
+    )
+    assert "repeated closing vertex" in result
+    assert "no changes" in result.lower()
+    mock_board.update_items.assert_not_called()
+    assert footprint.proto.SerializeToString(deterministic=True) == before
+
+
+@pytest.mark.anyio
+@pytest.mark.mcp_mode("write")
+@pytest.mark.parametrize(
+    ("repeat", "closed", "x_mm"), [(True, True, 10.0), (False, True, 12.0), (True, False, 12.0)]
+)
+async def test_polygon_guard_does_not_block_unaffected_poses(
+    mock_board: object, repeat: bool, closed: bool, x_mm: float
+) -> None:
+    footprint = _stock_polygon_footprint(repeat=repeat, closed=closed)
+    mock_board.get_footprints.return_value = [footprint]
+    result = await call_tool_text(
+        build_server("full"),
+        "pcb_move_footprint",
+        {"reference": "X2", "x_mm": x_mm, "y_mm": 20.0},
+    )
+    if x_mm == 10.0:
+        assert "no changes" in result.lower()
+        mock_board.update_items.assert_not_called()
+    else:
+        assert "Moved footprint" in result
+        mock_board.update_items.assert_called_once()
+
+
+@pytest.mark.parametrize("action", ["restore_tag", "restore_children"])
+def test_layer_repair_refuses_lossy_polygon_before_any_native_change(
+    mock_board: object, action: str
+) -> None:
+    from typing import cast
+
+    from kicad_mcp.tools.pcb import _FootprintSideAction
+
+    footprint = _stock_polygon_footprint(repeat=True)
+    before = footprint.proto.SerializeToString(deterministic=True)
+    with pytest.raises(FootprintRotationError, match="repeated closing vertex"):
+        _mutate_footprint_side(
+            mock_board, footprint, int(BoardLayer.BL_B_Cu), cast(_FootprintSideAction, action)
+        )
+    mock_board.flip_items.assert_not_called()
+    mock_board.update_items.assert_not_called()
+    assert footprint.proto.SerializeToString(deterministic=True) == before
+
+
+def test_polygon_guard_also_checks_closed_holes() -> None:
+    footprint = _stock_polygon_footprint(repeat=False)
+    shape = footprint.definition.items[0]
+    assert isinstance(shape, BoardPolygon)
+    hole = shape.polygons[0].proto.holes.add()
+    hole.closed = True
+    for x, y in [(10, 20), (11, 20), (11, 21), (10, 20)]:
+        hole.nodes.add().point.CopyFrom(Vector2.from_xy_mm(x, y).proto)
+    with pytest.raises(FootprintRotationError, match="repeated closing vertex"):
+        reject_lossy_polygon_resubmission(footprint)
+
+
+def test_rotation_readback_rejects_negative_tolerance() -> None:
+    with pytest.raises(FootprintRotationError, match="nonnegative tolerance"):
+        verify_footprint_rotation(
+            SimpleNamespace(orientation=0.0), "orientation", 0.0, tolerance_deg=-0.001
+        )
