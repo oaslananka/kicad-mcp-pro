@@ -14,6 +14,18 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+function fixtureInlineScript(html) {
+  // These checked-in widgets use a single literal, unadorned <script> tag.
+  // Refuse malformed fixtures instead of regex-filtering arbitrary HTML tags.
+  const openTag = "<script>";
+  const start = html.indexOf(openTag);
+  assert.notEqual(start, -1, "Widget fixture must contain an inline script");
+  const scriptStart = start + openTag.length;
+  const end = html.indexOf("</script>", scriptStart);
+  assert.notEqual(end, -1, "Widget fixture inline script must be closed");
+  return html.slice(scriptStart, end);
+}
 const EXPECTED_TOOLS = [
   "analyze_uploaded_kicad_project",
   "explain_drc_report",
@@ -350,9 +362,15 @@ test("real KiCad project produces explicit unavailable metrics, never fabricated
   }
 });
 
+test("widget fixture script extraction rejects missing or unclosed tags", () => {
+  assert.throws(() => fixtureInlineScript("<div></div>"), /must contain an inline script/);
+  assert.throws(() => fixtureInlineScript("<script>only opening"), /must be closed/);
+  assert.equal(fixtureInlineScript("<script>const count = 42;</script>"), "const count = 42;");
+});
+
 test("dashboard cannot pass missing or invalid check evidence and clears stale metrics", async () => {
   const html = await readFile(new URL("../public/kicad-dashboard.html", import.meta.url), "utf8");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = fixtureInlineScript(html);
   const nodes = new Map();
   const element = () => ({textContent:"",className:"",innerHTML:"",addEventListener(){},appendChild(){}});
   const get = id => { if(!nodes.has(id)) nodes.set(id,element()); return nodes.get(id); };
@@ -442,7 +460,7 @@ test("manufacturing checklist cannot certify release from caller assertions", as
 
 test("manufacturing widget never certifies production and clears old reported checks on errors", async () => {
   const html = await readFile(new URL("../public/manufacturing-report.html",import.meta.url),"utf8");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const script = fixtureInlineScript(html);
   const nodes = new Map();
   const get = id => {
     if(!nodes.has(id)) nodes.set(id,{textContent:"",innerHTML:"",className:"",style:{},classList:{toggle(){},add(){}},setAttribute(){},addEventListener(){}});
