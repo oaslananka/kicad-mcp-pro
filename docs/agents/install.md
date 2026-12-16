@@ -43,8 +43,11 @@ It asks which agent to use when multiple are found, or asks for a project direct
 when none is found in the current folder. It checks `uvx` before writing, merges
 only the selected agent's KiCad MCP entry in **read-only** mode, and backs up
 existing settings. The absolute launcher path is saved so GUI PATH differences
-do not silently select another executable. It then reads that saved entry and
-verifies its actual command over stdio with `kicad_get_server_info`.
+do not silently select another executable. It then reads that saved entry,
+initializes the effective server over stdio, and verifies `kicad_get_server_info`
+reports the expected version, transport and `readonly` mode. The discovered
+tools must also contain no duplicates or names outside the reviewed `default`
+profile; an unexpected tool makes the setup fail closed.
 
 On supported hosts it also installs the seven bundled KiCad skills, including
 their references and scripts. Claude Code, Codex, Gemini, OpenCode, Cursor and

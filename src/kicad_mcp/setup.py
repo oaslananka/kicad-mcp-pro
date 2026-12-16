@@ -319,9 +319,16 @@ async def run_local_mcp_smoke(project_dir: Path, *, agent: str, scope: str) -> t
                     or initialized.server_info.version != __version__
                 ):
                     return False, "MCP runtime identity differs from the running CLI; run doctor."
-                available = {tool.name for tool in (await session.list_tools()).tools}
+                from .tools.router import tools_for_profile
+
+                names = [tool.name for tool in (await session.list_tools()).tools]
+                available = set(names)
                 if "kicad_get_server_info" not in available:
                     return False, "MCP connected, but the server-info tool was not advertised."
+                if len(available) != len(names):
+                    return False, "MCP advertised duplicate tools; readonly setup is unverified."
+                if not available.issubset(set(tools_for_profile("default"))):
+                    return False, "MCP advertised unexpected tools; readonly setup is unverified."
                 result = await session.call_tool("kicad_get_server_info", {})
                 if result.is_error or not result.content:
                     return False, "MCP connected, but the read-only server-info call failed."

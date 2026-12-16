@@ -379,6 +379,10 @@ def test_smoke_failure_reports_saved_config_without_installing_skills(
         "wrong-transport",
         "unstructured",
         "missing-tool",
+        "unexpected-write-tool",
+        "unexpected-unknown-tool",
+        "duplicate-tool",
+        "full-default-profile",
         "tool-error",
         "empty",
         "transport-error",
@@ -431,11 +435,21 @@ async def test_smoke_checks_protocol_outcomes_from_saved_launch(
 
         async def list_tools(self):
             observed.append("list")
-            return SimpleNamespace(
-                tools=[]
-                if behavior == "missing-tool"
-                else [SimpleNamespace(name="kicad_get_server_info")]
-            )
+            if behavior == "missing-tool":
+                names = []
+            elif behavior == "unexpected-write-tool":
+                names = ["kicad_get_server_info", "pcb_delete_items"]
+            elif behavior == "unexpected-unknown-tool":
+                names = ["kicad_get_server_info", "unreviewed_vendor_tool"]
+            elif behavior == "duplicate-tool":
+                names = ["kicad_get_server_info", "kicad_get_server_info"]
+            elif behavior == "full-default-profile":
+                from kicad_mcp.tools.router import tools_for_profile
+
+                names = list(tools_for_profile("default"))
+            else:
+                names = ["kicad_get_server_info"]
+            return SimpleNamespace(tools=[SimpleNamespace(name=name) for name in names])
 
         async def call_tool(self, name, arguments):
             observed.append("call")
@@ -456,9 +470,12 @@ async def test_smoke_checks_protocol_outcomes_from_saved_launch(
     monkeypatch.setattr("mcp.client.stdio.stdio_client", transport)
     monkeypatch.setattr("mcp.ClientSession", Session)
     ok, message = await run_local_mcp_smoke(tmp_path, agent="cursor", scope="project")
-    assert ok == (behavior == "ok")
+    assert ok == (behavior in {"ok", "full-default-profile"})
     assert "PRIVATE_TOKEN" not in message
-    if behavior == "unpinned":
+    if behavior in {"unexpected-write-tool", "unexpected-unknown-tool", "duplicate-tool"}:
+        assert observed == ["launch", "list"]
+        assert "unexpected" in message.lower() or "duplicate" in message.lower()
+    elif behavior == "unpinned":
         assert not observed
         assert "pin" in message.lower()
     elif behavior in {"wrong-name", "wrong-version"}:
