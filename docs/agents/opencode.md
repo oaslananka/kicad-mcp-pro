@@ -62,18 +62,30 @@ server name, so `kicad_*` applies to this server's tools:
 
 ```bash
 opencode mcp list
-# If the KiCad server is missing, reload and check again:
-opencode reload
+# If initially absent or pending, check again after startup settles:
 opencode mcp list
+# If still absent, inspect the actual loaded configuration:
+opencode debug config
 kicad-mcp-pro doctor
 ```
 
-If the KiCad server is not listed after writing `opencode.json`,
-`opencode reload` refreshes the existing service's configuration without a
-restart. Verify that the KiCad server reports connected before using its
-tools. Reloading active locations can cancel pending permission dialogs or
-forms, so run it when no approval is in progress. The experimental MCP
-registration API is not needed.
+OpenCode 2.x can report `No MCP servers configured` on the first cold
+status query even when `opencode debug config` shows the reviewed MCP entry.
+In an isolated OpenCode 2.4.3 check the **same background service** reported
+no server, then `pending`, then `connected` after startup settled
+([scoped native observation](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7766895311)).
+Recheck
+`opencode mcp list` in that same project before treating the first response
+as a missing configuration. Running separate `--standalone` calls creates
+fresh instances and does not verify the same service's transition.
+
+A `pending` server is **not** a confirmed MCP connection or a host tool
+call. Wait for `connected` before claiming that the host discovered the
+server. If the entry remains absent after startup, use `opencode debug config`
+to check which file OpenCode loaded; it does not itself prove connectivity.
+Only then consider `opencode reload` from the configured project while no
+approval dialog or form is active; reload can cancel those interactions.
+The experimental MCP registration API is not needed.
 
 ## Experimental plugin
 
