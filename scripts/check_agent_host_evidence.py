@@ -462,6 +462,18 @@ def _check_extension(root: Path, problems: list[str]) -> None:
         problems.append("Gemini extension and current package version have drifted")
 
 
+def _check_vscode_workspace_example(root: Path, problems: list[str]) -> None:
+    """Keep the public workspace example aligned with the reviewed host entry."""
+    try:
+        workspace = _read_object(root / ".vscode/mcp.example.json")
+        integration = _read_object(root / "integrations/vscode/mcp.example.json")
+    except (OSError, ValueError):
+        problems.append("Missing or invalid VS Code workspace example")
+        return
+    if workspace != integration:
+        problems.append("VS Code workspace example differs from reviewed integration")
+
+
 def check(root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     catalog = _read_object(root / EVIDENCE.relative_to(ROOT))
@@ -478,6 +490,7 @@ def check(root: Path = ROOT) -> list[str]:
     _check_reviewed_native_observation(root, catalog, problems)
     _check_2026_native_observations(root, catalog, problems)
     _check_extension(root, problems)
+    _check_vscode_workspace_example(root, problems)
     return problems
 
 
