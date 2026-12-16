@@ -97,8 +97,8 @@ gemini mcp add --scope project --transport stdio `
 VS Code uses `.vscode/mcp.json` for workspace-level configuration and a user profile MCP
 configuration for global setup. GitHub Copilot in VS Code uses the same MCP server setup.
 
-Use the [reviewed workspace example](../.vscode/mcp.example.json), which matches
-[the integration example](../integrations/vscode/mcp.example.json). Merge the
+Use the [reviewed workspace example](https://github.com/oaslananka/kicad-mcp-pro/blob/main/.vscode/mcp.example.json), which matches
+[the integration example](https://github.com/oaslananka/kicad-mcp-pro/blob/main/integrations/vscode/mcp.example.json). Merge the
 `kicad` entry into the existing `servers` object; keep unrelated entries and
 sandbox policy intact. The example uses local stdio and explicit
 `readonly/default` mode, with the workspace as the project directory.
