@@ -1919,6 +1919,14 @@ async function copyClientConfig() {
   });
 }
 
+function reviewedClientScope(data) {
+  const scope = data.reviewed_scope;
+  if (!scope) return '';
+  return ' Project: ' + (scope.project_dir || 'Not selected') +
+    '. Mode: ' + (scope.operating_mode || 'Unknown') +
+    '. Profile: ' + (scope.profile || 'Unknown') + '.';
+}
+
 async function previewClientInstall() {
   const client = document.getElementById('wizClient')?.value || '';
   const supported = ['claude-desktop', 'cursor', 'vscode', 'windsurf'];
@@ -1946,7 +1954,7 @@ async function previewClientInstall() {
     summary.textContent = (data.action === 'update_existing' ? 'Replace' : 'Add') +
       ' the KiCad MCP Pro entry in ' + data.config_path + '. ' +
       data.other_entries + ' unrelated MCP entries will be kept. ' +
-      'A backup is created when a config file already exists.';
+      'A backup is created when a config file already exists.' + reviewedClientScope(data);
     preview.appendChild(summary);
     const button = document.createElement('button');
     button.type = 'button';
@@ -2262,7 +2270,7 @@ async function gpPreviewClient() {
     gpSay('gpAiReview',
       (data.action === 'update_existing' ? 'Update' : 'Add') + ' KiCad MCP Pro in ' +
       data.config_path + '. Preserving ' + data.other_entries +
-      ' other MCP entries. Existing files are backed up.');
+      ' other MCP entries. Existing files are backed up.' + reviewedClientScope(data));
     byId('gpAiApply').classList.remove('gp-hidden');
   } catch (error) {
     gpSay('gpAiReview', error.message + ' Use advanced setup if this client is not supported.', 'error');
