@@ -261,26 +261,30 @@ def reject_lossy_polygon_resubmission(footprint: object) -> None:
     if not isinstance(footprint, FootprintInstance):
         return
     for item in footprint.definition.items:
-        if not isinstance(item, BoardShape):
-            continue
-        shape = item.proto.shape
-        if shape.WhichOneof("geometry") != "polygon":
-            continue
-        for polygon in shape.polygon.polygons:
-            for outline in (polygon.outline, *polygon.holes):
-                nodes = outline.nodes
-                if (
-                    outline.closed
-                    and len(nodes) > 1
-                    and nodes[0].HasField("point")
-                    and nodes[-1].HasField("point")
-                    and nodes[0].point == nodes[-1].point
-                ):
-                    raise FootprintRotationError(
-                        "Native footprint update refused: a polygon has a repeated closing vertex "
-                        "that KiCad IPC may discard. Use the native KiCad editor for this change; "
-                        "no changes were made."
-                    )
+        if isinstance(item, BoardShape) and _has_repeated_polygon_endpoint(item):
+            raise FootprintRotationError(
+                "Native footprint update refused: a polygon has a repeated closing vertex "
+                "that KiCad IPC may discard. Use the native KiCad editor for this change; "
+                "no changes were made."
+            )
+
+
+def _has_repeated_polygon_endpoint(item: BoardShape) -> bool:
+    shape = item.proto.shape
+    if shape.WhichOneof("geometry") != "polygon":
+        return False
+    for polygon in shape.polygon.polygons:
+        for outline in (polygon.outline, *polygon.holes):
+            nodes = outline.nodes
+            if (
+                outline.closed
+                and len(nodes) > 1
+                and nodes[0].HasField("point")
+                and nodes[-1].HasField("point")
+                and nodes[0].point == nodes[-1].point
+            ):
+                return True
+    return False
 
 
 def footprint_pose_matches(
