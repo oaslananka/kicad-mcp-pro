@@ -16,7 +16,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from urllib.parse import urlunsplit
 
 from starlette.requests import Request
@@ -535,7 +535,7 @@ def _read_guided_client_config(target: Path) -> tuple[bytes, dict[str, object]]:
     return content, obj
 
 
-def _client_setup_preview(client: str) -> tuple[Path, str, bool, int]:
+def _client_setup_preview(client: str) -> tuple[Path, str, bool, int, dict[str, Any]]:
     if client not in _GUIDED_JSON_CLIENTS:
         raise ValueError("Unsupported guided client")
     target = _resolve_config_path(client)
@@ -552,11 +552,16 @@ def _client_setup_preview(client: str) -> tuple[Path, str, bool, int]:
     if not isinstance(existing, dict):
         raise ValueError("Existing client MCP settings are invalid")
     replacing = "kicad-mcp-pro" in existing
-    # A changed file forces a fresh explicit preview before apply.
+    # Bind consent to the exact proposed launcher as well as the existing
+    # file. Project, profile, mode or runtime changes must be reviewed again.
     signature = hashlib.sha256(
-        json.dumps([str(target.resolve()), client], ensure_ascii=False).encode() + b"\x00" + content
+        json.dumps(
+            [str(target.resolve()), client, snippet], sort_keys=True, ensure_ascii=False
+        ).encode()
+        + b"\x00"
+        + content
     ).hexdigest()
-    return target, signature, replacing, len(existing)
+    return target, signature, replacing, len(existing), snippet
 
 
 def api_client_config_preview(request: Request) -> JSONResponse:
@@ -565,7 +570,7 @@ def api_client_config_preview(request: Request) -> JSONResponse:
         return _response({"error": _OWNER_AUTH_REQUIRED}, 403)
     client = request.path_params.get("client", "")
     try:
-        target, signature, replacing, entries = _client_setup_preview(client)
+        target, signature, replacing, entries, snippet = _client_setup_preview(client)
     except (ValueError, OSError):
         return _response({"error": "Client configuration is unavailable or unsupported"}, 409)
     nonce = secrets.token_urlsafe(32)
@@ -574,10 +579,18 @@ def api_client_config_preview(request: Request) -> JSONResponse:
         signature,
         time.monotonic() + _PREVIEW_AGE,
     )
+    namespace = "servers" if client == "vscode" else "mcpServers"
+    launch = snippet.get(namespace, {}).get("kicad-mcp-pro", {})
+    env = launch.get("env", {})
     return _response(
         {
             "client": client,
             "config_path": str(target),
+            "reviewed_scope": {
+                "project_dir": env.get("KICAD_MCP_PROJECT_DIR", ""),
+                "operating_mode": env.get("KICAD_MCP_OPERATING_MODE", ""),
+                "profile": env.get("KICAD_MCP_PROFILE", ""),
+            },
             "action": "update_existing" if replacing else "add",
             "other_entries": entries - int(replacing),
             "confirmation": nonce,
@@ -608,14 +621,11 @@ async def api_client_config_apply(request: Request) -> JSONResponse:
     ):
         return _response({"error": "A fresh client configuration preview is required"}, 409)
     try:
-        target, signature, _, _ = _client_setup_preview(client)
+        target, signature, _, _, snippet = _client_setup_preview(client)
         if not hmac.compare_digest(signature, pending[1]):
-            return _response({"error": "Client settings changed; preview again"}, 409)
-        from .routes import _mcp_snippet_for_client
-
-        snippet, fmt = _mcp_snippet_for_client(client)
-        if fmt != "json" or not isinstance(snippet, dict):
-            return _response({"error": "Unsupported client settings format"}, 409)
+            return _response(
+                {"error": "Client settings or launch plan changed; preview again"}, 409
+            )
         result = write_client_config_safe(client, target, snippet)
     except (ValueError, OSError, ClientConfigError):
         return _response(
