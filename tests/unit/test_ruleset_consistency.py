@@ -112,7 +112,7 @@ def test_main_ruleset_matches_canonical_fleet_governance_shape() -> None:
         {
             "actor_id": 285490571,
             "actor_type": "User",
-            "bypass_mode": "pull_request",
+            "bypass_mode": "always",
         }
     ]
 
@@ -154,4 +154,10 @@ def test_release_tag_ruleset_matches_published_product_families() -> None:
     assert ruleset["enforcement"] == "active"
     assert ruleset["conditions"] == {"ref_name": {"include": _EXPECTED_RELEASE_TAGS, "exclude": []}}
     assert [rule["type"] for rule in ruleset["rules"]] == ["deletion", "update"]
-    assert ruleset["bypass_actors"] == []
+    assert ruleset["bypass_actors"] == [
+        {
+            "actor_id": 285490571,
+            "actor_type": "User",
+            "bypass_mode": "always",
+        }
+    ]

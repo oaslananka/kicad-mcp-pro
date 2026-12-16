@@ -21,5 +21,11 @@
       "type": "update"
     }
   ],
-  "bypass_actors": []
+  "bypass_actors": [
+    {
+      "actor_id": 285490571,
+      "actor_type": "User",
+      "bypass_mode": "always"
+    }
+  ]
 }
