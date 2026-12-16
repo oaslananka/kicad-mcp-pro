@@ -27,6 +27,16 @@ from kicad_mcp.setup import (
     write_config,
 )
 
+
+@pytest.fixture(autouse=True)
+def isolated_agent_config_home(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Isolate real user config without adding files to each test's project."""
+    home = tmp_path_factory.mktemp("isolated-agent-home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("APPDATA", str(home / "AppData"))
+
+
 # ---------------------------------------------------------------------------
 # Agent metadata
 # ---------------------------------------------------------------------------
@@ -178,6 +188,45 @@ class TestGenerateConfig:
         assert (
             generate_config(agent, "/project", stdio_command="/custom/uvx", **options) == baseline
         )
+
+    @pytest.mark.parametrize(
+        "bad_version",
+        [
+            "",
+            "4",
+            "4.31",
+            "unknown",
+            "4.31.1 --index-url http://example.invalid",
+            "4.31.1\\n--no-cache",
+            "../4.31.1",
+        ],
+    )
+    def test_quickstart_version_pin_rejects_non_version_arguments(self, bad_version: str) -> None:
+        with pytest.raises(ValueError, match="installed KiCad MCP package version"):
+            generate_config("codex", "/project", stdio_version=bad_version)
+
+    @pytest.mark.parametrize(
+        "release",
+        ["4.31.1", "4.31.1rc1", "4.31.1.dev1", "4.31.1.post1", "4.31.1+build.7"],
+    )
+    def test_quickstart_supports_canonical_pep440_versions(self, release: str) -> None:
+        config, _ = generate_config("codex", "/project", stdio_version=release)
+        args = tomllib.loads(config)["mcp_servers"]["kicad"]["args"]
+        assert args[:3] == ["--from", f"kicad-mcp-pro=={release}", "kicad-mcp-pro"]
+
+    @pytest.mark.parametrize(
+        "release",
+        [
+            "v4.31.1",
+            "4.31.01",
+            "4.31.1" + "a" * 66,
+            "4.31.1\\n--index-url=example.invalid",
+            "４.31.1",
+        ],
+    )
+    def test_quickstart_rejects_noncanonical_or_oversized_versions(self, release: str) -> None:
+        with pytest.raises(ValueError, match="invalid installed KiCad MCP package version"):
+            generate_config("codex", "/project", stdio_version=release)
 
     def test_generate_claude_code(self) -> None:
         config, fmt = generate_config("claude-code", "/home/user/project", "readonly")

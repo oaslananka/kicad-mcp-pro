@@ -3125,6 +3125,7 @@ def quickstart(
     Existing agent settings are merged and backed up before the owned MCP entry
     is replaced. Cloud can be connected separately later.
     """
+    from . import __version__
     from .setup import (
         AGENTS,
         run_local_mcp_smoke,
@@ -3167,11 +3168,15 @@ def quickstart(
         scope=selected_scope,
         transport="stdio",
         stdio_command=launcher,
+        stdio_version=__version__,
     )
     if not result.startswith(_CONFIG_WRITTEN_PREFIX):
         _echo_setup_message(result, err=True)
         raise typer.Exit(code=1)
     _echo_setup_message(result.splitlines()[0])
+    _echo_setup_message(
+        f"MCP runtime pinned to {__version__}; rerun quickstart after upgrading the CLI."
+    )
     _echo_setup_message("Checking the installed MCP server over stdio…")
     ok, message = asyncio.run(
         run_local_mcp_smoke(project, agent=selected_agent, scope=selected_scope)
