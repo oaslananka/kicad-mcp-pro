@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import childProcess from "node:child_process";
+import {syncBuiltinESMExports} from "node:module";
 import {createReviewedHostPort} from "../src/app-egress-host-lifecycle.js";
 import type {PreflightTargets} from "../src/app-egress-preflight.js";
-import type {AppEgressSelectors} from "../src/app-egress-policy.js";
+import {buildAppEgressPolicy,type AppEgressSelectors} from "../src/app-egress-policy.js";
 
 const targets:PreflightTargets={
   app:"a".repeat(64),proxy:"b".repeat(64),database:"c".repeat(64),
@@ -54,4 +56,53 @@ test("lost lease blocks host operations before Docker access",()=>{
     assert.throws(operation,/lease lost/);
   }
   assert.deepEqual(f.observed,[]);
+});
+
+test("policy rechecks isolation before reading firewall and rejects drift",t=>{
+  const f=fixture();
+  const port=createReviewedHostPort(targets,"KCP_REVIEW",f.lease,selectors,f.checks);
+  const plan=buildAppEgressPolicy(selectors);
+  const chain="KCP_REVIEW";
+  const base=["-P INPUT ACCEPT","-P FORWARD DROP","-P OUTPUT ACCEPT","-N DOCKER-USER"];
+  const rules=(name:string,values:string[][])=>values.map(rule=>["-A",name,...rule].join(" "));
+  const v4=[...base,"-N "+chain,"-A FORWARD -j DOCKER-USER",
+    ...rules("INPUT",plan.ipv4Input),
+    ...rules("DOCKER-USER",[...plan.ipv4InternalForward,[...plan.ipv4ForwardSelector,"-j",chain]]),
+    ...rules(chain,plan.ipv4Egress)].join("\n")+"\n";
+  const v6=[...base,"-A FORWARD -j DOCKER-USER",...rules("INPUT",plan.ipv6Input),
+    ...rules("DOCKER-USER",plan.ipv6Forward)].join("\n")+"\n";
+  let unsafeId="";
+  const calls:string[][]=[];
+  const mock=t.mock.method(childProcess,"execFileSync",((program:string,args:string[])=>{
+    calls.push([program,...args]);
+    if(program==="/usr/bin/docker"&&args[2]==="inspect"){
+      const id=args.at(-1);
+      return JSON.stringify({Id:id,Host:{Privileged:false,PublishAllPorts:false,PortBindings:null,
+        ReadonlyRootfs:true,CapAdd:null,CapDrop:["ALL"],SecurityOpt:["no-new-privileges:true"],
+        PidMode:"",IpcMode:"private",UTSMode:"",Devices:[],DeviceRequests:null,
+        DeviceCgroupRules:null,CgroupnsMode:id===unsafeId?"host":"private",UsernsMode:"",NetworkMode:"candidate"}});
+    }
+    if(program==="/usr/bin/docker"&&args[2]==="info")return '{"Driver":"iptables"}';
+    if(program==="/usr/sbin/iptables")return v4;
+    if(program==="/usr/sbin/ip6tables")return v6;
+    throw new Error("Unexpected fixture command");
+  }) as typeof childProcess.execFileSync);
+  syncBuiltinESMExports();
+  try{
+    port.verifyPolicy();
+    assert.equal(calls.length,6);
+    for(const id of Object.values(targets).filter(value=>typeof value==="string")){
+      calls.length=0;
+      unsafeId=id;
+      assert.throws(port.verifyPolicy,/REVIEWED_HARDENING_CHANGED/);
+      assert.ok(calls.length>0);
+      assert.ok(calls.every(call=>call[0]==="/usr/bin/docker"&&call[3]==="inspect"));
+      assert.ok(calls.some(call=>call.at(-1)===id));
+    }
+    unsafeId="";
+    port.verifyPolicy();
+  }finally{
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
 });

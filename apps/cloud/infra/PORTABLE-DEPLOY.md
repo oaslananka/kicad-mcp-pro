@@ -916,3 +916,11 @@ metadata observation within the cooperative lease, not a file-content
 signature, a barrier against hostile concurrent host writers or an actual
 production controller integration. The disposable fixture uses a synthetic
 file, not a provider credential.
+
+The minimum host isolation review also rejects device-cgroup rules, shared
+cgroup namespaces and explicit user-namespace overrides (including host
+user namespaces). Missing observations fail closed. The reviewed lifecycle
+rechecks this existing isolation contract before and after each start and
+at final policy verification under the same cooperative lease. This is
+bounded metadata review, not production boot authorization or full
+container-runtime attestation.
