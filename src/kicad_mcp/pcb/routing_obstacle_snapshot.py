@@ -361,8 +361,12 @@ def _copper_shape_obstacles(shape: object) -> list[Obstacle]:
             raise RoutePlanningError("Native copper segment has zero length")
         return [SegmentObstacle(*start, *end, radius)]
     points = _sample_arc(shape.start, shape.mid, shape.end)
+    # Each chord lies inside the true curved copper centerline. Inflate its
+    # obstacle by the maximum tessellation sagitta; the original stroke radius
+    # alone can incorrectly approve traces closer than the native clearance.
+    conservative_radius = radius + _ARC_SAGITTA_MM
     return [
-        SegmentObstacle(*start, *end, radius)
+        SegmentObstacle(*start, *end, conservative_radius)
         for start, end in zip(points[:-1], points[1:], strict=True)
     ]
 
