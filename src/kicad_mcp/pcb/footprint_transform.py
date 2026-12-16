@@ -250,6 +250,43 @@ def get_current_footprint_rotation(footprint: object) -> tuple[RotationAttribute
     raise FootprintRotationError(f"Current footprint rotation could not be read ({detail}).")
 
 
+def reject_lossy_polygon_resubmission(footprint: object) -> None:
+    """Refuse known lossy native full-footprint UpdateItems on closed graphics.
+
+    KiCad 10.0.8/10.0.9 removes an explicit repeated closing vertex when
+    deserializing a footprint polygon, even for an otherwise unchanged item.
+    The resulting library mismatch cannot be repaired by resubmitting it.
+    This is a narrow precondition, not a claim of complete geometry parity.
+    """
+    if not isinstance(footprint, FootprintInstance):
+        return
+    for item in footprint.definition.items:
+        if isinstance(item, BoardShape) and _has_repeated_polygon_endpoint(item):
+            raise FootprintRotationError(
+                "Native footprint update refused: a polygon has a repeated closing vertex "
+                "that KiCad IPC may discard. Use the native KiCad editor for this change; "
+                "no changes were made."
+            )
+
+
+def _has_repeated_polygon_endpoint(item: BoardShape) -> bool:
+    shape = item.proto.shape
+    if shape.WhichOneof("geometry") != "polygon":
+        return False
+    for polygon in shape.polygon.polygons:
+        for outline in (polygon.outline, *polygon.holes):
+            nodes = outline.nodes
+            if (
+                outline.closed
+                and len(nodes) > 1
+                and nodes[0].HasField("point")
+                and nodes[-1].HasField("point")
+                and nodes[0].point == nodes[-1].point
+            ):
+                return True
+    return False
+
+
 def footprint_pose_matches(
     footprint: object, x_mm: float, y_mm: float, rotation_deg: float | None
 ) -> bool:
@@ -403,6 +440,12 @@ def verify_footprint_rotation(
             f"Footprint rotation verification failed: '{attribute}' is unavailable."
         ) from exc
 
+    if not all(math.isfinite(value) for value in (actual, requested_deg, tolerance_deg)):
+        raise FootprintRotationError("Footprint rotation verification requires finite values.")
+    if tolerance_deg < 0:
+        raise FootprintRotationError(
+            "Footprint rotation verification requires nonnegative tolerance."
+        )
     delta = (actual - requested_deg + 180.0) % 360.0 - 180.0
     if abs(delta) > tolerance_deg:
         raise FootprintRotationError(

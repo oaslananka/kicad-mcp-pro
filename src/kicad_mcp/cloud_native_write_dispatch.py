@@ -39,6 +39,7 @@ from kicad_mcp.pcb.footprint_transform import (
     apply_footprint_rotation,
     footprint_pose_matches,
     get_current_footprint_rotation,
+    reject_lossy_polygon_resubmission,
     verify_footprint_rotation,
 )
 from kicad_mcp.utils.units import _coord_nm, mm_to_nm
@@ -138,12 +139,15 @@ def _native_move(
     def requires_change(board: Board) -> bool:
         # The legacy signed receipt promises a native commit. A verified
         # unchanged pose must not be represented as a committed mutation.
-        return not footprint_pose_matches(_footprint(board, reference), x_mm, y_mm, rotation)
+        footprint = _footprint(board, reference)
+        reject_lossy_polygon_resubmission(footprint)
+        return not footprint_pose_matches(footprint, x_mm, y_mm, rotation)
 
     def stage(board: Board) -> object:
         footprint = _footprint(board, reference)
         if footprint_pose_matches(footprint, x_mm, y_mm, rotation):
             raise LocalWriteDeniedError(_DENIED)
+        reject_lossy_polygon_resubmission(footprint)
         footprint.position = Vector2.from_xy(mm_to_nm(x_mm), mm_to_nm(y_mm))
         if rotation is None:
             attribute, degrees = get_current_footprint_rotation(footprint)
