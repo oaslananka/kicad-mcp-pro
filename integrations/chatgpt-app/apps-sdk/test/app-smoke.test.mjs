@@ -7,6 +7,7 @@ import net from "node:net";
 import { request } from "node:http";
 import path from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -202,16 +203,16 @@ test("uploaded project analysis stays within the selected project directory", {
     assert.equal(valid.status, 200);
     assert.equal((await valid.json()).metadata.fixture, "selected");
     const cached = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"sample"}});
-    assert.match(cached.content[0].text, /Components: 2/);
+    assert.equal(cached.structuredContent.boardPresent, true);
     await unlink(board);
     await symlink(adjacentBoard, board);
     const invalid = await analyze(server.port, selected);
     assert.equal(invalid.status, 400, "A sibling outside the selected directory must not be accepted");
     const stale = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"sample"}});
-    assert.match(stale.content[0].text, /not found|Upload a KiCad project archive/);
+    assert.equal(stale.isError, true);
     assert.doesNotMatch(stale.content[0].text, /Components:/);
     const direct = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:selected}});
-    assert.match(direct.content[0].text, /not found/);
+    assert.equal(direct.isError, true);
     assert.doesNotMatch(direct.content[0].text, /Components:/);
     const inner = path.join(nested, "inner");
     await mkdir(inner);
@@ -255,14 +256,14 @@ test("ordinary project files and missing siblings remain supported on all platfo
     assert.match(cachedMissing.content[0].text, /Board: N\/A/);
     assert.doesNotMatch(cachedMissing.content[0].text, /Components:/);
     const directMissing = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
-    assert.match(directMissing.content[0].text, /Board file not found in archive/);
+    assert.equal(directMissing.structuredContent.boardPresent, false);
     await writeFile(board, '{"footprint":[{}],"setup":{"board_thickness":1.6}}');
     assert.equal((await analyze(server.port, fixture)).status, 200);
     const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"regular"}});
-    assert.match(valid.content[0].text, /Components: 1/);
-    assert.match(valid.content[0].text, /Board Thickness: 1\.6mm/);
+    assert.equal(valid.structuredContent.boardPresent, true);
+    assert.equal(valid.structuredContent.components, null);
     const directValid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:fixture}});
-    assert.match(directValid.content[0].text, /Components: 1/);
+    assert.equal(directValid.structuredContent.boardPresent, true);
     await unlink(board);
     await mkdir(board);
     assert.equal((await analyze(server.port, fixture)).status, 400);
@@ -291,7 +292,7 @@ test("a cached project directory cannot be redirected through a directory link",
     client = await connect(server.port);
     assert.equal((await analyze(server.port, selected)).status, 200);
     const valid = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
-    assert.match(valid.content[0].text, /Components: 1/);
+    assert.equal(valid.structuredContent.boardPresent, true);
     await rename(selected, path.join(fixture, "original"));
     await symlink(adjacent, selected, process.platform === "win32" ? "junction" : "dir");
     const stale = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId:"directory"}});
@@ -302,4 +303,74 @@ test("a cached project directory cannot be redirected through a directory link",
     if (server) await stopServer(server.child);
     await rm(fixture, {recursive:true,force:true});
   }
+});
+
+test("real KiCad project produces explicit unavailable metrics, never fabricated zero counts", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "kcp-app-real-project-"));
+  const source = path.resolve(APP_ROOT, "../../../packages/kicad-fixtures/fixtures/clean-led-kicad10");
+  let server;
+  let client;
+  try {
+    for (const ext of ["kicad_pro", "kicad_pcb", "kicad_sch"]) {
+      const name = "clean-led-kicad10." + ext;
+      await writeFile(path.join(fixture, name), await readFile(path.join(source, name)));
+    }
+    server = await startServer();
+    client = await connect(server.port);
+    const discovered = await analyze(server.port, fixture);
+    assert.equal(discovered.status, 200);
+    assert.equal((await discovered.json()).name, "clean-led-kicad10");
+    for (const fileId of [fixture, "clean-led-kicad10"]) {
+      const result = await client.callTool({name:"analyze_uploaded_kicad_project",arguments:{fileId}});
+      assert.equal(result.isError ?? false, false);
+      assert.equal(result.structuredContent.project, "clean-led-kicad10");
+      assert.equal(result.structuredContent.boardPresent, true);
+      assert.equal(result.structuredContent.schematicPresent, true);
+      assert.equal(result.structuredContent.analysisStatus, "not_evaluated");
+      assert.equal(result.structuredContent.components, null);
+      assert.equal(result.structuredContent.layers, null);
+      assert.equal(result.structuredContent.drcErrors, null);
+      assert.equal(result.structuredContent.ercErrors, null);
+      assert.doesNotMatch(result.content[0].text, /Components: 0|Layers: 0/);
+    }
+    const metadata = path.join(fixture, "clean-led-kicad10.kicad_pro");
+    for (const invalid of ["null", "[]", "{bad"]) {
+      await writeFile(metadata, invalid);
+      assert.equal((await analyze(server.port, fixture)).status, 400);
+      const rejected = await client.callTool({
+        name:"analyze_uploaded_kicad_project",arguments:{fileId:"clean-led-kicad10"}
+      });
+      assert.equal(rejected.isError, true);
+      assert.equal(rejected.structuredContent, undefined);
+    }
+  } finally {
+    if (client) await client.close();
+    if (server) await stopServer(server.child);
+    await rm(fixture, {recursive:true,force:true});
+  }
+});
+
+test("dashboard cannot pass missing or invalid check evidence and clears stale metrics", async () => {
+  const html = await readFile(new URL("../public/kicad-dashboard.html", import.meta.url), "utf8");
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const nodes = new Map();
+  const element = () => ({textContent:"",className:"",innerHTML:"",addEventListener(){},appendChild(){}});
+  const get = id => { if(!nodes.has(id)) nodes.set(id,element()); return nodes.get(id); };
+  const window = {addEventListener(){}};
+  window.parent = window;
+  const context = {window,document:{getElementById:get,createElement:element}};
+  runInNewContext(script,context);
+  const update = data => context.updateDashboard(data);
+  update({project:"verified",components:3,ercErrors:0,drcErrors:0,unrouted:0});
+  assert.equal(get("healthBadge").textContent,"PASS");
+  for (const invalid of [undefined,null,-1,0.5,"0","invalid"]) {
+    update({project:"unverified",ercErrors:invalid,drcErrors:0,unrouted:0});
+    assert.notEqual(get("healthBadge").textContent,"PASS");
+    assert.doesNotMatch(get("issueList").innerHTML,/badge-ok/);
+  }
+  update({project:"partial",drcErrors:2});
+  assert.notEqual(get("healthBadge").textContent,"PASS");
+  update("invalid payload");
+  assert.equal(get("boardName").textContent,"—");
+  assert.equal(get("componentCount").textContent,"—");
 });

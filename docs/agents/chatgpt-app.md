@@ -46,6 +46,13 @@ Every tool is exported with `readOnlyHint=true`, `destructiveHint=false`, and
 paths are canonicalized and must remain under the OS temporary directory or a
 root listed in `KICAD_MCP_UPLOAD_ROOTS`.
 
+The standalone uploaded-project inspection accepts an extracted directory with
+a modern .kicad_pro project (legacy .kicad_proj naming is retained). It
+reports project metadata/file presence, not native board measurements.
+PCB statistics, ERC/DRC and unrouted counts are unavailable unless independently
+obtained through the local KiCad server. Missing check evidence is never a PASS.
+The dashboard consumes the tool's structured summary.
+
 ## Remote-to-local bridge (not currently supported)
 
 `kicad-mcp-pro bridge` binds to `127.0.0.1` and accepts newline-delimited JSON-RPC
