@@ -242,7 +242,11 @@ def configured_stdio_parameters(
     launcher = shutil.which("uvx")
     if executable not in {"uvx", launcher}:
         raise ValueError("The saved MCP launch command changed")
+    if agent == "vscode" and actual.get("sandboxEnabled") is True:
+        raise ValueError("Sandbox enabled; verify the saved connection in VS Code")
     normalized = dict(actual)
+    if agent == "vscode" and normalized.get("sandboxEnabled") is False:
+        normalized.pop("sandboxEnabled")
     normalized["command"] = ["uvx", *command[1:]] if isinstance(command, list) else "uvx"
     if normalized != baseline:
         raise ValueError("The saved MCP entry does not match the selected read-only project")
@@ -913,6 +917,13 @@ def _merge_json_config(existing: str, generated: str, agent_key: str) -> str:
         if not isinstance(existing_v2, dict):
             raise ConfigValidationError('Existing OpenCode "mcp.servers" must be an object.')
         merged_servers["servers"] = {**existing_v2, **desired_servers["servers"]}
+    elif agent_key == "vscode":
+        from kicad_mcp.services.client_config import ClientConfigError, vscode_server_updates
+
+        try:
+            merged_servers.update(vscode_server_updates(current_servers, desired_servers))
+        except ClientConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
     else:
         merged_servers.update(desired_servers)
     merged[root_key] = merged_servers

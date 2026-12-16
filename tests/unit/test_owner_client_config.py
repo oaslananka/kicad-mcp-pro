@@ -331,3 +331,41 @@ def test_guided_apply_writes_the_exact_revalidated_snippet_once(
     assert applied.status_code == 200
     assert calls == 2
     assert json.loads(target.read_bytes()) == original
+
+
+def test_guided_vscode_preserves_sandbox(owner) -> None:
+    browser, target = owner
+    target.write_text(
+        json.dumps(
+            {
+                "servers": {
+                    "kicad-mcp-pro": {
+                        "type": "stdio",
+                        "command": "uvx",
+                        "sandboxEnabled": True,
+                    }
+                }
+            }
+        )
+    )
+    headers = headers_for(browser)
+    preview = browser.get("/api/owner/client-config/preview/vscode")
+    assert preview.status_code == 200
+    result = browser.post(
+        "/api/owner/client-config/apply/vscode",
+        headers=headers,
+        json={"confirmation": preview.json()["confirmation"]},
+    )
+    assert result.status_code == 200
+    assert json.loads(target.read_text())["servers"]["kicad-mcp-pro"]["sandboxEnabled"] is True
+
+
+def test_guided_vscode_refuses_duplicate_alias_before_confirmation(owner) -> None:
+    browser, target = owner
+    initial = b'{"servers":{"kicad":{"type":"stdio","command":"uvx","sandboxEnabled":true}}}'
+    target.write_bytes(initial)
+    headers_for(browser)
+    preview = browser.get("/api/owner/client-config/preview/vscode")
+    assert preview.status_code == 409
+    assert target.read_bytes() == initial
+    assert not target.with_suffix(".json.bak").exists()

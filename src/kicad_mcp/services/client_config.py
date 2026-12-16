@@ -127,8 +127,31 @@ def _unrecord_owned_config(
         reg_file.write_text(json.dumps(owned, indent=2), encoding="utf-8")
 
 
+def vscode_server_updates(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    """Preserve explicitly configured host sandbox policy without merging launchers."""
+    aliases = {"kicad", "kicad-mcp-pro"}
+    if aliases.intersection(incoming) and aliases.issubset(existing.keys() | incoming.keys()):
+        raise ClientConfigError("Review the two KiCad server aliases before updating VS Code")
+    updates = dict(incoming)
+    for name in aliases.intersection(incoming):
+        previous = existing.get(name)
+        if not isinstance(previous, dict) or "sandboxEnabled" not in previous:
+            continue
+        replacement = incoming[name]
+        enabled = previous["sandboxEnabled"]
+        if not isinstance(enabled, bool) or not isinstance(replacement, dict):
+            raise ClientConfigError("Review the existing VS Code sandbox setting")
+        if replacement.get("type") != "stdio":
+            raise ClientConfigError("Review the VS Code sandbox before changing transport")
+        requested = replacement.get("sandboxEnabled", enabled)
+        if not isinstance(requested, bool) or (enabled and not requested):
+            raise ClientConfigError("Refusing to weaken or invalidate the VS Code sandbox")
+        updates[name] = {**replacement, "sandboxEnabled": requested}
+    return updates
+
+
 def _prepare_config_contents(
-    config_path: Path, snippet: dict[str, Any]
+    client: str, config_path: Path, snippet: dict[str, Any]
 ) -> tuple[dict[str, Any], Path | None]:
     """Read/backup a user-owned config before any replacement is attempted."""
     if not config_path.exists():
@@ -140,12 +163,6 @@ def _prepare_config_contents(
             raise ClientConfigError(f"Configuration file root must be a JSON object: {config_path}")
     except json.JSONDecodeError as err:
         raise ClientConfigError(f"Malformed JSON in existing config {config_path}: {err}") from err
-    backup_path = config_path.with_suffix(".json.bak")
-    try:
-        shutil.copy2(config_path, backup_path)
-    except OSError as err:
-        raise ClientConfigError(f"Failed to create backup at {backup_path}: {err}") from err
-
     for namespace in ("mcpServers", "servers", "context_servers"):
         if namespace not in snippet:
             continue
@@ -153,10 +170,18 @@ def _prepare_config_contents(
         incoming = snippet[namespace]
         if not isinstance(entries, dict) or not isinstance(incoming, dict):
             raise ClientConfigError("Existing MCP client server entries are invalid")
+        if client == "vscode" and namespace == "servers":
+            incoming = vscode_server_updates(entries, incoming)
         entries.update(incoming)
     for key, value in snippet.items():
         if key not in ("mcpServers", "servers", "context_servers"):
             data[key] = value
+    backup_path = config_path.with_suffix(".json.bak")
+    try:
+        shutil.copy2(config_path, backup_path)
+    except OSError as err:
+        raise ClientConfigError(f"Failed to create backup at {backup_path}: {err}") from err
+
     return data, backup_path
 
 
@@ -168,7 +193,7 @@ def write_client_config_safe(
 ) -> WriteConfigResult:
     """Safely merge snippet into client config with backup and registry tracking."""
     config_path = Path(config_path)
-    merged_data, backup_path = _prepare_config_contents(config_path, snippet)
+    merged_data, backup_path = _prepare_config_contents(client, config_path, snippet)
 
     try:
         # Atomic write

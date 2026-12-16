@@ -25,7 +25,11 @@ from starlette.responses import JSONResponse
 from kicad_mcp.cli_init import _resolve_config_path
 from kicad_mcp.cloud_managed_connector import ConnectorAlreadyRunningError
 from kicad_mcp.config import get_config
-from kicad_mcp.services.client_config import ClientConfigError, write_client_config_safe
+from kicad_mcp.services.client_config import (
+    ClientConfigError,
+    vscode_server_updates,
+    write_client_config_safe,
+)
 from kicad_mcp.services.cloud_onboarding import DEFAULT_CLOUD_ORIGIN, CloudOnboardingService
 from kicad_mcp.services.connector_lifecycle import ConnectorLifecycleManager
 from kicad_mcp.services.local_project_preference import remember_project
@@ -551,6 +555,8 @@ def _client_setup_preview(client: str) -> tuple[Path, str, bool, int, dict[str, 
     existing = obj.get(namespace, {})
     if not isinstance(existing, dict):
         raise ValueError("Existing client MCP settings are invalid")
+    if client == "vscode":
+        snippet = {"servers": vscode_server_updates(existing, snippet["servers"])}
     replacing = "kicad-mcp-pro" in existing
     # Bind consent to the exact proposed launcher as well as the existing
     # file. Project, profile, mode or runtime changes must be reviewed again.
@@ -571,6 +577,10 @@ def api_client_config_preview(request: Request) -> JSONResponse:
     client = request.path_params.get("client", "")
     try:
         target, signature, replacing, entries, snippet = _client_setup_preview(client)
+    except ClientConfigError:
+        return _response(
+            {"error": "Review existing VS Code aliases and sandbox settings before updating"}, 409
+        )
     except (ValueError, OSError):
         return _response({"error": "Client configuration is unavailable or unsupported"}, 409)
     nonce = secrets.token_urlsafe(32)
