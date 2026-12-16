@@ -241,3 +241,108 @@ def test_zed_context_servers_roundtrip_preserves_other_entries(tmp_path) -> None
     }
     assert remove_client_config_entry("zed", config_path, registry_root=registry)
     assert json.loads(config_path.read_text(encoding="utf8")) == original
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_vscode_update_preserves_existing_sandbox(tmp_path, enabled: bool) -> None:
+    target = tmp_path / "settings.json"
+    initial = {
+        "servers": {
+            "kicad-mcp-pro": {"type": "stdio", "command": "uvx", "sandboxEnabled": enabled},
+            "other": {"command": "other"},
+        },
+        "sandbox": {"filesystem": {"denyRead": ["private"]}},
+    }
+    target.write_text(json.dumps(initial), encoding="utf-8")
+    result = write_client_config_safe(
+        "vscode",
+        target,
+        {
+            "servers": {
+                "kicad-mcp-pro": {
+                    "type": "stdio",
+                    "command": "uvx",
+                    "args": ["kicad-mcp-pro@4.32.0"],
+                }
+            }
+        },
+        registry_root=tmp_path / "registry",
+    )
+    saved = json.loads(target.read_text())
+    assert saved["servers"]["kicad-mcp-pro"]["sandboxEnabled"] is enabled
+    assert saved["sandbox"] == initial["sandbox"]
+    assert saved["servers"]["other"] == initial["servers"]["other"]
+    assert json.loads(result.backup_path.read_text()) == initial
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        {"type": "stdio", "command": "uvx", "sandboxEnabled": False},
+        {"type": "http", "url": "https://example.invalid/mcp"},
+    ],
+)
+def test_vscode_update_refuses_sandbox_downgrade(tmp_path, replacement) -> None:
+    target = tmp_path / "settings.json"
+    initial = (
+        b'{"servers":{"kicad-mcp-pro":{"type":"stdio","command":"uvx","sandboxEnabled":true}}}'
+    )
+    target.write_bytes(initial)
+    with pytest.raises(ClientConfigError, match="sandbox"):
+        write_client_config_safe(
+            "vscode",
+            target,
+            {"servers": {"kicad-mcp-pro": replacement}},
+            registry_root=tmp_path / "registry",
+        )
+    assert target.read_bytes() == initial
+    assert not target.with_suffix(".json.bak").exists()
+
+
+def test_vscode_update_refuses_second_kicad_alias(tmp_path) -> None:
+    target = tmp_path / "settings.json"
+    initial = b'{"servers":{"kicad":{"type":"stdio","command":"uvx","sandboxEnabled":true}}}'
+    target.write_bytes(initial)
+    with pytest.raises(ClientConfigError, match="aliases"):
+        write_client_config_safe(
+            "vscode",
+            target,
+            {"servers": {"kicad-mcp-pro": {"type": "stdio", "command": "uvx"}}},
+            registry_root=tmp_path / "registry",
+        )
+    assert target.read_bytes() == initial
+    assert not target.with_suffix(".json.bak").exists()
+
+
+@pytest.mark.parametrize(("old_value", "new_value"), [(1, True), (True, "true")])
+def test_vscode_update_refuses_malformed_sandbox(tmp_path, old_value, new_value) -> None:
+    target = tmp_path / "settings.json"
+    initial = json.dumps(
+        {
+            "servers": {
+                "kicad-mcp-pro": {
+                    "type": "stdio",
+                    "command": "uvx",
+                    "sandboxEnabled": old_value,
+                }
+            }
+        }
+    ).encode()
+    target.write_bytes(initial)
+    with pytest.raises(ClientConfigError, match="sandbox"):
+        write_client_config_safe(
+            "vscode",
+            target,
+            {
+                "servers": {
+                    "kicad-mcp-pro": {
+                        "type": "stdio",
+                        "command": "uvx",
+                        "sandboxEnabled": new_value,
+                    }
+                }
+            },
+            registry_root=tmp_path / "registry",
+        )
+    assert target.read_bytes() == initial
+    assert not target.with_suffix(".json.bak").exists()

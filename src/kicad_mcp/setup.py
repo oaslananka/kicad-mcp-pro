@@ -212,20 +212,17 @@ def _stdio_entry(data: dict[str, Any], agent: str) -> dict[str, Any]:
     return dict(data["mcpServers"]["kicad"])
 
 
-def configured_stdio_parameters(
-    project_dir: Path, *, agent: str, scope: str, require_version_pin: bool = False
-) -> StdioServerParameters:
-    """Validate and execute exactly the owned entry saved for the selected host."""
-    from mcp import StdioServerParameters
-
+def _expected_stdio_entry(
+    agent: str,
+    project_dir: Path,
+    raw_args: list[str],
+    require_version_pin: bool,
+    unpinned: str,
+    fmt: ConfigFormat,
+) -> dict[str, Any]:
     from . import __version__
 
-    text = resolve_path(agent, scope, project_dir).read_text(encoding="utf-8")
-    unpinned, fmt = generate_config(agent, str(project_dir), "readonly")
     parse = tomllib.loads if fmt == "toml" else json.loads
-    actual = _stdio_entry(parse(text), agent)
-    command = actual["command"]
-    raw_args = command[1:] if isinstance(command, list) else actual["args"]
     if raw_args and raw_args[0] == "--from":
         expected_version = f"kicad-mcp-pro=={__version__}"
         if raw_args[:2] != ["--from", expected_version]:
@@ -237,12 +234,33 @@ def configured_stdio_parameters(
         if require_version_pin:
             raise ValueError("The saved MCP runtime pin is missing; rerun quickstart")
         expected = unpinned
-    baseline = _stdio_entry(parse(expected), agent)
+    return _stdio_entry(parse(expected), agent)
+
+
+def configured_stdio_parameters(
+    project_dir: Path, *, agent: str, scope: str, require_version_pin: bool = False
+) -> StdioServerParameters:
+    """Validate and execute exactly the owned entry saved for the selected host."""
+    from mcp import StdioServerParameters
+
+    text = resolve_path(agent, scope, project_dir).read_text(encoding="utf-8")
+    unpinned, fmt = generate_config(agent, str(project_dir), "readonly")
+    parse = tomllib.loads if fmt == "toml" else json.loads
+    actual = _stdio_entry(parse(text), agent)
+    command = actual["command"]
+    raw_args = command[1:] if isinstance(command, list) else actual["args"]
+    baseline = _expected_stdio_entry(
+        agent, project_dir, raw_args, require_version_pin, unpinned, fmt
+    )
     executable = command[0] if isinstance(command, list) else command
     launcher = shutil.which("uvx")
     if executable not in {"uvx", launcher}:
         raise ValueError("The saved MCP launch command changed")
+    if agent == "vscode" and actual.get("sandboxEnabled") is True:
+        raise ValueError("Sandbox enabled; verify the saved connection in VS Code")
     normalized = dict(actual)
+    if agent == "vscode" and normalized.get("sandboxEnabled") is False:
+        normalized.pop("sandboxEnabled")
     normalized["command"] = ["uvx", *command[1:]] if isinstance(command, list) else "uvx"
     if normalized != baseline:
         raise ValueError("The saved MCP entry does not match the selected read-only project")
@@ -913,6 +931,13 @@ def _merge_json_config(existing: str, generated: str, agent_key: str) -> str:
         if not isinstance(existing_v2, dict):
             raise ConfigValidationError('Existing OpenCode "mcp.servers" must be an object.')
         merged_servers["servers"] = {**existing_v2, **desired_servers["servers"]}
+    elif agent_key == "vscode":
+        from kicad_mcp.services.client_config import ClientConfigError, vscode_server_updates
+
+        try:
+            merged_servers.update(vscode_server_updates(current_servers, desired_servers))
+        except ClientConfigError as exc:
+            raise ConfigValidationError(str(exc)) from exc
     else:
         merged_servers.update(desired_servers)
     merged[root_key] = merged_servers
