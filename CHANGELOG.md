@@ -10,6 +10,18 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.2...mcp-server-v4.32.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **mcpb:** confine bundle to a chosen workspace and correct listing license ([#2214](https://github.com/oaslananka/kicad-mcp-pro/issues/2214)) ([a845ce7](https://github.com/oaslananka/kicad-mcp-pro/commit/a845ce79d2f73dbc68f349db9a1a8c61374c78f8))
+
+
+### Documentation
+
+* **cloud:** add read-only acceptance gate and drop unverified write claim ([#2213](https://github.com/oaslananka/kicad-mcp-pro/issues/2213)) ([a63d75d](https://github.com/oaslananka/kicad-mcp-pro/commit/a63d75d10be449846e0b33c2fff82daf4debb705))
+
 ## [4.32.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.1...mcp-server-v4.32.2) (2026-12-19)
 
 
