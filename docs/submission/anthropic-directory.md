@@ -31,7 +31,7 @@ Use this document when submitting KiCad MCP Pro to the Anthropic Connector Direc
 - [ ] Documentation URL: `https://oaslananka.github.io/kicad-mcp-pro`.
 - [ ] Package install command: `uvx kicad-mcp-pro`.
 - [ ] MCP server name: `io.github.oaslananka/kicad-mcp-pro`.
-- [ ] License: `MIT`.
+- [ ] License: `AGPL-3.0-only`.
 
 ## OAuth Section
 
