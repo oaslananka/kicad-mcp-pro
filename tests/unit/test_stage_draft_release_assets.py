@@ -84,7 +84,7 @@ class FakeGitHub:
             payload = b"malformed bytes"
         destination.write_bytes(payload)
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None:
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int:
         assert repo == REPO
         assert release_id == self.id
         self.upload_calls.append(path.name)
@@ -93,6 +93,7 @@ class FakeGitHub:
         if path.name in self.remote:
             raise ValueError("overwrite would be required")
         self.remote[path.name] = path.read_bytes()
+        return 100 + sorted(self.remote).index(path.name)
 
 
 def _case(tmp_path: Path, *, existing: tuple[str, ...] = ()) -> tuple[FakeGitHub, dict[str, Any]]:
@@ -189,14 +190,14 @@ def test_all_family_drafts_readback_and_idempotent_retry(tmp_path: Path, tag: st
     first_asset = sorted(client.files)[0]
     upload = client.upload_asset
 
-    def interrupt_after_first(repo: str, release_id: int, path: Path) -> None:
+    def interrupt_after_first(repo: str, release_id: int, path: Path) -> int:
         if client.upload_calls:
             raise ValueError("simulated transport interruption")
-        upload(repo, release_id, path)
+        return upload(repo, release_id, path)
 
     client.upload_asset = interrupt_after_first
     with pytest.raises(ValueError, match="interruption"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == [first_asset]
     assert client.remote == {first_asset: client.files[first_asset]}
     assert not client.published
@@ -207,7 +208,7 @@ def test_all_family_drafts_readback_and_idempotent_retry(tmp_path: Path, tag: st
     assert read_only["uploadMissingOnly"] == sorted(set(client.files) - {first_asset})
     assert read_only["mode"] == "read-only"
     assert client.remote == {first_asset: client.files[first_asset]}
-    result = stage(client, **args, execute_uploads=True)
+    result = stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert result["readyForFinalInventoryCheck"] is True
     assert result["uploadMissingOnly"] == []
     assert client.remote == client.files
@@ -224,7 +225,7 @@ def test_all_family_drafts_reject_corrupted_existing_bytes_before_write(
     first_asset = sorted(client.files)[0]
     client.remote[first_asset] = b"tampered fixture"
     with pytest.raises(ValueError, match="size|digest|bytes"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.upload_calls
     assert not client.published
 
@@ -248,7 +249,7 @@ def test_execute_only_missing_and_verify_fresh_draft(
     tmp_path: Path, existing: tuple[str, ...]
 ) -> None:
     client, args = _case(tmp_path, existing=existing)
-    result = stage(client, **args, execute_uploads=True)
+    result = stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert result["mode"] == "uploaded-and-verified"
     assert result["preserveExisting"] == sorted(client.files)
     assert result["uploadMissingOnly"] == []
@@ -275,7 +276,7 @@ def test_draft_response_must_match_requested_numeric_release_id(
 
     monkeypatch.setattr(client, "release", unrelated_release)
     with pytest.raises(ValueError, match="requested release ID"):
-        stage(client, **args, execute_uploads=execute_uploads)
+        stage(client, **args, execute_uploads=execute_uploads, owner_gate=lambda: None)
     assert client.upload_calls == []
 
 
@@ -295,7 +296,7 @@ def test_numeric_release_id_is_rechecked_between_uploads(
 
     monkeypatch.setattr(client, "release", swapped_mid_batch)
     with pytest.raises(ValueError, match="requested release ID"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == ["A.whl"]
     assert sorted(client.remote) == ["A.whl"]
 
@@ -305,7 +306,7 @@ def test_publication_at_any_check_aborts(tmp_path: Path, published_on: int) -> N
     client, args = _case(tmp_path, existing=("A.whl",))
     client.publish_on = published_on
     with pytest.raises(ValueError, match="draft|published"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     if published_on <= 2:
         assert client.upload_calls == []
 
@@ -318,17 +319,18 @@ def test_draft_rechecked_between_sequential_uploads(
     client, args = _case(tmp_path)
     upload = client.upload_asset
 
-    def change_after_first(repo: str, release_id: int, path: Path) -> None:
-        upload(repo, release_id, path)
+    def change_after_first(repo: str, release_id: int, path: Path) -> int:
+        uploaded_id = upload(repo, release_id, path)
         if len(client.upload_calls) == 1:
             if concurrent_change == "published":
                 client.published = True
             else:
                 client.commit_sha = "b" * 40
+        return uploaded_id
 
     monkeypatch.setattr(client, "upload_asset", change_after_first)
     with pytest.raises(ValueError, match="draft|published|tag commit"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == ["A.whl"]
     assert sorted(client.remote) == ["A.whl"]
 
@@ -389,8 +391,8 @@ def test_batch_aborts_before_second_write_on_concurrent_asset_drift(
     client, args = _case(tmp_path)
     original_upload = client.upload_asset
 
-    def competing_writer(repo: str, release_id: int, path: Path) -> None:
-        original_upload(repo, release_id, path)
+    def competing_writer(repo: str, release_id: int, path: Path) -> int:
+        uploaded_id = original_upload(repo, release_id, path)
         if len(client.upload_calls) == 1:
             if drift == "unreviewed-asset":
                 client.extra_asset = "unreviewed-evidence.zip"
@@ -398,19 +400,87 @@ def test_batch_aborts_before_second_write_on_concurrent_asset_drift(
                 client.remote["A.whl"] = b"x" * len(client.files["A.whl"])
             else:
                 client.remote["B.tar.gz"] = client.files["B.tar.gz"]
+        return uploaded_id
 
     monkeypatch.setattr(client, "upload_asset", competing_writer)
     with pytest.raises(ValueError, match="inventory changed"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == ["A.whl"]
     assert not client.published
+
+
+def test_batch_detects_same_bytes_replaced_asset_id_before_next_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recreating an approved asset with identical bytes is still a competing write."""
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    original_release = client.release
+    first = sorted(client.files)[0]
+
+    def replayed_asset_id(repo: str, release_id: int) -> dict[str, Any]:
+        response = original_release(repo, release_id)
+        if client.upload_calls:
+            for asset in response["assets"]:
+                if asset["name"] == first:
+                    asset["id"] += 9000
+        return response
+
+    monkeypatch.setattr(client, "release", replayed_asset_id)
+    with pytest.raises(ValueError, match="asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first]
+    assert client.published is False
+
+
+def test_batch_detects_replaced_preserved_asset_id_before_next_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Existing approved assets remain bound to their initial GitHub asset IDs."""
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    existing = sorted(client.files)[0]
+    client.remote[existing] = client.files[existing]
+    first_upload = sorted(set(client.files) - {existing})[0]
+    original_release = client.release
+
+    def replaced_existing(repo: str, release_id: int) -> dict[str, Any]:
+        response = original_release(repo, release_id)
+        if client.upload_calls:
+            for asset in response["assets"]:
+                if asset["name"] == existing:
+                    asset["id"] += 5000
+        return response
+
+    monkeypatch.setattr(client, "release", replaced_existing)
+    with pytest.raises(ValueError, match="asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first_upload]
+    assert client.published is False
+
+
+@pytest.mark.parametrize("bad_id", [None, 0, True, 999999])
+def test_untrusted_upload_ack_id_aborts_remaining_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bad_id: object
+) -> None:
+    client, args = _family_case(tmp_path, "mcp-server-v4.4.0")
+    first = sorted(client.files)[0]
+    original_upload = client.upload_asset
+
+    def untrusted_ack(repo: str, release_id: int, path: Path) -> object:
+        original_upload(repo, release_id, path)
+        return bad_id
+
+    monkeypatch.setattr(client, "upload_asset", untrusted_ack)
+    with pytest.raises(ValueError, match="unique asset identity|asset identity changed"):
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert client.upload_calls == [first]
+    assert client.published is False
 
 
 def test_never_replaces_corrupted_existing_asset(tmp_path: Path) -> None:
     client, args = _case(tmp_path, existing=("A.whl",))
     client.remote["A.whl"] = b"tampered"
     with pytest.raises(ValueError, match="digest|size|bytes"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == []
 
 
@@ -418,7 +488,7 @@ def test_independently_downloaded_bytes_are_verified(tmp_path: Path) -> None:
     client, args = _case(tmp_path, existing=("A.whl",))
     client.corrupt_download = "A.whl"
     with pytest.raises(ValueError, match="bytes mismatch"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.upload_calls
 
 
@@ -434,7 +504,7 @@ def test_unaccounted_asset_aborts(tmp_path: Path) -> None:
     client, args = _case(tmp_path, existing=("A.whl",))
     client.extra_asset = "unreviewed-asset.zip"
     with pytest.raises(ValueError, match="unknown or duplicate"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.upload_calls
 
 
@@ -442,7 +512,7 @@ def test_wrong_commit_aborts(tmp_path: Path) -> None:
     client, args = _case(tmp_path)
     client.commit_sha = "b" * 40
     with pytest.raises(ValueError, match="tag commit"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.upload_calls
 
 
@@ -450,18 +520,20 @@ def test_partial_upload_failure_leaves_recoverable_draft(tmp_path: Path) -> None
     client, args = _case(tmp_path)
     client.stop_upload = True
     with pytest.raises(ValueError, match="transport"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.published
     assert not client.remote
     client.stop_upload = False
-    assert stage(client, **args, execute_uploads=True)["readyForFinalInventoryCheck"]
+    assert stage(client, **args, execute_uploads=True, owner_gate=lambda: None)[
+        "readyForFinalInventoryCheck"
+    ]
 
 
 def test_changed_local_artifact_rejected_before_upload(tmp_path: Path) -> None:
     client, args = _case(tmp_path)
     (args["approved_dir"] / "A.whl").write_bytes(b"new source")
     with pytest.raises(ValueError, match="pinned manifest"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert not client.upload_calls
 
 
@@ -469,7 +541,7 @@ def test_changed_manifest_pin_rejected_before_api(tmp_path: Path) -> None:
     client, args = _case(tmp_path)
     args["manifest_sha256"] = "f" * 64
     with pytest.raises(ValueError, match="digest"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.release_calls == 0
 
 
@@ -492,7 +564,7 @@ def test_invalid_arguments_never_access_github(
     client, args = _case(tmp_path)
     args[field] = replacement
     with pytest.raises(ValueError):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.release_calls == 0
 
 
@@ -536,13 +608,41 @@ def test_cli_requires_exact_write_confirmation(
 def test_cli_matching_confirmations_allow_upload_mode(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from scripts import check_draft_release_owner as owner_module
     from scripts import stage_draft_release_assets as module
 
-    approved = tmp_path / "approved"
-    pinned = tmp_path / "pinned.json"
+    owner_checks: list[dict[str, object]] = []
+
+    def fake_verify_owner(client: object, **kwargs: object) -> dict[str, object]:
+        owner_checks.append(kwargs)
+        return {
+            "identityVerified": True,
+            "tagProtectionVerified": True,
+            "publicationAuthorized": False,
+        }
+
+    monkeypatch.setattr(owner_module, "verify_owner", fake_verify_owner)
+    for key, value in {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish-release.yml@refs/heads/main",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ID": "1287",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_SHA": SHA,
+        "GITHUB_REF": "refs/heads/main",
+    }.items():
+        monkeypatch.setenv(key, value)
+    _, complete_family = _family_case(tmp_path, TAG)
+    approved = complete_family["approved_dir"]
+    pinned = complete_family["manifest_path"]
+    pinned_sha = complete_family["manifest_sha256"]
     calls: list[dict[str, object]] = []
 
     def fake_stage(client: object, **kwargs: object) -> dict[str, object]:
+        gate = kwargs.pop("owner_gate")
+        assert callable(gate)
+        gate()
         calls.append(kwargs)
         return {"readyForFinalInventoryCheck": True}
 
@@ -565,12 +665,18 @@ def test_cli_matching_confirmations_allow_upload_mode(
             "--manifest",
             str(pinned),
             "--manifest-sha256",
-            "a" * 64,
+            pinned_sha,
             "--execute-uploads",
             "--confirm-repository",
             REPO,
             "--confirm-release-id",
             "42",
+            "--owner-run-id",
+            "1287",
+            "--owner-run-attempt",
+            "1",
+            "--owner-head-sha",
+            SHA,
         ],
     )
     assert module.main() == 0
@@ -582,8 +688,19 @@ def test_cli_matching_confirmations_allow_upload_mode(
             "source_commit": SHA,
             "approved_dir": approved,
             "manifest_path": pinned,
-            "manifest_sha256": "a" * 64,
+            "manifest_sha256": pinned_sha,
             "execute_uploads": True,
+        }
+    ]
+    assert owner_checks == [
+        {
+            "repo": REPO,
+            "release_id": 42,
+            "tag": TAG,
+            "source_commit": SHA,
+            "owner_run_id": 1287,
+            "owner_run_attempt": 1,
+            "owner_head_sha": SHA,
         }
     ]
     assert json.loads(capsys.readouterr().out)["readyForFinalInventoryCheck"]
@@ -600,7 +717,7 @@ def test_github_cli_upload_never_clobbers(monkeypatch: pytest.MonkeyPatch, tmp_p
     monkeypatch.setattr("scripts.stage_draft_release_assets.subprocess.run", fake_run)
     monkeypatch.setattr("scripts.stage_draft_release_assets.shutil.which", lambda _: "/usr/bin/gh")
     client = GitHubCLI()
-    client.upload_asset(REPO, 42, tmp_path / "A.whl")
+    assert client.upload_asset(REPO, 42, tmp_path / "A.whl") == 101
     assert len(commands) == 1
     assert commands[0][:3] == [str(Path("/usr/bin/gh").resolve()), "api", "-X"]
     assert commands[0][-1] == (
@@ -736,7 +853,7 @@ def test_upload_failure_is_not_retried_automatically(
     client, args = _case(tmp_path)
     client.stop_upload = True
     with pytest.raises(ValueError, match="transport"):
-        stage(client, **args, execute_uploads=True)
+        stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
     assert client.upload_calls == ["A.whl"]
 
 
@@ -776,3 +893,194 @@ def test_api_asset_name_is_url_encoded(monkeypatch: pytest.MonkeyPatch, tmp_path
     path = tmp_path / "my asset #1.whl"
     GitHubCLI().upload_asset(REPO, 42, path)
     assert arguments[0][-1].endswith("/releases/42/assets?name=my%20asset%20%231.whl")
+
+
+def test_writes_require_a_trusted_owner_gate_before_any_api_read(tmp_path: Path) -> None:
+    client, args = _case(tmp_path)
+    with pytest.raises(ValueError, match="owner"):
+        stage(client, **args, execute_uploads=True)
+    assert client.release_calls == 0
+    assert client.upload_calls == []
+
+
+def test_owner_approval_is_revalidated_before_every_asset_upload(tmp_path: Path) -> None:
+    client, args = _case(tmp_path)
+    checks = 0
+
+    def owner_gate() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 3:
+            raise ValueError("owner run no longer active")
+
+    with pytest.raises(ValueError, match="owner run"):
+        stage(client, **args, execute_uploads=True, owner_gate=owner_gate)
+    assert client.upload_calls == ["A.whl"]
+    assert client.remote == {"A.whl": client.files["A.whl"]}
+    assert not client.published
+
+
+@pytest.mark.parametrize(
+    ("variable", "spoofed"),
+    [
+        ("GITHUB_ACTIONS", "false"),
+        ("GITHUB_REPOSITORY", "other/repo"),
+        ("GITHUB_WORKFLOW_REF", f"{REPO}/.github/workflows/ci.yml@refs/heads/main"),
+        ("GITHUB_EVENT_NAME", "push"),
+        ("GITHUB_RUN_ID", "999"),
+        ("GITHUB_RUN_ATTEMPT", "2"),
+        ("GITHUB_SHA", "b" * 40),
+        ("GITHUB_REF", "refs/heads/feature"),
+    ],
+)
+def test_cli_owner_context_drift_refuses_before_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str, spoofed: str
+) -> None:
+    from scripts import stage_draft_release_assets as module
+
+    for key, value in {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish-release.yml@refs/heads/main",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ID": "1287",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_SHA": SHA,
+        "GITHUB_REF": "refs/heads/main",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv(variable, spoofed)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "stage_draft_release_assets",
+            "--repo",
+            REPO,
+            "--release-id",
+            "42",
+            "--tag",
+            TAG,
+            "--source-commit",
+            SHA,
+            "--approved-assets",
+            str(tmp_path / "approved"),
+            "--manifest",
+            str(tmp_path / "approved.json"),
+            "--manifest-sha256",
+            "a" * 64,
+            "--execute-uploads",
+            "--confirm-repository",
+            REPO,
+            "--confirm-release-id",
+            "42",
+            "--owner-run-id",
+            "1287",
+            "--owner-run-attempt",
+            "1",
+            "--owner-head-sha",
+            SHA,
+        ],
+    )
+    monkeypatch.setattr(
+        module,
+        "stage",
+        lambda *_args, **_kwargs: pytest.fail("untrusted workflow reached staging"),
+    )
+    with pytest.raises(SystemExit) as error:
+        module.main()
+    assert error.value.code == 2
+
+
+def test_owner_run_completion_after_upload_does_not_claim_success(tmp_path: Path) -> None:
+    client, args = _case(tmp_path)
+    checks = 0
+
+    def owner_gate() -> None:
+        nonlocal checks
+        checks += 1
+        if checks == 4:
+            raise ValueError("owner run completed before final verification")
+
+    with pytest.raises(ValueError, match="owner run completed"):
+        stage(client, **args, execute_uploads=True, owner_gate=owner_gate)
+    assert client.upload_calls == ["A.whl", "B.tar.gz"]
+    assert client.remote == client.files
+    assert client.published is False
+
+
+def test_completed_staging_does_not_claim_exclusive_lock_or_publish_authority(
+    tmp_path: Path,
+) -> None:
+    client, args = _case(tmp_path)
+    read_only = stage(client, **args)
+    assert read_only["publicationAuthorized"] is False
+    assert read_only["exclusiveWriterVerified"] is False
+    complete = stage(client, **args, execute_uploads=True, owner_gate=lambda: None)
+    assert complete["readyForFinalInventoryCheck"] is True
+    assert complete["publicationAuthorized"] is False
+    assert complete["exclusiveWriterVerified"] is False
+
+
+def test_cli_refuses_incomplete_pinned_family_before_any_remote_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import stage_draft_release_assets as module
+
+    client, args = _case(tmp_path)
+    # This deliberately valid SHA-pinned manifest only has A.whl/B.tar.gz;
+    # a real server release needs all independently reviewed family roles.
+    context = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/publish-release.yml@refs/heads/main",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ID": "1287",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_SHA": SHA,
+        "GITHUB_REF": "refs/heads/main",
+    }
+    for key, value in context.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(
+        module,
+        "_owner_upload_context",
+        lambda _args: (client, lambda: None),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "stage_draft_release_assets",
+            "--repo",
+            REPO,
+            "--release-id",
+            "42",
+            "--tag",
+            TAG,
+            "--source-commit",
+            SHA,
+            "--approved-assets",
+            str(args["approved_dir"]),
+            "--manifest",
+            str(args["manifest_path"]),
+            "--manifest-sha256",
+            args["manifest_sha256"],
+            "--execute-uploads",
+            "--confirm-repository",
+            REPO,
+            "--confirm-release-id",
+            "42",
+            "--owner-run-id",
+            "1287",
+            "--owner-run-attempt",
+            "1",
+            "--owner-head-sha",
+            SHA,
+        ],
+    )
+    with pytest.raises(SystemExit) as result:
+        module.main()
+    assert result.value.code == 2
+    assert client.release_calls == 0
+    assert client.upload_calls == []

@@ -287,6 +287,18 @@ owner-invoked `workflow_call` publishers instead of autonomous
 `push`, `release`, `schedule`, `workflow_run` or `repository_dispatch`
 writers. Only `workflow_call` and PR validation events remain permitted
 for migrated publishers; manual recovery dispatch belongs to the owner.
+The publication owner must keep the Release Please action option
+skip-github-release: false while each release-producing package declares
+draft: true and force-tag-creation: true. The action then creates a draft
+GitHub Release and a tag, without publishing it. Changing the owner option to
+skip-github-release: true does not postpone publication: upstream Release
+Please documents that it creates no GitHub Release at all in that mode.
+The independent daily release-please.yml PR-preparation workflow correctly
+uses skip-github-release: true, because it must not create any release.
+Each migrated family job must depend on both the owner authorize job and
+the completed draft-creating publish job, never owner approval alone.
+The checker rejects skipped package families, duplicate/missing/wrong-job
+draft creators, unapproved creation and ambiguous YAML settings.
 The check also requires retirement
 of the existing published-release mutation allowlist, using exactly the same
 effective policy supplied to the GitHub Actions checker (including overrides).
@@ -445,9 +457,23 @@ uv run python -m scripts.stage_draft_release_assets \
 After **human-reviewed evidence, exclusive per-release orchestration and
 explicit operator authorization**, the same command can be invoked with
 --execute-uploads plus --confirm-repository and --confirm-release-id matching
-the exact repo and numeric ID. This separately rechecks draft identity and
-existing assets, uploads only missing approved files through the authenticated **numeric
-release-ID asset upload API** (no tag lookup or asset replacement), downloads them independently and applies the full
+the exact repo and numeric ID, and --owner-run-id, --owner-run-attempt and
+--owner-head-sha identifying the active owner dispatch. Write mode also
+requires an independently pinned *complete* release-family asset inventory,
+not merely a self-consistent partial manifest: missing wheel/sdist, SBOM,
+checksum, evidence or other required family roles stop before any GitHub
+release API read. The CLI refuses writes outside the exact trusted GitHub Actions `publish-release.yml` main context,
+and rechecks the live owner run identity and protected-tag rules before the
+first GitHub read, before each upload, and after final readback. Successful
+uploads also bind the exact numeric asset ID from the GitHub upload response
+to later snapshots; even a same-byte delete/recreate of an existing or newly
+uploaded asset must stop the batch instead of silently being treated as
+unchanged. This narrows competing-writer races but is **not** an exclusive lock.
+A missing,
+completed, retargeted or re-run owner fails closed. Staging also rechecks
+draft identity and existing assets, uploads only missing approved files through
+the authenticated **numeric release-ID asset upload API** (no tag lookup or
+asset replacement), downloads them independently, and applies the full
 prepublication inventory verifier. A failed/partial upload leaves the Release
 a draft, so an authorized retry must revalidate the pinned artifacts.
 

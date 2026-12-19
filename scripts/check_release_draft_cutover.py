@@ -31,7 +31,7 @@ _PUBLISHERS = (
 class _UniqueMappingLoader(yaml.SafeLoader):
     """Preserve safe YAML construction while rejecting duplicate mappings."""
 
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict:
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         self.flatten_mapping(node)
         keys: set[Any] = set()
         for key_node, _ in node.value:
@@ -90,21 +90,24 @@ def _owner_concurrency_errors(root: Path) -> list[str]:
     return _owner_release_please_errors(jobs) + _owner_callee_errors(jobs)
 
 
-def _authorized_reusable_call(job: dict[str, Any]) -> bool:
-    """Require the owner's positive gate before executing a child publisher."""
+def _job_dependencies(job: dict[str, Any]) -> set[str]:
+    """Reject malformed GitHub job needs without coercing YAML values."""
     needs = job.get("needs")
     if isinstance(needs, str):
-        dependencies = {needs}
-    elif isinstance(needs, list) and all(isinstance(item, str) for item in needs):
-        dependencies = set(needs)
-    else:
-        return False
+        return {needs}
+    if isinstance(needs, list) and all(isinstance(item, str) for item in needs):
+        return set(needs)
+    return set()
+
+
+def _authorized_reusable_call(job: dict[str, Any]) -> bool:
+    """Require both the owner's approval and draft creation before publishing."""
     condition = job.get("if")
     approved = "needs.authorize.outputs.approved == 'true'"
     return (
-        "authorize" in dependencies
+        {"authorize", "publish"} <= _job_dependencies(job)
         and isinstance(condition, str)
-        and condition.strip() in (approved, "${{ " + approved + " }}")
+        and condition.strip() in (approved, "$" + "{{ " + approved + " }}")
     )
 
 
@@ -136,37 +139,56 @@ def _owner_callee_errors(jobs: object) -> list[str]:
     return errors
 
 
-def _release_please_step_error(step: object) -> str | None:
-    if not isinstance(step, dict):
-        return "publish-release.yml: invalid owner step"
-    action = step.get("uses")
-    if not isinstance(action, str) or action.split("@", 1)[0] != "googleapis/release-please-action":
-        return None
-    options = step.get("with")
-    setting = options.get("skip-github-release") if isinstance(options, dict) else None
-    if setting is True or setting == "true":
-        return None
-    return (
-        "publish-release.yml: draft-first Release Please must disable "
-        "early publish with skip-github-release=true"
-    )
+def _release_please_steps(jobs: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Find draft creator Actions; refuse invalid job and step definitions."""
+    locations: list[tuple[str, dict[str, Any]]] = []
+    for job_name, job in jobs.items():
+        if not isinstance(job, dict):
+            raise ValueError("invalid owner job definition")
+        steps = job.get("steps", [])
+        if not isinstance(steps, list):
+            raise ValueError("owner job steps must be a list")
+        for step in steps:
+            if not isinstance(step, dict):
+                raise ValueError("invalid owner step")
+            action = step.get("uses")
+            if (
+                isinstance(action, str)
+                and action.split("@", 1)[0] == "googleapis/release-please-action"
+            ):
+                locations.append((job_name, step))
+    return locations
 
 
 def _owner_release_please_errors(jobs: object) -> list[str]:
-    """Reject early publication; tag creation needs separate owner acceptance."""
+    """Require one approved draft-creating owner step, never a skipped Release."""
     if not isinstance(jobs, dict):
         return ["publish-release.yml: owner jobs must be a mapping"]
-    errors: list[str] = []
-    for job in jobs.values():
-        if not isinstance(job, dict):
-            return ["publish-release.yml: invalid owner job definition"]
-        steps = job.get("steps", [])
-        if not isinstance(steps, list):
-            return ["publish-release.yml: owner job steps must be a list"]
-        for step in steps:
-            if error := _release_please_step_error(step):
-                errors.append(error)
-    return errors
+    try:
+        locations = _release_please_steps(jobs)
+    except ValueError as exc:
+        return [f"publish-release.yml: {exc}"]
+    if len(locations) != 1 or locations[0][0] != "publish":
+        return [
+            "publish-release.yml: owner must create draft Releases with exactly "
+            "one Release Please step in the gated publish job"
+        ]
+    publish = jobs.get("publish")
+    if not isinstance(publish, dict):
+        return ["publish-release.yml: missing gated release-creating job"]
+    approval = "needs.authorize.outputs.approved == 'true'"
+    if "authorize" not in _job_dependencies(publish) or publish.get("if") not in (
+        approval,
+        "$" + "{{ " + approval + " }}",
+    ):
+        return ["publish-release.yml: Release Please draft creator must await owner authorize"]
+    options = locations[0][1].get("with")
+    if not isinstance(options, dict) or options.get("skip-github-release") is not False:
+        return [
+            "publish-release.yml: draft-first Release Please must create draft "
+            "Releases (skip-github-release: false)"
+        ]
+    return []
 
 
 def _publisher_trigger_errors(root: Path) -> list[str]:
@@ -208,14 +230,46 @@ def _legacy_mutation_errors(root: Path, policy: dict[str, Any] | None) -> list[s
     return []
 
 
+def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous Release Please keys instead of using last-key-wins."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate Release Please JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def _release_mode_errors(config: dict[str, Any]) -> list[str]:
+    """Never interpret coercible booleans as a safe published/draft mode."""
+    packages = config.get("packages")
+    if not isinstance(packages, dict) or not packages:
+        return ["release-please-config.json: packages must be a non-empty object"]
+    choices = ("draft", "force-tag-creation", "skip-github-release")
+    errors = []
+    for label, settings in (("root", config), *packages.items()):
+        if not isinstance(settings, dict):
+            errors.append(f"release-please-config.json: invalid package settings: {label}")
+            continue
+        for name in choices:
+            if name in settings and type(settings[name]) is not bool:
+                errors.append(f"release-please-config.json: {label} {name} must be a boolean")
+    return errors
+
+
 def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[str]:
     """Reject a partial draft-first switch without changing release state."""
     try:
-        config = json.loads((root / "release-please-config.json").read_text(encoding="utf-8"))
+        config = json.loads(
+            (root / "release-please-config.json").read_text(encoding="utf-8"),
+            object_pairs_hook=_strict_json_object,
+        )
     except (OSError, ValueError) as exc:
         return [f"release-please-config.json: cannot read draft cutover configuration: {exc}"]
-    if not isinstance(config, dict) or not isinstance(config.get("packages"), dict):
-        return ["release-please-config.json: packages must be an object"]
+    if not isinstance(config, dict):
+        return ["release-please-config.json: root must be an object"]
+    if mode_errors := _release_mode_errors(config):
+        return mode_errors
     packages = [
         (path, settings)
         for path, settings in config["packages"].items()
@@ -241,6 +295,15 @@ def validate_cutover(root: Path, policy: dict[str, Any] | None = None) -> list[s
         errors.append(
             "draft cutover requires draft=true and force-tag-creation=true "
             "for every release-producing package, with no mixed-mode releases"
+        )
+
+    if any(
+        settings.get("skip-github-release", config.get("skip-github-release")) is True
+        for settings in config["packages"].values()
+    ):
+        errors.append(
+            "draft cutover requires creating every package draft "
+            "(skip-github-release must be false)"
         )
 
     errors.extend(_owner_concurrency_errors(root))

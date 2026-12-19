@@ -1,28 +1,33 @@
 """Safely reconcile an existing GitHub draft Release without publishing it (#1179).
 
-The default is read-only. --execute-uploads requires explicit release identity
-confirmation and uploads *missing* assets by numeric ID (never clobbering). This program does
-not create releases, edit release metadata, change tags, or publish drafts.
+The default is read-only. --execute-uploads requires exact owner-run identity,
+GitHub Actions workflow context and release-ID confirmation, and rechecks the
+owner before each missing-only asset upload (never clobbering). It does not prove
+exclusive lock ownership, create releases, edit tags or publish drafts.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess  # nosec B404 - fixed gh CLI invocation; never uses a shell
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
 
 from scripts.check_draft_release_inventory import digest, verify
+from scripts.check_release_family_inventory import verify_family
 from scripts.plan_draft_release_retry import _approved_manifest, _draft_metadata, plan
 
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _INTERMEDIATE_INVENTORY_CHANGED = "draft asset inventory changed during upload"
+_ASSET_ID_CHANGED = "draft asset identity changed during upload"
 
 
 class DraftClient(Protocol):
@@ -32,7 +37,7 @@ class DraftClient(Protocol):
 
     def download_asset(self, repo: str, asset_id: int, destination: Path) -> None: ...
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None: ...
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int: ...
 
 
 class GitHubCLI:
@@ -95,7 +100,7 @@ class GitHubCLI:
         if result.returncode:
             raise ValueError(f"GitHub draft asset download failed (exit {result.returncode})")
 
-    def upload_asset(self, repo: str, release_id: int, path: Path) -> None:
+    def upload_asset(self, repo: str, release_id: int, path: Path) -> int:
         # Use the independently verified *numeric release ID*, never a tag lookup.
         # The upload API responds 422 to a name collision and never clobbers.
         url = (
@@ -124,6 +129,7 @@ class GitHubCLI:
             or response.get("state") != "uploaded"
         ):
             raise ValueError("GitHub asset upload did not confirm expected file")
+        return int(response["id"])
 
 
 def _valid_inputs(repo: str, release_id: int, tag: str, source_commit: str) -> None:
@@ -271,6 +277,89 @@ def _check_intermediate_inventory(
         raise ValueError(_INTERMEDIATE_INVENTORY_CHANGED)
 
 
+def _asset_ids(release: dict[str, Any]) -> dict[str, int]:
+    """Bind each observed draft asset to the specific GitHub asset ID."""
+    assets = release.get("assets")
+    if not isinstance(assets, list):
+        raise ValueError(_ASSET_ID_CHANGED)
+    ids: dict[str, int] = {}
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise ValueError(_ASSET_ID_CHANGED)
+        name, asset_id = asset.get("name"), asset.get("id")
+        if (
+            not isinstance(name, str)
+            or name in ids
+            or type(asset_id) is not int
+            or asset_id <= 0
+            or asset_id in ids.values()
+        ):
+            raise ValueError(_ASSET_ID_CHANGED)
+        ids[name] = asset_id
+    return ids
+
+
+def _verify_asset_ids(release: dict[str, Any], expected_ids: dict[str, int]) -> None:
+    """A same-byte replacement is still a competing writer's mutation."""
+    observed = _asset_ids(release)
+    if observed != expected_ids:
+        raise ValueError(_ASSET_ID_CHANGED)
+
+
+def _recheck_batch_asset_ids(
+    client: DraftClient,
+    *,
+    repo: str,
+    release_id: int,
+    tag: str,
+    source_commit: str,
+    approved: dict[str, dict[str, Any]],
+    expected_ids: dict[str, int],
+) -> None:
+    """Before a subsequent upload, reject a changed draft or asset identity."""
+    current = client.release(repo, release_id)
+    current_tag_sha = client.tag_commit(repo, tag)
+    _checked_target_draft(
+        current,
+        repo=repo,
+        release_id=release_id,
+        tag=tag,
+        source_commit=source_commit,
+        tag_commit=current_tag_sha,
+    )
+    # Exact pinned IDs include preserved and already uploaded items.
+    _check_intermediate_inventory(current, set(expected_ids), approved)
+    _verify_asset_ids(current, expected_ids)
+
+
+def _recheck_current_owner(owner_gate: Callable[[], None] | None) -> None:
+    """An upload/retry success must not outlive the trusted owner run."""
+    if owner_gate is None:
+        raise ValueError("draft uploads require an active trusted owner gate")
+    owner_gate()
+
+
+def _upload_approved_asset(
+    client: DraftClient,
+    *,
+    repo: str,
+    release_id: int,
+    path: Path,
+    item: dict[str, Any],
+    owner_gate: Callable[[], None] | None,
+    expected_ids: dict[str, int],
+) -> None:
+    """Bind a missing-only upload to the reviewed file bytes and GitHub ID."""
+    if path.is_symlink() or path.stat().st_size != item["size"] or digest(path) != item["sha256"]:
+        raise ValueError("approved asset changed before upload")
+    # A previous approval never authorizes the next upload.
+    _recheck_current_owner(owner_gate)
+    uploaded_id = client.upload_asset(repo, release_id, path)
+    if type(uploaded_id) is not int or uploaded_id <= 0 or uploaded_id in expected_ids.values():
+        raise ValueError("GitHub upload did not bind a unique asset identity")
+    expected_ids[path.name] = uploaded_id
+
+
 def stage(
     client: DraftClient,
     *,
@@ -282,8 +371,11 @@ def stage(
     manifest_path: Path,
     manifest_sha256: str,
     execute_uploads: bool = False,
+    owner_gate: Callable[[], None] | None = None,
 ) -> dict[str, object]:
     _valid_inputs(repo, release_id, tag, source_commit)
+    if execute_uploads:
+        _recheck_current_owner(owner_gate)
     manifest = _approved_manifest(manifest_path, manifest_sha256, approved_dir, tag, source_commit)
     approved = {asset["name"]: asset for asset in manifest["assets"]}
     _, result = _reconcile_snapshot(
@@ -298,10 +390,16 @@ def stage(
         approved=set(approved),
     )
     if not execute_uploads:
-        return {**result, "mode": "read-only", "releaseId": release_id}
+        return {
+            **result,
+            "mode": "read-only",
+            "releaseId": release_id,
+            "publicationAuthorized": False,
+            "exclusiveWriterVerified": False,
+        }
     # Recheck the live draft immediately before any write. Concurrent release
     # publication is still possible; callers MUST hold an exclusive release lock.
-    _, fresh = _reconcile_snapshot(
+    baseline, fresh = _reconcile_snapshot(
         client,
         repo=repo,
         release_id=release_id,
@@ -313,39 +411,40 @@ def stage(
         approved=set(approved),
     )
     missing = fresh["uploadMissingOnly"]
-    if not isinstance(missing, list):
+    preserved = fresh["preserveExisting"]
+    expected_ids = _asset_ids(baseline)
+    if (
+        not isinstance(missing, list)
+        or not all(isinstance(name, str) for name in missing)
+        or not isinstance(preserved, list)
+        or not all(isinstance(name, str) for name in preserved)
+    ):
         raise ValueError("invalid draft upload plan")
     for index, name in enumerate(missing):
         if index:
             # Never continue a batch from an earlier draft snapshot. This
             # narrows the race window but does NOT replace an exclusive lock.
-            current = client.release(repo, release_id)
-            current_tag_sha = client.tag_commit(repo, tag)
-            _checked_target_draft(
-                current,
+            _recheck_batch_asset_ids(
+                client,
                 repo=repo,
                 release_id=release_id,
                 tag=tag,
                 source_commit=source_commit,
-                tag_commit=current_tag_sha,
-            )
-            _check_intermediate_inventory(
-                current,
-                set(fresh["preserveExisting"]) | set(missing[:index]),
-                approved,
+                approved=approved,
+                expected_ids=expected_ids,
             )
         if not isinstance(name, str) or name not in approved:
             raise ValueError("invalid draft asset name in upload plan")
-        item = approved[name]
-        path = approved_dir / name
-        if (
-            path.is_symlink()
-            or path.stat().st_size != item["size"]
-            or digest(path) != item["sha256"]
-        ):
-            raise ValueError("approved asset changed before upload")
-        client.upload_asset(repo, release_id, path)
-    _, final = _reconcile_snapshot(
+        _upload_approved_asset(
+            client,
+            repo=repo,
+            release_id=release_id,
+            path=approved_dir / name,
+            item=approved[name],
+            owner_gate=owner_gate,
+            expected_ids=expected_ids,
+        )
+    final_release, final = _reconcile_snapshot(
         client,
         repo=repo,
         release_id=release_id,
@@ -358,7 +457,68 @@ def stage(
     )
     if not final["readyForFinalInventoryCheck"]:
         raise ValueError("draft still has missing assets after upload")
-    return {**final, "mode": "uploaded-and-verified", "releaseId": release_id}
+    _verify_asset_ids(final_release, expected_ids)
+    _recheck_current_owner(owner_gate)
+    return {
+        **final,
+        "mode": "uploaded-and-verified",
+        "releaseId": release_id,
+        "publicationAuthorized": False,
+        "exclusiveWriterVerified": False,
+    }
+
+
+def _owner_upload_context(
+    args: argparse.Namespace,
+) -> tuple[GitHubCLI, Callable[[], None]]:
+    """Bind privileged draft staging to the active protected owner dispatch."""
+    expected = {
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_REPOSITORY": args.repo,
+        "GITHUB_WORKFLOW_REF": (
+            f"{args.repo}/.github/workflows/publish-release.yml@refs/heads/main"
+        ),
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_RUN_ID": str(args.owner_run_id),
+        "GITHUB_RUN_ATTEMPT": str(args.owner_run_attempt),
+        "GITHUB_SHA": args.source_commit,
+        "GITHUB_REF": "refs/heads/main",
+    }
+    if (
+        type(args.owner_run_id) is not int
+        or args.owner_run_id <= 0
+        or type(args.owner_run_attempt) is not int
+        or args.owner_run_attempt <= 0
+        or args.owner_head_sha != args.source_commit
+        or any(os.environ.get(key) != value for key, value in expected.items())
+    ):
+        raise ValueError("draft upload requires the exact active owner workflow context")
+    from scripts.check_draft_release_owner import (  # noqa: PLC0415
+        OwnerGitHubCLI,
+        verify_owner,
+    )
+
+    client = OwnerGitHubCLI()
+
+    def owner_gate() -> None:
+        verified = verify_owner(
+            client,
+            repo=args.repo,
+            release_id=args.release_id,
+            tag=args.tag,
+            source_commit=args.source_commit,
+            owner_run_id=args.owner_run_id,
+            owner_run_attempt=args.owner_run_attempt,
+            owner_head_sha=args.owner_head_sha,
+        )
+        if (
+            verified.get("identityVerified") is not True
+            or verified.get("tagProtectionVerified") is not True
+            or verified.get("publicationAuthorized") is not False
+        ):
+            raise ValueError("trusted owner gate did not verify required identity")
+
+    return client, owner_gate
 
 
 def main() -> int:
@@ -373,14 +533,29 @@ def main() -> int:
     parser.add_argument("--execute-uploads", action="store_true")
     parser.add_argument("--confirm-repository")
     parser.add_argument("--confirm-release-id", type=int)
+    parser.add_argument("--owner-run-id", type=int)
+    parser.add_argument("--owner-run-attempt", type=int)
+    parser.add_argument("--owner-head-sha")
     args = parser.parse_args()
     try:
         if args.execute_uploads and (
             args.confirm_repository != args.repo or args.confirm_release_id != args.release_id
         ):
             raise ValueError("write requires exact repository and release ID confirmation")
+        client, owner_gate = (
+            _owner_upload_context(args) if args.execute_uploads else (GitHubCLI(), None)
+        )
+        if args.execute_uploads:
+            family = verify_family(
+                args.manifest, args.manifest_sha256, args.tag, args.source_commit
+            )
+            if (
+                family.get("familyAssetNamesVerified") is not True
+                or family.get("publicationAuthorized") is not False
+            ):
+                raise ValueError("complete pinned release-family inventory is required")
         outcome = stage(
-            GitHubCLI(),
+            client,
             repo=args.repo,
             release_id=args.release_id,
             tag=args.tag,
@@ -389,6 +564,7 @@ def main() -> int:
             manifest_path=args.manifest,
             manifest_sha256=args.manifest_sha256,
             execute_uploads=args.execute_uploads,
+            owner_gate=owner_gate,
         )
     except (OSError, ValueError) as exc:
         parser.exit(2, f"draft Release staging: FAIL: {exc}\n")
