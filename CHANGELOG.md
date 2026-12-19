@@ -10,6 +10,24 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.1...mcp-server-v4.32.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **cloud:** guide safe recovery for missing Windows project selection ([#2202](https://github.com/oaslananka/kicad-mcp-pro/issues/2202)) ([a85a7a4](https://github.com/oaslananka/kicad-mcp-pro/commit/a85a7a4335c9e3d7a411087b9cb199c59bd2eeff))
+* **cloud:** reject duplicate device enrollment in Windows owner UI ([#1944](https://github.com/oaslananka/kicad-mcp-pro/issues/1944)) ([#2201](https://github.com/oaslananka/kicad-mcp-pro/issues/2201)) ([b6edfb5](https://github.com/oaslananka/kicad-mcp-pro/commit/b6edfb51e6b08f21629c7d2ec3682b117dd08273))
+* **onboarding:** reject unexpected MCP tools in readonly quickstart ([#2205](https://github.com/oaslananka/kicad-mcp-pro/issues/2205)) ([b750785](https://github.com/oaslananka/kicad-mcp-pro/commit/b7507851d476e514c323b6a0a3f57923ca125402))
+* **policy:** preserve owner always-bypass in ruleset records ([#2200](https://github.com/oaslananka/kicad-mcp-pro/issues/2200)) ([ba92970](https://github.com/oaslananka/kicad-mcp-pro/commit/ba92970ffbd2ec5ac1c284fd99d36e933199e043))
+* **routing:** preserve curved copper arc and track clearances ([#1394](https://github.com/oaslananka/kicad-mcp-pro/issues/1394)) ([#2206](https://github.com/oaslananka/kicad-mcp-pro/issues/2206)) ([976e0d6](https://github.com/oaslananka/kicad-mcp-pro/commit/976e0d6c20d4b852b47a7908a6f789014f78340f))
+* **security:** patch dev semver and fixture tag extraction ([#2198](https://github.com/oaslananka/kicad-mcp-pro/issues/2198)) ([6ee56fd](https://github.com/oaslananka/kicad-mcp-pro/commit/6ee56fd5c20c61c76421a5ae772dda10c540dc38))
+* **security:** refuse committed symlinks in design-spec, freerouting and simulation writers ([#2212](https://github.com/oaslananka/kicad-mcp-pro/issues/2212)) ([abf3d7b](https://github.com/oaslananka/kicad-mcp-pro/commit/abf3d7b62f5f45ca910d102ebe6ac7e9c0b3f972))
+
+
+### Documentation
+
+* **agents:** avoid premature OpenCode MCP reload on cold start ([#2203](https://github.com/oaslananka/kicad-mcp-pro/issues/2203)) ([a1dfd7a](https://github.com/oaslananka/kicad-mcp-pro/commit/a1dfd7a8224a82df111d395065f96de54073292c))
+
 ## [4.32.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.0...mcp-server-v4.32.1) (2026-12-16)
 
 
