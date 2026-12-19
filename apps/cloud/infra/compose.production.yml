@@ -37,6 +37,8 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      # Optional private deployment: comma-separated e-mail addresses allowed to sign in.
+      OWNER_ALLOWED_EMAILS: ${OWNER_ALLOWED_EMAILS:-}
       HOST: 0.0.0.0
       PORT: "8787"
       NODE_ENV: production

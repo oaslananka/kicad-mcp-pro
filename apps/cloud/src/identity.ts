@@ -6,6 +6,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import pg from "pg";
 import {captureOAuthProviderError} from "./oauth-error.js";
 import type { Config } from "./config.js";
+import { ownerAllowlistHooks, parseOwnerAllowlist } from "./owner-allowlist.js";
 
 export type IdentitySecrets = {
   secret: string;
@@ -20,7 +21,8 @@ export type IdentitySecrets = {
 export function createIdentity(
   config: Pick<Config, "publicOrigin" | "audience" | "databaseUrl">,
   credentials: IdentitySecrets,
-  pool?: pg.Pool
+  pool?: pg.Pool,
+  allowedEmails?: ReadonlySet<string>
 ) {
   const googleConfigured=Boolean(credentials.googleId&&credentials.googleSecret);
   const githubConfigured=Boolean(credentials.githubId&&credentials.githubSecret);
@@ -57,6 +59,9 @@ export function createIdentity(
         }
       }
     },
+    // Optional private deployment: only listed, verified e-mail addresses may
+    // create an account or a session. Unset keeps sign-in unrestricted.
+    ...(allowedEmails?{databaseHooks:ownerAllowlistHooks(allowedEmails)}:{}),
     emailAndPassword: { enabled: false },
     user: { modelName: "users" },
     socialProviders: {
@@ -104,7 +109,7 @@ export function identityFromEnvironment(
     googleSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     githubId: env.GITHUB_CLIENT_ID ?? "",
     githubSecret: env.GITHUB_CLIENT_SECRET ?? ""
-  });
+  }, undefined, parseOwnerAllowlist(env.OWNER_ALLOWED_EMAILS));
 }
 
 

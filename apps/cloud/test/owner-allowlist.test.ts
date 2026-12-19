@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { randomBytes } from "node:crypto";
+import { createIdentity, identityFromEnvironment } from "../src/identity.js";
+import { isOwnerAllowed, parseOwnerAllowlist } from "../src/owner-allowlist.js";
+
+const config = {
+  publicOrigin: "https://cloud.example",
+  audience: "https://cloud.example/mcp",
+  databaseUrl: "postgresql://127.0.0.1:65432/unused"
+};
+const secrets = () => ({
+  secret: randomBytes(48).toString("hex"),
+  googleId: "fixture-google", googleSecret: "fixture-google-secret",
+  githubId: "", githubSecret: ""
+});
+
+test("an unset or blank allowlist keeps sign-in unrestricted", () => {
+  assert.equal(parseOwnerAllowlist(undefined), undefined);
+  assert.equal(parseOwnerAllowlist(""), undefined);
+  assert.equal(parseOwnerAllowlist("   "), undefined);
+});
+
+test("allowlist entries are trimmed, lower-cased and de-duplicated", () => {
+  const list = parseOwnerAllowlist(" Owner@Example.com ,owner@example.com,second@example.org");
+  assert.deepEqual([...(list ?? [])].sort(), ["owner@example.com", "second@example.org"]);
+});
+
+test("a malformed allowlist fails closed instead of opening sign-in", () => {
+  assert.throws(() => parseOwnerAllowlist("owner@example.com,not-an-email"));
+  assert.throws(() => parseOwnerAllowlist("*"));
+  assert.throws(() => parseOwnerAllowlist("@example.com"));
+  assert.throws(() => parseOwnerAllowlist(",,"));
+});
+
+test("only verified, exactly listed e-mail addresses are allowed", () => {
+  const list = parseOwnerAllowlist("owner@example.com");
+  assert.equal(isOwnerAllowed(list, "OWNER@example.com", true), true);
+  assert.equal(isOwnerAllowed(list, "owner@example.com", false), false);
+  assert.equal(isOwnerAllowed(list, "owner@example.com.evil.invalid", true), false);
+  assert.equal(isOwnerAllowed(list, "other@example.com", true), false);
+  assert.equal(isOwnerAllowed(list, "", true), false);
+  assert.equal(isOwnerAllowed(list, undefined, true), false);
+  assert.equal(isOwnerAllowed(undefined, "anyone@example.com", false), true);
+});
+
+test("without an allowlist the identity registers no restriction hooks", () => {
+  const id = createIdentity(config, secrets());
+  assert.equal(id.options.databaseHooks, undefined);
+});
+
+test("user creation hook rejects accounts that are not on the allowlist", async () => {
+  const id = createIdentity(config, secrets(), undefined, parseOwnerAllowlist("owner@example.com"));
+  const before = id.options.databaseHooks?.user?.create?.before;
+  assert.equal(typeof before, "function");
+  const ok = await before!({ email: "owner@example.com", emailVerified: true, name: "Owner" } as never);
+  assert.notEqual(ok, false);
+  await assert.rejects(
+    async () => before!({ email: "stranger@example.com", emailVerified: true, name: "S" } as never),
+    /not permitted/i
+  );
+  await assert.rejects(
+    async () => before!({ email: "owner@example.com", emailVerified: false, name: "O" } as never),
+    /not permitted/i
+  );
+});
+
+test("session hook blocks sign-in of an already registered stranger", async () => {
+  const id = createIdentity(config, secrets(), undefined, parseOwnerAllowlist("owner@example.com"));
+  const before = id.options.databaseHooks?.session?.create?.before;
+  assert.equal(typeof before, "function");
+  const users: Record<string, { email: string; emailVerified: boolean }> = {
+    owner: { email: "owner@example.com", emailVerified: true },
+    stranger: { email: "stranger@example.com", emailVerified: true }
+  };
+  const ctx = {
+    context: { internalAdapter: { findUserById: async (userId: string) => users[userId] ?? null } }
+  };
+  assert.notEqual(await before!({ userId: "owner" } as never, ctx as never), false);
+  await assert.rejects(async () => before!({ userId: "stranger" } as never, ctx as never), /not permitted/i);
+  await assert.rejects(async () => before!({ userId: "missing" } as never, ctx as never), /not permitted/i);
+  await assert.rejects(async () => before!({ userId: "owner" } as never), /not permitted/i);
+});
+
+test("environment wiring enables the allowlist and rejects a malformed value at startup", () => {
+  const env = {
+    BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
+    GOOGLE_CLIENT_ID: "fixture-google", GOOGLE_CLIENT_SECRET: "fixture-google-secret",
+    OWNER_ALLOWED_EMAILS: "owner@example.com"
+  };
+  const id = identityFromEnvironment(config, env);
+  assert.equal(typeof id.options.databaseHooks?.user?.create?.before, "function");
+  assert.throws(() => identityFromEnvironment(config, { ...env, OWNER_ALLOWED_EMAILS: "bad" }));
+});
