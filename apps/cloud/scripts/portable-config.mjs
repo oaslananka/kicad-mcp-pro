@@ -124,6 +124,7 @@ else if(kind==="target"){
       ["BETTER_AUTH_SECRET",process.env.BETTER_AUTH_SECRET??null],
       ["GITHUB_CLIENT_ID",githubId],["GITHUB_CLIENT_SECRET",githubSecret],
       ["GOOGLE_CLIENT_ID",googleId],["GOOGLE_CLIENT_SECRET",googleSecret],
+      ["OWNER_ALLOWED_EMAILS",process.env.OWNER_ALLOWED_EMAILS??null],
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],

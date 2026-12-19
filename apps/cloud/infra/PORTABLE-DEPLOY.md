@@ -42,6 +42,7 @@ registration or DNS cutover has been independently accepted.
 | `AUTH_MODE` | Exactly `builtin` for new VPS first launch (not `external`) |
 | `BETTER_AUTH_SECRET` | Independent cryptographically random auth root secret, at least 32 characters |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | New domain's GitHub OAuth app credentials |
+| `OWNER_ALLOWED_EMAILS` | Optional. Comma-separated exact e-mail addresses; when set, only these verified accounts can create an account or sign in. Leave unset for open sign-in. A malformed value stops startup. |
 | `KICAD_TUNNEL_SUBNET` | Unused private IPv4 /29 for dedicated ingress |
 | `KICAD_TUNNEL_APP_IP` | Fixed usable app IPv4 in that subnet (not gateway or peer) |
 | `TRUSTED_CLOUDFLARED_PEERS` | Exact Cloudflare container IPv4 in that subnet |
