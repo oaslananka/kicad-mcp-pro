@@ -24,7 +24,11 @@
       "command": "uvx",
       "args": [
         "kicad-mcp-pro"
-      ]
+      ],
+      "env": {
+        "KICAD_MCP_WORKSPACE_ROOT": "${user_config.workspace_root}",
+        "KICAD_MCP_OPERATING_MODE": "${user_config.operating_mode}"
+      }
     }
   },
   "compatibility": {
@@ -44,5 +48,20 @@
   "license": "AGPL-3.0-only",
   "privacy_policies": [
     "https://oaslananka.github.io/kicad-mcp-pro/privacy/"
-  ]
+  ],
+  "user_config": {
+    "workspace_root": {
+      "type": "directory",
+      "title": "KiCad workspace folder",
+      "description": "The one folder that contains your KiCad projects. The server can only read and write inside it.",
+      "required": true
+    },
+    "operating_mode": {
+      "type": "string",
+      "title": "Operating mode",
+      "description": "readonly (default) inspects projects and runs checks. write also allows controlled schematic and PCB edits. Use readonly unless you want the assistant to edit files.",
+      "default": "readonly",
+      "required": false
+    }
+  }
 }
