@@ -18,6 +18,7 @@ import structlog
 from ..config import get_config
 from ..discovery import get_cli_capabilities
 from ..errors import ManualStepRequiredError
+from ..export.output_safety import write_export_text
 from .file_replace import replace_if_unchanged
 
 logger = structlog.get_logger(__name__)
@@ -862,7 +863,7 @@ class FreeRoutingRunner:
         if not excluded:
             return dsn_path, ()
         routed = dsn_path.with_name(f"{dsn_path.stem}.excluded{dsn_path.suffix}")
-        routed.write_text(filtered, encoding="utf-8")
+        write_export_text(routed, filtered)
         return routed, excluded
 
     def stage_ses(self, ses_path: Path) -> Path:

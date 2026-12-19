@@ -67,6 +67,19 @@ def safe_export_tree(path: Path) -> bool:
     return True
 
 
+def require_safe_export_dir(path: Path) -> Path:
+    """Allow a missing directory or an ordinary one; reject links and other entries."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return path
+    except (OSError, ValueError) as exc:
+        raise UnsafePathError("Refusing unreadable output directory.") from exc
+    if _redirected(info) or not stat.S_ISDIR(info.st_mode):
+        raise UnsafePathError("Refusing redirected or non-directory output directory.")
+    return path
+
+
 def require_safe_export_file(path: Path) -> Path:
     """Reject a redirected, hard-linked, or non-regular output entry."""
     if not safe_export_file(path):
@@ -91,3 +104,17 @@ def publish_staged_export(staged: Path, destination: Path) -> None:
     require_safe_export_file(staged)
     require_safe_export_file(destination)
     staged.replace(destination)
+
+
+def write_export_text(destination: Path, text: str, *, encoding: str = "utf-8") -> Path:
+    """Write a fixed-name output without following a link at the destination.
+
+    The text is written to a fresh private file in the destination directory and
+    then replaces the destination entry itself, so a committed symlink or hard
+    link is refused (or replaced), never written through.
+    """
+    require_safe_export_file(destination)
+    with staged_export_file(destination) as staged:
+        staged.write_text(text, encoding=encoding)
+        publish_staged_export(staged, destination)
+    return destination

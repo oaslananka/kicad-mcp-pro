@@ -14,6 +14,7 @@ import structlog
 from pydantic import BaseModel, Field
 
 from ..config import get_config
+from ..export.output_safety import require_safe_export_dir, write_export_text
 from ..models.component_contracts import find_component_contract
 from ..models.intent import (
     ComplianceTarget,
@@ -703,8 +704,9 @@ def _persist_project_spec(intent: ProjectDesignIntent) -> Path:
     """Persist the normalized project spec to the canonical project_spec.json path."""
     path = _project_spec_path()
     normalized = _normalize_design_intent(intent)
+    require_safe_export_dir(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(normalized.model_dump(), indent=2), encoding="utf-8")
+    write_export_text(path, json.dumps(normalized.model_dump(), indent=2))
     return path
 
 
