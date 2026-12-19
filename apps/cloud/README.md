@@ -15,12 +15,14 @@ for the exact `PUBLIC_ORIGIN/mcp` endpoint and current ChatGPT and Claude
 setup links. The endpoint must be publicly reachable over HTTPS for hosted
 AI clients; a localhost development URL cannot be used by a remote host.
 Availability and OAuth registration support depend on the specific client
-and its workspace configuration. MCPJam and ChatGPT have both completed
-production Cloud signed native PCB writes on a disposable project. ChatGPT
-completed two saved footprint moves and independently verified disk restoration
-with clean DRC. The ChatGPT grant was returned to Read afterward. The NEW
-generic MCP bridge and its broader authoring tools have not yet completed
-live host-specific WRITE acceptance. Claude and Gemini require separate
+and its workspace configuration. Earlier notes reported signed native PCB writes from MCPJam and ChatGPT on a
+disposable project. No dated evidence record for those runs is kept in this
+repository, so they are not an acceptance claim. What a deployment can do is
+shown by its own `/health` (`remoteConnector`, `nativeWriteReady`) and by the
+`scopes_supported` of `/.well-known/oauth-protected-resource`: `projects:write`
+is advertised only when native writes are configured. The generic MCP bridge
+and its broader authoring tools have not completed live host-specific WRITE
+acceptance. Claude and Gemini require separate
 acceptance; automatic OAuth step-up support varies by host.
 
 An account login authorizes only the Cloud account. The owner must also
