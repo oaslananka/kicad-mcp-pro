@@ -19,6 +19,7 @@ Use this checklist before entering any external review form.
 - [ ] Open [`chatgpt-apps.md`](chatgpt-apps.md) before submitting to ChatGPT Apps.
 - [ ] Open [`openai-mcp-registry.md`](openai-mcp-registry.md) before publishing to the OpenAI/MCP registry.
 - [ ] Open [`reviewer-test-prompts.md`](reviewer-test-prompts.md) before sending reviewer instructions.
+- [ ] Open [`cloud-readonly-acceptance-gate.md`](cloud-readonly-acceptance-gate.md) before listing the hosted Cloud connector.
 - [ ] Open [`safety-and-permissions.md`](safety-and-permissions.md) before answering security questions.
 - [ ] Open [`docs/public-listing.md`](../public-listing.md) before recording submission status.
 
