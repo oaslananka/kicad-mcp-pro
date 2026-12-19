@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..export.output_safety import write_export_text
+
 if TYPE_CHECKING:
     from .ngspice import NgspiceRunner
 
@@ -227,7 +229,7 @@ def simulate_channel_insertion_loss(
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
         deck_path = output_dir / "channel_input.cir"
-        deck_path.write_text(build_rlgc_ladder_deck(spec, segments), encoding="utf-8")
+        write_export_text(deck_path, build_rlgc_ladder_deck(spec, segments))
         f_nyquist = nyquist_frequency_hz(spec)
         out_node = f"n{max(1, int(segments))}"
         result = runner.run_ac_analysis(

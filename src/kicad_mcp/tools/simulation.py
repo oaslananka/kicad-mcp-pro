@@ -16,6 +16,11 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from ..analysis.solver_provider import SolverRequest
 from ..analysis.solver_public import run_reference
 from ..config import get_config
+from ..export.output_safety import (
+    publish_staged_export,
+    require_safe_export_file,
+    staged_export_file,
+)
 from ..models.simulation import (
     ACAnalysisInput,
     DCSweepInput,
@@ -104,22 +109,25 @@ def _validate_spice_directive(directive: str) -> str:
 def _export_spice_netlist_file() -> Path:
     sch_file = _get_sch_file()
     out_file = _simulation_output_dir() / "exported_netlist.cir"
-    code, _, stderr = _run_cli_variants(
-        [
+    with staged_export_file(out_file) as staged:
+        code, _, stderr = _run_cli_variants(
             [
-                "sch",
-                "export",
-                "netlist",
-                "--format",
-                "spice",
-                "--output",
-                str(out_file),
-                str(sch_file),
+                [
+                    "sch",
+                    "export",
+                    "netlist",
+                    "--format",
+                    "spice",
+                    "--output",
+                    str(staged),
+                    str(sch_file),
+                ]
             ]
-        ]
-    )
-    if code != 0 or not out_file.exists():
-        raise RuntimeError(f"SPICE netlist export failed: {stderr or 'unknown error'}")
+        )
+        require_safe_export_file(staged)
+        if code != 0 or not staged.is_file():
+            raise RuntimeError(f"SPICE netlist export failed: {stderr or 'unknown error'}")
+        publish_staged_export(staged, out_file)
     return out_file
 
 

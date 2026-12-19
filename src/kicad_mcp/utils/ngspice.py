@@ -17,6 +17,7 @@ from typing import Any, Literal, Protocol, cast
 import structlog
 
 from ..discovery import _safe_path_cli
+from ..export.output_safety import write_export_text
 from .spice_inputs import (
     SpiceInputSnapshot,
     check_spice_text_budget,
@@ -123,7 +124,7 @@ def prepare_spice_netlist(
         content = f"{trimmed}\n* Added by KiCad MCP Pro simulation tools\n{directive_block}\n.end\n"
     check_spice_text_budget(content)
     prepared = output_dir / "simulation_input.cir"
-    prepared.write_text(content, encoding="utf-8")
+    write_export_text(prepared, content)
     return prepared
 
 
