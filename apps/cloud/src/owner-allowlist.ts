@@ -40,7 +40,7 @@ export function isOwnerAllowed(
   return emailVerified === true && typeof email === "string" && allowlist.has(email.trim().toLowerCase());
 }
 
-function denied(): APIError {
+function denied(): Error {
   return new APIError("FORBIDDEN", { message: "This account is not permitted to use this service." });
 }
 
