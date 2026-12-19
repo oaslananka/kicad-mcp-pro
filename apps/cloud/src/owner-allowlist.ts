@@ -1,7 +1,20 @@
 import { APIError } from "better-auth/api";
 
-/** Exact, plausible mailbox. No wildcards, domains or display names. */
-const EMAIL = /^[^\s@,*]+@[^\s@,*]+\.[^\s@,*]+$/;
+/** Characters that never belong in one exact mailbox: whitespace, list separators, wildcards. */
+const FORBIDDEN = /[\s,*]/;
+
+/**
+ * Exact, plausible mailbox: one local part, one "@", and a dotted domain with no
+ * empty label. No wildcards, bare domains or display names. Linear-time by
+ * construction (no regular expression with nested or overlapping quantifiers).
+ */
+function isExactMailbox(value: string): boolean {
+  if (FORBIDDEN.test(value)) return false;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return false;
+  const labels = value.slice(at + 1).split(".");
+  return labels.length >= 2 && labels.every(label => label.length > 0);
+}
 
 /**
  * Parse OWNER_ALLOWED_EMAILS. Unset or blank leaves sign-in unrestricted (the
@@ -11,7 +24,7 @@ const EMAIL = /^[^\s@,*]+@[^\s@,*]+\.[^\s@,*]+$/;
 export function parseOwnerAllowlist(raw: string | undefined): ReadonlySet<string> | undefined {
   if (raw === undefined || raw.trim() === "") return undefined;
   const entries = raw.split(",").map(item => item.trim().toLowerCase());
-  if (entries.some(item => !EMAIL.test(item))) {
+  if (entries.some(item => !isExactMailbox(item))) {
     throw new Error("OWNER_ALLOWED_EMAILS must be a comma-separated list of exact e-mail addresses");
   }
   return new Set(entries);
@@ -44,10 +57,11 @@ export function ownerAllowlistHooks(allowlist: ReadonlySet<string>) {
   return {
     user: {
       create: {
-        before: async (user: { email?: string; emailVerified?: boolean }) => {
-          if (!isOwnerAllowed(allowlist, user.email, user.emailVerified)) throw denied();
-          return true;
-        }
+        // Better Auth awaits this hook; a rejected promise aborts the user creation.
+        before: (user: { email?: string; emailVerified?: boolean }): Promise<boolean> =>
+          isOwnerAllowed(allowlist, user.email, user.emailVerified)
+            ? Promise.resolve(true)
+            : Promise.reject(denied())
       }
     },
     session: {
