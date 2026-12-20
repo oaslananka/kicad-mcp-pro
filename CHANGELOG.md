@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.33.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.3...mcp-server-v4.33.0) (2026-12-20)
+
+
+### Features
+
+* **cloud:** restrict sign-in to an allowlist of verified e-mail addresses ([#2216](https://github.com/oaslananka/kicad-mcp-pro/issues/2216)) ([80adabc](https://github.com/oaslananka/kicad-mcp-pro/commit/80adabc4329e82d8d1b5107a7253e2161a12d2f6))
+
 ## [4.32.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.2...mcp-server-v4.32.3) (2026-12-19)
 
 
