@@ -10,6 +10,70 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.2...mcp-server-v4.32.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **mcpb:** confine bundle to a chosen workspace and correct listing license ([#2214](https://github.com/oaslananka/kicad-mcp-pro/issues/2214)) ([a845ce7](https://github.com/oaslananka/kicad-mcp-pro/commit/a845ce79d2f73dbc68f349db9a1a8c61374c78f8))
+
+
+### Documentation
+
+* **cloud:** add read-only acceptance gate and drop unverified write claim ([#2213](https://github.com/oaslananka/kicad-mcp-pro/issues/2213)) ([a63d75d](https://github.com/oaslananka/kicad-mcp-pro/commit/a63d75d10be449846e0b33c2fff82daf4debb705))
+
+## [4.32.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.1...mcp-server-v4.32.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **cloud:** guide safe recovery for missing Windows project selection ([#2202](https://github.com/oaslananka/kicad-mcp-pro/issues/2202)) ([a85a7a4](https://github.com/oaslananka/kicad-mcp-pro/commit/a85a7a4335c9e3d7a411087b9cb199c59bd2eeff))
+* **cloud:** reject duplicate device enrollment in Windows owner UI ([#1944](https://github.com/oaslananka/kicad-mcp-pro/issues/1944)) ([#2201](https://github.com/oaslananka/kicad-mcp-pro/issues/2201)) ([b6edfb5](https://github.com/oaslananka/kicad-mcp-pro/commit/b6edfb51e6b08f21629c7d2ec3682b117dd08273))
+* **onboarding:** reject unexpected MCP tools in readonly quickstart ([#2205](https://github.com/oaslananka/kicad-mcp-pro/issues/2205)) ([b750785](https://github.com/oaslananka/kicad-mcp-pro/commit/b7507851d476e514c323b6a0a3f57923ca125402))
+* **policy:** preserve owner always-bypass in ruleset records ([#2200](https://github.com/oaslananka/kicad-mcp-pro/issues/2200)) ([ba92970](https://github.com/oaslananka/kicad-mcp-pro/commit/ba92970ffbd2ec5ac1c284fd99d36e933199e043))
+* **routing:** preserve curved copper arc and track clearances ([#1394](https://github.com/oaslananka/kicad-mcp-pro/issues/1394)) ([#2206](https://github.com/oaslananka/kicad-mcp-pro/issues/2206)) ([976e0d6](https://github.com/oaslananka/kicad-mcp-pro/commit/976e0d6c20d4b852b47a7908a6f789014f78340f))
+* **security:** patch dev semver and fixture tag extraction ([#2198](https://github.com/oaslananka/kicad-mcp-pro/issues/2198)) ([6ee56fd](https://github.com/oaslananka/kicad-mcp-pro/commit/6ee56fd5c20c61c76421a5ae772dda10c540dc38))
+* **security:** refuse committed symlinks in design-spec, freerouting and simulation writers ([#2212](https://github.com/oaslananka/kicad-mcp-pro/issues/2212)) ([abf3d7b](https://github.com/oaslananka/kicad-mcp-pro/commit/abf3d7b62f5f45ca910d102ebe6ac7e9c0b3f972))
+
+
+### Documentation
+
+* **agents:** avoid premature OpenCode MCP reload on cold start ([#2203](https://github.com/oaslananka/kicad-mcp-pro/issues/2203)) ([a1dfd7a](https://github.com/oaslananka/kicad-mcp-pro/commit/a1dfd7a8224a82df111d395065f96de54073292c))
+
+## [4.32.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.0...mcp-server-v4.32.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **agents:** align public workspace example and onboarding evidence ([#2193](https://github.com/oaslananka/kicad-mcp-pro/issues/2193)) ([3612225](https://github.com/oaslananka/kicad-mcp-pro/commit/3612225c14887f1ae5a267be5fbad8809fea223d))
+* **cloud:** verify deployment and rollback image health ([#2194](https://github.com/oaslananka/kicad-mcp-pro/issues/2194)) ([6d7159e](https://github.com/oaslananka/kicad-mcp-pro/commit/6d7159e538b4fd39c0f6afcf84f619ebe3179928))
+* **pcb:** refuse known lossy footprint resubmissions ([#1946](https://github.com/oaslananka/kicad-mcp-pro/issues/1946), [#1954](https://github.com/oaslananka/kicad-mcp-pro/issues/1954), [#1964](https://github.com/oaslananka/kicad-mcp-pro/issues/1964)) ([#2192](https://github.com/oaslananka/kicad-mcp-pro/issues/2192)) ([7380198](https://github.com/oaslananka/kicad-mcp-pro/commit/738019877e4c8873293c709fa43b1868ac4af258))
+* **routing:** validate all one-via obstacle snapshots ([#2195](https://github.com/oaslananka/kicad-mcp-pro/issues/2195)) ([134d01d](https://github.com/oaslananka/kicad-mcp-pro/commit/134d01d6a8de18d8eb069c0c371ed1d602acf3c4))
+
+## [4.32.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.2...mcp-server-v4.32.0) (2026-12-16)
+
+
+### Features
+
+* **ui:** refine local workspace appearance and theme controls ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2190](https://github.com/oaslananka/kicad-mcp-pro/issues/2190)) ([b8cdccb](https://github.com/oaslananka/kicad-mcp-pro/commit/b8cdccb6b769909e6e25b92017ac858d8d7dd287))
+
+
+### Bug Fixes
+
+* **apps:** report uploaded project evidence without false passes ([#412](https://github.com/oaslananka/kicad-mcp-pro/issues/412)) ([#2189](https://github.com/oaslananka/kicad-mcp-pro/issues/2189)) ([22f2df4](https://github.com/oaslananka/kicad-mcp-pro/commit/22f2df45b43e9e95e0165e251c20518fe074527f))
+* **cloud:** preserve reviewed host isolation through startup ([#2056](https://github.com/oaslananka/kicad-mcp-pro/issues/2056)) ([#2188](https://github.com/oaslananka/kicad-mcp-pro/issues/2188)) ([303a7e1](https://github.com/oaslananka/kicad-mcp-pro/commit/303a7e1218cb1449645ff158f738e0a122658be8))
+* **export:** validate native board statistics JSON ([#2185](https://github.com/oaslananka/kicad-mcp-pro/issues/2185)) ([#2186](https://github.com/oaslananka/kicad-mcp-pro/issues/2186)) ([7a39b1b](https://github.com/oaslananka/kicad-mcp-pro/commit/7a39b1b842b462767099613b4c472fe75edc402b))
+* **onboarding:** bind client consent to reviewed launch plan ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2187](https://github.com/oaslananka/kicad-mcp-pro/issues/2187)) ([2513644](https://github.com/oaslananka/kicad-mcp-pro/commit/2513644dbc23676edbb3b740229f035f0dc6791c))
+
+## [4.31.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.1...mcp-server-v4.31.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cloud:** attest reviewed environment and bound file identities ([#2179](https://github.com/oaslananka/kicad-mcp-pro/issues/2179)) ([377414a](https://github.com/oaslananka/kicad-mcp-pro/commit/377414a47d16487da713d98794e15f563b46a427))
+* **onboarding:** pin quickstart MCP runtime to the running CLI ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2182](https://github.com/oaslananka/kicad-mcp-pro/issues/2182)) ([140b81b](https://github.com/oaslananka/kicad-mcp-pro/commit/140b81b0acc2c561a36776e24dd8181f48b0bec9))
+* **onboarding:** verify effective MCP runtime in quickstart ([#1644](https://github.com/oaslananka/kicad-mcp-pro/issues/1644)) ([#2184](https://github.com/oaslananka/kicad-mcp-pro/issues/2184)) ([0aba424](https://github.com/oaslananka/kicad-mcp-pro/commit/0aba42445985cbded4e6fa6dd6c012e7880b02d0))
+
 ## [4.31.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.31.0...mcp-server-v4.31.1) (2026-12-15)
 
 

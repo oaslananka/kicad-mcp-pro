@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def _temp_host_repo(tmp_path: Path) -> Path:
     catalog = json.loads(verifier.EVIDENCE.read_text(encoding="utf-8"))
     paths = {
+        ".vscode/mcp.example.json",
         "integrations/common/agent-host-evidence.json",
         "integrations/gemini-cli/kicad-mcp-pro/gemini-extension.json",
         "packages/mcp-npm/package.json",
@@ -27,6 +28,7 @@ def _temp_host_repo(tmp_path: Path) -> Path:
         paths.add("docs/evidence/agent-host/" + row["report"])
     for row in catalog["reviewed2026NativeObservations"]:
         paths.add("docs/evidence/agent-host/" + row["report"])
+    paths.add("docs/evidence/agent-host/2026-12-16-linux-opencode-243-readonly-sanitized-log.json")
     for row in catalog["hosts"]:
         paths.add(row["configuration"])
         paths.add(row["guide"])
@@ -624,8 +626,15 @@ def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) ->
         path = repo / "docs/evidence/agent-host" / row["report"]
         report = json.loads(path.read_text())
         assert report["independentFullSmokeAccepted"] is False
-        assert report["modelTurnStarted"] is False
-        assert report["verifiedReadOnlyToolCalls"] is (row["host"] == "codex")
+        if row["host"] == "opencode" and row["version"] == "2.4.3":
+            assert report["verifiedReadOnlyToolCalls"] is True
+            assert report["hostToolCalls"] == 1
+            assert report["externalModelUsed"] is False
+            assert report["localDeterministicModelUsed"] is True
+            assert report["independentBinaryAttestation"] is False
+        else:
+            assert report["modelTurnStarted"] is False
+            assert report["verifiedReadOnlyToolCalls"] is (row["host"] == "codex")
         original = path.read_bytes()
         path.write_bytes(
             original.replace(
@@ -638,3 +647,56 @@ def test_current_native_reports_are_pinned_and_never_promoted(tmp_path: Path) ->
     catalog["reviewed2026NativeObservations"][0]["scope"] = "full-smoke"
     (repo / "integrations/common/agent-host-evidence.json").write_text(json.dumps(catalog))
     assert any("unreviewed current native observation catalog" in x for x in verifier.check(repo))
+
+
+@pytest.mark.parametrize("tamper", ["edit", "delete", "symlink", "claim"])
+def test_opencode_243_sanitized_log_is_required_and_narrow(tmp_path: Path, tamper: str) -> None:
+    repo = _temp_host_repo(tmp_path)
+    assert verifier.check(repo) == []
+    folder = repo / "docs/evidence/agent-host"
+    log = folder / "2026-12-16-linux-opencode-243-readonly-sanitized-log.json"
+    if tamper == "delete":
+        log.unlink()
+    elif tamper == "symlink":
+        log.unlink()
+        log.symlink_to(folder / "2026-12-16-linux-opencode-243-readonly.json")
+    elif tamper == "claim":
+        report = "docs/evidence/agent-host/2026-12-16-linux-opencode-243-readonly.json"
+        _update_json(repo, report, lambda d: d.update(independentFullSmokeAccepted=True))
+    else:
+        _update_json(repo, str(log.relative_to(repo)), lambda d: d.update(runExitCode=1))
+    assert any("unsafe current native observation" in x for x in verifier.check(repo))
+
+
+def test_workspace_vscode_example_matches_reviewed_integration() -> None:
+    workspace = ROOT / ".vscode/mcp.example.json"
+    reviewed = ROOT / "integrations/vscode/mcp.example.json"
+    assert json.loads(workspace.read_text()) == json.loads(reviewed.read_text())
+
+
+@pytest.mark.parametrize("change", ["write", "missing", "remote", "sandbox", "both"])
+def test_workspace_vscode_example_drift_fails_closed(tmp_path: Path, change: str) -> None:
+    repo = _temp_host_repo(tmp_path)
+    relative = ".vscode/mcp.example.json"
+    reviewed = repo / "integrations/vscode/mcp.example.json"
+    shutil.copyfile(reviewed, repo / relative)
+    assert verifier.check(repo) == []
+    if change == "missing":
+        (repo / relative).unlink()
+    elif change == "remote":
+        _update_json(
+            repo,
+            relative,
+            lambda d: d["servers"]["kicad"].update(url="https://example.invalid/mcp"),
+        )
+    elif change in {"write", "both"}:
+
+        def mutation(data):
+            data["servers"]["kicad"]["env"]["KICAD_MCP_OPERATING_MODE"] = "write"
+
+        _update_json(repo, relative, mutation)
+        if change == "both":
+            _update_json(repo, "integrations/vscode/mcp.example.json", mutation)
+    else:
+        _update_json(repo, relative, lambda d: d["servers"]["kicad"].update(sandboxEnabled=False))
+    assert verifier.check(repo)

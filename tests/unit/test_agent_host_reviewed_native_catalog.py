@@ -23,6 +23,7 @@ LOG = "2026-10-31-linux-codex-native-sanitized-log.json"
 def _fixture(tmp_path: Path) -> Path:
     catalog = json.loads((ROOT / CATALOG).read_text(encoding="utf-8"))
     paths = [
+        Path(".vscode/mcp.example.json"),
         CATALOG,
         Path("integrations/gemini-cli/kicad-mcp-pro/gemini-extension.json"),
         Path("packages/mcp-npm/package.json"),
@@ -33,6 +34,7 @@ def _fixture(tmp_path: Path) -> Path:
         paths.append(EVIDENCE / row["report"])
     for row in catalog["reviewed2026NativeObservations"]:
         paths.append(EVIDENCE / row["report"])
+    paths.append(EVIDENCE / "2026-12-16-linux-opencode-243-readonly-sanitized-log.json")
     for row in catalog["hosts"]:
         paths.extend([Path(row["configuration"]), Path(row["guide"])])
     for path in paths:

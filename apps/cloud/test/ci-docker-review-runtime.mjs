@@ -106,7 +106,7 @@ function create(name,networks,expected,options,{command=[],entrypoint}={}){
     command:command.length?command:defaults.command,workingDirectory:defaults.workingDirectory,environment:reviewedCreationEnvironment(defaults.environment,options)};
   const args=networks.flatMap(value=>["--network",value]);
   const id=docker("create","--name",name,"--pull=never","--restart","no",
-    "--security-opt","no-new-privileges:true","--pids-limit","128",...args,...options,...(entrypoint?["--entrypoint",entrypoint]:[]),
+    "--security-opt","no-new-privileges:true","--cgroupns","private","--pids-limit","128",...args,...options,...(entrypoint?["--entrypoint",entrypoint]:[]),
     expected.image,...command);
   assert.match(id,idPattern);
   containers.push(id);
@@ -391,6 +391,27 @@ function createFixture(){
     networks
   };
 }
+// Never start the rejected candidate. This runner owns every Docker resource.
+function verifyRejectedHardening(targets,lease){
+  lease.assertHeld();
+  const id=docker("create","--name","kcp-review-rejected-namespace","--pull=never",
+    "--restart","no","--security-opt","no-new-privileges:true","--read-only",
+    "--cap-drop","ALL","--cgroupns","host","--network",targets.networks.proxyEgress.name,
+    imageId,"--version");
+  assert.match(id,idPattern);
+  containers.push(id);
+  try{
+    assert.equal(docker("inspect","--format","{{.State.Status}}",id),"created");
+    assert.equal(docker("inspect","--format","{{.HostConfig.CgroupnsMode}}",id),"host");
+    assert.deepEqual(readStartupHardening({...targets,proxy:id}),{status:"BLOCKED"});
+    assert.equal(docker("inspect","--format","{{.State.Status}}",id),"created");
+    console.log("PASS: unstarted candidate with host cgroup namespace rejected");
+  }finally{
+    lease.assertHeld();
+    docker("rm",id);
+    containers.splice(containers.indexOf(id),1);
+  }
+}
 function stopFixture(ids,lease,selectors){
   for(const id of [...ids].reverse()){
     lease.assertHeld();
@@ -495,6 +516,7 @@ function reviewCycle(targets,lease,startOrder,cycle,initialSelectors){
 withDeploymentLease(lease=>{
   try{
     const targets=createFixture();
+    verifyRejectedHardening(targets,lease);
     const startOrder=[targets.database,targets.proxy,targets.app];
     const initialSelectors=reviewCycle(targets,lease,startOrder,1);
     restartDisposableDaemon(targets,startOrder,lease);

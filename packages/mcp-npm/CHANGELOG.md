@@ -10,6 +10,41 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.32.3](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.32.2...mcp-npm-v4.32.3) (2026-12-19)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
+## [4.32.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.32.1...mcp-npm-v4.32.2) (2026-12-19)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
+## [4.32.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.32.0...mcp-npm-v4.32.1) (2026-12-16)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
+## [4.32.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.31.2...mcp-npm-v4.32.0) (2026-12-16)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
+## [4.31.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.31.1...mcp-npm-v4.31.2) (2026-12-16)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
 ## [4.31.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.31.0...mcp-npm-v4.31.1) (2026-12-15)
 
 

@@ -41,4 +41,4 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
   chmod 700 "$runtime"
   cd "$runtime"
   "$1" "$2" github-hosted-disposable "$3"
-' bash "$2" "$root/scripts/ci-docker-review-runtime.mjs" "$revision"
+' bash "$2" "$root/test/ci-docker-review-runtime.mjs" "$revision"

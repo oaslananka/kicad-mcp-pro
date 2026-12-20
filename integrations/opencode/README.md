@@ -89,17 +89,22 @@ See `opencode.example.json` for the 2.x example and
 ```bash
 kicad-mcp-pro doctor
 opencode mcp list
-# If the KiCad server is missing, reload and check again:
-opencode reload
+# If initially absent or pending, repeat once startup settles:
 opencode mcp list
+# If still absent, inspect the loaded configuration:
+opencode debug config
 ```
 
-For OpenCode 2.x, run `opencode reload` from the configured project only
-if the KiCad MCP server is missing after a config change. The background service can
-otherwise retain an old connection list even while the config file is
-correct. Confirm the KiCad server is connected. Reload rebuilds active
-locations and may cancel pending permissions or forms; do it only when the
-host is idle. Do not use experimental runtime-registration endpoints as an
+For OpenCode 2.x, a first `No MCP servers configured` response from
+`opencode mcp list` can be a cold-start status race rather than a missing
+entry. OpenCode 2.4.3 was observed reporting **absent → pending → connected**
+on repeated queries to the same isolated background service. Recheck the
+same project after startup, and do not treat `pending` or a successful
+`opencode debug config` lookup as proof of a connected MCP or a real tool
+call. If the entry remains absent, confirm the loaded config with
+`opencode debug config`; consider `opencode reload` only while the host is
+idle. Reload rebuilds active locations and can cancel approval dialogs or
+forms. Do not use experimental runtime-registration endpoints as an
 installation workaround.
 
 ## Experimental plugin

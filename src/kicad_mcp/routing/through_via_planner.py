@@ -9,7 +9,7 @@ from __future__ import annotations
 from math import hypot, isfinite
 
 from .manual_tracks import TrackSpec, ViaSpec
-from .path_planner import Obstacle, RoutePlanningError, _segment_clear
+from .path_planner import Obstacle, RoutePlanningError, _segment_clear, validate_obstacles
 
 type Point = tuple[float, float]
 
@@ -107,6 +107,16 @@ def plan_one_through_via(
         diameter_mm,
         drill_mm,
     )
+    validate_obstacles(front_obstacles)
+    validate_obstacles(back_obstacles)
+    if front_via_obstacles is None:
+        front_via_obstacles = front_obstacles
+    else:
+        validate_obstacles(front_via_obstacles)
+    if back_via_obstacles is None:
+        back_via_obstacles = back_obstacles
+    else:
+        validate_obstacles(back_via_obstacles)
     first_obstacles = front_obstacles if start_layer == "F_Cu" else back_obstacles
     last_obstacles = back_obstacles if end_layer == "B_Cu" else front_obstacles
     candidates: list[tuple[float, float, list[TrackSpec], ViaSpec]] = []
@@ -117,12 +127,8 @@ def plan_one_through_via(
             start,
             point,
             end,
-            front_via_obstacles=(
-                front_obstacles if front_via_obstacles is None else front_via_obstacles
-            ),
-            back_via_obstacles=(
-                back_obstacles if back_via_obstacles is None else back_via_obstacles
-            ),
+            front_via_obstacles=front_via_obstacles,
+            back_via_obstacles=back_via_obstacles,
             first_obstacles=first_obstacles,
             last_obstacles=last_obstacles,
             width_mm=width_mm,

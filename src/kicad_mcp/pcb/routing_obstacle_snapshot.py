@@ -12,6 +12,7 @@ from math import acos, atan2, ceil, cos, hypot, isfinite, pi, sin
 from typing import Protocol, cast
 
 from kipy.board_types import (
+    ArcTrack,
     BoardArc,
     BoardCircle,
     BoardPolygon,
@@ -349,6 +350,20 @@ def _shape_width_radius_mm(shape: BoardShape) -> float:
     return width / 2
 
 
+def _copper_arc_obstacles(
+    start: object, mid: object, end: object, stroke_radius_mm: float
+) -> list[Obstacle]:
+    """Conservatively bound curved native copper, including chord sagitta."""
+    points = _sample_arc(start, mid, end)
+    # Each chord lies inside the true curved copper centerline. The maximum
+    # tessellation sagitta must be added to both shape and track-arc strokes.
+    conservative_radius = stroke_radius_mm + _ARC_SAGITTA_MM
+    return [
+        SegmentObstacle(*a, *b, conservative_radius)
+        for a, b in zip(points[:-1], points[1:], strict=True)
+    ]
+
+
 def _copper_shape_obstacles(shape: object) -> list[Obstacle]:
     """Convert a native copper primitive without losing its actual stroke."""
     if not isinstance(shape, (BoardSegment, BoardArc)):
@@ -360,11 +375,7 @@ def _copper_shape_obstacles(shape: object) -> list[Obstacle]:
         if _points_close(start, end):
             raise RoutePlanningError("Native copper segment has zero length")
         return [SegmentObstacle(*start, *end, radius)]
-    points = _sample_arc(shape.start, shape.mid, shape.end)
-    return [
-        SegmentObstacle(*start, *end, radius)
-        for start, end in zip(points[:-1], points[1:], strict=True)
-    ]
+    return _copper_arc_obstacles(shape.start, shape.mid, shape.end, radius)
 
 
 def _shape_obstacles(shapes: Iterable[object], layer_id: int) -> list[Obstacle]:
@@ -539,12 +550,15 @@ def _track_obstacles(
             and getattr(getattr(track, "net", None), "name", None) == routing_net
         ):
             continue
-        start = point_xy_mm(track.start)
-        end = point_xy_mm(track.end)
         radius = nm_to_mm(track.width) / 2
         if radius <= 0 or not isfinite(radius):
             raise RoutePlanningError("Existing track has invalid width")
-        obstacles.append(SegmentObstacle(*start, *end, radius))
+        if isinstance(item, ArcTrack):
+            obstacles.extend(_copper_arc_obstacles(item.start, item.mid, item.end, radius))
+        else:
+            start = point_xy_mm(track.start)
+            end = point_xy_mm(track.end)
+            obstacles.append(SegmentObstacle(*start, *end, radius))
     return obstacles
 
 

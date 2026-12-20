@@ -27,6 +27,21 @@ Actual Linux 10.0.9 expanded IPC update/persistence failures and absent Allegro
 CLI format keep both optional capabilities blocked. See [#2013](https://github.com/oaslananka/kicad-mcp-pro/issues/2013#issuecomment-7682054857)
 and [#2121](https://github.com/oaslananka/kicad-mcp-pro/issues/2121).
 
+Native full-footprint updates have a separate bounded safety limitation:
+KiCad 10.0.8 and 10.0.9 can discard an explicitly repeated closing vertex
+of a graphic polygon during UpdateItems, causing a new library-footprint
+mismatch. Changed-pose placement/move (including the signed local Cloud
+execution boundary) and layer repairs that resubmit a whole footprint
+refuse that particular geometry before updating it. An already-satisfied
+pose remains a no-op; ordinary polygons without a repeated closing vertex
+and direct native side flips are not disabled by this check. Use the native
+KiCad editor for the refused change and verify the resulting geometry and
+DRC. This is prevention of the observed loss, not an upstream fix or a
+guarantee of full library parity for other geometry. See
+[#1946](https://github.com/oaslananka/kicad-mcp-pro/issues/1946),
+[#1954](https://github.com/oaslananka/kicad-mcp-pro/issues/1954) and
+[#1964](https://github.com/oaslananka/kicad-mcp-pro/issues/1964).
+
 **Historical scope and decision (2026-10-23):** Version 10.0.7 was the verified
 patch for the **already supported product surfaces**. All core native CLI and
 real GUI/IPC host contracts were validated against exact source

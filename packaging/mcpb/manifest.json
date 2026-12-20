@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "kicad-mcp-pro",
   "display_name": "KiCad MCP Pro",
-  "version": "4.31.1",
+  "version": "4.32.3",
   "description": "Drive KiCad schematic, PCB, DRC/ERC, DFM, and manufacturing review from any MCP-capable AI agent.",
   "long_description": "KiCad MCP Pro is a production-grade Model Context Protocol server for KiCad EDA. It exposes schematic capture, PCB layout, ERC/DRC validation, DFM checks, BOM, simulation, and manufacturing export as agent tools.\n\nThis bundle is a configuration convenience: it registers the published `kicad-mcp-pro` package with your desktop app so you do not have to hand-edit a JSON config. It is not a fully self-contained one-click install. KiCad (with `kicad-cli`) must already be installed on your system, and `uv` resolves and launches the published package on first run (which needs network access the first time).",
   "author": {
@@ -24,7 +24,11 @@
       "command": "uvx",
       "args": [
         "kicad-mcp-pro"
-      ]
+      ],
+      "env": {
+        "KICAD_MCP_WORKSPACE_ROOT": "${user_config.workspace_root}",
+        "KICAD_MCP_OPERATING_MODE": "${user_config.operating_mode}"
+      }
     }
   },
   "compatibility": {
@@ -44,5 +48,20 @@
   "license": "AGPL-3.0-only",
   "privacy_policies": [
     "https://oaslananka.github.io/kicad-mcp-pro/privacy/"
-  ]
+  ],
+  "user_config": {
+    "workspace_root": {
+      "type": "directory",
+      "title": "KiCad workspace folder",
+      "description": "The one folder that contains your KiCad projects. The server can only read and write inside it.",
+      "required": true
+    },
+    "operating_mode": {
+      "type": "string",
+      "title": "Operating mode",
+      "description": "readonly (default) inspects projects and runs checks. write also allows controlled schematic and PCB edits. Use readonly unless you want the assistant to edit files.",
+      "default": "readonly",
+      "required": false
+    }
+  }
 }

@@ -33,6 +33,16 @@ Place `integrations/vscode/copilot-instructions.md` in `.github/copilot-instruct
 
 ## Verification
 
+An existing explicit VS Code sandbox setting is retained when updating the
+local server through setup, quickstart or guided client configuration. Updates
+do not automatically weaken the sandbox or resolve two existing KiCad server
+aliases. Review aliases and transport changes manually. Workspace setup uses
+the local entry name 'kicad'; guided global configuration uses 'kicad-mcp-pro'.
+If the sandbox is enabled, verify the saved connection inside VS Code rather
+than launching the server directly outside that sandbox. A saved configuration
+alone does not establish a native connection.
+
+
 Command Palette → **MCP: List Servers** → verify `kicad` appears.
 
 ## Remote Config

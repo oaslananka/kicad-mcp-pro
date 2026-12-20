@@ -17,6 +17,7 @@ from kicad_mcp.services.cloud_onboarding import SetupStatus
 def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(onboarding, "selected_project", lambda: None)
+    monkeypatch.setattr(onboarding, "selected_device", lambda: None)
     return tmp_path
 
 
@@ -144,6 +145,93 @@ def deferred_pairing(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def test_device_only_owner_setup_cannot_start_second_device_pairing(
+    project: Path, monkeypatch: pytest.MonkeyPatch, deferred_pairing
+) -> None:
+    """Cloud Devices Add Project, not a second device enrollment, owns this transition."""
+    previous_device = SimpleNamespace(
+        origin=onboarding.DEFAULT_CLOUD_ORIGIN, device_id="existing-device"
+    )
+    monkeypatch.setattr(onboarding, "selected_device", lambda: previous_device)
+    monkeypatch.setattr(
+        onboarding,
+        "enroll_windows_device",
+        lambda **_kwargs: pytest.fail("Must not enroll a second Cloud device"),
+    )
+    service = onboarding.WindowsCloudOnboardingService()
+    with pytest.raises(onboarding.ExistingCloudDeviceError, match="Add Project"):
+        service.start_setup(project)
+    assert service._sessions == {}
+    assert service._statuses == {}
+
+
+def test_device_paired_after_setup_queued_stops_worker_before_network(
+    project: Path, monkeypatch: pytest.MonkeyPatch, deferred_pairing
+) -> None:
+    paired = {"device": None}
+    monkeypatch.setattr(onboarding, "selected_device", lambda: paired["device"])
+    monkeypatch.setattr(
+        onboarding,
+        "enroll_windows_device",
+        lambda **_kwargs: pytest.fail("No new enrollment after an owner device is paired"),
+    )
+    service = onboarding.WindowsCloudOnboardingService()
+    session = service.start_setup(project)
+    paired["device"] = SimpleNamespace(device_id="concurrent-owner-device")
+    service._enroll(session.session_id, "board")
+    result = service.get_setup_status(session.session_id)
+    assert result.status == SetupStatus.FAILED
+    assert result.project_id is None
+    assert "Cloud Devices" in result.error
+
+
+def test_device_paired_during_browser_approval_never_registers_project(
+    project: Path, monkeypatch: pytest.MonkeyPatch, deferred_pairing
+) -> None:
+    paired = {"device": None}
+    monkeypatch.setattr(onboarding, "selected_device", lambda: paired["device"])
+
+    def enroll(*, origin: str, alias: str, owner_approval):
+        paired["device"] = SimpleNamespace(device_id="another-device")
+        return SimpleNamespace(device_id="new-remote-device")
+
+    monkeypatch.setattr(onboarding, "enroll_windows_device", enroll)
+    monkeypatch.setattr(
+        onboarding,
+        "register_windows_project",
+        lambda *_args, **_kwargs: pytest.fail(
+            "Must not register a project after another local device was paired"
+        ),
+    )
+    service = onboarding.WindowsCloudOnboardingService()
+    session = service.start_setup(project)
+    service._enroll(session.session_id, "board")
+    result = service.get_setup_status(session.session_id)
+    assert result.status == SetupStatus.FAILED
+    assert result.project_id is None
+    assert "Inspect Cloud Devices" in result.error
+
+
+def test_invalid_device_only_marker_fails_closed_before_pairing(
+    project: Path, monkeypatch: pytest.MonkeyPatch, deferred_pairing
+) -> None:
+    from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError
+
+    def invalid_marker():
+        raise LocalApprovalDeniedError("Untrusted saved device marker")
+
+    monkeypatch.setattr(onboarding, "selected_device", invalid_marker)
+    monkeypatch.setattr(
+        onboarding,
+        "enroll_windows_device",
+        lambda **_kwargs: pytest.fail("Must not enroll with unsafe local identity"),
+    )
+    service = onboarding.WindowsCloudOnboardingService()
+    with pytest.raises(LocalApprovalDeniedError, match="Untrusted saved device marker"):
+        service.start_setup(project)
+    assert service._sessions == {}
+
+
 def test_windows_owner_setup_rejects_untrusted_or_non_project_folders(
     project: Path,
 ) -> None:
@@ -175,6 +263,11 @@ def test_windows_same_owner_registration_is_reused_without_new_approval(
         onboarding,
         "inspect_owner_selected_project",
         lambda _record: SimpleNamespace(directory=project, filename_stem="board"),
+    )
+    monkeypatch.setattr(
+        onboarding,
+        "selected_device",
+        lambda: pytest.fail("Already selected project must be reused without another device probe"),
     )
     service = onboarding.WindowsCloudOnboardingService()
     current = service.start_setup(project)

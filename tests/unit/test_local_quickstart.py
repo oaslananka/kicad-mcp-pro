@@ -270,9 +270,10 @@ def test_missing_uvx_never_writes_config_or_reports_ready(tmp_path, monkeypatch)
 async def test_saved_launcher_failure_cannot_be_hidden_by_current_python(
     tmp_path, monkeypatch
 ) -> None:
+    from kicad_mcp import __version__
     from kicad_mcp.setup import run_local_mcp_smoke, setup_agent
 
-    setup_agent("cursor", str(tmp_path), write=True, scope="project")
+    setup_agent("cursor", str(tmp_path), write=True, scope="project", stdio_version=__version__)
     monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: None)
     ok, message = await run_local_mcp_smoke(tmp_path, agent="cursor", scope="project")
     assert not ok
@@ -366,18 +367,47 @@ def test_smoke_failure_reports_saved_config_without_installing_skills(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    "behavior", ["ok", "missing-tool", "tool-error", "empty", "transport-error"]
+    "behavior",
+    [
+        "ok",
+        "unpinned",
+        "wrong-name",
+        "wrong-version",
+        "wrong-info-name",
+        "wrong-info-version",
+        "wrong-mode",
+        "wrong-transport",
+        "unstructured",
+        "missing-tool",
+        "unexpected-write-tool",
+        "unexpected-unknown-tool",
+        "duplicate-tool",
+        "full-default-profile",
+        "tool-error",
+        "empty",
+        "transport-error",
+    ],
 )
 async def test_smoke_checks_protocol_outcomes_from_saved_launch(
     tmp_path, monkeypatch, behavior
 ) -> None:
+    from kicad_mcp import __version__
     from kicad_mcp.setup import run_local_mcp_smoke, setup_agent
 
-    setup_agent("cursor", str(tmp_path), write=True, scope="project")
+    setup_agent(
+        "cursor",
+        str(tmp_path),
+        write=True,
+        scope="project",
+        stdio_version=None if behavior == "unpinned" else __version__,
+    )
     monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: "/trusted/uvx")
+
+    observed: list[str] = []
 
     @asynccontextmanager
     async def transport(parameters):
+        observed.append("launch")
         assert parameters.command == "/trusted/uvx"
         yield (object(), object())
 
@@ -391,29 +421,66 @@ async def test_smoke_checks_protocol_outcomes_from_saved_launch(
         async def __aexit__(self, *args: object) -> None:
             pass
 
-        async def initialize(self) -> None:
+        async def initialize(self):
             if behavior == "transport-error":
                 raise RuntimeError("PRIVATE_TOKEN_DO_NOT_PRINT")
-
-        async def list_tools(self):
             return SimpleNamespace(
-                tools=[]
-                if behavior == "missing-tool"
-                else [SimpleNamespace(name="kicad_get_server_info")]
+                server_info=SimpleNamespace(
+                    name="PRIVATE_TOKEN_DO_NOT_PRINT"
+                    if behavior == "wrong-name"
+                    else "kicad-mcp-pro",
+                    version="0.0.1" if behavior == "wrong-version" else __version__,
+                )
             )
 
+        async def list_tools(self):
+            observed.append("list")
+            if behavior == "missing-tool":
+                names = []
+            elif behavior == "unexpected-write-tool":
+                names = ["kicad_get_server_info", "pcb_delete_items"]
+            elif behavior == "unexpected-unknown-tool":
+                names = ["kicad_get_server_info", "unreviewed_vendor_tool"]
+            elif behavior == "duplicate-tool":
+                names = ["kicad_get_server_info", "kicad_get_server_info"]
+            elif behavior == "full-default-profile":
+                from kicad_mcp.tools.router import tools_for_profile
+
+                names = list(tools_for_profile("default"))
+            else:
+                names = ["kicad_get_server_info"]
+            return SimpleNamespace(tools=[SimpleNamespace(name=name) for name in names])
+
         async def call_tool(self, name, arguments):
+            observed.append("call")
             assert name == "kicad_get_server_info"
             assert arguments == {}
+            info = {
+                "server": "other" if behavior == "wrong-info-name" else "kicad-mcp-pro",
+                "version": "0.0.1" if behavior == "wrong-info-version" else __version__,
+                "operatingMode": {"active": "write" if behavior == "wrong-mode" else "readonly"},
+                "transport": {"type": "sse" if behavior == "wrong-transport" else "stdio"},
+            }
             return SimpleNamespace(
-                is_error=behavior == "tool-error", content=[] if behavior == "empty" else [object()]
+                is_error=behavior == "tool-error",
+                content=[] if behavior == "empty" else [object()],
+                structured_content=None if behavior == "unstructured" else info,
             )
 
     monkeypatch.setattr("mcp.client.stdio.stdio_client", transport)
     monkeypatch.setattr("mcp.ClientSession", Session)
     ok, message = await run_local_mcp_smoke(tmp_path, agent="cursor", scope="project")
-    assert ok == (behavior == "ok")
+    assert ok == (behavior in {"ok", "full-default-profile"})
     assert "PRIVATE_TOKEN" not in message
+    if behavior in {"unexpected-write-tool", "unexpected-unknown-tool", "duplicate-tool"}:
+        assert observed == ["launch", "list"]
+        assert "unexpected" in message.lower() or "duplicate" in message.lower()
+    elif behavior == "unpinned":
+        assert not observed
+        assert "pin" in message.lower()
+    elif behavior in {"wrong-name", "wrong-version"}:
+        assert observed == ["launch"]
+        assert "identity" in message.lower()
 
 
 def test_skill_cli_install_status_and_remove(tmp_path) -> None:

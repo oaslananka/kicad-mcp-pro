@@ -119,6 +119,15 @@
       "scope": "native-connected-skills-only",
       "report": "2026-12-15-linux-opencode-1196-connected.json",
       "sha256": "90070e95e3c4c2e3251c3d223ba5c494062e1f343859d35a09f70597f0f2737a"
+    },
+    {
+      "host": "opencode",
+      "version": "2.4.3",
+      "os": "linux",
+      "transport": "stdio",
+      "scope": "native-local-fixture-readonly-tool-call",
+      "report": "2026-12-16-linux-opencode-243-readonly.json",
+      "sha256": "b7a01e8b64605c71c0505e3f5c59f09418792ae2eadae7ecf09241d64e2c9589"
     }
   ]
 }

@@ -42,6 +42,7 @@ registration or DNS cutover has been independently accepted.
 | `AUTH_MODE` | Exactly `builtin` for new VPS first launch (not `external`) |
 | `BETTER_AUTH_SECRET` | Independent cryptographically random auth root secret, at least 32 characters |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | New domain's GitHub OAuth app credentials |
+| `OWNER_ALLOWED_EMAILS` | Optional. Comma-separated exact e-mail addresses; when set, only these verified accounts can create an account or sign in. Leave unset for open sign-in. A malformed value stops startup. |
 | `KICAD_TUNNEL_SUBNET` | Unused private IPv4 /29 for dedicated ingress |
 | `KICAD_TUNNEL_APP_IP` | Fixed usable app IPv4 in that subnet (not gateway or peer) |
 | `TRUSTED_CLOUDFLARED_PEERS` | Exact Cloudflare container IPv4 in that subnet |
@@ -812,6 +813,15 @@ legacy update. This prevents accidentally replacing a reviewed separate
 egress topology through the older Compose lifecycle. It is not a
 production direct-egress controller or approval to cut over.
 
+The legacy watcher also binds local application health to the exact candidate
+image ID, not just the health label or a mutable image tag. A failed health
+inspection, unexpected image, unhealthy timeout, failed Compose recreation or
+failed public smoke enters the existing image rollback path under the same
+lease. Rollback checks the old image ID and local health; if it cannot verify
+either, it reports operator review required and retains the recovery images.
+A verified local rollback is not proof of restored public traffic. Neither
+path changes the accepted ingress profile or enables direct-egress production.
+
 The hosted lifecycle review now uses one independently selected network
 membership contract before and after startup. Stopped containers can have
 empty endpoint NetworkID fields; running containers must report the exact
@@ -916,3 +926,11 @@ metadata observation within the cooperative lease, not a file-content
 signature, a barrier against hostile concurrent host writers or an actual
 production controller integration. The disposable fixture uses a synthetic
 file, not a provider credential.
+
+The minimum host isolation review also rejects device-cgroup rules, shared
+cgroup namespaces and explicit user-namespace overrides (including host
+user namespaces). Missing observations fail closed. The reviewed lifecycle
+rechecks this existing isolation contract before and after each start and
+at final policy verification under the same cooperative lease. This is
+bounded metadata review, not production boot authorization or full
+container-runtime attestation.

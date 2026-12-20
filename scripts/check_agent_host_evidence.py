@@ -251,8 +251,9 @@ _INSTALLED_CODEX_OBSERVATIONS = [
 
 
 # Bound separately observed real-client behavior to immutable, reviewed bytes.
-# Only Codex was observed invoking native readonly tool RPCs. Gemini and
-# OpenCode reached host MCP connection/skill discovery, not tool invocation.
+# The original 15 Dec records remain immutable. A separately scoped 16 Dec
+# OpenCode observation used a synthetic LOCAL model request to exercise a
+# real native-host readonly tool RPC, not an independently accepted model turn.
 _REVIEWED_2026_NATIVE_OBSERVATIONS = [
     {
         "host": "codex",
@@ -280,6 +281,15 @@ _REVIEWED_2026_NATIVE_OBSERVATIONS = [
         "scope": "native-connected-skills-only",
         "report": "2026-12-15-linux-opencode-1196-connected.json",
         "sha256": "90070e95e3c4c2e3251c3d223ba5c494062e1f343859d35a09f70597f0f2737a",
+    },
+    {
+        "host": "opencode",
+        "version": "2.4.3",
+        "os": "linux",
+        "transport": "stdio",
+        "scope": "native-local-fixture-readonly-tool-call",
+        "report": "2026-12-16-linux-opencode-243-readonly.json",
+        "sha256": "b7a01e8b64605c71c0505e3f5c59f09418792ae2eadae7ecf09241d64e2c9589",
     },
 ]
 
@@ -325,6 +335,97 @@ def _matches_2026_native_report(
     )
 
 
+def _matches_2026_opencode_fixture(data: object, row: dict[str, str], folder: Path) -> bool:
+    """Bind the actual host RPC to a digest-pinned local-fixture observation.
+
+    An offline deterministic model supplies the requested tool call; it is not
+    independent host/binary attestation or a real-model compatibility pass.
+    """
+    if not isinstance(data, dict):
+        return False
+    expected = {
+        "schemaVersion": "reviewed-agent-native-observation.v1",
+        "host": "opencode",
+        "version": "2.4.3",
+        "observedOn": "2026-12-16",
+        "os": "linux",
+        "transport": "stdio",
+        "scope": "native-local-fixture-readonly-tool-call",
+        "sourceRevision": "a1dfd7a8224a82df111d395065f96de54073292c",
+        "serverVersion": "4.32.1",
+        "installedExecutableSha256": (
+            "a96b460eb050b92ae49ab6598d6652790870c8e211c325ad907f89ebd54ea184"
+        ),
+        "hostToolInventory": 25,
+        "hostToolCalls": 1,
+        "verifiedReadOnlyToolCalls": True,
+        "toolResultForwarded": True,
+        "localDeterministicModelUsed": True,
+        "externalModelUsed": False,
+        "realCadFilesPresent": False,
+        "writesAttempted": False,
+        "independentFullSmokeAccepted": False,
+        "independentBinaryAttestation": False,
+        "sourceImportNotWheel": True,
+    }
+    if row["scope"] != expected["scope"] or any(data.get(k) != v for k, v in expected.items()):
+        return False
+    digest = data.get("sanitizedLogSha256")
+    if not isinstance(digest, str) or len(digest) != 64:
+        return False
+    log = _load_2026_native_report(
+        folder / "2026-12-16-linux-opencode-243-readonly-sanitized-log.json", digest
+    )
+    if not isinstance(log, dict):
+        return False
+    required = {
+        "schemaVersion": "bounded-opencode-native-log.v1",
+        "host": "opencode",
+        "hostVersion": "2.4.3",
+        "installedExecutableSha256": expected["installedExecutableSha256"],
+        "sourceRevision": expected["sourceRevision"],
+        "sourceVersion": "4.32.1",
+        "sourceImportNotWheel": True,
+        "transport": "stdio",
+        "profile": "default",
+        "operatingMode": "readonly",
+        "isolatedNetwork": True,
+        "isolatedMountAndPid": True,
+        "mcpConnected": True,
+        "deterministicLocalModel": True,
+        "externalModelUsed": False,
+        "hostReadOnlyToolCalled": "kicad_kicad_get_version",
+        "hostToolStatus": "completed",
+        "resultFormat": "markdown",
+        "resultMcpProVersion": "4.32.1",
+        "resultKiCadCliVersion": "10.0.9",
+        "resultIpcConnection": "unavailable",
+        "toolResultForwarded": True,
+        "runExitCode": 0,
+        "independentBinaryAttestation": False,
+        "fullHostSmokeAccepted": False,
+    }
+    tools = log.get("hostToolInventory")
+    return (
+        all(log.get(k) == v for k, v in required.items())
+        and isinstance(tools, list)
+        and len(tools) == 25
+        and tools == sorted(set(tools))
+        and all(isinstance(name, str) and name.startswith("kicad_") for name in tools)
+        and "kicad_kicad_get_version" in tools
+        and log.get("sourceSkillsDiscovered")
+        == [
+            "drc-check",
+            "fabrication-output",
+            "kicad-design-review",
+            "pcb-design",
+            "schematic-review",
+            "visual-excellence",
+            "wired-subcircuit-design",
+        ]
+    )
+
+
 def _check_2026_native_observations(
     root: Path, catalog: dict[str, Any], problems: list[str]
 ) -> None:
@@ -350,7 +451,11 @@ def _check_2026_native_observations(
     for row in _REVIEWED_2026_NATIVE_OBSERVATIONS:
         try:
             data = _load_2026_native_report(folder / row["report"], row["sha256"])
-            if not _matches_2026_native_report(data, row, shared):
+            if row["host"] == "opencode" and row["version"] == "2.4.3":
+                valid = _matches_2026_opencode_fixture(data, row, folder)
+            else:
+                valid = _matches_2026_native_report(data, row, shared)
+            if not valid:
                 raise ValueError("unsafe-report")
         except (OSError, ValueError, TypeError):
             problems.append("Missing, modified or unsafe current native observation")
@@ -462,6 +567,18 @@ def _check_extension(root: Path, problems: list[str]) -> None:
         problems.append("Gemini extension and current package version have drifted")
 
 
+def _check_vscode_workspace_example(root: Path, problems: list[str]) -> None:
+    """Keep the public workspace example aligned with the reviewed host entry."""
+    try:
+        workspace = _read_object(root / ".vscode/mcp.example.json")
+        integration = _read_object(root / "integrations/vscode/mcp.example.json")
+    except (OSError, ValueError):
+        problems.append("Missing or invalid VS Code workspace example")
+        return
+    if workspace != integration:
+        problems.append("VS Code workspace example differs from reviewed integration")
+
+
 def check(root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     catalog = _read_object(root / EVIDENCE.relative_to(ROOT))
@@ -478,6 +595,7 @@ def check(root: Path = ROOT) -> list[str]:
     _check_reviewed_native_observation(root, catalog, problems)
     _check_2026_native_observations(root, catalog, problems)
     _check_extension(root, problems)
+    _check_vscode_workspace_example(root, problems)
     return problems
 
 

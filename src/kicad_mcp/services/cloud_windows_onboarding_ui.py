@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from kicad_mcp.cloud_windows_connector import remember_selected_project, selected_project
+from kicad_mcp.cloud_windows_device_bootstrap import selected_device
 from kicad_mcp.cloud_windows_enrollment import enroll_windows_device, register_windows_project
 from kicad_mcp.cloud_windows_local_selection import (
     bind_owner_selected_project,
@@ -20,11 +21,21 @@ from kicad_mcp.cloud_windows_local_selection import (
 )
 from kicad_mcp.services.cloud_onboarding import (
     DEFAULT_CLOUD_ORIGIN,
+    ExistingCloudDeviceError,
     OnboardingStep,
     SetupProgress,
     SetupSession,
     SetupStatus,
 )
+
+
+def _refuse_duplicate_device() -> None:
+    """A device-only owner identity must use explicit Cloud Add Project."""
+    if selected_device() is not None:
+        raise ExistingCloudDeviceError(
+            "A Cloud device is already paired. Use Add Project in Cloud Devices; "
+            "do not pair another device."
+        )
 
 
 class WindowsCloudOnboardingService:
@@ -72,6 +83,7 @@ class WindowsCloudOnboardingService:
                 self._sessions[session.session_id] = session
                 self._statuses[session.session_id] = SetupStatus.PROJECT_REGISTERED
                 return session
+            _refuse_duplicate_device()
             for sid, state in self._statuses.items():
                 if state == SetupStatus.PAIRING_PENDING:
                     previous = self._sessions[sid]
@@ -118,6 +130,10 @@ class WindowsCloudOnboardingService:
                     session.alias,
                     session.project_dir,
                 )
+            # Another owner process may have paired a device after start_setup
+            # but before this worker acquired its first network approval.
+            if selected_device() is not None:
+                raise ValueError("A Cloud device is already paired; use Cloud Devices Add Project.")
             device = enroll_windows_device(
                 origin=origin, alias=alias, owner_approval=show_owner_link
             )
@@ -129,6 +145,11 @@ class WindowsCloudOnboardingService:
                         "Pairing stopped after device approval. Review/revoke it in Cloud Devices."
                     )
                     return
+                # Owner or another process may have selected a different device
+                # while waiting for browser approval. Do not grant its project
+                # to this new remote device. The new device may need revocation.
+                if selected_device() is not None:
+                    raise ValueError("Another local Cloud device was paired during approval.")
                 self._sessions[sid].current_step = OnboardingStep.PROJECT_REGISTRATION_PENDING
             project = register_windows_project(device, alias=stem, filename_stem=stem)
             with self._lock:

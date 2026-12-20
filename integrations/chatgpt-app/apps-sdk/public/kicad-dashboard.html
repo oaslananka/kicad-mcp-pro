@@ -60,11 +60,10 @@
     </h1>
     <div class="header-actions">
       <output id="healthBadge" class="badge badge-neutral" aria-live="polite">Waiting for project…</output>
-      <button type="button" class="btn" id="refreshBtn">Refresh</button>
     </div>
   </div>
 
-  <output class="status-note" id="bridgeNote" aria-live="polite">Connect a KiCad project in chat or click Refresh to load board telemetry.</output>
+  <output class="status-note" id="bridgeNote" aria-live="polite">Ask the assistant to inspect an explicit KiCad project directory in chat.</output>
 
   <div class="grid" aria-label="Board summary metrics">
     <div class="card">
@@ -134,16 +133,18 @@ const ICON_ERROR = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stro
 const ICON_PENDING = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>';
 const ICON_BOLT = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="var(--warn)" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
 
-function safeInt(value) {
-  const n = Number.parseInt(String(value ?? 0), 10);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
+function checkCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 window.addEventListener('message', (event) => {
   if (window.parent !== window && event.source !== window.parent) return;
   if (event.data?.type === 'mcp-tool-result') {
     const payload = event.data.result?.structuredContent ?? event.data.result?.content?.[0]?.text;
-    if (payload != null) updateDashboard(payload);
+    if (event.data.result?.isError) {
+      renderErrorState('Project could not be inspected.');
+    } else if (payload != null) updateDashboard(payload);
+    else renderErrorState('Project summary is missing.');
   }
 });
 
@@ -152,6 +153,10 @@ function renderErrorState(message) {
   badgeEl.textContent = 'Unavailable';
   badgeEl.className = 'badge badge-warn';
   document.getElementById('bridgeNote').textContent = message;
+  for (const id of ['boardName', 'boardLayers', 'componentCount', 'netCount', 'trackCount']) {
+    document.getElementById(id).textContent = '—';
+  }
+  document.getElementById('manufacturingList').innerHTML = '';
   document.getElementById('qualityScore').textContent = '—';
   document.getElementById('qualityScore').className = 'value';
   document.getElementById('qualityStatus').textContent = 'Unable to parse payload';
@@ -172,29 +177,39 @@ function mfgItemState(okValue) {
 function updateDashboard(data) {
   try {
     const parsed = typeof data === 'string' ? JSON.parse(data) : data;
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       renderErrorState('Received non-JSON project summary. Ask the assistant to run analyze_uploaded_kicad_project.');
       return;
     }
 
-    document.getElementById('bridgeNote').textContent = 'Live project telemetry loaded.';
+    document.getElementById('bridgeNote').textContent = parsed.analysisStatus === 'not_evaluated'
+      ? 'Project files inspected. Native board statistics and ERC/DRC have not been evaluated.'
+      : 'Reported project data loaded; not independent native verification.';
     document.getElementById('boardName').textContent = parsed.board || parsed.project || 'KiCad Board';
     document.getElementById('boardLayers').textContent = parsed.layers != null ? `${parsed.layers} layers` : '\u2014';
     document.getElementById('componentCount').textContent = parsed.components ?? parsed.component_count ?? '\u2014';
     document.getElementById('netCount').textContent = parsed.nets ?? parsed.net_count ?? '\u2014';
     document.getElementById('trackCount').textContent = parsed.tracks != null ? `${parsed.tracks} tracks` : '\u2014';
 
-    const ercErrors = safeInt(parsed.erc_errors ?? parsed.ercErrors);
-    const drcErrors = safeInt(parsed.drc_errors ?? parsed.drcErrors);
-    const unrouted = safeInt(parsed.unrouted);
-    const totalErrors = ercErrors + drcErrors;
+    const ercErrors = checkCount(parsed.erc_errors ?? parsed.ercErrors);
+    const drcErrors = checkCount(parsed.drc_errors ?? parsed.drcErrors);
+    const unrouted = checkCount(parsed.unrouted);
+    const complete = parsed.analysisStatus !== 'not_evaluated' &&
+      [ercErrors, drcErrors, unrouted].every(value => value !== null);
+    const totalErrors = (ercErrors ?? 0) + (drcErrors ?? 0);
     const qualityEl = document.getElementById('qualityScore');
     const badgeEl = document.getElementById('healthBadge');
 
-    if (totalErrors === 0 && unrouted === 0) {
+    if (!complete && totalErrors === 0 && (unrouted ?? 0) <= 0) {
+      qualityEl.textContent = '—';
+      qualityEl.className = 'value';
+      document.getElementById('qualityStatus').textContent = 'Incomplete or unverified checks';
+      badgeEl.textContent = 'Not evaluated';
+      badgeEl.className = 'badge badge-neutral';
+    } else if (complete && totalErrors === 0 && unrouted === 0) {
       qualityEl.textContent = 'PASS';
       qualityEl.className = 'value status-ok';
-      document.getElementById('qualityStatus').textContent = 'No issues found';
+      document.getElementById('qualityStatus').textContent = 'No reported errors or unrouted nets';
       badgeEl.textContent = 'PASS';
       badgeEl.className = 'badge badge-ok';
     } else if (totalErrors === 0 && unrouted > 0) {
@@ -206,7 +221,7 @@ function updateDashboard(data) {
     } else {
       qualityEl.textContent = `${totalErrors}`;
       qualityEl.className = 'value status-error';
-      document.getElementById('qualityStatus').textContent = `${ercErrors} ERC, ${drcErrors} DRC errors`;
+      document.getElementById('qualityStatus').textContent = `${ercErrors ?? 'Unknown'} ERC, ${drcErrors ?? 'Unknown'} DRC errors`;
       badgeEl.textContent = `${totalErrors} ISSUES`;
       badgeEl.className = 'badge badge-error';
     }
@@ -222,8 +237,14 @@ function updateDashboard(data) {
       if (ercErrors > 0) appendItem(ICON_BOLT, `${ercErrors} ERC error(s) — check schematic connectivity`, 'ERC', 'badge-error');
       if (drcErrors > 0) appendItem(ICON_ERROR, `${drcErrors} DRC error(s) — check layout rules`, 'DRC', 'badge-error');
       if (unrouted > 0) appendItem(ICON_WARN, `${unrouted} unrouted net(s) remaining`, 'Unrouted', 'badge-warn');
-    } else {
-      issueList.innerHTML = `<li><span class="icon" aria-hidden="true">${ICON_CHECK}</span><span class="status-ok">No ERC/DRC issues found</span><span class="item-status badge-ok">Pass</span></li>`;
+    } else if (complete) {
+      issueList.innerHTML = `<li><span class="icon" aria-hidden="true">${ICON_CHECK}</span><span class="status-ok">No reported ERC/DRC errors or unrouted nets</span><span class="item-status badge-ok">Pass</span></li>`;
+    }
+
+    if (!complete) {
+      const li = document.createElement('li');
+      li.textContent = 'ERC/DRC or connectivity evidence is missing or unverified.';
+      issueList.appendChild(li);
     }
 
     const mfgList = document.getElementById('manufacturingList');
@@ -245,21 +266,6 @@ function updateDashboard(data) {
   }
 }
 
-function requestProjectInfo() {
-  if (window.parent === window) {
-    document.getElementById('bridgeNote').textContent = 'Standalone preview mode — open inside ChatGPT or an MCP Apps host to inspect live project data.';
-    return;
-  }
-  const targetOrigin = document.referrer ? new URL(document.referrer).origin : '*';
-  window.parent.postMessage({
-    type: 'call-tool',
-    tool: 'analyze_uploaded_kicad_project',
-    arguments: {}
-  }, targetOrigin);
-}
-
-document.getElementById('refreshBtn').addEventListener('click', requestProjectInfo);
-requestProjectInfo();
 </script>
 </body>
 </html>

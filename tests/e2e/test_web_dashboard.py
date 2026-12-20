@@ -1337,3 +1337,58 @@ class TestDashboardSPA:
 
         # Should show KiCad detection again (no more transport selector)
         assert not page.is_visible("#wizTransport")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_workspace_appearance_switch_is_visible_and_persists(
+    page: Page, dashboard_url: str, width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 820})
+    page.emulate_media(color_scheme="light", reduced_motion="reduce")
+    page.goto(dashboard_url)
+    root = page.locator("html")
+    assert root.get_attribute("data-theme") == "dark"
+    assert root.evaluate("(el) => getComputedStyle(el).colorScheme") == "dark"
+    switch = page.get_by_role("group", name="Theme", exact=True)
+    dark = switch.get_by_role("button", name="Dark", exact=True)
+    light = switch.get_by_role("button", name="Light", exact=True)
+    auto = switch.get_by_role("button", name="Auto", exact=True)
+    assert dark.get_attribute("aria-pressed") == "true"
+    bounds = switch.bounding_box()
+    assert bounds is not None
+    assert bounds["y"] >= 0 and bounds["y"] + bounds["height"] <= 240
+    light.click()
+    assert root.evaluate("(el) => getComputedStyle(el).colorScheme") == "light"
+    page.reload()
+    assert light.get_attribute("aria-pressed") == "true"
+    auto.click()
+    assert root.evaluate("(el) => getComputedStyle(el).colorScheme") == "light"
+    page.emulate_media(color_scheme="dark")
+    assert root.evaluate("(el) => getComputedStyle(el).colorScheme") == "dark"
+    dark.click()
+    page.reload()
+    assert dark.get_attribute("aria-pressed") == "true"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+
+def test_workspace_appearance_uses_theme_tokens_in_diagnostics(
+    page: Page, dashboard_url: str
+) -> None:
+    page.goto(dashboard_url)
+    page.get_by_role("button", name="Light", exact=True).click()
+    assert (
+        page.locator("#log-container").evaluate("(el) => getComputedStyle(el).backgroundColor")
+        == "rgb(250, 246, 239)"
+    )
+    page.locator("#tab-tools-catalog").click()
+    page.locator("#toolGrid .tool-card").first.click()
+    assert (
+        page.locator(".tool-detail pre").first.evaluate("(el) => getComputedStyle(el).color")
+        == "rgb(28, 23, 16)"
+    )
+    assert (
+        page.locator(".wizard-step .step-num").first.evaluate(
+            "(el) => getComputedStyle(el).colorScheme"
+        )
+        == "light"
+    )

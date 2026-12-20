@@ -1,12 +1,8 @@
 /**
  * KiCad MCP ChatGPT App — Remote MCP Server
  *
- * Provides KiCad project analysis tools for ChatGPT GPTs.
- * Runs in two modes:
- *   1. **Proxied** — Spawns `kicad-mcp-pro` as a subprocess and
- *      forwards tool calls via stdio MCP (full local toolset available).
- *   2. **Standalone** — Falls back to heuristic / static analysis when
- *      the Python backend is not installed (useful for cloud hosting).
+ * Public-safe read-only project file inspection and report interpretation.
+ * Does not establish native KiCad analysis or a remote workstation relay.
  *
  * Also serves 3 UI widgets:
  *   - /widgets/dashboard       — Board overview, layers, component count
@@ -30,7 +26,7 @@ import { tmpdir } from "node:os";
 // ---------------------------------------------------------------------------
 
 const ALLOWED_EXTENSIONS = new Set([
-  ".kicad_proj", ".kicad_pcb", ".kicad_sch",
+  ".kicad_pro", ".kicad_proj", ".kicad_pcb", ".kicad_sch",
   ".zip", ".gz", ".tar",
   ".json",
 ]);
@@ -197,7 +193,7 @@ function resolveProjectSibling(projectPath: SafeFsPath, extension: string): Safe
   }
   assertUnchangedPath(projectPath);
   const projectDir = assertAllowedRealPath(resolve(projectPath, ".."), "project directory");
-  const sibling = canonicalizePath(projectPath.replace(/\.kicad_proj$/, extension));
+  const sibling = canonicalizePath(projectPath.replace(/\.kicad_pro(?:j)?$/, extension));
   if (!isWithinRoot(projectDir, sibling) || sibling === projectDir) {
     throw new Error("Project sibling path escapes project directory");
   }
@@ -259,103 +255,74 @@ interface KiCadProject {
   metadata: Record<string, unknown>;
 }
 
-interface KiCadBoard {
-  layers: number;
-  boardThickness: number | null;
-  copperLayers: number;
-  componentCount: number;
-  trackCount: number;
-  viaCount: number;
-}
-
-interface KiCadSchematic {
-  componentCount: number;
-  netCount: number;
-  sheetCount: number;
-}
-
 function parseKiCadProj(path: SafeFsPath): Record<string, unknown> {
-  try {
-    return JSON.parse(safeReadUtf8(path));
-  } catch {
-    return {};
+  const metadata: unknown = JSON.parse(safeReadUtf8(path));
+  if (metadata === null || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("Invalid KiCad project metadata");
   }
+  return metadata as Record<string, unknown>;
 }
 
-function parseKiCadPcbLayers(pcb: Record<string, unknown>, fallback = 4): number {
-  const layers = (pcb as Record<string, unknown>).layers;
-  if (Array.isArray(layers)) return layers.length;
-  return fallback;
-}
-
-function countBoardComponents(pcb: Record<string, unknown>): number {
-  const footprint = (pcb as Record<string, unknown>).footprint;
-  if (Array.isArray(footprint)) return footprint.length;
-  return 0;
-}
-
-function countBoardTracks(pcb: Record<string, unknown>): number {
-  const segment = (pcb as Record<string, unknown>).segment;
-  if (Array.isArray(segment)) return segment.length;
-  return 0;
-}
-
-function countBoardVias(pcb: Record<string, unknown>): number {
-  const via = (pcb as Record<string, unknown>).via;
-  if (Array.isArray(via)) return via.length;
-  return 0;
+function isProjectFile(name: string): boolean {
+  return name.endsWith(".kicad_pro") || name.endsWith(".kicad_proj");
 }
 
 async function extractProject(userPath: string, label: string): Promise<SafeFsPath> {
   const dir = resolveSafeWorkspacePath(userPath, label);
   // Directory type and containment are checked together at the enumeration boundary.
   const entries = await safeReadDir(dir, `${label}: path must be a directory`);
-  const kicadProj = entries.find(
-    (e) => e.isFile() && e.name.endsWith(".kicad_proj"),
-  );
+  const kicadProj = entries.find((e) => e.isFile() && e.name.endsWith(".kicad_pro"))
+    ?? entries.find((e) => e.isFile() && isProjectFile(e.name));
   if (!kicadProj) {
     // Look for any project file inside a subdirectory
     for (const entry of entries) {
       if (entry.isDirectory()) {
         const subdir = resolveSafeChild(dir, entry.name, "nested project directory");
         const sub = await safeReadDir(subdir);
-        const nested = sub.find((f) => f.isFile() && f.name.endsWith(".kicad_proj"));
+        const nested = sub.find((f) => f.isFile() && f.name.endsWith(".kicad_pro"))
+          ?? sub.find((f) => f.isFile() && isProjectFile(f.name));
         if (nested) return resolveSafeChild(subdir, nested.name, "nested project file");
       }
     }
-    throw new Error("No .kicad_proj file found in archive");
+    throw new Error("No .kicad_pro or legacy .kicad_proj file found in directory");
   }
   return resolveSafeChild(dir, kicadProj.name, "project file");
 }
 
-function getBoardThickness(pcb: Record<string, unknown>): number | null {
-  const setup = pcb.setup as Record<string, unknown> | undefined;
-  const thickness = setup?.board_thickness;
-  return typeof thickness === "number" ? thickness : null;
+function readProject(projPath: SafeFsPath): KiCadProject {
+  const name = projPath.replace(/\.kicad_pro(?:j)?$/, "").split(/[/\\]/).pop() || "unknown";
+  return {
+    name,
+    path: projPath,
+    boardPath: resolveProjectSibling(projPath, ".kicad_pcb"),
+    schematicPath: resolveProjectSibling(projPath, ".kicad_sch"),
+    metadata: parseKiCadProj(projPath),
+  };
 }
 
-function analyzePcbFile(pcbPath: SafeFsPath): KiCadBoard {
-  const raw = safeReadUtf8(pcbPath);
-  try {
-    const pcb = JSON.parse(raw) as Record<string, unknown>;
-    return {
-      layers: parseKiCadPcbLayers(pcb),
-      boardThickness: getBoardThickness(pcb),
-      copperLayers: parseKiCadPcbLayers(pcb),
-      componentCount: countBoardComponents(pcb),
-      trackCount: countBoardTracks(pcb),
-      viaCount: countBoardVias(pcb),
-    };
-  } catch {
-    return { layers: 0, boardThickness: null, copperLayers: 0, componentCount: 0, trackCount: 0, viaCount: 0 };
-  }
+// Standalone upload inspection identifies files, not native KiCad state.
+// PCB files are S-expressions, not JSON. Never manufacture counts from a
+// failed parse or infer ERC/DRC success from file presence.
+function projectSummary(project: KiCadProject) {
+  return {
+    project: project.name,
+    boardPresent: project.boardPath !== null,
+    schematicPresent: project.schematicPath !== null,
+    analysisStatus: "not_evaluated" as const,
+    layers: null,
+    components: null,
+    nets: null,
+    tracks: null,
+    vias: null,
+    ercErrors: null,
+    drcErrors: null,
+    unrouted: null,
+  };
 }
 
-// ---------------------------------------------------------------------------
-// In-memory project store
-// ---------------------------------------------------------------------------
-
-const projects = new Map<string, KiCadProject>();
+// Retain the legacy name lookup only while it is unambiguous. A collision
+// stays ambiguous until restart; selecting a directory bypasses name lookup.
+const projects = new Map<string, SafeFsPath | null>();
 
 // ---------------------------------------------------------------------------
 // Helpers — DRC / ERC report interpretation
@@ -412,7 +379,7 @@ function analyzeErcReport(text: string): ReportSummary {
 // ---------------------------------------------------------------------------
 
 interface ManufacturingChecklist {
-  overall: "ready" | "not_ready";
+  overall: "reported_checks_passed" | "reported_issues";
   checks: Array<{ name: string; passed: boolean; detail: string }>;
 }
 
@@ -423,7 +390,7 @@ function generateReadinessChecklist(drcErrors: number, ercErrors: number, hasBom
     { name: "BOM Generated", passed: hasBom, detail: hasBom ? "BOM available" : "BOM not generated" },
     { name: "Gerbers Exported", passed: hasGerbers, detail: hasGerbers ? "Gerber files available" : "Gerber files not exported" },
   ];
-  const overall = checks.every((c) => c.passed) ? "ready" : "not_ready";
+  const overall = checks.every((c) => c.passed) ? "reported_checks_passed" : "reported_issues";
   return { overall, checks };
 }
 
@@ -474,18 +441,10 @@ app.post("/api/analyze", analyzeRateLimiter, async (req: Request, res: Response)
       return res.status(400).json({ error: "projectDir is required" });
     }
     const projPath = await extractProject(projectDir, "projectDir");
-    const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
-    const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
-    const schematicPath = resolveProjectSibling(projPath, ".kicad_sch");
-    const metadata = parseKiCadProj(projPath);
-    const project: KiCadProject = {
-      name,
-      path: projPath,
-      boardPath,
-      schematicPath,
-      metadata,
-    };
-    projects.set(name, project);
+    const project = readProject(projPath);
+    const previous = projects.get(project.name);
+    projects.set(project.name, previous === undefined || previous === project.path
+      ? project.path : null);
     return res.json(project);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -530,72 +489,41 @@ function createMcpServer(): McpServer {
     {
       annotations: LOCAL_READ_ONLY_ANNOTATIONS,
       description:
-        "Analyze an uploaded KiCad project archive. " +
-        "Accepts a directory path containing .kicad_proj, .kicad_pcb, .kicad_sch files. " +
-        "Returns project metadata, layer stackup, component count, and board statistics.",
+        "Inspect an extracted KiCad project directory containing .kicad_pro, .kicad_pcb and .kicad_sch files. " +
+        "Reports file presence. Native board statistics and ERC/DRC are not evaluated by this standalone app.",
       inputSchema: {
-        fileId: z.string().describe("Uploaded file identifier or project directory path"),
+        fileId: z.string().describe("Previously registered project name or extracted project directory path"),
       },
     },
     async ({ fileId }) => {
       try {
-        const cached = projects.get(fileId);
-        if (cached) {
-          const board = cached.boardPath ? analyzePcbFile(cached.boardPath) : null;
+        const cached = isAbsolute(fileId) ? undefined : projects.get(fileId);
+        if (cached === null) {
           return {
-            content: [
-              {
-                type: "text" as const,
-                text: [
-                  `## Project: ${cached.name}`,
-                  `- Board: ${cached.boardPath || "N/A"}`,
-                  `- Schematic: ${cached.schematicPath || "N/A"}`,
-                  board
-                    ? [
-                        `- Layers: ${board.layers} (${board.copperLayers} copper)`,
-                        `- Components: ${board.componentCount}`,
-                        `- Tracks: ${board.trackCount}`,
-                        `- Vias: ${board.viaCount}`,
-                        board.boardThickness ? `- Board Thickness: ${board.boardThickness}mm` : "",
-                      ].filter(Boolean).join("\n")
-                    : "",
-                  "",
-                  "Upload a KiCad project archive to get full analysis.",
-                ].join("\n"),
-              },
-            ],
+            isError: true,
+            content: [{type: "text" as const, text: "Project name is ambiguous. Select the explicit extracted project directory."}],
           };
         }
-
-        const projPath = await extractProject(fileId, "fileId");
-        const name = projPath.replace(/\.kicad_proj$/, "").split(/[/\\]/).pop() || "unknown";
-        const boardPath = resolveProjectSibling(projPath, ".kicad_pcb");
-        const board = boardPath ? analyzePcbFile(boardPath) : null;
+        const project = readProject(cached ?? await extractProject(fileId, "fileId"));
+        const summary = projectSummary(project);
         return {
-          content: [
-            {
-              type: "text" as const,
-              text: [
-                `## Project: ${name}`,
-                board
-                  ? [
-                      `- Layers: ${board.layers} (${board.copperLayers} copper)`,
-                      `- Components: ${board.componentCount}`,
-                      `- Tracks: ${board.trackCount}`,
-                      `- Vias: ${board.viaCount}`,
-                    ].join("\n")
-                  : "Board file not found in archive.",
-                "",
-                "Upload a complete KiCad project (kicad_proj + kicad_pcb + kicad_sch) for full analysis.",
-              ].join("\n"),
-            },
-          ],
+          structuredContent: summary,
+          content: [{
+            type: "text" as const,
+            text: [
+              "## Project: " + project.name,
+              "- Board: " + (summary.boardPresent ? "Present (not analyzed)" : "N/A"),
+              "- Schematic: " + (summary.schematicPresent ? "Present (not analyzed)" : "N/A"),
+              "Native board statistics, ERC and DRC: not evaluated. Use the local KiCad MCP server for verified results.",
+            ].join("\n"),
+          }],
         };
       } catch {
         return {
+          isError: true,
           content: [{
             type: "text" as const,
-            text: `Project "${fileId}" not found. Upload a KiCad project archive (.zip, .kicad_proj) first.`,
+            text: "Project not found or could not be safely inspected. Select an extracted KiCad project directory.",
           }],
         };
       }
@@ -681,11 +609,11 @@ function createMcpServer(): McpServer {
     {
       annotations: LOCAL_READ_ONLY_ANNOTATIONS,
       description:
-        "Generate a manufacturing readiness report for a KiCad project. " +
-        "Evaluates DRC/ERC status, BOM, and Gerber availability.",
+        "Summarize caller-reported DRC/ERC counts and BOM/Gerber availability. " +
+        "Does not independently verify artifacts, run DFM, or authorize manufacturing.",
       inputSchema: {
-        drcErrors: z.number().describe("Number of DRC errors"),
-        ercErrors: z.number().describe("Number of ERC errors"),
+        drcErrors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).describe("Reported number of DRC errors"),
+        ercErrors: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).describe("Reported number of ERC errors"),
         hasBom: z.boolean().describe("Whether BOM is available"),
         hasGerbers: z.boolean().describe("Whether Gerber files are available"),
         projectName: z.string().optional().describe("Project name"),
@@ -701,22 +629,40 @@ function createMcpServer(): McpServer {
       const header = input.projectName
         ? `## Manufacturing Readiness: ${input.projectName}`
         : "## Manufacturing Readiness Report";
-      const statusLine = overall === "ready"
-        ? "✅ **Ready for manufacturing**"
-        : "❌ **Not ready for manufacturing**";
-      const lines = [header, "", statusLine, "", "### Checklist", ""];
+      const statusLine = overall === "reported_checks_passed"
+        ? "All four supplied checks are reported as passing."
+        : "One or more supplied checks are reported as failing or missing.";
+      const lines = [header, "", statusLine, "",
+        "**Not independently verified.** DFM, manufacturing gate, and other required artifacts are not evaluated. Human manufacturing approval is still required.",
+        "", "### Reported checklist", ""];
       for (const check of checks) {
         const icon = check.passed ? "✅" : "❌";
         lines.push(`| ${icon} | ${check.name} | ${check.detail} |`);
       }
-      if (overall !== "ready") {
+      if (overall === "reported_issues") {
         lines.push(
           "",
           "### Next Steps",
           ...checks.filter((c) => !c.passed).map((c) => `- Fix: ${c.name} — ${c.detail}`),
         );
       }
-      return { content: [{ type: "text" as const, text: lines.join("\n") }] };
+      return {
+        structuredContent: {
+          analysisStatus: "reported_only",
+          project: input.projectName ?? null,
+          drc_ok: input.drcErrors === 0,
+          erc_ok: input.ercErrors === 0,
+          bom_ok: input.hasBom,
+          gerbers_ok: input.hasGerbers,
+          dfm_ok: null,
+          mfg_ok: null,
+          drill_ok: null,
+          place_ok: null,
+          step_ok: null,
+          pdf_ok: null,
+        },
+        content: [{ type: "text" as const, text: lines.join("\n") }],
+      };
     },
   );
 

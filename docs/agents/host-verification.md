@@ -10,8 +10,8 @@ Agent compatibility has three distinct evidence levels. Do **not** equate them:
    that Claude, Codex, Gemini, Cursor, OpenCode or Copilot installed the server.
 3. **Real host smoke**: the exact named host, build/version and OS installed
    the package, discovered the intended portable skill and MCP server, called
-   one read-only diagnostic tool on a trusted fixture, and refused an attempted
-   write in `readonly` mode. Record the host versions and sanitized outcomes.
+   one read-only diagnostic tool on a trusted fixture, and confirmed mutation
+   tools are not exposed in `readonly` mode. Do not attempt destructive writes. Record the host versions and sanitized outcomes.
 
 The source catalog, `integrations/common/agent-host-evidence.json`, reports
 **static-only** for every host until separately reproducible evidence exists.
@@ -24,7 +24,8 @@ examples changes its local `kicad` stdio command, arguments, or reviewed
 directory where configured. Additional launcher environment variables are
 not accepted by this repository-example check. It does not constrain
 individual user configuration or attest inherited process environments.
-This checks repository configuration, **not** a genuine host-originated
+The public VS Code workspace example must also match the reviewed integration
+example. This checks repository configuration, **not** a genuine host-originated
 tool call or agent Skill discovery.
 
 ## Reviewed native-host observation catalog — 2026-12-01 (#1219)
@@ -91,6 +92,48 @@ namespaces; no model turn or provider spend occurred. The original sanitized
 bytes are independently pinned in the checker. See [#1219 evidence](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7685542587).
 This is a bounded installed-runtime observation, not independent host binary
 attestation or promotion of any host's full-smoke status.
+
+### Bounded follow-up observations (December 2026)
+
+These linked, previously recorded maintainer observations supplement the
+digest-pinned archives above. They are not new independently attested
+catalog entries, and do not promote any host's full-smoke status.
+
+| Host / exact runtime | Observed | Still unverified |
+| --- | --- | --- |
+| Linux Codex 0.172.0 / 4.31.1 candidate | [Actual quickstart, seven private installed Skills, 25 tools and three native readonly calls](https://github.com/oaslananka/kicad-mcp-pro/issues/1644#issuecomment-7755354799) | Published-version compatibility beyond that candidate; model-selected and GUI behavior |
+| Windows Codex 0.169.0 / cached 4.31.1 | [Actual native connection and two readonly calls](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7754579937) | Independent package provenance in that run; [private Skill discovery blocked](https://github.com/oaslananka/kicad-mcp-pro/issues/1644#issuecomment-7755297684), not a Skill installation failure |
+| Windows Claude Code 2.1.346 / 4.31.1 | [Native connection](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7748715391); [separate JSON-RPC diagnostic](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7748769626) | Claude-origin tool call and Skill discovery |
+| Linux standalone Copilot CLI 1.0.127 / 4.31.1 | [Seven Skills, native config listing and ACP initialize](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7754802826); session creation required authentication before MCP startup | Host MCP connection/tool call; this is not VS Code Copilot Chat |
+| VS Code Copilot Chat 0.78.0 / VS Code 1.150.0 | [Isolated editor stopped at sandbox startup](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7726835032) | Native MCP connection and tool discovery; no sandbox bypass |
+
+All observations are version- and environment-specific. Existing
+`reviewed2026NativeObservations` archives retain their original SHA-256
+bindings; linked issue observations are a separate, lower-assurance record.
+The maintained host rows remain `not-run`. Cursor has only configuration
+transaction evidence.
+
+### OpenCode 2.4.3 native readonly dispatch — 16 Dec 2026
+
+The [bounded archived observation](../evidence/agent-host/2026-12-16-linux-opencode-243-readonly.json)
+and its SHA-256-linked [sanitized log](../evidence/agent-host/2026-12-16-linux-opencode-243-readonly-sanitized-log.json)
+record real installed OpenCode 2.4.3 on isolated Linux (mount, PID, network
+namespaces). The reviewed `default`/`readonly` stdio server was imported from
+signed source `a1dfd7a8` (4.32.1), **not** a separately published wheel. The
+native host exposed 25 KiCad tools and successfully dispatched
+`kicad_kicad_get_version`; the Markdown diagnostic reported KiCad CLI 10.0.9,
+KiCad MCP Pro 4.32.1 and no bound IPC. An intentionally deterministic offline
+model supplied the tool-call instruction, and the host forwarded the actual
+result; a completed CLI replay exited 0. A separate host Skill API inspection
+reported all seven maintained source Skills in a disposable project.
+See [#1219](https://github.com/oaslananka/kicad-mcp-pro/issues/1219#issuecomment-7768286163).
+
+The installed executable was **hashed but not independently matched to an
+official release asset**; there was no external model, user CAD data, physical
+KiCad workflow or production connection. These are separate bounded host
+observations, **not** independently attested full-smoke or model-selected tool
+acceptance. The host catalog remains `repository-static` with
+`smokeStatus=not-run`. The existing 15 Dec observations remain unmodified.
 
 Native binary installation in ordinary untrusted PR CI remains prohibited.
 Promoting a host to validated compatibility requires a separately reviewed,

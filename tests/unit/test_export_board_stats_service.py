@@ -78,6 +78,8 @@ def test_export_board_stats_preserves_json_output_and_path_validation(tmp_path: 
         "stats",
         "--output",
         str(staged),
+        "--format",
+        "json",
         str(board),
     ]
     with pytest.raises(ValueError, match="single file name"):
@@ -207,3 +209,76 @@ def test_board_stats_preserves_previous_report_on_publish_error(
         == "Board stats export failed: could not produce or publish the report."
     )
     assert target.read_text(encoding="utf-8") == "previous report"
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        b"PCB statistics report",
+        b'{"nets":',
+        b"[]",
+        b"null",
+        b'{"nets": NaN}',
+        b'{"nets": "\xff"}',
+    ],
+)
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_board_stats_json_rejects_invalid_output_before_publish(
+    tmp_path: Path, report: bytes, has_previous: bool
+) -> None:
+    output = _output_dir(tmp_path / "output", "stats")
+    target = output / "board_stats.json"
+    previous = b'{"nets": 7}'
+    if has_previous:
+        target.write_bytes(previous)
+
+    def cli(variants: list[list[str]]) -> tuple[int, str, str]:
+        args = variants[0]
+        Path(args[args.index("--output") + 1]).write_bytes(report)
+        return 0, "", ""
+
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: tmp_path / "demo.kicad_pcb",
+        ensure_output_dir=lambda subdir=None: _output_dir(tmp_path / "output", subdir),
+        run_cli_variants=cli,
+        read_preview=lambda path: pytest.fail("JSON export must not read a text preview"),
+    )
+    assert (
+        service.export_board_stats()
+        == "Board stats export failed: CLI did not produce a valid JSON object."
+    )
+    if has_previous:
+        assert target.read_bytes() == previous
+    else:
+        assert not target.exists()
+
+
+def test_board_stats_json_fallback_requests_json_and_publishes_fresh_object(
+    tmp_path: Path,
+) -> None:
+    board = tmp_path / "demo.kicad_pcb"
+    output = tmp_path / "output"
+    calls: list[list[str]] = []
+
+    def cli(variants: list[list[str]]) -> tuple[int, str, str]:
+        args = variants[0]
+        calls.append(args)
+        staged = Path(args[args.index("--output") + 1])
+        if "--input" not in args:
+            staged.write_text("partial report", encoding="utf-8")
+            return 1, "", "synthetic primary failure"
+        staged.write_text('{"nets": 3}', encoding="utf-8")
+        return 0, "", ""
+
+    service = ExportBoardStatsService(
+        get_pcb_file=lambda: board,
+        ensure_output_dir=lambda subdir=None: _output_dir(output, subdir),
+        run_cli_variants=cli,
+        read_preview=lambda path: pytest.fail("JSON export must not read a text preview"),
+    )
+    assert service.export_board_stats() == json.dumps({"nets": 3}, indent=2)
+    assert len(calls) == 2
+    assert all("--format" in args and args[args.index("--format") + 1] == "json" for args in calls)
+    assert json.loads((output / "stats" / "board_stats.json").read_text(encoding="utf-8")) == {
+        "nets": 3
+    }
