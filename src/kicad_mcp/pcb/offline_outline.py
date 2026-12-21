@@ -105,26 +105,29 @@ def _validate(spec: OutlineSpec) -> None:
         raise OutlineWriteError("Corner radius must be >= 0 and less than half the shorter side.")
 
 
+def _string_end(text: str, quote_index: int) -> int:
+    """Return the index of the quote closing the string opened at ``quote_index``."""
+    index = quote_index + 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == '"':
+            return index
+        index += 1
+    return len(text)
+
+
 def _top_level_items(text: str) -> tuple[list[tuple[int, int]], int]:
     """Return spans of the root's direct children and the index of the root's closing paren."""
-    start = text.find("(")
     spans: list[tuple[int, int]] = []
     depth = 0
-    in_string = False
-    escaped = False
     item_start = -1
-    for index in range(start, len(text)):
+    index = text.find("(")
+    while 0 <= index < len(text):
         char = text[index]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
         if char == '"':
-            in_string = True
+            index = _string_end(text, index)
         elif char == "(":
             depth += 1
             if depth == 2:
@@ -135,6 +138,7 @@ def _top_level_items(text: str) -> tuple[list[tuple[int, int]], int]:
                 spans.append((item_start, index + 1))
             elif depth == 0:
                 return spans, index
+        index += 1
     raise OutlineWriteError("Board file is truncated or unbalanced.")
 
 

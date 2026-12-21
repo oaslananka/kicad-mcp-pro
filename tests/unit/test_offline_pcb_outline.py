@@ -217,6 +217,11 @@ def test_errors_are_typed() -> None:
     assert UnsupportedBoardVersionError.code != OutlineWriteError.code
 
 
+def test_unterminated_string_is_reported_as_truncated() -> None:
+    with pytest.raises(OutlineWriteError, match="truncated"):
+        render_board_with_outline(HEAD + '\t(gr_text "never closed (at 1 1)\n', SPEC)
+
+
 def test_position_out_of_range_is_rejected() -> None:
     with pytest.raises(OutlineWriteError, match="position"):
         render_board_with_outline(board(), OutlineSpec(6000, 0, 10, 10))
