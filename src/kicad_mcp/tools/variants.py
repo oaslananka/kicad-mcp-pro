@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from ..config import get_config
 from ..export.inventory import discover_drill_output_files, discover_gerber_output_files
 from ..export.manufacturing_package import ManufacturingApprovalService
+from ..export.output_safety import project_state_file
 from ..path_safety import resolve_under
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from .metadata import headless_compatible
@@ -36,7 +37,10 @@ def _variants_path() -> Path:
             "Resolution: call kicad_set_project('/absolute/path/to/project') first.\n"
             "Help: https://oaslananka.github.io/kicad-mcp-pro/installation/"
         )
-    return resolve_under(cfg.project_dir, Path(_VARIANTS_DIRNAME) / _VARIANTS_FILENAME)
+    return resolve_under(
+        cfg.project_dir,
+        project_state_file(cfg.project_dir, _VARIANTS_DIRNAME, _VARIANTS_FILENAME),
+    )
 
 
 def _project_variants_path() -> Path | None:
