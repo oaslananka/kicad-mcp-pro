@@ -25,7 +25,7 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
-    "@hono/node-server": "2.1.12",
+    "@hono/node-server": "2.1.13",
     "hono": "4.13.27",
     "fast-uri": "4.2.4",
     "qs": "6.17.2",
