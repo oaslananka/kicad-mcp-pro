@@ -1,6 +1,6 @@
 # File-backed PCB writes (design note, prototype)
 
-Status: prototype for one operation (board outline). Not exposed as an MCP tool yet.
+Status: first operation (board outline) shipped as the `pcb_set_board_outline_file` tool (write mode, headless).
 
 ## Why
 
@@ -26,12 +26,14 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 6. **Safe publish.** Path is confined under the allowed root, extension `.kicad_pcb`, no symlinks. A backup is copied
    to `.kicad-mcp-backups/`. The file is replaced atomically with `replace_if_unchanged`, so a concurrent edit makes the
    write fail instead of being overwritten.
-7. **Typed errors.** Failures raise `KiCadMcpError` subclasses with stable codes.
+7. **Typed errors.** Failures raise `KiCadMcpError` subclasses. The server currently classifies agent-visible error
+   codes from the message text, so clients see `TOOL_EXECUTION_FAILED` with the specific message and hint.
+8. **Open board.** Like the other file-based board tools, it refuses while the board is open in KiCad unless
+   `allow_open_board=True`, in which case KiCad is asked to reload the file.
 
 ## Known limits
 
-- If KiCad has the board open, its in-memory copy does not update; saving in KiCad would overwrite this change.
-  A reload/warn step (like `sch_reload` for schematics) is a follow-up.
 - Only KiCad 10 format `20260206` is verified. Add versions only with CI evidence for that version.
-- No public tool, profile entry or generated-reference change in this prototype; exposure needs router, metadata
-  and operating-mode decisions.
+- Outline only. Tracks and vias are separate changes.
+- The tool is in the `pcb_write` category and every profile that already exposes `pcb_set_board_outline`; it needs
+  no live KiCad, so it is listed headless (unlike the IPC-only PCB mutation tools).

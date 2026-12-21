@@ -107,6 +107,7 @@ from ..pcb.live_edit_runtime import (
     get_live_edit_service,
 )
 from ..pcb.origin_management import PcbOriginService
+from ..pcb.outline_file_service import PcbOutlineFileService
 from ..pcb.placement_drc_preflight import (
     PlacementConnectivityRegressionError,
     PlacementDrcError,
@@ -153,6 +154,7 @@ from . import (
     pcb_file_inspection,
     pcb_groups_inspection,
     pcb_origin_management,
+    pcb_outline_file,
     pcb_session_inspection,
     pcb_stackup_management,
     pcb_title_block_management,
@@ -7296,6 +7298,19 @@ def register(mcp: FastMCP) -> None:
                 coord_nm=_coord_nm,
                 nm_to_mm=nm_to_mm,
                 connection_errors=(KiCadConnectionError, OSError),
+            )
+        ),
+    )
+
+    pcb_outline_file.register(
+        mcp,
+        pcb_outline_file.PcbOutlineFileDependencies(
+            service=PcbOutlineFileService(
+                board_file=_configured_board_file,
+                allowed_root=lambda: get_config().workspace,
+                run_cli=_run_cli,
+                guard=_guard_file_based_board_edit,
+                finalize=_finalize_file_based_board_edit,
             )
         ),
     )
