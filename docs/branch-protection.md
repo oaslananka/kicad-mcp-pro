@@ -63,6 +63,6 @@ gh api -X PUT /repos/oaslananka/kicad-mcp-pro/rulesets/<id> \
 
 Use the matching desired-state file for the target ruleset. Do not apply a file blindly when the live repository has a stronger intentional policy; reconcile the difference first.
 
-When a required workflow job name changes, update the workflow, `.github/rulesets/main.json`, Mergify conditions, tests, and this documentation as one policy change before modifying the live ruleset.
+When a required workflow job name changes, update the workflow, `.github/rulesets/main.json`, the `Required PR Gate` needs, tests, and this documentation as one policy change before modifying the live ruleset.
 
 Enable required human approvals, code-owner review, or additional signing/review controls only when the maintainer model and release actors can satisfy them reliably.

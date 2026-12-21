@@ -40,8 +40,8 @@ Recovery workflow dispatches are not alternate normal publication entry points.
 
 ## Maintenance Workflows
 
-Dependabot handles scheduled updates under `.github/dependabot.yml`; guarded
-Mergify queues are configured in `.mergify.yml`. The repository-settings
+Renovate handles scheduled dependency updates under `renovate.json` and merges
+them through GitHub native auto-merge. The repository-settings
 audit runs from `.github/workflows/repository-settings-audit.yml`. Check
 current Actions runs and the branch ruleset when diagnosing failures; do not
 assume an old or renamed maintenance workflow still exists.

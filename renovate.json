@@ -1,84 +1,88 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Single-directory npm update producer; protected Mergify queue automatically merges eligible dependency PRs.",
-  "enabled": true,
+  "description": "Renovate is the only dependency update bot. Non-major updates arrive as one weekly grouped PR and majors monthly; GitHub native auto-merge squashes each PR once the main-standard ruleset checks pass.",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "group:allNonMajor",
+    "helpers:pinGitHubActionDigestsToSemver"
   ],
+  "timezone": "Europe/Istanbul",
+  "schedule": [
+    "* 3-6 * * 1"
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "labels": [
+    "dependencies"
+  ],
+  "automerge": true,
+  "automergeType": "pr",
+  "platformAutomerge": true,
+  "automergeStrategy": "squash",
   "dependencyDashboard": {
     "enabled": true
   },
-  "timezone": "Europe/Istanbul",
-  "schedule": [
-    "after 3am and before 7am on monday"
-  ],
-  "minimumReleaseAge": "5 days",
-  "prConcurrentLimit": 1,
-  "prHourlyLimit": 1,
-  "separateMinorPatch": true,
-  "rebaseWhen": "behind-base-branch",
-  "automerge": false,
-  "platformAutomerge": false,
-  "enabledManagers": [
-    "npm"
-  ],
-  "vulnerabilityAlerts": {
-    "enabled": false,
-    "minimumReleaseAge": null,
-    "dependencyDashboardApproval": false
-  },
   "lockFileMaintenance": {
-    "enabled": false,
+    "enabled": true,
     "schedule": [
-      "before 4am on monday"
-    ],
-    "automerge": false
+      "* 3-6 1 * *"
+    ]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": [],
+    "minimumReleaseAge": null,
+    "labels": [
+      "dependencies",
+      "security"
+    ]
   },
   "packageRules": [
     {
-      "description": "Mergify automatically queues patch updates after protected checks pass.",
-      "matchUpdateTypes": [
-        "patch"
-      ],
-      "labels": [
-        "dependencies",
-        "renovate-patch"
-      ],
-      "automerge": false
-    },
-    {
-      "description": "Mergify automatically queues minor updates after protected checks pass.",
-      "matchUpdateTypes": [
-        "minor"
-      ],
-      "labels": [
-        "dependencies",
-        "renovate-minor"
-      ],
-      "automerge": false
-    },
-    {
-      "description": "Mergify automatically queues major updates after protected checks pass.",
+      "description": "Batch major updates once a month after a 14-day quarantine; they auto-merge only when CI passes.",
       "matchUpdateTypes": [
         "major"
       ],
-      "dependencyDashboardApproval": false,
-      "labels": [
-        "dependencies",
-        "renovate-major"
+      "schedule": [
+        "* 3-6 1 * *"
       ],
-      "automerge": false
+      "minimumReleaseAge": "14 days"
+    },
+    {
+      "description": "Keep the requires-python floor a deliberate support decision.",
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Node.js and pnpm major lines are deliberate runtime migrations; package engines pin Node 24/26 and pnpm 11.",
+      "matchPackageNames": [
+        "node",
+        "@types/node",
+        "pnpm"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Python 3.15+ is a separate validated migration (#1495): the release container stages and locked grpcio wheels are not ready. Python runtime updates get their own PR so a runtime failure cannot hold back other updates.",
+      "matchDepNames": [
+        "python"
+      ],
+      "allowedVersions": "/^3\\.1[0-4](\\.|$)/",
+      "groupName": "Python runtime"
     },
     {
       "description": "Keep the Hono override inside the MCP SDK supported v4 dependency range until upstream qualifies v5.",
       "matchPackageNames": [
         "hono"
       ],
-      "allowedVersions": ">=4.13.16 <5",
-      "automerge": false
+      "allowedVersions": ">=4.13.16 <5"
     }
-  ],
-  "includePaths": [
-    "integrations/chatgpt-app/apps-sdk/**"
   ]
 }

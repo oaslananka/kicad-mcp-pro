@@ -13,96 +13,73 @@ KiCad MCP Pro uses reviewable dependency declarations, lockfiles, audit jobs, an
 
 ## Automated update ownership
 
-Dependabot owns version updates for the repository except the
-`integrations/chatgpt-app/apps-sdk` npm project, where Renovate owns normal
-version updates. Dependabot remains the security-update producer for that path
-and the rest of the repository. Mergify is the single merge authority.
+Renovate (`renovate.json`) is the only dependency update bot. It covers every
+ecosystem in the repository: Python (`pyproject.toml`, `uv.lock`), npm/pnpm
+(`package.json`, `pnpm-lock.yaml` and package-local `package-lock.json` files),
+GitHub Actions, Docker and Docker Compose. Dependabot version updates and
+Dependabot security pull requests are not used; Dependabot alerts stay enabled
+as an input to Renovate and Dependency Review.
 
-Routine version-update checks stay weekly but are staggered across the
-Europe/Istanbul maintenance window so independent updater jobs do not create a burst of
-pull requests and full CI runs at the same time:
-
-| Updater | Scope | Weekly window |
+| Update kind | When (Europe/Istanbul) | Pull requests |
 | --- | --- | --- |
-| uv | `/` | Monday 04:00 |
-| npm/pnpm | `/` | Monday 12:00 |
-| Renovate npm (Dependabot security only) | `/integrations/chatgpt-app/apps-sdk` | Monday 03:00–07:00 |
-| npm/pnpm | `/packages/kicad-fixtures` | Tuesday 12:00 |
-| npm | `/packages/mcp-npm` | Wednesday 04:00 |
-| GitHub Actions | `/` | Thursday 04:00 |
-| Docker | `/` | Friday 04:00 |
-| Docker Compose | `/` | Friday 12:00 |
+| Minor, patch, digest and pin | Monday 03:00–07:00, 7 days after release | One grouped PR across all ecosystems |
+| Major | 1st of the month 03:00–07:00, 14 days after release | One PR per major update |
+| Lockfile refresh | 1st of the month 03:00–07:00 | One PR for all lockfiles |
+| Python runtime (Docker images, `.python-version`) | Monday window | Its own PR, so a runtime failure cannot hold other updates |
+| Security fix for a Dependabot alert | As soon as a fixed version exists | Its own PR |
 
-Dependabot limits each version-update backlog to two open pull requests (zero for the Renovate-owned path); Renovate limits its backlog to one. Both apply a
-five-day cooldown before newly released versions are eligible. GitHub's cooldown and
-open-pull-request limit apply to version updates, not Dependabot security updates, so
-vulnerability remediation is not delayed by this backpressure policy.
+Renovate keeps at most three update PRs open and opens at most two per hour. The
+dependency dashboard issue lists pending, rate-limited and closed updates. Node.js,
+`@types/node` and pnpm major lines are disabled because they are runtime migrations.
 
-Routine version updates are grouped per ecosystem and package-manager boundary to
-reduce PR and CI churn. Major updates remain in separate groups for clear review and
-failure isolation, but are eligible for automatic merging after the same protected CI.
-Security groups remain separate to limit PR fan-out. The package-manager boundaries
-and update ownership above prevent duplicate update PRs.
+## Merging
 
-Dependabot pull requests are ordinary protected pull requests: required CI and the
-`main` ruleset still apply, and no dependency bot is allowed to bypass those gates.
-Mergify provides a serial, one-PR-at-a-time protected queue for all genuine Dependabot
-and Renovate PRs. It explicitly mirrors all required status-check contexts from
-`.github/rulesets/main.json`, requires zero unresolved review threads and literal
-success for every named check. Queue and merge conditions are identical; squash
-merging, branch protection injection and no automatic failed-check retries remain
-unchanged. No label, manual command, branch group or update-type exception is needed.
-Human-authored and release PRs remain command-only. Failed checks, conflicts and
-unresolved review threads must be fixed; no bypass is permitted.
+Renovate enables GitHub native auto-merge (squash) when it opens a PR. GitHub
+merges only after every required status check in the `main-standard` ruleset
+(`.github/rulesets/main.json`) passes on a branch that is up to date with `main`;
+Renovate rebases its branch when `main` moves. `Required PR Gate` fails closed when
+any CI job fails, is cancelled or is skipped unexpectedly. The ruleset requires no
+approving review and no bot can bypass it, so a failed check keeps the PR open for
+remediation. Maintainer and release PRs can use the same path with
+`gh pr merge --auto --squash`.
 
-Docker **Python 3.15 and later** version updates are temporarily excluded by a
-single image-specific `ignore` rule in `.github/dependabot.yml`, following the
-incompatible [#1495](https://github.com/oaslananka/kicad-mcp-pro/pull/1495)
-upgrade. The four release Docker stages currently require Python 3.14.9, and
-the locked `grpcio` dependency could not build the 3.15 Alpine image without
-a compiler. Dependabot classifies `3.14 -> 3.15` as SemVer **minor**, so a
-`semver-major` exclusion would not work. The `>= 3.15.0` rule preserves
-Python 3.14 patch suggestions and other Docker dependencies. It also defers
-Python 3.15+ automated security version updates, so retain vulnerability
-monitoring and reassess this deliberate compatibility hold when the base
-images, locked wheels on both platforms, policy/regression tests and protected
-container CI are ready. Remove the ignore in the reviewed migration PR.
+## Compatibility holds
 
-The ChatGPT Apps SDK's Hono override is temporarily restricted to `>=4.13.16 <5`
-by a package-specific Renovate rule. MCP TypeScript SDK 1.32.2 declares
+Python **3.15 and later** is excluded by the `Python runtime` rule in
+`renovate.json`, following the incompatible
+[#1495](https://github.com/oaslananka/kicad-mcp-pro/pull/1495) upgrade. The four
+release Docker stages currently require Python 3.14, and the locked `grpcio`
+dependency could not build the 3.15 Alpine image without a compiler. The rule keeps
+Python 3.14 patch updates and other Docker updates; remove it in the reviewed
+migration PR once base images, locked wheels on both platforms, policy/regression
+tests and protected container CI are ready.
+
+The ChatGPT Apps SDK's Hono override is restricted to `>=4.13.16 <5` by a
+package-specific Renovate rule. MCP TypeScript SDK 1.32.2 declares
 `hono: ^4.11.4`; the automatically merged Hono 5 upgrade (#2136) exceeded that
 range even though the app smoke checks passed. Retain the latest compatible
-patched v4 release and existing security monitoring; remove the hold when the
-SDK's declared range and targeted integration tests support v5. This does not
-change other automatic merge rules or Dependabot security coverage.
+patched v4 release; remove the hold when the SDK's declared range and targeted
+integration tests support v5.
 
 ## Lockfile maintenance
 
-When a supported dependency update changes resolution, Dependabot updates the matching
-manifest and lockfile together where the ecosystem supports it. The tracked lockfiles
+Renovate updates each manifest and its lockfile together. The tracked lockfiles
 remain authoritative build inputs:
 
 - Python: `pyproject.toml` + `uv.lock`;
-- pnpm/npm: `package.json` + `pnpm-lock.yaml` or the package-local `package-lock.json`;
+- pnpm/npm: `package.json` + `pnpm-lock.yaml` or the package-local `package-lock.json`.
 
-Lockfile-only refreshes that are not caused by an available dependency version are a
-maintainer task and must use the repository's pinned toolchain. CI uses frozen/locked
-installs and therefore rejects stale or unexpectedly regenerated lockfiles.
-
-## Update process
-
-1. Dependabot or Renovate opens an update PR in its owned scope.
-2. Required CI, dependency review, security checks and relevant package builds run.
-3. Mergify automatically queues the bot PR after all protected checks succeed and review threads are resolved.
-4. Mergify merges serially under the current main ruleset; failed checks or conflicts remain blocked for remediation.
-5. Human-authored and release PRs retain the maintainer command workflow.
+The monthly lockfile-maintenance PR refreshes transitive resolution with the same
+CI. CI uses frozen/locked installs and therefore rejects stale or unexpectedly
+regenerated lockfiles.
 
 ## Vulnerability monitoring
 
-Dependabot alerts and Dependabot security updates own automated vulnerable-dependency
-remediation. Dependency audit scripts, CodeQL, Gitleaks, Trivy, and Scorecard provide
-additional detection and policy evidence. Security-sensitive updates should be
-prioritized according to [`SECURITY.md`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/SECURITY.md).
+Dependabot alerts feed Renovate, which opens a security PR outside the weekly window
+and without the release-age wait as soon as a fixed version exists. Dependency audit
+scripts, CodeQL, Gitleaks, Trivy, and Scorecard provide additional detection and
+policy evidence. Security-sensitive updates should be prioritized according to
+[`SECURITY.md`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/SECURITY.md).
 
 ## Vendoring and generated code
 

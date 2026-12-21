@@ -101,14 +101,12 @@ Use the GitHub issue templates for bugs, feature requests, and documentation rep
 2. Add or update tests and documentation with the implementation.
 3. Use a Conventional Commit title such as `fix: handle missing KiCad CLI`.
 4. Confirm all required GitHub Actions checks pass.
-5. Merge it yourself — comment `@mergifyio queue`, use GitHub's native "Merge when ready" / `gh pr merge --auto`, or merge directly once checks pass.
+5. Turn on auto-merge with `gh pr merge --auto --squash` (or GitHub's "Enable auto-merge"), or merge once checks pass.
 
-Mergify (`.mergify.yml`) automatically queues all Dependabot and Renovate
-updates (including major, minor, patch, security and Docker updates) when
-all required checks pass and review threads are resolved. No manual label or
-queue command is needed for dependency bots. Non-dependency-bot PRs enter the
-`maintainer` queue only on a write-authorized `@mergifyio queue` command.
-All queues preserve protected CI, non-draft status and serial squash merging.
+Renovate (`renovate.json`) opens grouped dependency updates and turns on GitHub
+native auto-merge for them. GitHub squash-merges a PR only after every required
+check in the `main` ruleset passes on a branch that is up to date with `main`.
+No label, queue command or approval is needed.
 
 Report vulnerabilities privately through the process in
 [`SECURITY.md`](SECURITY.md).

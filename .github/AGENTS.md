@@ -24,7 +24,7 @@ Preserve the contexts documented in `docs/engineering/ci-cd-policy.md`, includin
 
 - Do not path-filter an entire required workflow in a way that leaves branch protection waiting for a context that never reports.
 - Preserve the step-level no-op pattern where required checks must report success for non-applicable changes.
-- Do not rename a required job casually; reconcile the ruleset, Mergify conditions, policy tests, and documentation together.
+- Do not rename a required job casually; reconcile the ruleset, the Required PR Gate needs, policy tests, and documentation together.
 - Do not use `continue-on-error`, exclusions, or trigger narrowing to hide a repository-owned failure.
 
 The local pytest coverage threshold remains blocking. Codecov project/patch statuses and test analytics are reporting/telemetry under the current policy; do not accidentally turn external reporting availability into the sole coverage authority.
@@ -79,7 +79,7 @@ pnpm run workflows:lint
 pnpm run workflows:security
 ```
 
-Run the focused repository tests that lock ruleset/Mergify/required-check/release behavior and use `task ci` only when the change crosses enough boundaries to justify the full local CI equivalent.
+Run the focused repository tests that lock ruleset/required-check/release behavior and use `task ci` only when the change crosses enough boundaries to justify the full local CI equivalent.
 
 A YAML parser passing is not sufficient. Validate permissions, trigger behavior, required contexts, artifact/evidence dependencies, and publication identity.
 
