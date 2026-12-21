@@ -1,5 +1,4 @@
 merge_queue:
-  mode: serial
   max_parallel_checks: 1
 
 # Dependency bot PRs enter automatically after all protected checks pass.
