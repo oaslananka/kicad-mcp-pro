@@ -182,8 +182,9 @@ editing workflows. The contract includes the resolved IPC endpoint source,
 KiCad IPC/API version, live PCB and schematic context flags, and a
 `liveEditingTools` map for the OASLANA-119 tool names. When KiCad IPC is
 unavailable, live editing tools are hidden from MCP tool discovery while
-file-backed read, DRC, ERC, and export operations remain available when their
-CLI/project prerequisites are satisfied.
+file-backed read, write, DRC, ERC, and export operations remain available when
+their CLI/project prerequisites are satisfied. A tool in the `liveEditingTools`
+map that only writes project files, such as `pcb_set_design_rules`, stays listed.
 
 ### Live-board versus file-backed validation
 

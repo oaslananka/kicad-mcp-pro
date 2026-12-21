@@ -80,11 +80,16 @@ def test_contract_side_effect_flags_are_consistent_with_access_tier() -> None:
 def test_oaslana_119_pcb_live_editing_tools_require_kicad_ipc() -> None:
     records = all_records()
     pcb_tools = {name for name in REQUIRED_OASLANA_119_TOOLS if name.startswith("pcb_")}
+    # Design rules live in the .kicad_dru project file, so no editor is needed.
+    file_backed = {"pcb_set_design_rules"}
 
     assert pcb_tools.issubset(records)
     for tool_name in pcb_tools:
         record = records[tool_name]
-        assert record.runtime is RuntimeRequirement.KICAD_IPC
+        expected = (
+            RuntimeRequirement.NONE if tool_name in file_backed else RuntimeRequirement.KICAD_IPC
+        )
+        assert record.runtime is expected, tool_name
         assert record.tier is AccessTier.WRITE
 
 
