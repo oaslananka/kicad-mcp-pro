@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "profiles": {
     "agent_full": {
-      "count": 399,
-      "tools": "7303dcd33e5b70786e95cb2117c0a8214f9c31084426ccc530a4fde84230e75c"
+      "count": 400,
+      "tools": "41b42068133f6fb8f662fa11f4d2c2d56450f40ef783874a189750a4fe682402"
     },
     "analysis": {
       "count": 124,
@@ -18,8 +18,8 @@
       "tools": "81146cf9411144ee9c6c5a7d2f877fda57522f63bda9487383672269c215217c"
     },
     "builder": {
-      "count": 299,
-      "tools": "8e9bdb634547112cdaa995b28e4ce44763193e55b7fabd7e152453b45eec17e7"
+      "count": 300,
+      "tools": "ebbeb0e4309a55093f484f915c43744ff2845e82210558381c730cf1dbf51c63"
     },
     "critic": {
       "count": 220,
@@ -30,16 +30,16 @@
       "tools": "678dd0ea51a64fd60d7150a162cbcdc3bcaa479fd9c30c87440bbc366fc13447"
     },
     "expert": {
-      "count": 399,
-      "tools": "7303dcd33e5b70786e95cb2117c0a8214f9c31084426ccc530a4fde84230e75c"
+      "count": 400,
+      "tools": "41b42068133f6fb8f662fa11f4d2c2d56450f40ef783874a189750a4fe682402"
     },
     "full": {
-      "count": 399,
-      "tools": "7303dcd33e5b70786e95cb2117c0a8214f9c31084426ccc530a4fde84230e75c"
+      "count": 400,
+      "tools": "41b42068133f6fb8f662fa11f4d2c2d56450f40ef783874a189750a4fe682402"
     },
     "high_speed": {
-      "count": 332,
-      "tools": "39b3486f6415ba3fa115d989df070e6e3fea2b828ea3f657225c35910e98edb2"
+      "count": 333,
+      "tools": "ef9f6240e7ac2875fd2a50f61052e6f91e5033de47c969d90063f5d690ce3f34"
     },
     "manufacturing": {
       "count": 124,
@@ -54,20 +54,20 @@
       "tools": "b75b9b0a587fbaa884a027ee53f17a190077f070d9c1fa1ab2e806e1bf9bd311"
     },
     "pcb": {
-      "count": 201,
-      "tools": "3330c788e9bca00c4cbcf166bff4e7eead62d24c1a8687f1d1ebe73e58bd8a79"
+      "count": 202,
+      "tools": "be87abd26f951c4b57221b1d8b32e532bafe0baae75e61805d58af077a546b1b"
     },
     "pcb_layout": {
-      "count": 176,
-      "tools": "c371034a03cbe506521c5afefa8a1a2b5ae2cb1ffbdab0a0c3709ffbd5eeb692"
+      "count": 177,
+      "tools": "adea2cfd6dbd95df3e947739b689f63c0dbdd50802eb51b500c7e7cb6dd7b0b6"
     },
     "pcb_only": {
-      "count": 132,
-      "tools": "49ed08d60a5bf8018ed93a5ae9a63a533d058560a7b924c2db4c0d9d692f0f60"
+      "count": 133,
+      "tools": "a8d6430733fcc117b117de75f0245b344e80f32644336afabd10a89047673da3"
     },
     "power": {
-      "count": 279,
-      "tools": "b313998644dc23885c685dad439efc4d993911964d1d000409116bdaa9ec2919"
+      "count": 280,
+      "tools": "69dc04164c086e72848ed6a2fe53c23a8fdf0e2f6106b7c115937a94de1c9242"
     },
     "read_only_inspection": {
       "count": 61,
@@ -731,6 +731,11 @@
     "pcb_add_circle": {
       "input_schema": "e4fc879c443191679dccd382a9e81213667c04154cd00406f4c492c593b50c30",
       "output_schema": "f20ec4c81dcb76c8a1c565cb093d0c112445ec41c218415597a5b9bf24d591af",
+      "annotations": "61336089a12f9a453e3df0232c6f258bdb21604ba5be3913c49059f5d6590f9d"
+    },
+    "pcb_add_copper_file": {
+      "input_schema": "2a7e1b5a10c58c44250a1f496ce4736f29beecb68d4bed82e8d0f13ef2f8f15e",
+      "output_schema": "d0c2026aec9da9ddeadf4f7fd15b9876030c7b5f54828d795722adb1a3d08234",
       "annotations": "61336089a12f9a453e3df0232c6f258bdb21604ba5be3913c49059f5d6590f9d"
     },
     "pcb_add_copper_zone": {

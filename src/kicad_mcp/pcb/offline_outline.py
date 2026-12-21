@@ -10,30 +10,23 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import re
-import shutil
-import stat
 import tempfile
-import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import KiCadMcpError
-from ..path_safety import resolve_under
-from ..utils.file_replace import FileChangedError, replace_if_unchanged
 from ..utils.sexpr import _sexpr_string
+from .board_file_publish import board_format_version, publish_board_edit
 
 # Versions whose emitted syntax was verified against a real kicad-cli. Add only with evidence.
 OUTLINE_WRITE_VERSIONS = frozenset({"20260206"})
-BACKUP_DIR_NAME = ".kicad-mcp-backups"
 _MAX_EXTENT_MM = 5000.0
 _STROKE = "(stroke (width 0.1) (type default))"
 _GRAPHIC_HEADS = frozenset({"gr_line", "gr_rect", "gr_arc", "gr_circle", "gr_poly", "gr_curve"})
 _EDGE_LAYER = re.compile(r'\(layer\s+"Edge\.Cuts"\s*\)')
-_VERSION = re.compile(r"\(version\s+(\d+)\s*\)")
 
 RunCli = Callable[..., tuple[int, str, str]]
 
@@ -216,8 +209,7 @@ def render_board_with_outline(
     _validate(spec)
     if not board_text.lstrip().startswith("(kicad_pcb"):
         raise OutlineWriteError("Not a KiCad board file.")
-    match = _VERSION.search(board_text)
-    version = match.group(1) if match else ""
+    version = board_format_version(board_text)
     if version not in OUTLINE_WRITE_VERSIONS:
         raise UnsupportedBoardVersionError(
             f"Board format version {version or 'unknown'} is not verified for outline writes "
@@ -278,59 +270,19 @@ def apply_outline_to_file(
     replace: bool = False,
 ) -> OutlineWriteResult:
     """Verify then atomically publish a new outline; back up the original first."""
-    safe = resolve_under(allowed_root, path)
-    if safe.suffix.lower() != ".kicad_pcb":
-        raise OutlineWriteError("Only .kicad_pcb files can be edited.")
-    if Path(path).is_symlink() or safe.is_symlink() or not safe.is_file():
-        raise OutlineWriteError("The board file must be an existing regular file.")
-    original = safe.read_bytes()
-    try:
-        text = original.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise OutlineWriteError("Board file is not valid UTF-8.") from exc
-    new_text, removed = render_board_with_outline(text, spec, replace=replace)
-    _verify_candidate(new_text, run_cli)
-
-    mode = stat.S_IMODE(safe.stat().st_mode)
-    backup_dir = safe.parent / BACKUP_DIR_NAME
-    backup_dir.mkdir(exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
-    backup = backup_dir / f"{safe.name}.{stamp}-{uuid.uuid4().hex[:6]}"
-    staged: Path | None = None
-    try:
-        shutil.copyfile(safe, backup)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="",
-            prefix=".kicad-mcp-outline-",
-            dir=safe.parent,
-            delete=False,
-        ) as handle:
-            staged = Path(handle.name)
-            handle.write(new_text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(staged, mode)
-        replace_if_unchanged(staged, safe, original)
-        staged = None
-    except FileChangedError as exc:
-        backup.unlink(missing_ok=True)
-        raise OutlineWriteError(
-            f"The board file changed during the edit and was not overwritten: {exc}"
-        ) from exc
-    except OSError as exc:
-        backup.unlink(missing_ok=True)
-        raise OutlineWriteError(f"Could not publish the outline: {exc}") from exc
-    finally:
-        if staged is not None:
-            staged.unlink(missing_ok=True)
-    match = _VERSION.search(text)
+    published = publish_board_edit(
+        path,
+        allowed_root=allowed_root,
+        error=OutlineWriteError,
+        staging_prefix=".kicad-mcp-outline-",
+        transform=lambda text: render_board_with_outline(text, spec, replace=replace),
+        verify=lambda candidate: _verify_candidate(candidate, run_cli),
+    )
     return OutlineWriteResult(
-        path=safe,
-        backup_path=backup,
-        board_version=match.group(1) if match else "",
+        path=published.path,
+        backup_path=published.backup_path,
+        board_version=published.board_version,
         items_written=outline_item_count(spec),
-        items_removed=removed,
+        items_removed=published.payload,
         verified=True,
     )

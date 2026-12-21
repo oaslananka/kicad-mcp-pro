@@ -304,7 +304,7 @@ def test_non_utf8_board_file_is_rejected(tmp_path: Path) -> None:
 def test_publish_failure_removes_backup_and_staged_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from kicad_mcp.pcb import offline_outline
+    from kicad_mcp.pcb import board_file_publish
 
     path = make_file(tmp_path)
     before = path.read_bytes()
@@ -312,7 +312,7 @@ def test_publish_failure_removes_backup_and_staged_file(
     def broken_replace(*args: object, **kwargs: object) -> None:
         raise PermissionError("locked by another process")
 
-    monkeypatch.setattr(offline_outline, "replace_if_unchanged", broken_replace)
+    monkeypatch.setattr(board_file_publish, "replace_if_unchanged", broken_replace)
     with pytest.raises(OutlineWriteError, match="Could not publish"):
         apply_outline_to_file(path, SPEC, allowed_root=tmp_path, run_cli=ok_cli)
     assert path.read_bytes() == before

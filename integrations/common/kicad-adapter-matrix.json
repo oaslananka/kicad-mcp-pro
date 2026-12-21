@@ -335,7 +335,7 @@
           "toolCount": 27
         },
         "pcb_write": {
-          "availableCount": 2,
+          "availableCount": 3,
           "blockedCount": 50,
           "canarySurfaces": [
             "write"
@@ -350,10 +350,10 @@
           ],
           "selectedBackends": {
             "local-engine": 1,
-            "transactional-pcb-file": 1,
+            "transactional-pcb-file": 2,
             "unavailable": 50
           },
-          "toolCount": 52
+          "toolCount": 53
         },
         "power_integrity": {
           "availableCount": 8,
@@ -664,7 +664,7 @@
           "toolCount": 27
         },
         "pcb_write": {
-          "availableCount": 52,
+          "availableCount": 53,
           "blockedCount": 0,
           "canarySurfaces": [
             "write"
@@ -680,9 +680,9 @@
           "selectedBackends": {
             "kicad-gui-ipc": 50,
             "local-engine": 1,
-            "transactional-pcb-file": 1
+            "transactional-pcb-file": 2
           },
-          "toolCount": 52
+          "toolCount": 53
         },
         "power_integrity": {
           "availableCount": 8,
@@ -995,7 +995,7 @@
           "toolCount": 27
         },
         "pcb_write": {
-          "availableCount": 52,
+          "availableCount": 53,
           "blockedCount": 0,
           "canarySurfaces": [
             "write"
@@ -1011,9 +1011,9 @@
           "selectedBackends": {
             "kicad-11-headless-ipc": 50,
             "local-engine": 1,
-            "transactional-pcb-file": 1
+            "transactional-pcb-file": 2
           },
-          "toolCount": 52
+          "toolCount": 53
         },
         "power_integrity": {
           "availableCount": 8,
@@ -1217,7 +1217,7 @@
     "previewBaseline": "11.x",
     "publicSupportClaim": "KiCad 11 remains preview until native canaries pass.",
     "stableBaseline": "10.0.x",
-    "toolCount": 399
+    "toolCount": 400
   },
   "tools": [
     {
@@ -4242,6 +4242,30 @@
       "runtime": "kicad_ipc",
       "tier": "write",
       "tool": "pcb_add_circle",
+      "writesFiles": true
+    },
+    {
+      "category": "pcb_write",
+      "routes": {
+        "degradedNoKiCad": {
+          "available": true,
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
+        },
+        "kicad10Gui": {
+          "available": true,
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
+        },
+        "kicad11Headless": {
+          "available": true,
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
+        }
+      },
+      "runtime": "none",
+      "tier": "write",
+      "tool": "pcb_add_copper_file",
       "writesFiles": true
     },
     {

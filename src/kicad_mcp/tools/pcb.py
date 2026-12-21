@@ -89,6 +89,7 @@ from ..pcb.board_access import (
     board_tracks,
 )
 from ..pcb.board_inspection import PcbBoardInspectionService
+from ..pcb.copper_file_service import PcbCopperFileService
 from ..pcb.file_inspection import PcbFileInspectionService
 from ..pcb.footprint_index import FileFootprintIndex
 from ..pcb.footprint_transform import (
@@ -150,6 +151,7 @@ from ..utils.units import _coord_nm, mm_to_nm, nm_to_mm
 from . import (
     pcb_basic_inspection,
     pcb_board_inspection,
+    pcb_copper_file,
     pcb_edit_group,
     pcb_file_inspection,
     pcb_groups_inspection,
@@ -7306,6 +7308,19 @@ def register(mcp: FastMCP) -> None:
         mcp,
         pcb_outline_file.PcbOutlineFileDependencies(
             service=PcbOutlineFileService(
+                board_file=_configured_board_file,
+                allowed_root=lambda: get_config().workspace,
+                run_cli=_run_cli,
+                guard=_guard_file_based_board_edit,
+                finalize=_finalize_file_based_board_edit,
+            )
+        ),
+    )
+
+    pcb_copper_file.register(
+        mcp,
+        pcb_copper_file.PcbCopperFileDependencies(
+            service=PcbCopperFileService(
                 board_file=_configured_board_file,
                 allowed_root=lambda: get_config().workspace,
                 run_cli=_run_cli,

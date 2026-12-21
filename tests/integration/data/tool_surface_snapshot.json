@@ -2689,6 +2689,27 @@
   {
     "destructive": true,
     "experimental": false,
+    "headless": true,
+    "idempotent": false,
+    "name": "pcb_add_copper_file",
+    "open_world": false,
+    "profiles": [
+      "agent_full",
+      "builder",
+      "expert",
+      "full",
+      "high_speed",
+      "pcb",
+      "pcb_layout",
+      "pcb_only",
+      "power"
+    ],
+    "read_only": false,
+    "requires_kicad_running": false
+  },
+  {
+    "destructive": true,
+    "experimental": false,
     "headless": false,
     "idempotent": false,
     "name": "pcb_add_copper_zone",
