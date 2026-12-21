@@ -779,7 +779,7 @@ def test_required_pr_gate_blocks_unready_release_please_prs() -> None:
     expected_needs = (
         "needs: [changes, release-metadata, python-changed-quality, mcp-server, coverage, "
         "mcp-npm, chatgpt-app, protocol-schemas, mcp-2026-compat, workflow-policy, "
-        "security, release-readiness]"
+        "security, package-install, release-readiness]"
     )
     assert expected_needs in workflow
     assert '[release-readiness]="${{ needs.release-readiness.result }}"' in workflow

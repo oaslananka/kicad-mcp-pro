@@ -21,6 +21,11 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..export.output_safety import (
+    project_state_dir,
+    require_safe_export_file,
+    write_state_json,
+)
 from .metadata import headless_compatible
 from .schematic import (
     _render_png_visual_diff,
@@ -37,17 +42,19 @@ def _baseline_dir() -> Path:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError("No active project is configured.")
-    target = cfg.project_dir / BASELINE_DIRNAME / BASELINE_SUBDIR
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+    return project_state_dir(cfg.project_dir, BASELINE_DIRNAME, BASELINE_SUBDIR)
 
 
 def _baseline_png(stem: str) -> Path:
-    return _baseline_dir() / f"{stem}.png"
+    return require_safe_export_file(_baseline_dir() / f"{stem}.png")
 
 
 def _baseline_meta(stem: str) -> Path:
-    return _baseline_dir() / f"{stem}.json"
+    return require_safe_export_file(_baseline_dir() / f"{stem}.json")
+
+
+def _write_baseline_meta(stem: str, metadata: dict[str, Any]) -> Path:
+    return write_state_json(_baseline_meta(stem), metadata)
 
 
 def _sheet_sha256(sch_file: Path) -> str:
@@ -82,8 +89,8 @@ def _render_visual_baseline_comparison(
     render_dpi: int,
     include_title_block: bool,
 ) -> tuple[Path, Path, dict[str, Any]]:
-    current_png = _baseline_dir() / f"{stem}.current.png"
-    diff_png = _baseline_dir() / f"{stem}.drift.png"
+    current_png = require_safe_export_file(_baseline_dir() / f"{stem}.current.png")
+    diff_png = require_safe_export_file(_baseline_dir() / f"{stem}.drift.png")
     _, _ = _render_schematic_png_artifact(
         target_path,
         current_png,
@@ -130,7 +137,7 @@ def _capture_visual_baseline(
         "source_sha256": _sheet_sha256(target.path),
         "render": image_metadata,
     }
-    _baseline_meta(stem).write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    _write_baseline_meta(stem, metadata)
 
     return json.dumps(
         {

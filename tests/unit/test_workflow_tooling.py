@@ -151,7 +151,7 @@ def test_workflow_policy_runs_actionlint_and_zizmor_in_required_gate() -> None:
     assert (
         "needs: [changes, release-metadata, python-changed-quality, mcp-server, coverage, "
         "mcp-npm, chatgpt-app, protocol-schemas, mcp-2026-compat, workflow-policy, "
-        "security, release-readiness]" in workflow
+        "security, package-install, release-readiness]" in workflow
     )
 
 
@@ -381,8 +381,7 @@ def test_root_tooling_changes_trigger_repository_contract_suite() -> None:
         "lefthook.yml",
         ".pre-commit-config.yaml",
         "Taskfile.yml",
-        ".mergify.yml",
-        ".github/dependabot.yml",
+        "renovate.json",
         ".github/rulesets/**",
         "sonar-project.properties",
         "AGENTS.md",
@@ -446,6 +445,7 @@ def test_ci_fails_fast_on_public_metadata_drift_before_heavy_jobs() -> None:
         "protocol-schemas",
         "workflow-policy",
         "security",
+        "package-install",
     }
     for job_name in gated_jobs:
         job = jobs[job_name]

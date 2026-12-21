@@ -15,6 +15,11 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_board
+from ..export.output_safety import (
+    project_state_dir,
+    project_state_file,
+    write_state_json,
+)
 from ..pcb.board_access import (
     BoardAccessError,
     board_footprints,
@@ -38,13 +43,11 @@ def _sidecar_dir() -> Path:
             "No active project directory is configured.\n"
             "Resolution: call kicad_set_project('/absolute/path/to/project') first."
         )
-    target = cfg.project_dir / ".kicad-mcp"
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+    return project_state_dir(cfg.project_dir, ".kicad-mcp")
 
 
 def _test_points_path() -> Path:
-    return _sidecar_dir() / "test_points.json"
+    return project_state_file(_sidecar_dir(), "test_points.json")
 
 
 def _load_test_points() -> dict[str, Any]:
@@ -58,9 +61,7 @@ def _load_test_points() -> dict[str, Any]:
 
 
 def _save_test_points(state: dict[str, Any]) -> Path:
-    path = _test_points_path()
-    path.write_text(json.dumps(state, indent=2), encoding="utf-8")
-    return path
+    return write_state_json(_test_points_path(), state)
 
 
 def _collect_board_nets() -> list[dict[str, Any]]:

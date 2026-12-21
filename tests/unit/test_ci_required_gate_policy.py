@@ -24,6 +24,7 @@ JOB_RESULTS = (
     "mcp-2026-compat",
     "workflow-policy",
     "security",
+    "package-install",
     "release-readiness",
 )
 

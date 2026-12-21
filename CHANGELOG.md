@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.33.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.33.0...mcp-server-v4.33.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **security:** refuse in-project symlinks at the variants sidecar ([#2227](https://github.com/oaslananka/kicad-mcp-pro/issues/2227)) ([f3ee32f](https://github.com/oaslananka/kicad-mcp-pro/commit/f3ee32ff8a403452fb1ca8a17a633370cdebde29))
+
 ## [4.33.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.32.3...mcp-server-v4.33.0) (2026-12-20)
 
 

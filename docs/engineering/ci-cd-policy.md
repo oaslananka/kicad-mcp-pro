@@ -33,11 +33,11 @@ filesystem scanning cannot silently ignore the moved runtime. The Cloud CI
 workflow runs its full Node suite against a disposable PostgreSQL 17 service;
 its separate build does not publish or deploy the Cloud image.
 | **python** | `src/**`, `tests/**`, `pyproject.toml`, `uv.lock`, `uv.toml`, `scripts/**`, `conftest.py`, `pyrightconfig.json`, `.python-version`, `performance/**`, `evals/**` |
-| **repo_tooling** | `package.json`, `pnpm-workspace.yaml`, `Dockerfile`, `docker-compose.yml`, `lefthook.yml`, `.pre-commit-config.yaml`, `Taskfile.yml`, `.mergify.yml`, `.github/dependabot.yml`, `.github/rulesets/**`, `sonar-project.properties`, `AGENTS.md`, `**/AGENTS.md` |
+| **repo_tooling** | `package.json`, `pnpm-workspace.yaml`, `Dockerfile`, `docker-compose.yml`, `lefthook.yml`, `.pre-commit-config.yaml`, `Taskfile.yml`, `renovate.json`, `.github/rulesets/**`, `sonar-project.properties`, `AGENTS.md`, `**/AGENTS.md` |
 | **npm** | `packages/**`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `.node-version`, `.npmrc`, `commitlint.config.cjs`, `.commitlintrc.json` |
 | **schemas** | `packages/protocol-schemas/**` |
 | **workflows** | `.github/workflows/**`, `.github/actions/**` |
-| **dependencies** | `package.json`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `.github/dependabot.yml` |
+| **dependencies** | `package.json`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `Dockerfile`, `renovate.json` |
 | **release** | `.release-please-manifest.json`, `release-please-config.json`, `server.json`, `Dockerfile`, `docker-entrypoint.sh`, `docker-compose.yml` |
 | **kicad** | `src/kicad_mcp/tools/schematic*.py`, `src/kicad_mcp/tools/pcb*.py`, `tests/integration/**`, `tests/fixtures/**`, `scripts/kicad_canary.py`, `compatibility.yaml`, `test-fixtures/**` |
 
@@ -68,7 +68,7 @@ This ensures the required status check is never left pending.
 Repository-tooling contracts are an explicit exception to the generic NPM no-op row above.
 Changes to root hook/tooling and repository-policy inputs such as `package.json`,
 `pnpm-workspace.yaml`, `Dockerfile`, `docker-compose.yml`, `lefthook.yml`,
-`.pre-commit-config.yaml`, `Taskfile.yml`, `.mergify.yml`, Dependabot/ruleset
+`.pre-commit-config.yaml`, `Taskfile.yml`, Renovate/ruleset
 configuration, `sonar-project.properties`, or `AGENTS.md` force the `mcp-server`
 OS matrix and full Python coverage lane to run their real unit/tooling-contract suite.
 This prevents a required check from reporting a no-op success when Python tests consume a
@@ -168,7 +168,7 @@ KiCad 10.0.9 is supported on every platform, not a replacement for the
 Ubuntu 22.04 legacy 10.0.6 lane, and not authorization to modify
 `kicad.latestVerified`, autonomous manufacturing evidence or release policy.
 If it is ever promoted to a mandatory pre-merge check, review PR/fork trust,
-runner minutes, always-reporting branch-protection contexts, Mergify conditions,
+runner minutes, always-reporting branch-protection contexts, `Required PR Gate` needs,
 and ruleset/documentation together as a separate change. Track promotion in
 [#1181](https://github.com/oaslananka/kicad-mcp-pro/issues/1181); current stable
 qualification is tracked in [#2121](https://github.com/oaslananka/kicad-mcp-pro/issues/2121).
@@ -317,40 +317,23 @@ aggregate gate.
 | **Trivy** (in CI `security` job) | no-op on docs-only | Filesystem vulnerability scan is code-focused. |
 | **SonarQube Cloud** | Runs for trusted same-repository PRs; conditionally skips Dependabot/forks | Required as `SonarCloud Scan`; see below for skip semantics. |
 
-### Dependency Graph and Dependabot
+### Dependency Graph and Renovate
 
 GitHub's Dependency Graph (`vulnerability-alerts` API) is **enabled** on this
 repository. It must stay enabled for Dependency Review and Dependabot alerts.
 
-`.github/dependabot.yml` is the active dependency-update configuration. It covers
-`uv`, npm/pnpm package locations, GitHub Actions, Docker/Docker Compose, .
-Dependabot security updates own automated vulnerable-dependency remediation. The
-repository intentionally has no active Renovate configuration or Mend Renovate App
-requirement, avoiding two bots opening overlapping update pull requests.
+`renovate.json` is the only dependency-update configuration; see
+[Dependency Management](../development/dependency-management.md). Renovate covers
+`uv`, npm/pnpm package locations, GitHub Actions, Docker and Docker Compose, groups
+all non-major updates into one weekly PR, and opens majors monthly after a 14-day
+release age. Dependabot alerts feed Renovate security PRs; Dependabot version and
+security pull requests are not used.
 
-Dependabot update PRs use the same protected-branch path as maintainer PRs. Routine
-minor/patch version updates are grouped per ecosystem and package-manager boundary, while
-major and runtime-sensitive updates remain individually reviewable and security updates
-use separate groups. npm/pnpm update entries stay single-directory so independent pnpm
-workspace and npm lockfile scopes are never combined into one Dependabot updater job.
-
-Routine version-update scans are staggered across Monday through Friday in the
-Europe/Istanbul maintenance window, with separate morning/noon slots where a day has two
-updaters. Each updater allows at most two open version-update pull requests and applies a
-five-day release cooldown. These backpressure controls do not delay or count Dependabot
-security-update pull requests.
-
-Required status checks and the active `main-standard` ruleset remain authoritative; neither
-Dependabot nor Mergify bypasses them. Mergify may automatically queue only the explicitly
-allowlisted routine Dependabot groups, one PR at a time. Queue and merge conditions are
-identical and explicitly mirror the required contexts declared in `.github/rulesets/main.json`,
-which keeps Mergify compatible with the strict up-to-date ruleset using in-place checks.
-Repository tests require exact ruleset and queue/merge-condition parity, so Mergify does
-not rely on external ruleset-discovery APIs to decide that CI is complete. Human, release,
-security, major, and other ungrouped PRs are
-not auto-queued by repository policy. They may enter the command-only `maintainer` queue
-rule when a user with write access comments `@mergifyio queue`; that rule mirrors the same
-required contexts, requires resolved review threads, and has no automatic trigger.
+Renovate PRs use the same protected-branch path as maintainer PRs. Renovate turns
+on GitHub native auto-merge, and GitHub merges only when every required context of
+the active `main-standard` ruleset succeeds on an up-to-date branch. The required
+`Required PR Gate` job fails closed when any CI job fails, is cancelled or is
+unexpectedly skipped. No bot bypasses the ruleset and no merge queue service is used.
 
 ### SonarQube Cloud scope
 
@@ -392,7 +375,7 @@ analysis credential. Same-repository Dependabot PRs nevertheless produce
 real Python and Cloud coverage in the secretless lane before the required
 status can succeed; dependency review and other security checks remain required.
 Do not expose a privileged Actions secret to untrusted PR execution.
-Mergify continues requiring literal check-success. Use the canonical CI
+Use the canonical CI
 workflow dispatch on main for authoritative recovery.
 
 ## Publish Workflows
