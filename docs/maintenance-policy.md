@@ -23,13 +23,16 @@ skipping the scan.
 
 ## Dependency Updates
 
-Dependabot is the single automated source for security updates and regular
-dependency version PRs using `.github/dependabot.yml`. Renovate is intentionally
-not configured, which prevents duplicate bot ownership.
+Renovate is the single automated source for dependency version and security update
+PRs, using `renovate.json`. Dependabot version and security update PRs are not used,
+which prevents duplicate bot ownership; Dependabot alerts stay enabled as Renovate's
+security input.
 
 All dependency PRs remain subject to the protected `main` ruleset and required CI.
-No bot-side automerge bypass is configured. Runtime dependencies, major updates, and
-core KiCad/MCP/Pydantic/Typer ecosystem updates require maintainer review.
+Renovate turns on GitHub native auto-merge, and GitHub merges only after every
+required check passes on an up-to-date branch. Major updates arrive monthly after a
+14-day release age; Node.js and pnpm major lines and Python 3.15+ stay deliberate
+migrations.
 
 ## Security Scans
 

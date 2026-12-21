@@ -65,8 +65,7 @@ jobs:
               - 'lefthook.yml'
               - '.pre-commit-config.yaml'
               - 'Taskfile.yml'
-              - '.mergify.yml'
-              - '.github/dependabot.yml'
+              - 'renovate.json'
               - '.github/rulesets/**'
               - 'sonar-project.properties'
               - 'AGENTS.md'
@@ -111,7 +110,7 @@ jobs:
               - 'pyproject.toml'
               - 'uv.lock'
               - 'Dockerfile'
-              - '.github/dependabot.yml'
+              - 'renovate.json'
             docs:
               - 'docs/**'
               - 'README.md'
@@ -1282,9 +1281,61 @@ jobs:
       - name: Enforce live-model release readiness
         run: uv run --all-extras python scripts/check_live_model_release_policy.py --require-ready release --ref HEAD
 
+  package-install:
+    name: Clean package install
+    needs: [changes, release-metadata]
+    if: >-
+      ${{ !cancelled() &&
+      needs.release-metadata.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Skip clean install when the Python package is unaffected
+        if: >-
+          github.event_name != 'workflow_dispatch' &&
+          needs.changes.outputs.python != 'true' &&
+          needs.changes.outputs.repo_tooling != 'true' &&
+          needs.changes.outputs.workflows != 'true'
+        run: |
+          echo "::notice::Skipping clean package install - Python package inputs unchanged"
+          echo "skip_ci=true" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: env.skip_ci != 'true'
+        with:
+          persist-credentials: false
+      - name: Install uv
+        if: env.skip_ci != 'true'
+        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - name: Build wheel and sdist
+        if: env.skip_ci != 'true'
+        run: uv build --out-dir "$RUNNER_TEMP/dist"
+      # Install the built wheel from the public index into an empty environment,
+      # without the lockfile or the source tree, so a dependency release that
+      # breaks a fresh user install fails here instead of after publishing.
+      - name: Install wheel into a clean environment and start the server
+        if: env.skip_ci != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv --python "$(cat .python-version)" "$RUNNER_TEMP/clean"
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" "$RUNNER_TEMP"/dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/clean/bin/kicad-mcp-pro" --version
+          "$RUNNER_TEMP/clean/bin/kicad-mcp-pro" --help > /dev/null
+          "$RUNNER_TEMP/clean/bin/python" -I - <<'EOF'
+          from kicad_mcp.server import build_server
+
+          tools = build_server("full").list_tools_sync()
+          assert len(tools) >= 300, len(tools)
+          print(f"clean install exposes {len(tools)} tools")
+          EOF
+
   required-pr-gate:
     name: Required PR Gate
-    needs: [changes, release-metadata, python-changed-quality, mcp-server, coverage, mcp-npm, chatgpt-app, protocol-schemas, mcp-2026-compat, workflow-policy, security, release-readiness]
+    needs: [changes, release-metadata, python-changed-quality, mcp-server, coverage, mcp-npm, chatgpt-app, protocol-schemas, mcp-2026-compat, workflow-policy, security, package-install, release-readiness]
     # Keep this short fail-closed reporter alive, not the expensive validation jobs.
     if: always()
     runs-on: ubuntu-24.04
@@ -1307,6 +1358,7 @@ jobs:
             [mcp-2026-compat]="${{ needs.mcp-2026-compat.result }}"
             [workflow-policy]="${{ needs.workflow-policy.result }}"
             [security]="${{ needs.security.result }}"
+            [package-install]="${{ needs.package-install.result }}"
             [release-readiness]="${{ needs.release-readiness.result }}"
           )
           docs_only="${{ needs.changes.outputs.docs_only }}"
@@ -1323,7 +1375,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
           failed=0
-          for job in changes release-metadata python-changed-quality mcp-server coverage mcp-npm chatgpt-app protocol-schemas mcp-2026-compat workflow-policy security release-readiness; do
+          for job in changes release-metadata python-changed-quality mcp-server coverage mcp-npm chatgpt-app protocol-schemas mcp-2026-compat workflow-policy security package-install release-readiness; do
             result="${results[$job]}"
             case "$result" in
               success)
