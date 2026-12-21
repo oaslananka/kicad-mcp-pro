@@ -582,7 +582,9 @@ class GenericProjectMcpService:
                 raise GenericMcpTransportError(_DENIED)
             return probe_native_pcb_instance(project)
         _require_owner_live_pcb(project)
-        return None
+        # The worker never inherits ambient IPC credentials; bind it to the
+        # instance that was just verified against the owner project.
+        return probe_native_pcb_instance(project)
 
     async def dispatch(self, frame: dict[str, Any]) -> dict[str, object]:
         _validate_mcp_frame(frame)

@@ -252,6 +252,32 @@ def test_pcb_writer_cannot_target_another_live_gui_board(tmp_path, monkeypatch) 
     _require_owner_live_pcb(project)
 
 
+def test_pcb_writer_gets_explicit_verified_native_binding(tmp_path, monkeypatch) -> None:
+    from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
+
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=tmp_path, filename_stem="temp"
+    )
+    instance = object()
+    steps: list[str] = []
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb",
+        lambda _: steps.append("live-board"),
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport.probe_native_pcb_instance",
+        lambda _: steps.append("probe") or instance,
+    )
+    service = SimpleNamespace(recovery_fence=None)
+    write = SimpleNamespace(write_approved=True, name="pcb_move_footprint")
+    assert GenericProjectMcpService._native_instance_for_call(service, project, write) is instance
+    assert steps == ["live-board", "probe"]
+    read = SimpleNamespace(write_approved=False, name="pcb_get_board_summary")
+    assert GenericProjectMcpService._native_instance_for_call(service, project, read) is None
+    other = SimpleNamespace(write_approved=True, name="sch_add_wire")
+    assert GenericProjectMcpService._native_instance_for_call(service, project, other) is None
+
+
 @pytest.mark.parametrize("stem", ["clean-led-kicad10", "x-chip", "R0", "rev2026"])
 def test_owner_project_accepts_safe_digit_and_x_stems(tmp_path, stem) -> None:
     from kicad_mcp.cloud_generic_mcp_transport import _owner_project_files
