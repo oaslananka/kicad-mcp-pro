@@ -80,7 +80,7 @@ dev = [
   "mkdocstrings[python]>=0.25.0",
   "mutmut>=3.0.0",
   "mypy>=1.10.0",
-  "pypdf==7.3.1",
+  "pypdf==7.4.0",
   "properdocs>=1.6.7",
   "pytest>=8.2.0",
   "pytest-asyncio>=0.25.0",
