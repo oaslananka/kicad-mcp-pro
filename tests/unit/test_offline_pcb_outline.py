@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import shutil
 from pathlib import Path
 
 import pytest
 from sexpdata import loads  # type: ignore[import-untyped]
 
+from kicad_mcp.config import get_config
 from kicad_mcp.errors import KiCadMcpError, UnsafePathError
 from kicad_mcp.pcb.offline_outline import (
     OUTLINE_WRITE_VERSIONS,
@@ -22,6 +22,7 @@ from kicad_mcp.pcb.offline_outline import (
     apply_outline_to_file,
     render_board_with_outline,
 )
+from kicad_mcp.tools.export_support import _run_cli
 
 FIXTURE = (
     Path(__file__).parents[1] / "fixtures/kicad-10-0-7-drill-marks/npth-stored-full-drill.kicad_pcb"
@@ -216,26 +217,15 @@ def test_errors_are_typed() -> None:
     assert UnsupportedBoardVersionError.code != OutlineWriteError.code
 
 
-def _real_cli() -> str | None:
-    for env in ("KICAD_MCP_KICAD_CLI", "KICAD_CLI_PATH"):
-        if os.environ.get(env):
-            return os.environ[env]
-    return shutil.which("kicad-cli")
+def _real_cli_available() -> bool:
+    # The production runner (also used by the tool) resolves kicad-cli from the config.
+    return get_config().kicad_cli.exists()
 
 
-@pytest.mark.skipif(_real_cli() is None, reason="kicad-cli not available")
+@pytest.mark.skipif(not _real_cli_available(), reason="kicad-cli not available")
 @pytest.mark.parametrize("radius", [0.0, 2.5])
 def test_real_kicad_cli_accepts_and_checks_the_outline(tmp_path: Path, radius: float) -> None:
-    import subprocess
-
-    cli = _real_cli()
-    assert cli is not None
-
-    def run_cli(*args: str) -> tuple[int, str, str]:
-        done = subprocess.run(
-            [cli, *args], capture_output=True, text=True, timeout=120, check=False
-        )  # noqa: S603
-        return done.returncode, done.stdout, done.stderr
+    run_cli = _run_cli
 
     path = tmp_path / "board.kicad_pcb"
     shutil.copyfile(FIXTURE, path)
