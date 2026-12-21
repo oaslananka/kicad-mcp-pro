@@ -26,6 +26,7 @@ from ..config import get_config
 from ..discovery import CliCapabilities, get_cli_capabilities, is_numbered_duplicate_kicad_file
 from ..errors import UnsafePathError
 from ..export.output_safety import (
+    project_state_file,
     publish_staged_export,
     require_safe_export_file,
     staged_export_file,
@@ -3763,7 +3764,7 @@ def _release_waiver_evidence() -> ReadinessEvidencePayload:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError(_NO_ACTIVE_PROJECT_ERROR)
-    path = cfg.project_dir / ".kicad-mcp" / "drc_exclusions.json"
+    path = project_state_file(cfg.project_dir, ".kicad-mcp", "drc_exclusions.json")
     if not path.exists():
         return ReadinessEvidencePayload(
             available=True,
@@ -4672,9 +4673,7 @@ def _drc_state_path() -> Path:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError(_NO_ACTIVE_PROJECT_ERROR)
-    target = cfg.project_dir / ".kicad-mcp"
-    target.mkdir(parents=True, exist_ok=True)
-    return target / "drc_rules_state.json"
+    return project_state_file(cfg.project_dir, ".kicad-mcp", "drc_rules_state.json")
 
 
 def _write_drc_state(path: Path, payload: dict[str, object]) -> Path:
