@@ -32,6 +32,7 @@ from kicad_mcp.tools import (
     schematic,
     test_points,
     validation,
+    variants,
     visual_baseline,
 )
 from kicad_mcp.validation.policy_state import ValidationPolicyStateService
@@ -255,3 +256,60 @@ def test_write_state_json_replaces_regular_file(tmp_path: Path) -> None:
 
     assert target.read_text(encoding="utf-8") == '{\n  "a": 1\n}'
     assert [item.name for item in tmp_path.iterdir()] == ["state.json"]
+
+
+# --- variants sidecar: a link to another file *inside* the project ------------------
+
+
+def _variant_state() -> dict[str, object]:
+    return {
+        "default_variant": "default",
+        "active_variant": "default",
+        "variants": {"default": {"overrides": {}}},
+    }
+
+
+@pytest.fixture
+def sidecar_variants_project(workspace: Path) -> Path:
+    """Make the variants sidecar the active store instead of the .kicad_pro file."""
+    (workspace / "demo.kicad_pro").unlink()
+    reset_config()
+    return workspace
+
+
+@pytest.mark.parametrize("kind", ["symlink", "dangling", "hardlink", "directory"])
+def test_variants_sidecar_refuses_in_project_redirect(
+    sidecar_variants_project: Path, kind: str
+) -> None:
+    victim = sidecar_variants_project / "demo.kicad_pcb"
+    victim_before = victim.read_bytes()
+    sentinel_inside = sidecar_variants_project / "victim.txt"
+    sentinel_inside.write_bytes(b"unchanged")
+    _unsafe_entry(sidecar_variants_project / SIDECAR / "variants.json", kind, sentinel_inside)
+
+    with pytest.raises(UnsafePathError):
+        variants._save_state(_variant_state())
+
+    assert sentinel_inside.read_bytes() == b"unchanged"
+    assert not sentinel_inside.with_suffix(".missing").exists()
+    assert victim.read_bytes() == victim_before
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hardlink"])
+def test_variants_sidecar_loader_refuses_in_project_link(
+    sidecar_variants_project: Path, kind: str
+) -> None:
+    sentinel_inside = sidecar_variants_project / "victim.txt"
+    sentinel_inside.write_bytes(b"unchanged")
+    _unsafe_entry(sidecar_variants_project / SIDECAR / "variants.json", kind, sentinel_inside)
+
+    with pytest.raises(UnsafePathError):
+        variants._load_state()
+
+
+def test_variants_sidecar_writes_regular_file(sidecar_variants_project: Path) -> None:
+    variants._save_state(_variant_state())
+
+    written = sidecar_variants_project / SIDECAR / "variants.json"
+    assert written.is_file() and not written.is_symlink()
+    assert [item.name for item in written.parent.iterdir()] == ["variants.json"]
