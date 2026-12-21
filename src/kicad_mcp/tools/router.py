@@ -219,6 +219,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
             "pcb_add_rectangle",
             "pcb_add_text",
             "pcb_set_board_outline",
+            "pcb_set_board_outline_file",
             "pcb_set_design_rules",
             "pcb_set_stackup",
             "pcb_add_blind_via",

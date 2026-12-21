@@ -94,11 +94,11 @@
       ]
     },
     "expert": {
-      "callableTools": 398,
-      "catalogCharacters": 254118,
+      "callableTools": 399,
+      "catalogCharacters": 255660,
       "catalogReductionVsExpertPct": 0.0,
-      "declaredTools": 398,
-      "estimatedCatalogTokens": 63530,
+      "declaredTools": 399,
+      "estimatedCatalogTokens": 63915,
       "forbiddenToolExposures": 8,
       "goldenCases": 65,
       "goldenCasesCovered": 55,
@@ -311,6 +311,7 @@
         "pcb_save",
         "pcb_score_placement",
         "pcb_set_board_outline",
+        "pcb_set_board_outline_file",
         "pcb_set_design_rules",
         "pcb_set_footprint_layer",
         "pcb_set_keepout_zone",
