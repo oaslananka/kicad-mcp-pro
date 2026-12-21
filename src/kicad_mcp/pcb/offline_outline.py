@@ -108,8 +108,6 @@ def _validate(spec: OutlineSpec) -> None:
 def _top_level_items(text: str) -> tuple[list[tuple[int, int]], int]:
     """Return spans of the root's direct children and the index of the root's closing paren."""
     start = text.find("(")
-    if start != 0 and text[:start].strip():
-        raise OutlineWriteError("Not a KiCad board file.")
     spans: list[tuple[int, int]] = []
     depth = 0
     in_string = False

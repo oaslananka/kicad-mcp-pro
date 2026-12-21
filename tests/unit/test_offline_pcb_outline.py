@@ -217,6 +217,105 @@ def test_errors_are_typed() -> None:
     assert UnsupportedBoardVersionError.code != OutlineWriteError.code
 
 
+def test_position_out_of_range_is_rejected() -> None:
+    with pytest.raises(OutlineWriteError, match="position"):
+        render_board_with_outline(board(), OutlineSpec(6000, 0, 10, 10))
+
+
+def test_text_before_the_board_root_is_rejected() -> None:
+    with pytest.raises(OutlineWriteError, match="Not a KiCad board"):
+        render_board_with_outline("junk " + board(), SPEC)
+
+
+def test_escaped_quotes_and_backslashes_in_strings_do_not_confuse_the_scanner() -> None:
+    body = (
+        '\t(gr_text "a \\" ) quote" (at 1 1) (layer "F.SilkS"))\n'
+        '\t(gr_text "back\\\\" (at 2 2) (layer "F.SilkS"))\n'
+        '\t(gr_rect (start 0 0) (end 10 10) (fill no) (layer "Edge.Cuts") (uuid "a"))\n'
+    )
+    new, removed = render_board_with_outline(board(body), SPEC, replace=True)
+    assert removed == 1
+    assert 'a \\" ) quote' in new and 'back\\\\"' in new
+    assert len(edge_items(new)) == 1
+
+
+def test_outline_sharing_a_line_with_other_items_keeps_the_rest_of_the_line() -> None:
+    body = (
+        '\t(gr_text "x" (at 1 1) (layer "F.SilkS")) '
+        '(gr_rect (start 0 0) (end 10 10) (fill no) (layer "Edge.Cuts"))\n'
+    )
+    new, removed = render_board_with_outline(board(body), SPEC, replace=True)
+    assert removed == 1
+    assert '(gr_text "x" (at 1 1) (layer "F.SilkS"))' in new
+    assert "(end 10 10)" not in new
+
+
+def test_replacing_with_crlf_removes_the_whole_old_line() -> None:
+    body = '\t(gr_rect (start 0 0) (end 10 10) (fill no) (layer "Edge.Cuts"))\n'
+    new, removed = render_board_with_outline(board(body, newline="\r\n"), SPEC, replace=True)
+    assert removed == 1
+    assert "\n" not in new.replace("\r\n", "")
+    assert "\r\n\r\n" not in new  # no blank line left behind
+
+
+def test_closing_paren_on_the_same_line_as_the_last_item_gets_a_newline() -> None:
+    compact = f'(kicad_pcb (version {VERSION}) (generator "pcbnew"))\n'
+    new, _ = render_board_with_outline(compact, SPEC)
+    assert len(edge_items(new)) == 1
+    assert "\n\t(gr_rect" in new
+
+
+def test_kicad_cli_that_cannot_run_is_a_verification_error(tmp_path: Path) -> None:
+    path = make_file(tmp_path)
+    before = path.read_bytes()
+
+    def missing_cli(*args: str) -> tuple[int, str, str]:
+        raise FileNotFoundError("kicad-cli is not available")
+
+    with pytest.raises(OutlineVerificationError, match="could not run"):
+        apply_outline_to_file(path, SPEC, allowed_root=tmp_path, run_cli=missing_cli)
+    assert path.read_bytes() == before
+
+
+def test_unreadable_drc_report_is_a_verification_error(tmp_path: Path) -> None:
+    path = make_file(tmp_path)
+
+    def garbage_cli(*args: str) -> tuple[int, str, str]:
+        Path(args[args.index("--output") + 1]).write_text("not json", encoding="utf-8")
+        return 0, "", ""
+
+    with pytest.raises(OutlineVerificationError, match="unreadable"):
+        apply_outline_to_file(path, SPEC, allowed_root=tmp_path, run_cli=garbage_cli)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["board.kicad_pcb"]
+
+
+def test_non_utf8_board_file_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "board.kicad_pcb"
+    path.write_bytes(b"(kicad_pcb \xff\xfe)")
+    with pytest.raises(OutlineWriteError, match="UTF-8"):
+        apply_outline_to_file(path, SPEC, allowed_root=tmp_path, run_cli=ok_cli)
+
+
+def test_publish_failure_removes_backup_and_staged_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.pcb import offline_outline
+
+    path = make_file(tmp_path)
+    before = path.read_bytes()
+
+    def broken_replace(*args: object, **kwargs: object) -> None:
+        raise PermissionError("locked by another process")
+
+    monkeypatch.setattr(offline_outline, "replace_if_unchanged", broken_replace)
+    with pytest.raises(OutlineWriteError, match="Could not publish"):
+        apply_outline_to_file(path, SPEC, allowed_root=tmp_path, run_cli=ok_cli)
+    assert path.read_bytes() == before
+    assert not list(tmp_path.glob(".kicad-mcp-outline-*"))
+    backups = tmp_path / ".kicad-mcp-backups"
+    assert not backups.exists() or not list(backups.iterdir())
+
+
 def _real_cli_available() -> bool:
     # The production runner (also used by the tool) resolves kicad-cli from the config.
     return get_config().kicad_cli.exists()
