@@ -26,19 +26,17 @@ def serialized_metadata_write[**P, R](func: Callable[P, R]) -> Callable[P, R]:
     return wrapper
 
 
-def atomic_metadata_write(path: Path, content: str) -> None:
+def atomic_metadata_write(path: Path, content: str | bytes) -> None:
     """Replace the caller-pinned path after flushing the complete payload."""
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            "w",
-            encoding="utf-8",
-            newline="",
+            "wb",
             delete=False,
             dir=path.parent,
         ) as handle:
             temporary = Path(handle.name)
-            handle.write(content)
+            handle.write(content.encode("utf-8") if isinstance(content, str) else content)
             handle.flush()
             os.fsync(handle.fileno())
         if path.exists():

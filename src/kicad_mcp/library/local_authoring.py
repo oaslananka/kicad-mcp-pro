@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..errors import UnsafePathError
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION
+from ..path_safety import regular_file_stat, resolve_under
+from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.sexpr import _sexpr_string
 from ..utils.symbol_gen import PinSpec, generate_symbol
 
@@ -74,6 +79,23 @@ def _pin_specs_from_rows(pins: list[dict[str, Any]]) -> tuple[list[PinSpec], str
     return pin_specs, None
 
 
+def _read_custom_library(path: Path, expected: os.stat_result) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+        with os.fdopen(fd, encoding="utf-8", errors="ignore") as handle:
+            actual = os.fstat(handle.fileno())
+            if (
+                not stat.S_ISREG(actual.st_mode)
+                or actual.st_nlink != 1
+                or not os.path.samestat(expected, actual)
+            ):
+                raise UnsafePathError("Custom symbol library changed while opening.")
+            return handle.read()
+    except OSError as exc:
+        raise UnsafePathError("Could not safely open the custom symbol library.") from exc
+
+
 @dataclass(frozen=True, slots=True)
 class LibraryLocalAuthoringService:
     """File-backed local library authoring independent of FastMCP."""
@@ -93,25 +115,36 @@ class LibraryLocalAuthoringService:
         self.update_symbol_property(reference, "Footprint", assignment)
         return f"Assigned footprint '{assignment}' to '{reference}'."
 
+    @serialized_metadata_write
     def create_custom_symbol(self, name: str, pins: list[dict[str, Any]]) -> str:
         project_dir = self.project_dir()
         if project_dir is None:
             return "No active project is configured."
 
+        project_dir = project_dir.resolve(strict=True)
         library_file = project_dir / "custom_symbols.kicad_sym"
-        if library_file.exists():
-            content = library_file.read_text(encoding="utf-8", errors="ignore")
+        original = regular_file_stat(library_file)
+        if self.resolve_within_project is not None:
+            self.resolve_within_project(str(library_file))
+        if original is not None:
+            content = _read_custom_library(library_file, original)
         else:
             content = (
                 f"(kicad_symbol_lib (version {GENERATED_SEXPR_DIALECT_VERSION}) "
                 '(generator "kicad-mcp-pro"))\n'
             )
         content = _append_symbol(content, _render_symbol_block(name, pins))
-        library_file.write_text(content, encoding="utf-8")
+        current = regular_file_stat(library_file)
+        if (original is None) != (current is None) or (
+            original is not None and current is not None and not os.path.samestat(original, current)
+        ):
+            raise UnsafePathError("Custom symbol library changed before saving.")
+        atomic_metadata_write(library_file, content)
         if self.upgrade_symbol_library is not None:
             self.upgrade_symbol_library(library_file)
         return f"Created custom symbol '{name}' in {library_file}."
 
+    @serialized_metadata_write
     def generate_symbol_from_pintable(
         self,
         name: str,
@@ -145,18 +178,20 @@ class LibraryLocalAuthoringService:
             out_file = self.resolve_within_project(output_path)
         else:
             if self.default_output_dir is not None:
-                out_dir = self.default_output_dir() / "symbols"
+                base = self.default_output_dir()
             else:
                 project_dir = self.project_dir()
                 if project_dir is None:
                     return "No active project is configured."
-                out_dir = project_dir / "output" / "symbols"
-            out_dir.mkdir(parents=True, exist_ok=True)
-            safe_name = name.replace(" ", "_").replace("/", "_")
+                base = resolve_under(project_dir, "output")
+            out_dir = resolve_under(base, "symbols")
+            safe_name = name.replace(" ", "_").replace("/", "_").replace(chr(92), "_")
             out_file = out_dir / f"{safe_name}.kicad_sym"
+            resolve_under(base, out_file)
 
+        regular_file_stat(out_file)
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(sexpr, encoding="utf-8")
+        atomic_metadata_write(out_file, sexpr)
         format_upgrade = (
             self.upgrade_symbol_library(out_file)
             if self.upgrade_symbol_library is not None

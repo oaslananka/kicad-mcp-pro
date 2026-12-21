@@ -5,6 +5,9 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
+from kicad_mcp.errors import UnsafePathError
 from kicad_mcp.utils.sexpr import _extract_block, _sexpr_string
 
 
@@ -256,3 +259,25 @@ def test_generate_symbol_from_pintable_requires_project_for_fallback_output() ->
     )
 
     assert result == "No active project is configured."
+
+
+def test_custom_library_rejects_non_regular_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _module()
+    destination = tmp_path / "custom_symbols.kicad_sym"
+    destination.mkdir()
+
+    def unexpected_io(*_args: object, **_kwargs: object) -> str:
+        pytest.fail("An unsupported library destination reached file I/O")
+
+    monkeypatch.setattr(Path, "read_text", unexpected_io)
+    monkeypatch.setattr(Path, "write_text", unexpected_io)
+    service = module.LibraryLocalAuthoringService(
+        footprint_file=lambda _library, _footprint: Path("missing"),
+        update_symbol_property=lambda _ref, _field, _value: None,
+        project_dir=lambda: tmp_path,
+    )
+
+    with pytest.raises(UnsafePathError, match="regular project file"):
+        service.create_custom_symbol("Demo", [])

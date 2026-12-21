@@ -14,7 +14,8 @@ from typing import Any, cast
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
-from ..path_safety import assert_within, resolve_under
+from ..path_safety import regular_file_stat, resolve_under
+from ..utils.metadata_write import atomic_metadata_write
 from .metadata import headless_compatible
 
 
@@ -175,9 +176,11 @@ def project_extract_embedded_file(name: str, output_path: str | None = None) -> 
     else:
         out = _project_dir() / name
 
-    assert_within(_project_dir(), out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(decoded)
+    root = _project_dir()
+    checked = resolve_under(root, out)
+    regular_file_stat(out)
+    checked.parent.mkdir(parents=True, exist_ok=True)
+    atomic_metadata_write(checked, decoded)
 
     return f"Embedded file '{name}' extracted to {out} ({len(decoded)} bytes)."
 
