@@ -44,7 +44,7 @@ class PublishedBoard[PayloadT]:
     payload: PayloadT
 
 
-class NothingToPublish(Exception):  # noqa: N818 - control-flow signal, not an error
+class NothingToPublishError(Exception):
     """Raised by a transform when the board already holds the requested content."""
 
     def __init__(self, payload: object, board_version: str, path: Path) -> None:
@@ -66,9 +66,9 @@ def publish_board_edit[PayloadT](
     """Transform, verify, back up and atomically publish a board file.
 
     ``transform`` maps the current text to ``(new_text, payload)``; it may raise
-    :class:`NothingToPublish` to skip the write. ``verify`` runs on the candidate before the real
-    file is touched and raises the caller's own error to reject it. Failures that happen here are
-    raised as ``error``; the board file is never left half written.
+    :class:`NothingToPublishError` to skip the write. ``verify`` runs on the candidate before the
+    real file is touched and raises the caller's own error to reject it. Failures that happen here
+    are raised as ``error``; the board file is never left half written.
     """
     safe = resolve_under(allowed_root, path)
     if safe.suffix.lower() != ".kicad_pcb":
@@ -82,8 +82,8 @@ def publish_board_edit[PayloadT](
         raise error("Board file is not valid UTF-8.") from exc
     try:
         new_text, payload = transform(text)
-    except NothingToPublish as skipped:
-        raise NothingToPublish(skipped.payload, board_format_version(text), safe) from None
+    except NothingToPublishError as skipped:
+        raise NothingToPublishError(skipped.payload, board_format_version(text), safe) from None
     verify(new_text)
 
     mode = stat.S_IMODE(safe.stat().st_mode)

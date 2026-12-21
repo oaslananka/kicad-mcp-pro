@@ -24,7 +24,7 @@ from pathlib import Path
 from ..errors import KiCadMcpError
 from ..utils.sexpr import _sexpr_string
 from .board_file_publish import (
-    NothingToPublish,
+    NothingToPublishError,
     board_format_version,
     publish_board_edit,
 )
@@ -315,7 +315,7 @@ def apply_copper_to_file(
         new_text, edit = render_board_with_copper(text, tracks, vias)
         edits.append(edit)
         if new_text == text:
-            raise NothingToPublish(edit, "", path)
+            raise NothingToPublishError(edit, "", path)
         return new_text, edit
 
     def verify(candidate: str) -> None:
@@ -330,7 +330,7 @@ def apply_copper_to_file(
             transform=transform,
             verify=verify,
         )
-    except NothingToPublish as skipped:
+    except NothingToPublishError as skipped:
         return CopperWriteResult(
             path=skipped.path,
             backup_path=None,
