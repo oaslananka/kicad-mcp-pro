@@ -10,6 +10,18 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.34.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.33.1...mcp-server-v4.34.0) (2026-12-21)
+
+
+### Features
+
+* **pcb:** add file-backed pcb_set_board_outline_file tool ([#2234](https://github.com/oaslananka/kicad-mcp-pro/issues/2234)) ([f5cf917](https://github.com/oaslananka/kicad-mcp-pro/commit/f5cf917bfce58eadb6c1a650d79310cb4b026e0a))
+
+
+### Bug Fixes
+
+* **cloud:** stop project workers inheriting ambient KiCad IPC credentials ([#2232](https://github.com/oaslananka/kicad-mcp-pro/issues/2232)) ([1d94fbf](https://github.com/oaslananka/kicad-mcp-pro/commit/1d94fbf69c17f8ad49485348ab725e8d01e71861)), closes [#2208](https://github.com/oaslananka/kicad-mcp-pro/issues/2208)
+
 ## [4.33.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.33.0...mcp-server-v4.33.1) (2026-12-21)
 
 
