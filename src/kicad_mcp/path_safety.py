@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from pathlib import Path, PureWindowsPath
 
@@ -111,3 +112,14 @@ def reject_foreign_windows_path(raw_path: str | Path) -> None:
             "Windows drive or UNC paths are not valid on this platform; provide a path "
             "inside the configured workspace root using this operating system's path format."
         )
+
+
+def regular_file_stat(path: Path) -> os.stat_result | None:
+    """Inspect an existing write destination without following its final component."""
+    try:
+        result = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(result.st_mode) or result.st_nlink != 1:
+        raise UnsafePathError("Destination must be a regular project file.")
+    return result
