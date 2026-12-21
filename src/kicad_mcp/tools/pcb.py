@@ -2345,12 +2345,37 @@ def _collect_occupied_boxes(
     ]
 
 
+def _editor_lock_file() -> Path | None:
+    """Return the lock file pcbnew holds next to the configured board, if present.
+
+    A KiCad editor running without the IPC API is invisible to ``_board_is_open``
+    but still holds ``~<board>.kicad_pcb.lck``.
+    """
+    cfg = get_config()
+    board = cfg.pcb_file
+    if board is None and cfg.project_file is not None:
+        board = cfg.project_file.with_suffix(".kicad_pcb")
+    if board is None:
+        return None
+    lock = board.with_name(f"~{board.name}.lck")
+    return lock if lock.exists() else None
+
+
 def _guard_file_based_board_edit(operation: str, allow_open_board: bool) -> str | None:
-    if _board_is_open() and not allow_open_board:
+    board_open = _board_is_open()
+    if allow_open_board:
+        return None
+    if board_open:
         return (
             f"Refusing file-based {operation} while a board is open in KiCad. "
             "Close the board first, or rerun with allow_open_board=True if you want "
             "KiCad to reload the updated file from disk."
+        )
+    if (lock := _editor_lock_file()) is not None:
+        return (
+            f"Refusing file-based {operation} because the KiCad lock file {lock.name} exists, "
+            "so an editor may have this board open. Close the board first. If KiCad is not "
+            "running and the lock is left over, delete it or rerun with allow_open_board=True."
         )
     return None
 
@@ -5409,15 +5434,8 @@ def _validate_pcb_sync_preconditions(
     payload: SyncPcbFromSchematicInput,
     source_revisions: list[SchematicFileRevision] | None = None,
 ) -> tuple[list[dict[str, Any]] | None, str | None, str, _HierarchySyncEvidence | None]:
-    if _board_is_open() and not payload.allow_open_board:
-        return (
-            None,
-            "Refusing file-based PCB sync while a board is open in KiCad. "
-            "Close the board first, or rerun with allow_open_board=True if you want "
-            "KiCad to reload the updated file from disk.",
-            "",
-            None,
-        )
+    if refusal := _guard_file_based_board_edit("PCB sync", payload.allow_open_board):
+        return None, refusal, "", None
     force_note = "Pre-sync gate was overridden by force=True." if payload.force else ""
     try:
         hierarchy = _hierarchy_sync_evidence(source_revisions)

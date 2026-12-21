@@ -291,12 +291,10 @@ _register_many(
         "pcb_add_footprint",
         "pcb_move_footprint",
         "pcb_move_component",
-        "pcb_sync_from_schematic",
         "pcb_add_track",
         "pcb_add_track_segment",
         "pcb_add_zone",
         "pcb_add_via",
-        "pcb_set_design_rules",
         "pcb_delete_object",
         "pcb_delete_items",
         "pcb_run_autorouter",
@@ -304,6 +302,15 @@ _register_many(
     profiles=_PCB_PROFILES,
     tier=AccessTier.WRITE,
     runtime=RuntimeRequirement.KICAD_IPC,
+    supports_dry_run=True,
+)
+
+# File-backed writers: they edit saved project files and need no live PCB editor.
+_register_many(
+    ["pcb_sync_from_schematic", "pcb_set_design_rules"],
+    profiles=_PCB_PROFILES,
+    tier=AccessTier.WRITE,
+    runtime=RuntimeRequirement.NONE,
     supports_dry_run=True,
 )
 
@@ -443,17 +450,48 @@ def _tier_for_tool(name: str, category: str) -> AccessTier:
     return AccessTier.WRITE
 
 
+# PCB writers that edit project files or only compute plans, so they need no live editor.
+# Mirrors their ``@headless_compatible`` declarations; tests/unit/test_pcb_runtime_discovery.py
+# fails if the two drift apart.
+_HEADLESS_PCB_WRITE_TOOLS = frozenset(
+    {
+        "add_footprint_inner_layer_graphic",
+        "pcb_add_barcode",
+        "pcb_add_bitmap_board_art",
+        "pcb_add_copper_file",
+        "pcb_add_fiducial_marks",
+        "pcb_add_mounting_holes",
+        "pcb_align_footprints",
+        "pcb_auto_place_by_schematic",
+        "pcb_auto_place_force_directed",
+        "pcb_bga_fanout",
+        "pcb_block_create_from_selection",
+        "pcb_block_place",
+        "pcb_group_by_function",
+        "pcb_place_decoupling_caps",
+        "pcb_set_board_outline_file",
+        "pcb_set_design_rules",
+        "pcb_set_stackup",
+        "pcb_sync_from_schematic",
+    }
+)
+
+
 def _runtime_for_tool(name: str, category: str, tier: AccessTier) -> RuntimeRequirement:
     if name in EMC_READ_TOOLS:
         return RuntimeRequirement.KICAD_IPC
-    if name in {
-        "sch_render_png",
-        "sch_render_visual_diff",
-        "sch_set_title_block_info",
-        "pcb_set_board_outline_file",
-        "pcb_add_copper_file",
-    }:
+    if (
+        name
+        in {
+            "sch_render_png",
+            "sch_render_visual_diff",
+            "sch_set_title_block_info",
+        }
+        | _HEADLESS_PCB_WRITE_TOOLS
+    ):
         return RuntimeRequirement.NONE
+    if name == "pcb_import_board":
+        return RuntimeRequirement.KICAD_CLI
     if category == "simulation" or name.startswith("sim_"):
         return RuntimeRequirement.NGSPICE
     if "freerouting" in name:

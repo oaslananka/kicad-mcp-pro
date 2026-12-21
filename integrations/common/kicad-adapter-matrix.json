@@ -335,8 +335,8 @@
           "toolCount": 27
         },
         "pcb_write": {
-          "availableCount": 3,
-          "blockedCount": 50,
+          "availableCount": 19,
+          "blockedCount": 34,
           "canarySurfaces": [
             "write"
           ],
@@ -349,9 +349,9 @@
             "transactional-pcb-file"
           ],
           "selectedBackends": {
-            "local-engine": 1,
-            "transactional-pcb-file": 2,
-            "unavailable": 50
+            "local-engine": 3,
+            "transactional-pcb-file": 16,
+            "unavailable": 34
           },
           "toolCount": 53
         },
@@ -678,9 +678,10 @@
             "transactional-pcb-file"
           ],
           "selectedBackends": {
-            "kicad-gui-ipc": 50,
-            "local-engine": 1,
-            "transactional-pcb-file": 2
+            "kicad-cli": 1,
+            "kicad-gui-ipc": 33,
+            "local-engine": 3,
+            "transactional-pcb-file": 16
           },
           "toolCount": 53
         },
@@ -1009,9 +1010,10 @@
             "transactional-pcb-file"
           ],
           "selectedBackends": {
-            "kicad-11-headless-ipc": 50,
-            "local-engine": 1,
-            "transactional-pcb-file": 2
+            "kicad-11-headless-ipc": 33,
+            "kicad-cli": 1,
+            "local-engine": 3,
+            "transactional-pcb-file": 16
           },
           "toolCount": 53
         },
@@ -1224,22 +1226,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "add_footprint_inner_layer_graphic",
       "writesFiles": true
@@ -4152,22 +4154,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_add_barcode",
       "writesFiles": true
@@ -4176,22 +4178,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_add_bitmap_board_art",
       "writesFiles": true
@@ -4296,22 +4298,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_add_fiducial_marks",
       "writesFiles": true
@@ -4344,22 +4346,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_add_mounting_holes",
       "writesFiles": true
@@ -4608,22 +4610,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_align_footprints",
       "writesFiles": true
@@ -4656,22 +4658,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_auto_place_by_schematic",
       "writesFiles": true
@@ -4680,22 +4682,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_auto_place_force_directed",
       "writesFiles": true
@@ -4728,22 +4730,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_bga_fanout",
       "writesFiles": true
@@ -4752,22 +4754,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_block_create_from_selection",
       "writesFiles": true
@@ -4800,22 +4802,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_block_place",
       "writesFiles": true
@@ -5496,22 +5498,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_group_by_function",
       "writesFiles": true
@@ -5550,16 +5552,16 @@
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "kicad-cli",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "kicad-cli",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "kicad_cli",
       "tier": "write",
       "tool": "pcb_import_board",
       "writesFiles": true
@@ -5712,22 +5714,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_place_decoupling_caps",
       "writesFiles": true
@@ -6024,22 +6026,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "local-engine",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "local-engine",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "local-engine",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_set_design_rules",
       "writesFiles": false
@@ -6144,22 +6146,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "transactional-pcb-file",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "transactional-pcb-file",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_set_stackup",
       "writesFiles": true
@@ -6216,22 +6218,22 @@
       "category": "pcb_write",
       "routes": {
         "degradedNoKiCad": {
-          "available": false,
-          "backend": "unavailable",
+          "available": true,
+          "backend": "local-engine",
           "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad10Gui": {
           "available": true,
-          "backend": "kicad-gui-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "local-engine",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         },
         "kicad11Headless": {
           "available": true,
-          "backend": "kicad-11-headless-ipc",
-          "mutationGuard": "ipc-transaction-and-postcondition-check"
+          "backend": "local-engine",
+          "mutationGuard": "ipc-transaction-or-atomic-parse-validation"
         }
       },
-      "runtime": "kicad_ipc",
+      "runtime": "none",
       "tier": "write",
       "tool": "pcb_sync_from_schematic",
       "writesFiles": false

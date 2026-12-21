@@ -30,9 +30,9 @@ redirected to a file parser.
 
 | Scenario | Available tools | Blocked tools | Selected backends |
 | --- | ---: | ---: | --- |
-| `kicad10Gui` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-cli`: 59, `kicad-gui-ipc`: 68, `local-engine`: 95, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 15, `unavailable`: 1 |
-| `kicad11Headless` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-11-headless-ipc`: 68, `kicad-cli`: 59, `local-engine`: 95, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 15, `unavailable`: 1 |
-| `degradedNoKiCad` | 254 | 146 | `git`: 6, `guarded-schematic-file`: 69, `local-engine`: 95, `local-filesystem`: 69, `transactional-pcb-file`: 15, `unavailable`: 146 |
+| `kicad10Gui` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-cli`: 60, `kicad-gui-ipc`: 51, `local-engine`: 97, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
+| `kicad11Headless` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-11-headless-ipc`: 51, `kicad-cli`: 60, `local-engine`: 97, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
+| `degradedNoKiCad` | 270 | 130 | `git`: 6, `guarded-schematic-file`: 69, `local-engine`: 97, `local-filesystem`: 69, `transactional-pcb-file`: 29, `unavailable`: 130 |
 
 ## Mutation safety
 
