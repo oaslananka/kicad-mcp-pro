@@ -30,6 +30,7 @@ from ..config import get_config
 from ..connection import KiCadConnectionError, get_kicad
 from ..discovery import is_numbered_duplicate_kicad_file
 from ..errors import SchematicWriteUnsafeError, UnsafePathError
+from ..export.output_safety import project_state_file
 from ..file_formats import upgrade_generated_file
 from ..library.symbol_sources import (
     configured_library,
@@ -7015,9 +7016,7 @@ def _schematic_state_path(filename: str) -> Path:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError("No active project is configured.")
-    target = cfg.project_dir / _SCHEMATIC_STATE_DIRNAME
-    target.mkdir(parents=True, exist_ok=True)
-    return target / filename
+    return project_state_file(cfg.project_dir, _SCHEMATIC_STATE_DIRNAME, filename)
 
 
 def _atomic_write_state(path: Path, content: str) -> None:

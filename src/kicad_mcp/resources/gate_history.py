@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from ..config import get_config
+from ..export.output_safety import project_state_file
 from ..tools.gates import GateOutcome, GateStatus
 
 SCHEMA_VERSION = 1
@@ -42,9 +43,7 @@ class GateHistory:
         root = get_config().project_root
         # Canonical MCP state dir is ".kicad-mcp" (hyphen) everywhere else; keep
         # gate history in the same place rather than a second ".kicad_mcp" dir.
-        state_dir = root / ".kicad-mcp"
-        state_dir.mkdir(parents=True, exist_ok=True)
-        history = cls(state_dir / "gate_history.db")
+        history = cls(project_state_file(root, ".kicad-mcp", "gate_history.db"))
         history._init()
         return history
 

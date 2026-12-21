@@ -7,6 +7,7 @@ are not a sandbox against a concurrent process changing the filesystem.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 from collections.abc import Iterator
@@ -118,3 +119,36 @@ def write_export_text(destination: Path, text: str, *, encoding: str = "utf-8") 
         staged.write_text(text, encoding=encoding)
         publish_staged_export(staged, destination)
     return destination
+
+
+def project_state_dir(project_dir: Path, *parts: str) -> Path:
+    """Create or return a project-local state directory without following links.
+
+    Every component below ``project_dir`` is checked with ``lstat`` before and
+    after it is created, so a committed symlink (live or dangling) or a regular
+    file under a state name such as ``.kicad-mcp`` is refused and nothing is
+    created through it.
+    """
+    current = project_dir
+    for part in parts:
+        current = current / part
+        require_safe_export_dir(current)
+        current.mkdir(exist_ok=True)
+        require_safe_export_dir(current)
+    return current
+
+
+def project_state_file(project_dir: Path, *parts: str) -> Path:
+    """Return a project-local state file path whose directories and entry are safe.
+
+    The last element of ``parts`` is the file name. An existing symlink, hard
+    link or non-regular entry at that name is refused for reads and writes.
+    """
+    *directories, filename = parts
+    directory = project_state_dir(project_dir, *directories)
+    return require_safe_export_file(directory / filename)
+
+
+def write_state_json(path: Path, payload: object) -> Path:
+    """Persist JSON state through a staged file; never write through a link."""
+    return write_export_text(path, json.dumps(payload, indent=2))

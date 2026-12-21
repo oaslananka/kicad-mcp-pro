@@ -41,7 +41,12 @@ from pydantic import Field
 from ..config import get_config
 from ..connection import KiCadConnectionError, get_board, get_connection_epoch, get_kicad
 from ..errors import KiCadNotRunningError, UnsafePathError
-from ..export.output_safety import require_safe_export_file, safe_export_file
+from ..export.output_safety import (
+    project_state_file,
+    require_safe_export_file,
+    safe_export_file,
+    write_state_json,
+)
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, upgrade_generated_file
 from ..library_resolution import footprint_file as _footprint_file
 from ..models.common import _FootprintLike, _PadLike
@@ -3415,23 +3420,19 @@ def _pcb_state_path(filename: str) -> Path:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError("No active project is configured.")
-    target = cfg.project_dir / ".kicad-mcp"
-    target.mkdir(parents=True, exist_ok=True)
-    return target / filename
+    return project_state_file(cfg.project_dir, ".kicad-mcp", filename)
 
 
 def _load_pcb_state(filename: str, default: dict[str, Any]) -> dict[str, Any]:
     path = _pcb_state_path(filename)
     if not path.exists():
-        path.write_text(json.dumps(default, indent=2), encoding="utf-8")
+        write_state_json(path, default)
         return dict(default)
     return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
 
 
 def _save_pcb_state(filename: str, payload: dict[str, Any]) -> Path:
-    path = _pcb_state_path(filename)
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return path
+    return write_state_json(_pcb_state_path(filename), payload)
 
 
 def _footprint_layers_from_block(block: str) -> list[str]:

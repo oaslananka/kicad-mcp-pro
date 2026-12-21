@@ -26,6 +26,11 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
 from ..discovery import find_kicad_version
+from ..export.output_safety import (
+    project_state_dir,
+    require_safe_export_file,
+    write_export_text,
+)
 from ..models import sch_transaction as txn
 from ..path_safety import resolve_under
 from .metadata import headless_compatible
@@ -35,15 +40,15 @@ def _plans_dir() -> Path:
     cfg = get_config()
     if cfg.project_dir is None:
         raise ValueError("No active project is configured. Call kicad_set_project() first.")
-    target = cfg.resolve_within_project(".kicad-mcp/plans", allow_absolute=False)
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+    return project_state_dir(cfg.project_dir, ".kicad-mcp", "plans")
 
 
 def _plan_path(plan_id: str) -> Path:
     if not re.fullmatch(r"plan_[0-9a-f]{12}", plan_id):
         raise ValueError("Invalid schematic plan ID.")
-    return resolve_under(_plans_dir(), f"{plan_id}.json", allow_absolute=False)
+    return require_safe_export_file(
+        resolve_under(_plans_dir(), f"{plan_id}.json", allow_absolute=False)
+    )
 
 
 def _load_stored(plan_id: str) -> txn.StoredPlan | None:
@@ -57,8 +62,9 @@ def _load_stored(plan_id: str) -> txn.StoredPlan | None:
 
 
 def _save_stored(stored: txn.StoredPlan) -> None:
-    _plan_path(stored.plan.plan_id).write_text(
-        json.dumps(stored.as_dict(), indent=2, ensure_ascii=False), encoding="utf-8"
+    write_export_text(
+        _plan_path(stored.plan.plan_id),
+        json.dumps(stored.as_dict(), indent=2, ensure_ascii=False),
     )
 
 

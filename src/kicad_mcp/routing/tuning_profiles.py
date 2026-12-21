@@ -8,6 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from ..export.output_safety import (
+    project_state_dir,
+    require_safe_export_file,
+    write_state_json,
+)
+
 ProjectDirProvider = Callable[[], Path | None]
 LayerResolver = Callable[[str], Any]
 
@@ -22,9 +28,11 @@ def routing_state_dir(project_dir: Path | None) -> Path:
         raise ValueError(
             "No active project directory is configured. Call kicad_set_project() first."
         )
-    target = project_dir / _STATE_DIRNAME
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+    return project_state_dir(project_dir, _STATE_DIRNAME)
+
+
+def _state_file(project_dir: Path | None, filename: str) -> Path:
+    return require_safe_export_file(routing_state_dir(project_dir) / filename)
 
 
 def load_state_file(
@@ -33,9 +41,9 @@ def load_state_file(
     default: dict[str, object],
 ) -> dict[str, object]:
     """Load a project-local routing JSON state file, creating its default when absent."""
-    path = routing_state_dir(project_dir) / filename
+    path = _state_file(project_dir, filename)
     if not path.exists():
-        path.write_text(json.dumps(default, indent=2), encoding="utf-8")
+        write_state_json(path, default)
         return dict(default)
     return cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
 
@@ -46,9 +54,7 @@ def save_state_file(
     payload: dict[str, object],
 ) -> Path:
     """Persist a project-local routing JSON state file."""
-    path = routing_state_dir(project_dir) / filename
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return path
+    return write_state_json(_state_file(project_dir, filename), payload)
 
 
 def load_tuning_profiles(project_dir: Path | None) -> dict[str, dict[str, object]]:

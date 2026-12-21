@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from ..export.output_safety import project_state_file, write_state_json
+
 Report = dict[str, object]
 ProjectDir = Callable[[], Path | None]
 RunDrcReport = Callable[[str], tuple[Path | None, Report | None, str | None]]
@@ -51,22 +53,18 @@ class ValidationPolicyStateService:
         project_dir = self.project_dir()
         if project_dir is None:
             raise ValueError("No active project is configured.")
-        target = project_dir / ".kicad-mcp"
-        target.mkdir(parents=True, exist_ok=True)
-        return target / filename
+        return project_state_file(project_dir, ".kicad-mcp", filename)
 
     def _load_drc_exclusions(self) -> dict[str, object]:
         path = self._state_path("drc_exclusions.json")
         if not path.exists():
             payload: dict[str, object] = {"exclusions": []}
-            path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            write_state_json(path, payload)
             return payload
         return cast(dict[str, object], json.loads(path.read_text(encoding="utf-8")))
 
     def _save_drc_exclusions(self, payload: dict[str, object]) -> Path:
-        path = self._state_path("drc_exclusions.json")
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        return path
+        return write_state_json(self._state_path("drc_exclusions.json"), payload)
 
     def list_drc_exclusions(self) -> str:
         state = self._load_drc_exclusions()
@@ -155,14 +153,12 @@ class ValidationPolicyStateService:
         path = self._state_path("erc_severity.json")
         if not path.exists():
             payload = dict.fromkeys(ERC_RULE_NAMES, "error")
-            path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            write_state_json(path, payload)
             return payload
         return cast(dict[str, str], json.loads(path.read_text(encoding="utf-8")))
 
     def _save_erc_severity(self, payload: dict[str, str]) -> Path:
-        path = self._state_path("erc_severity.json")
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        return path
+        return write_state_json(self._state_path("erc_severity.json"), payload)
 
     def list_erc_rules(self) -> str:
         severity_map = self._load_erc_severity()
