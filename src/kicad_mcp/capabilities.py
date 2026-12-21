@@ -477,21 +477,20 @@ _HEADLESS_PCB_WRITE_TOOLS = frozenset(
 )
 
 
+_RUNTIME_BY_NAME = {
+    **dict.fromkeys(_HEADLESS_PCB_WRITE_TOOLS, RuntimeRequirement.NONE),
+    "sch_render_png": RuntimeRequirement.NONE,
+    "sch_render_visual_diff": RuntimeRequirement.NONE,
+    "sch_set_title_block_info": RuntimeRequirement.NONE,
+    "pcb_import_board": RuntimeRequirement.KICAD_CLI,
+}
+
+
 def _runtime_for_tool(name: str, category: str, tier: AccessTier) -> RuntimeRequirement:
     if name in EMC_READ_TOOLS:
         return RuntimeRequirement.KICAD_IPC
-    if (
-        name
-        in {
-            "sch_render_png",
-            "sch_render_visual_diff",
-            "sch_set_title_block_info",
-        }
-        | _HEADLESS_PCB_WRITE_TOOLS
-    ):
-        return RuntimeRequirement.NONE
-    if name == "pcb_import_board":
-        return RuntimeRequirement.KICAD_CLI
+    if name in _RUNTIME_BY_NAME:
+        return _RUNTIME_BY_NAME[name]
     if category == "simulation" or name.startswith("sim_"):
         return RuntimeRequirement.NGSPICE
     if "freerouting" in name:
