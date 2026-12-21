@@ -1,6 +1,7 @@
 # File-backed PCB writes (design note, prototype)
 
-Status: first operation (board outline) shipped as the `pcb_set_board_outline_file` tool (write mode, headless).
+Status: two operations shipped as write-mode, headless tools: the board outline (`pcb_set_board_outline_file`) and
+tracks/vias (`pcb_add_copper_file`).
 
 ## Why
 
@@ -13,9 +14,9 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 
 ## Contract of a file-backed write
 
-1. **Narrow.** One operation per adapter function. The first one sets the board outline (rectangle, optional corner
-   radius). Tracks and vias follow only after this pattern proves out.
-2. **Version gated.** The board's `(version N)` stamp must be in `OUTLINE_WRITE_VERSIONS`, a set of versions where the
+1. **Narrow.** One operation per adapter function. The first sets the board outline (rectangle, optional corner
+   radius); the second adds explicit straight tracks and through vias. Neither plans routes.
+2. **Version gated.** The board's `(version N)` stamp must be in `OUTLINE_WRITE_VERSIONS` / `COPPER_WRITE_VERSIONS`, sets of versions where the
    emitted syntax was verified against a real `kicad-cli`. Anything else is refused; older boards are upgraded first
    with `kicad-cli pcb upgrade` by the caller, never silently by the writer.
 3. **Surgical.** Only top-level `Edge.Cuts` graphics are removed or added. Every other byte of the file, including line
@@ -31,9 +32,25 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 8. **Open board.** Like the other file-based board tools, it refuses while the board is open in KiCad unless
    `allow_open_board=True`, in which case KiCad is asked to reload the file.
 
+## Tracks and vias (`pcb_add_copper_file`)
+
+- **Appends only.** New `(segment ...)` and `(via ...)` items are inserted before the root's closing paren. Existing
+  copper and every other byte are untouched, including line endings.
+- **Nets by name.** KiCad 10 stores `(net "NAME")` with no numeric net table (confirmed by upgrading a KiCad 8 board
+  with `kicad-cli`). A net the board does not already contain is refused, never invented. An empty net name writes
+  copper with no net.
+- **Copper layers only**, taken from the board's own layer table; `F_Cu` and `F.Cu` spellings are both accepted.
+  Vias are through vias (`F.Cu` to `B.Cu`); blind and buried vias are out of scope.
+- **Idempotent.** Item UUIDs derive from net, layer and geometry, so repeating a request skips what is already there.
+  A request that adds nothing writes nothing and makes no backup.
+- **Verified by KiCad, not by us.** The candidate must pass `kicad-cli pcb drc` (it loads) and survive
+  `kicad-cli pcb upgrade --force` on a scratch copy with every new UUID still present, so KiCad itself kept each item.
+- **No DRC gate.** The tool places the copper you ask for. DRC violations are reported in the result as information;
+  run `run_drc` and the quality gates to judge them. It is not an autorouter and makes no manufacturing claim.
+
 ## Known limits
 
 - Only KiCad 10 format `20260206` is verified. Add versions only with CI evidence for that version.
-- Outline only. Tracks and vias are separate changes.
-- The tool is in the `pcb_write` category and every profile that already exposes `pcb_set_board_outline`; it needs
-  no live KiCad, so it is listed headless (unlike the IPC-only PCB mutation tools).
+- Zones, footprint placement and arcs are not file-backed; they still use IPC.
+- Both tools are in the `pcb_write` category; they need no live KiCad, so they are listed headless (unlike the
+  IPC-only PCB mutation tools).

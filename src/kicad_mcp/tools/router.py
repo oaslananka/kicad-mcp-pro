@@ -212,6 +212,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
             "pcb_route_trace",
             "pcb_add_tracks_bulk",
             "pcb_add_via",
+            "pcb_add_copper_file",
             "pcb_add_zone",
             "pcb_add_copper_zone",
             "pcb_add_segment",

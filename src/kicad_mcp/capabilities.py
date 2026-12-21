@@ -451,6 +451,7 @@ def _runtime_for_tool(name: str, category: str, tier: AccessTier) -> RuntimeRequ
         "sch_render_visual_diff",
         "sch_set_title_block_info",
         "pcb_set_board_outline_file",
+        "pcb_add_copper_file",
     }:
         return RuntimeRequirement.NONE
     if category == "simulation" or name.startswith("sim_"):
