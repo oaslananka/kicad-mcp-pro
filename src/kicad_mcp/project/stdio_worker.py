@@ -28,6 +28,15 @@ _WORKER_SETTINGS = {
     "KICAD_MCP_ENABLE_EXPERIMENTAL_TOOLS": "false",
 }
 
+# A project folder is not a capability to talk to a running KiCad editor. These
+# SDK/MCP aliases are only ever (re)added from a freshly verified native instance.
+_IPC_CREDENTIAL_KEYS = (
+    "KICAD_API_SOCKET",
+    "KICAD_API_TOKEN",
+    "KICAD_MCP_KICAD_SOCKET_PATH",
+    "KICAD_MCP_KICAD_TOKEN",
+)
+
 
 def _bind_owner_files(env: dict[str, str], resolved: Path, owner_project_file: Path) -> None:
     """Bind only the exact locally selected project and its matching siblings."""
@@ -76,6 +85,8 @@ def project_worker_parameters(
         raise ValueError("Project worker requires an existing project directory.")
     env = os.environ.copy()
     env.update(_WORKER_SETTINGS)
+    for key in _IPC_CREDENTIAL_KEYS:
+        env.pop(key, None)
     env["KICAD_MCP_PROFILE"] = profile
     env["KICAD_MCP_OPERATING_MODE"] = operating_mode
     # Empty values for Path settings are interpreted as "." by Pydantic;

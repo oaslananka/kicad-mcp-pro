@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from mcp.types import CallToolResult
 
+from kicad_mcp.cloud_pcb_instance import NativePcbInstance
 from kicad_mcp.project.stdio_worker import (
     LocalProjectWorkerRouter,
     ProjectWorkerDeniedError,
@@ -42,6 +44,48 @@ def test_worker_uses_scoped_project_and_forces_readonly_stdio(
     assert "--project-dir" not in params.args
     with pytest.raises(FileNotFoundError):
         project_worker_parameters(tmp_path / "missing")
+
+
+_AMBIENT_IPC_KEYS = (
+    "KICAD_API_SOCKET",
+    "KICAD_API_TOKEN",
+    "KICAD_MCP_KICAD_SOCKET_PATH",
+    "KICAD_MCP_KICAD_TOKEN",
+)
+
+
+@pytest.mark.parametrize(
+    ("profile", "mode"),
+    [("review", "readonly"), ("expert", "readonly"), ("expert", "write")],
+)
+def test_worker_drops_ambient_ipc_credentials_without_native_binding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, profile: str, mode: str
+) -> None:
+    """A project folder is not a capability to reach a running KiCad editor."""
+    for key in _AMBIENT_IPC_KEYS:
+        monkeypatch.setenv(key, "ambient-" + key)
+    params = project_worker_parameters(tmp_path, profile=profile, operating_mode=mode)
+    assert params.env is not None
+    for key in _AMBIENT_IPC_KEYS:
+        assert key not in params.env
+
+
+def test_worker_native_binding_replaces_every_ambient_ipc_alias(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for key in _AMBIENT_IPC_KEYS:
+        monkeypatch.setenv(key, "ambient-" + key)
+    token = uuid4().hex
+    identity = NativePcbInstance("ipc://verified", token)
+    params = project_worker_parameters(
+        tmp_path, profile="expert", operating_mode="write", native_instance=identity
+    )
+    assert params.env is not None
+    assert params.env["KICAD_API_SOCKET"] == "ipc://verified"
+    assert params.env["KICAD_MCP_KICAD_SOCKET_PATH"] == "ipc://verified"
+    assert params.env["KICAD_API_TOKEN"] == token
+    assert params.env["KICAD_MCP_KICAD_TOKEN"] == token
+    assert not any("ambient-" in value for value in params.env.values())
 
 
 @pytest.mark.anyio
