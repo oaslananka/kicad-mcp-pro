@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.35.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.0...mcp-server-v4.35.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* refuse silent-loss IPC updates for tables and reference points ([#2242](https://github.com/oaslananka/kicad-mcp-pro/issues/2242)) ([a7e0b2a](https://github.com/oaslananka/kicad-mcp-pro/commit/a7e0b2a524af40812ec3eafde0e613d3d8c8b8e6))
+
 ## [4.35.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.34.0...mcp-server-v4.35.0) (2026-12-22)
 
 
