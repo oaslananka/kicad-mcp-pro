@@ -48,8 +48,8 @@ Before a production apply: choose and independently verify the Doppler
 environment, take a database backup, rehearse a restore, inspect the SQL
 diff and hold deployment while database schema is being updated. The runner
 does not provision databases, validate backup restore or deploy application
-containers. Migration 003 is pinned to Better Auth 1.7.13; upgrades require a
-separate schema review. CI tests only in a disposable PostgreSQL 17 schema.
+containers. Migration 003 was generated with Better Auth 1.7.13, and
+1.7.30 produces the same schema; upgrades require a separate schema review. CI tests only in a disposable PostgreSQL 17 schema.
 
 ## Disposable PostgreSQL backup/restore acceptance
 

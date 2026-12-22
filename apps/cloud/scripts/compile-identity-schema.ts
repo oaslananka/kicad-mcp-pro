@@ -21,7 +21,7 @@ try {
   if (migration.unsafeChanges.length) throw new Error("Unsafe migration must be reviewed");
   const sql=await migration.compileMigrations();
   if (!sql.includes("oauthClient") || !sql.includes("oauthAccessToken")) throw new Error("Auth schema output incomplete");
-  await writeFile("db/003_better_auth.pgsql","-- Generated with Better Auth 1.7.13; review before applying.\n"+sql+"\n",{flag:"wx"});
+  await writeFile("db/003_better_auth.pgsql","-- Generated with Better Auth 1.7.30; review before applying.\n"+sql+"\n",{flag:"wx"});
   process.stdout.write("Reviewed identity migration candidate generated.\n");
 } finally {
   await pool.end();
