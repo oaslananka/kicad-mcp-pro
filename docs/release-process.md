@@ -5,7 +5,11 @@ and changelog mechanism. Release Drafter is not used.
 
 Release preparation (`.github/workflows/release-please.yml`) and publication
 (`.github/workflows/publish-release.yml`) use short-lived, repository-scoped
-GitHub App installation tokens. No long-lived personal access token is required.
+GitHub App installation tokens. To let the owner's account open the release PR, store
+a fine-grained personal access token as the `RELEASE_PLEASE_TOKEN` Actions secret.
+Limit it to this repository with `Contents` and `Pull requests` read and write.
+Preparation then uses it instead of the App token; publication does not. When the
+token expires, renew it or delete the secret to return to the App token.
 The preparation workflow runs daily at 03:37 UTC or by explicit workflow dispatch.
 Neither preparation path creates a release tag or publishes a package.
 

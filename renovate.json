@@ -83,6 +83,46 @@
         "hono"
       ],
       "allowedVersions": ">=4.13.16 <5"
+    },
+    {
+      "description": "Runner images are chosen per lane: KiCad installers and legacy lanes depend on the exact OS release.",
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The development toolchain is one bundle: versions and download checksums in scripts/dev-toolchain.env, workflows and docs change together by hand.",
+      "matchDepNames": [
+        "node",
+        "pnpm",
+        "uv",
+        "ghcr.io/astral-sh/uv"
+      ],
+      "matchDatasources": [
+        "github-releases",
+        "node-version",
+        "npm",
+        "docker"
+      ],
+      "enabled": false,
+      "matchFileNames": [
+        "!apps/cloud/Dockerfile"
+      ]
+    },
+    {
+      "description": "The development Python version belongs to the same toolchain bundle.",
+      "matchFileNames": [
+        ".python-version"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep the fast-uri override inside the v3 range that ajv supports.",
+      "matchPackageNames": [
+        "fast-uri"
+      ],
+      "allowedVersions": "<4"
     }
   ]
 }

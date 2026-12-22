@@ -103,8 +103,8 @@ def test_main_ruleset_matches_canonical_fleet_governance_shape() -> None:
         "required_reviewers": [],
         "require_code_owner_review": False,
         "require_last_push_approval": False,
-        "required_review_thread_resolution": True,
-        "require_extra_approval_for_unattributed_changes": True,
+        "required_review_thread_resolution": False,
+        "require_extra_approval_for_unattributed_changes": False,
         "allowed_merge_methods": ["squash"],
     }
 
@@ -117,10 +117,10 @@ def test_main_ruleset_matches_canonical_fleet_governance_shape() -> None:
     ]
 
 
-def test_required_status_check_policy_is_strict_and_creation_safe() -> None:
+def test_required_status_checks_do_not_force_branch_updates() -> None:
     parameters = _rule(_load(MAIN_RULESET), "required_status_checks")["parameters"]
 
-    assert parameters["strict_required_status_checks_policy"] is True
+    assert parameters["strict_required_status_checks_policy"] is False
     assert parameters["do_not_enforce_on_create"] is False
     assert parameters["required_status_checks"]
 
@@ -140,6 +140,17 @@ def test_ruleset_defines_required_status_checks() -> None:
 
 def test_ruleset_does_not_require_live_model_release_policy() -> None:
     assert "Live Model Release Policy" not in required_contexts()
+
+
+def test_ruleset_does_not_repeat_jobs_covered_by_the_aggregate_gate() -> None:
+    ci = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    covered = {
+        _check_name(job_id, ci["jobs"][job_id], combo)
+        for job_id in ci["jobs"]["required-pr-gate"]["needs"]
+        for combo in _matrix_combinations(ci["jobs"][job_id].get("strategy", {}))
+    }
+    assert "Required PR Gate" in required_contexts()
+    assert not covered & set(required_contexts())
 
 
 def test_ruleset_requires_sonarcloud_scan() -> None:

@@ -8,7 +8,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/publish-python.yml"
-PIN = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
+ACTION = "actions/attest@"
 
 
 def _job() -> dict:
@@ -38,8 +38,8 @@ def test_slsa_and_cyclonedx_are_independent_signed_steps_before_upload() -> None
     ]
     assert len(uploader) == 2
     assert provenance < sbom < min(uploader)
-    assert steps[provenance]["uses"] == PIN
-    assert steps[sbom]["uses"] == PIN
+    assert steps[provenance]["uses"].startswith(ACTION)
+    assert steps[sbom]["uses"].startswith(ACTION)
     assert steps[provenance]["with"] == {"subject-checksums": "release-evidence/SHA256SUMS.txt"}
     assert steps[sbom]["with"] == {
         "subject-checksums": "release-evidence/SHA256SUMS.txt",

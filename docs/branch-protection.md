@@ -16,12 +16,10 @@ The repository settings audit compares both files with the live GitHub ruleset d
 - non-fast-forward / force-push protection;
 - linear history;
 - zero mandatory human approvals while the project remains single-maintainer;
-- resolved review threads;
-- the extra approval safeguard for unattributed changes;
 - squash as the only allowed merge method;
-- strict required status checks listed in `.github/rulesets/main.json`.
+- the required status checks listed in `.github/rulesets/main.json`. The branch does not have to be up to date with `main`.
 
-The repository owner has a `pull_request`-mode bypass actor entry. This does not grant an unrestricted always-bypass path: changes still use the pull-request boundary.
+The repository owner has an `always`-mode bypass actor entry. It is needed to merge a security advisory's temporary private fork: GitHub does not run checks there, so the required checks can never report. Merge such a fix from the advisory page with "Merge and bypass branch protections"; CI then runs on `main`.
 
 `Live Model Release Policy` is intentionally not a default-branch required context. Provider smoke evidence is enforced at the release boundary. `SonarCloud Scan` remains required for the default-branch gate.
 
