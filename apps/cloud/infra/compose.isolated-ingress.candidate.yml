@@ -15,7 +15,7 @@ services:
       # KICAD_INGRESS_APP_IP on ingress_private instead.
       connector_egress: {}
   cloudflared_kicad:
-    image: cloudflare/cloudflared:2026.10.0
+    image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
     # Separate, remotely managed Tunnel exclusively for KiCad Cloud.
     # Do NOT reuse the shared ops-cloudflared token or change its routes.

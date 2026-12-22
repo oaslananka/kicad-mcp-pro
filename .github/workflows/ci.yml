@@ -1262,7 +1262,7 @@ jobs:
           format: table
           severity: HIGH,CRITICAL
           exit-code: "1"
-          version: v0.70.0
+          version: v0.77.0
 
   release-readiness:
     name: Release Readiness

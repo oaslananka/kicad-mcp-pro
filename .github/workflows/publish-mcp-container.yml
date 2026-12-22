@@ -196,7 +196,7 @@ jobs:
           ignore-unfixed: true
           format: table
           exit-code: "1"
-          version: v0.70.0
+          version: v0.77.0
 
       - name: Scan ARM64 image digest
         env:
@@ -208,13 +208,13 @@ jobs:
           ignore-unfixed: true
           format: table
           exit-code: "1"
-          version: v0.70.0
+          version: v0.77.0
           skip-setup-trivy: true
           cache: false
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         with:
-          cosign-release: v3.0.6
+          cosign-release: v3.1.6
 
       - name: Sign image digest
         env:
