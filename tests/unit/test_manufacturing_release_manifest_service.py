@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
@@ -133,6 +134,54 @@ def test_manifest_rejects_tampered_handoff_report(tmp_path: Path) -> None:
     with pytest.raises(module.ReleaseManifestPrerequisiteError, match="report"):
         service.create_manifest(intent=intent, context=context)
     assert not (context.output_dir / "manifest.json").exists()
+
+
+@pytest.mark.parametrize("link_name", ["manifest.json", "MANIFEST.txt"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_manifest_refuses_committed_destination_links(
+    tmp_path: Path, link_name: str, dangling: bool
+) -> None:
+    from kicad_mcp.errors import UnsafePathError
+
+    module = _module()
+    context = _context(tmp_path)
+    context.output_dir.mkdir()
+    (context.output_dir / "board-F_Cu.gbr").write_text("gerber", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    if not dangling:
+        victim.write_text("original", encoding="utf-8")
+    try:
+        (context.output_dir / link_name).symlink_to(victim)
+    except OSError:
+        pytest.skip("This host cannot create symlinks")
+
+    with pytest.raises(UnsafePathError):
+        module.ReleaseManifestService().create_manifest(intent=FakeIntent({}), context=context)
+
+    if dangling:
+        assert not victim.exists()
+    else:
+        assert victim.read_text(encoding="utf-8") == "original"
+    assert sorted(path.name for path in outside.iterdir()) == ([] if dangling else ["victim.txt"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows file names cannot contain a newline")
+def test_manifest_text_escapes_control_characters_in_filenames(tmp_path: Path) -> None:
+    module = _module()
+    context = _context(tmp_path)
+    context.output_dir.mkdir()
+    (context.output_dir / "board-F_Cu.gbr").write_text("gerber", encoding="utf-8")
+    (context.output_dir / "z\ntouch PWNED #.gbr").write_text("gerber", encoding="utf-8")
+
+    module.ReleaseManifestService().create_manifest(intent=FakeIntent({}), context=context)
+
+    lines = (context.output_dir / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()
+    assert not any(line.startswith("touch PWNED") for line in lines)
+    assert any(line.startswith("z\\ntouch PWNED #.gbr") for line in lines)
+    manifest = json.loads((context.output_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert "z\ntouch PWNED #.gbr" in [item["filename"] for item in manifest["files"]]
 
 
 def test_manifest_rejects_incomplete_package(tmp_path: Path) -> None:

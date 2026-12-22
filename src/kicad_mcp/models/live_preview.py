@@ -8,6 +8,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..errors import UnsafePathError
+from ..export.output_safety import write_export_text
+
 LivePreviewStatus = Literal[
     "initialized",
     "no_change",
@@ -403,8 +406,8 @@ def _persist_manifest_artifact(payload: LivePreviewPayload) -> LivePreviewPayloa
     if not manifest_path.parent.exists():
         return payload.model_copy(update=update)
     try:
-        manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
-    except OSError as exc:
+        write_export_text(manifest_path, manifest.model_dump_json(indent=2))
+    except (OSError, UnsafePathError) as exc:
         update["warnings"] = [*payload.warnings, f"Unable to write live-preview manifest: {exc}"]
         return payload.model_copy(update=update)
     update["render_artifacts"] = [*payload.render_artifacts, manifest_artifact]

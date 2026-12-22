@@ -30,6 +30,7 @@ from ..export.output_safety import (
     publish_staged_export,
     require_safe_export_file,
     staged_export_file,
+    write_export_text,
 )
 from ..models.component_contracts import find_component_contract
 from ..models.verdict import Finding, SuggestedFix, Verdict, VerdictReport, stable_finding_id
@@ -4966,7 +4967,7 @@ def _register_drc_rule_toggle_export_tools(mcp: FastMCP) -> None:
             else cfg.ensure_output_dir("drc") / source.name
         )
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        write_export_text(target, source.read_text(encoding="utf-8"))
         return f"Custom DRC rules exported to {target}."
 
 

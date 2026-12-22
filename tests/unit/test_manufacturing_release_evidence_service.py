@@ -47,6 +47,33 @@ def _context(tmp_path: Path):  # type: ignore[no-untyped-def]
     )
 
 
+@pytest.mark.parametrize("dangling", [False, True])
+def test_release_evidence_refuses_committed_destination_link(
+    tmp_path: Path, dangling: bool
+) -> None:
+    from kicad_mcp.errors import UnsafePathError
+
+    module = _module()
+    context = _context(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.json"
+    if not dangling:
+        victim.write_text("original", encoding="utf-8")
+    try:
+        (context.output_dir / "release_evidence.json").symlink_to(victim)
+    except OSError:
+        pytest.skip("This host cannot create symlinks")
+
+    with pytest.raises(UnsafePathError):
+        _successful_service(module).create_evidence(context=context, dry_run=False)
+
+    if dangling:
+        assert not victim.exists()
+    else:
+        assert victim.read_text(encoding="utf-8") == "original"
+
+
 def _gate(payload: dict[str, object], name: str) -> dict[str, object]:
     gates = payload["gates"]
     assert isinstance(gates, list)

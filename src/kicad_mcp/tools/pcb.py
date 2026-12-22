@@ -45,6 +45,7 @@ from ..export.output_safety import (
     project_state_file,
     require_safe_export_file,
     safe_export_file,
+    write_export_text,
     write_state_json,
 )
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION, upgrade_generated_file
@@ -1366,7 +1367,7 @@ def _get_pcb_file_for_sync() -> Path:
             "No PCB file is configured. Call kicad_set_project() or set KICAD_MCP_PCB_FILE."
         )
     if not path.exists():
-        path.write_text(_default_board_text(), encoding="utf-8")
+        write_export_text(path, _default_board_text())
         format_upgrade = upgrade_generated_file(
             path, "pcb", _run_cli, allowed_root=get_config().workspace
         )

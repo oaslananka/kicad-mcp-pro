@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from ..export.output_safety import write_export_text
 from ..utils.footprint_gen import generate_footprint
 from ..utils.footprint_validate import (
     FootprintCheck,
@@ -79,7 +80,7 @@ class LibraryFootprintEngineeringService:
             out_file = out_dir / f"{safe_name}.kicad_mod"
 
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(sexpr, encoding="utf-8")
+        write_export_text(out_file, sexpr)
         format_upgrade = self.upgrade_generated_footprint(out_file)
         result = (
             f"Footprint saved to {out_file}\n"

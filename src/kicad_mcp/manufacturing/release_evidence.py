@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from ..export.output_safety import write_export_text
 from ..path_safety import resolve_under
 
 CliRunner = Callable[..., tuple[int, str, str]]
@@ -542,5 +543,5 @@ class ReleaseEvidenceService:
 
         evidence_dir.mkdir(parents=True, exist_ok=True)
         evidence_path = evidence_dir / "release_evidence.json"
-        evidence_path.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        write_export_text(evidence_path, json.dumps(evidence, indent=2))
         return json.dumps({**evidence, "evidence_path": str(evidence_path)}, indent=2)

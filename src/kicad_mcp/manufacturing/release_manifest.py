@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..export.output_safety import require_safe_export_file, write_export_text
 from .release_evidence import build_release_file_hashes, build_source_hashes, verified_release_files
 
 
@@ -36,6 +37,11 @@ class ReleaseManifestContext:
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
+
+
+def _manifest_text_name(name: str) -> str:
+    # Project-controlled filenames must not add lines to the plain-text manifest.
+    return name if name.isprintable() else name.encode("unicode_escape").decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -107,7 +113,11 @@ class ReleaseManifestService:
         }
 
         manifest_json_path = out_dir / "manifest.json"
-        manifest_json_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        manifest_txt_path = out_dir / "MANIFEST.txt"
+        # Refuse committed links before writing either file, so nothing is written through them.
+        require_safe_export_file(manifest_json_path)
+        require_safe_export_file(manifest_txt_path)
+        write_export_text(manifest_json_path, json.dumps(manifest, indent=2))
 
         txt_lines = [
             "kicad-mcp-pro Release Manifest",
@@ -121,10 +131,9 @@ class ReleaseManifestService:
             "-" * 70,
         ]
         for entry in file_hashes:
-            txt_lines.append(f"{entry['filename']:<50} {entry['sha256'][:16]}")
+            txt_lines.append(f"{_manifest_text_name(entry['filename']):<50} {entry['sha256'][:16]}")
 
-        manifest_txt_path = out_dir / "MANIFEST.txt"
-        manifest_txt_path.write_text("\n".join(txt_lines), encoding="utf-8")
+        write_export_text(manifest_txt_path, "\n".join(txt_lines))
 
         return (
             "Release manifest generated:\n"
