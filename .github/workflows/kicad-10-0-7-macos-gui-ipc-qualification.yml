@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   macos-stable-native-gui-ipc:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 65
     steps:
       - name: Checkout exact source
