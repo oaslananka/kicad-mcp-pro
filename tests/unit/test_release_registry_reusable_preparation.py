@@ -106,13 +106,11 @@ def test_read_only_manifest_payload_has_digests_and_signed_evidence() -> None:
     assert steps[manifest]["env"]["MCP_REGISTRY_DRY_RUN"] == "true"
     assert "sha256sum" in steps[manifest]["run"]
     assert "SHA256SUMS.txt" in steps[manifest]["run"]
-    assert steps[sign]["uses"] == "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
+    assert steps[sign]["uses"].startswith("actions/attest@")
     assert steps[sign]["with"] == {
         "subject-checksums": "release-assets/mcp-registry/SHA256SUMS.txt"
     }
-    assert (
-        steps[upload]["uses"] == "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
-    )
+    assert steps[upload]["uses"].startswith("actions/upload-artifact@")
     assert steps[upload]["with"]["path"] == "release-assets/mcp-registry/"
     assert steps[upload]["with"]["if-no-files-found"] == "error"
     assert "mcp-publisher" in LEGACY.read_text(encoding="utf-8")

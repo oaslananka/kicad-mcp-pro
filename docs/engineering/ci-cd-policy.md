@@ -180,19 +180,17 @@ a status on every PR:
 
 | # | Check Name | Source Workflow | Source Job |
 |---|-----------|---------------|-----------|
-| 1 | `mcp-server (ubuntu-24.04)` | `ci.yml` | `mcp-server` |
-| 2 | `mcp-server (windows-2025)` | `ci.yml` | `mcp-server` |
-| 3 | `mcp-server (macos-15)` | `ci.yml` | `mcp-server` |
-| 4 | `mcp-npm (ubuntu-24.04)` | `ci.yml` | `mcp-npm` |
-| 5 | `mcp-npm (windows-2025)` | `ci.yml` | `mcp-npm` |
-| 6 | `mcp-npm (macos-15)` | `ci.yml` | `mcp-npm` |
-| 7 | `protocol-schemas` | `ci.yml` | `protocol-schemas` |
-| 8 | `scan` | `gitleaks.yml` | `scan` |
-| 9 | `analyze (python)` | `codeql.yml` | `analyze` |
-| 10 | `analyze (javascript-typescript)` | `codeql.yml` | `analyze` |
-| 11 | `Required PR Gate` | `ci.yml` | `required-pr-gate` |
-| 12 | `SonarCloud Scan` | `ci.yml` | `sonarcloud` |
-| 13 | `dependency-review` | `dependency-review.yml` | `dependency-review` |
+| 1 | `scan` | `gitleaks.yml` | `scan` |
+| 2 | `analyze (python)` | `codeql.yml` | `analyze` |
+| 3 | `analyze (javascript-typescript)` | `codeql.yml` | `analyze` |
+| 4 | `Required PR Gate` | `ci.yml` | `required-pr-gate` |
+| 5 | `SonarCloud Scan` | `ci.yml` | `sonarcloud` |
+| 6 | `dependency-review` | `dependency-review.yml` | `dependency-review` |
+
+The `mcp-server` and `mcp-npm` matrices and `protocol-schemas` still block a merge
+through `Required PR Gate`. They are not listed a second time, so renaming a runner
+does not need a ruleset change. A branch does not have to be up to date with `main`;
+CI on the `main` push catches a conflict between two green pull requests.
 
 `Live Model Release Policy` is intentionally **not** a main-ruleset PR context. `live-model-assurance.yml` runs protected provider smoke after main pushes, while `release.yml` enforces deterministic live-model release readiness on release-please PRs and published releases. A missing, stale, or contract-mismatched approved baseline blocks that release boundary until the protected full gate promotes reviewed evidence.
 
@@ -210,8 +208,9 @@ Variables only for a deliberately authorized repository. Repository ID is
 stable across a rename; publishing providers must separately trust the
 actual repository, workflow, and environment. Existing release provenance,
 manual recovery authorization, OIDC, environment and token permissions remain
-required. Release Please continues to use its short-lived installation token,
-not a personal PAT.
+required. Release Please uses the owner's `RELEASE_PLEASE_TOKEN` secret when it
+exists, so the owner's account opens the release PR; otherwise it falls back to the
+short-lived installation token. Publication always uses the installation token.
 
 ### Cancellation and queue reliability
 
@@ -289,9 +288,9 @@ exact Git SHA and does **not** cancel ongoing post-merge CI evidence; every
 merge receives its own immutable validation result. This is a conscious
 tradeoff between complete main evidence and additional runner usage.
 
-`Required PR Gate` is active in the `main-standard` ruleset. The existing operating-
-system matrix, protocol schema, secret scan, CodeQL, and dependency-review
-contexts remain required alongside it. New internal jobs such as `coverage`
+`Required PR Gate` is active in the `main-standard` ruleset and covers the operating-
+system matrix and protocol schemas. The secret scan, CodeQL, SonarCloud, and
+dependency-review contexts are required alongside it. New internal jobs such as `coverage`
 become merge-blocking by joining the aggregate gate; they should not be added
 directly to the ruleset until they have a stable history and a deliberate
 migration plan.
@@ -331,7 +330,7 @@ security pull requests are not used.
 
 Renovate PRs use the same protected-branch path as maintainer PRs. Renovate turns
 on GitHub native auto-merge, and GitHub merges only when every required context of
-the active `main-standard` ruleset succeeds on an up-to-date branch. The required
+the active `main-standard` ruleset succeeds. The required
 `Required PR Gate` job fails closed when any CI job fails, is cancelled or is
 unexpectedly skipped. No bot bypasses the ruleset and no merge queue service is used.
 

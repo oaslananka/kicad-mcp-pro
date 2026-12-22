@@ -122,7 +122,7 @@ def test_npm_publishers_use_oidc_without_long_lived_tokens() -> None:
         _require("environment: npm" in workflow, f"{path} must bind the npm environment")
 
 
-def test_release_automation_uses_short_lived_github_app_token() -> None:
+def test_release_automation_prefers_owner_token_and_falls_back_to_app() -> None:
     release = _read(".github/workflows/release-please.yml")
     audit = _read(".github/workflows/repository-settings-audit.yml")
     publish = _read(".github/workflows/publish-release.yml")
@@ -150,7 +150,11 @@ def test_release_automation_uses_short_lived_github_app_token() -> None:
             "secrets.OASLANANKA_OPS_APP_PRIVATE_KEY" in workflow,
             "GitHub App private key must come from a repository secret",
         )
-        _require("RELEASE_PLEASE_TOKEN" not in workflow, "long-lived release PAT must be removed")
+
+    owner_first = "secrets.RELEASE_PLEASE_TOKEN || steps.release-app-token.outputs.token"
+    _require(release.count(owner_first) == 4, "release PR must use the owner token when present")
+    for workflow in (audit, publish):
+        _require("RELEASE_PLEASE_TOKEN" not in workflow, "owner token is for the release PR only")
 
     _require(
         "permission-contents: write" in release and "permission-pull-requests: write" in release,

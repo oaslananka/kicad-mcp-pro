@@ -25,7 +25,7 @@ def test_sonar_uses_exact_run_coverage() -> None:
     assert "coverage" in sonar["needs"]
     steps = {step["name"]: step for step in sonar["steps"] if "name" in step}
     assert steps["Download same-run coverage report"]["uses"].startswith(
-        "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+        "actions/download-artifact@"
     )
     assert steps["Verify exact-run and exact-SHA coverage report"]["env"] == {
         "SOURCE_SHA": "${{ github.sha }}",

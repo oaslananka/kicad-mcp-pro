@@ -87,15 +87,21 @@ def test_runtime_lines_stay_deliberate_migrations() -> None:
         assert not allowed.search(version), version
 
 
-def test_hono_updates_respect_sdk_compatible_range() -> None:
+def test_overrides_respect_their_parents_supported_range() -> None:
     assert _rule(matchPackageNames=["hono"])["allowedVersions"] == ">=4.13.16 <5"
+    assert _rule(matchPackageNames=["fast-uri"])["allowedVersions"] == "<4"
 
 
-def test_auto_merge_waits_for_strict_required_checks_without_approvals() -> None:
+def test_updates_that_need_a_coordinated_change_do_not_open_failing_prs() -> None:
+    assert _rule(matchDatasources=["github-runners"])["enabled"] is False
+    assert _rule(matchDepNames=["node", "pnpm", "uv", "ghcr.io/astral-sh/uv"])["enabled"] is False
+    assert _rule(matchFileNames=[".python-version"])["enabled"] is False
+
+
+def test_auto_merge_waits_for_required_checks_without_approvals() -> None:
     ruleset = json.loads((ROOT / ".github" / "rulesets" / "main.json").read_text(encoding="utf-8"))
     rules = {rule["type"]: rule.get("parameters", {}) for rule in ruleset["rules"]}
     checks = rules["required_status_checks"]
-    assert checks["strict_required_status_checks_policy"] is True
     contexts = {check["context"] for check in checks["required_status_checks"]}
     assert "Required PR Gate" in contexts
     assert rules["pull_request"]["required_approving_review_count"] == 0

@@ -21,8 +21,9 @@ jobs:
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
-      # Use a short-lived GitHub App installation token so release PR creation and the
-      # release-artifact sync push trigger the normal CI graph without a long-lived maintainer PAT.
+      # RELEASE_PLEASE_TOKEN is the owner's fine-grained token, so the owner's account opens
+      # the release PR. Without it, fall back to the short-lived GitHub App token.
+      # GITHUB_TOKEN is not an option: its pull requests do not start CI.
       - name: Mint release automation token
         id: release-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
@@ -37,7 +38,7 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          token: ${{ steps.release-app-token.outputs.token }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || steps.release-app-token.outputs.token }}
           # Daily and on-demand preparation never tags or publishes.
           skip-github-release: true
 
@@ -48,7 +49,7 @@ jobs:
       - name: Detect release PR branch
         id: release-pr-branch
         env:
-          GH_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || steps.release-app-token.outputs.token }}
           REPOSITORY_NAME: ${{ github.repository }}
         run: |
           branch="$(gh pr list --repo "${REPOSITORY_NAME}" --state open --head release-please--branches--main --json headRefName --jq '.[0].headRefName // ""')"
@@ -58,7 +59,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ steps.release-pr-branch.outputs.branch }}
-          token: ${{ steps.release-app-token.outputs.token }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || steps.release-app-token.outputs.token }}
           persist-credentials: false
       - if: ${{ steps.release-pr-branch.outputs.branch != '' }}
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
@@ -69,14 +70,14 @@ jobs:
         name: Sync canonical release artifacts onto the release PR
         env:
           RELEASE_PR_BRANCH: ${{ steps.release-pr-branch.outputs.branch }}
-          GH_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          RELEASE_AUTHOR: ${{ secrets.RELEASE_PLEASE_TOKEN && github.repository_owner || format('{0}[bot]', steps.release-app-token.outputs.app-slug) }}
+          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || steps.release-app-token.outputs.token }}
         run: |
           uv run --all-extras python scripts/sync_release_artifacts.py --write
           if [ -n "$(git status --porcelain)" ]; then
-            app_slug="${{ steps.release-app-token.outputs.app-slug }}"
-            app_user_id="$(gh api "/users/${app_slug}[bot]" --jq .id)"
-            git config user.name "${app_slug}[bot]"
-            git config user.email "${app_user_id}+${app_slug}[bot]@users.noreply.github.com"
+            author_id="$(gh api "/users/${RELEASE_AUTHOR}" --jq .id)"
+            git config user.name "${RELEASE_AUTHOR}"
+            git config user.email "${author_id}+${RELEASE_AUTHOR}@users.noreply.github.com"
             git commit -am "chore: sync canonical release artifacts"
             gh auth setup-git
             git push origin "HEAD:${RELEASE_PR_BRANCH}"

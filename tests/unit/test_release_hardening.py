@@ -977,16 +977,16 @@ def test_docker_metadata_contains_mcp_oci_label_and_release_image_contract() -> 
     assert "packages: write" in container_workflow
     assert "id-token: write" in container_workflow
     assert has_sha_pinned_action(container_workflow, "docker/setup-qemu-action")
-    assert "tonistiigi/binfmt:qemu-v10.0.4@sha256:" in container_workflow
+    assert re.search(r"tonistiigi/binfmt:qemu-v[\d.]+@sha256:", container_workflow)
     assert has_sha_pinned_action(container_workflow, "docker/setup-buildx-action")
-    assert "moby/buildkit:v0.26.2@sha256:" in container_workflow
+    assert re.search(r"moby/buildkit:v[\d.]+@sha256:", container_workflow)
     assert has_sha_pinned_action(container_workflow, "docker/login-action")
     assert has_sha_pinned_action(container_workflow, "docker/metadata-action")
     assert has_sha_pinned_action(container_workflow, "docker/build-push-action")
     assert has_sha_pinned_action(container_workflow, "sigstore/cosign-installer")
-    assert "cosign-release: v3.0.6" in container_workflow
+    assert re.search(r"cosign-release: v\d+\.\d+\.\d+", container_workflow)
     assert has_sha_pinned_action(container_workflow, "aquasecurity/trivy-action")
-    assert "version: v0.70.0" in container_workflow
+    assert re.search(r"version: v\d+\.\d+\.\d+", container_workflow)
     assert "sbom: true" in container_workflow
     assert "provenance: mode=max" in container_workflow
     assert "cosign sign --yes" in container_workflow

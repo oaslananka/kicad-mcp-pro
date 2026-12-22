@@ -32,18 +32,26 @@ Renovate keeps at most three update PRs open and opens at most two per hour. The
 dependency dashboard issue lists pending, rate-limited and closed updates. Node.js,
 `@types/node` and pnpm major lines are disabled because they are runtime migrations.
 
+Renovate also skips updates that it cannot finish alone:
+
+- GitHub runner images, because KiCad installers and legacy lanes need an exact OS release.
+- The development toolchain (Node.js, pnpm, uv and the development Python). Its versions and
+  download checksums live in `scripts/dev-toolchain.env` and are copied to workflows and docs.
+  Update them together in one maintainer PR. The cloud image's Node.js digest is still updated.
+
 ## Merging
 
 Renovate enables GitHub native auto-merge (squash) when it opens a PR. GitHub
 merges only after every required status check in the `main-standard` ruleset
-(`.github/rulesets/main.json`) passes on a branch that is up to date with `main`;
-Renovate rebases its branch when `main` moves. `Required PR Gate` fails closed when
+(`.github/rulesets/main.json`) passes. `Required PR Gate` fails closed when
 any CI job fails, is cancelled or is skipped unexpectedly. The ruleset requires no
 approving review and no bot can bypass it, so a failed check keeps the PR open for
 remediation. Maintainer and release PRs can use the same path with
 `gh pr merge --auto --squash`.
 
 ## Compatibility holds
+
+The `fast-uri` override stays below v4, because `ajv` supports only the v3 range.
 
 Python **3.15 and later** is excluded by the `Python runtime` rule in
 `renovate.json`, following the incompatible

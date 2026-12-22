@@ -138,7 +138,7 @@ def test_root_pnpm_lock_uses_patched_fast_uri() -> None:
     lock = (ROOT / "pnpm-lock.yaml").read_text(encoding="utf-8")
     versions = {Version(value) for value in re.findall(r"fast-uri@(\d+\.\d+\.\d+)", lock)}
 
-    assert workspace["overrides"]["fast-uri"] == "3.1.9"  # nosec B101
+    assert Version(workspace["overrides"]["fast-uri"]) >= Version("3.1.9")  # nosec B101
     assert versions
     assert min(versions) >= Version("3.1.9")  # nosec B101
 

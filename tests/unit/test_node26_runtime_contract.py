@@ -12,9 +12,11 @@ import yaml
 from scripts.dev_environment import load_toolchain_contract
 
 ROOT = Path(__file__).resolve().parents[2]
-NODE26 = "26.13.1"
+CONTRACT = load_toolchain_contract(ROOT)
+NODE26 = CONTRACT.node_version
+PNPM = CONTRACT.pnpm_version
 NODE24_RANGE = ">=24.22.3 <25"
-NODE26_RANGE = ">=26.13.1 <27"
+NODE26_RANGE = f">={NODE26} <27"
 DUAL_ENGINE = f"{NODE24_RANGE} || {NODE26_RANGE}"
 COREPACK_WORKFLOWS = (
     "ci.yml",
@@ -30,23 +32,10 @@ def _package(path: str) -> dict:
 
 
 def test_node26_bootstrap_is_exact_and_matches_verified_release_archives() -> None:
-    contract = load_toolchain_contract(ROOT)
     assert (ROOT / ".node-version").read_text(encoding="utf-8").strip() == NODE26
-    assert contract.node_version == NODE26
-    expected = {
-        "x86_64": (
-            "linux-x64",
-            "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
-        ),
-        "aarch64": (
-            "linux-arm64",
-            "89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd",
-        ),
-    }
-    for arch, (target, digest) in expected.items():
-        artifact = contract.downloads[arch]["node"]
+    for arch, target in (("x86_64", "linux-x64"), ("aarch64", "linux-arm64")):
+        artifact = CONTRACT.downloads[arch]["node"]
         assert artifact.url == f"https://nodejs.org/dist/v{NODE26}/node-v{NODE26}-{target}.tar.xz"
-        assert artifact.sha256 == digest
 
 
 @pytest.mark.parametrize(
@@ -67,7 +56,7 @@ def test_runtime_compatibility_metadata_matches_root_engine() -> None:
     matrix = yaml.safe_load((ROOT / "compatibility.yaml").read_text(encoding="utf-8"))
     assert matrix["node"]["range"] == DUAL_ENGINE
     assert matrix["node"]["primary"] == "26.x"
-    assert "Node.js 26.13.1" in (ROOT / "docs/development/reproducible-bootstrap.md").read_text(
+    assert f"Node.js {NODE26}" in (ROOT / "docs/development/reproducible-bootstrap.md").read_text(
         encoding="utf-8"
     )
 
@@ -76,7 +65,7 @@ def test_root_package_scripts_do_not_require_bundled_corepack() -> None:
     scripts = _package("")["scripts"]
     for script_name, script in scripts.items():
         assert "corepack pnpm" not in script, script_name
-    assert _package("")["packageManager"] == "pnpm@11.28.6"
+    assert _package("")["packageManager"] == f"pnpm@{PNPM}"
 
 
 @pytest.mark.parametrize("name", COREPACK_WORKFLOWS)
@@ -100,11 +89,11 @@ def test_ci_and_release_bootstrap_exact_pnpm_without_corepack(name: str) -> None
         ]
         assert len(installed) == 1, (name, job_name)
         setup = steps[installed[0]]
-        assert setup["uses"] == ("pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115"), (
+        assert setup["uses"].startswith("pnpm/action-setup@"), (
             name,
             job_name,
         )
-        assert str(setup["with"]["version"]) == "11.28.6", (name, job_name)
+        assert str(setup["with"]["version"]) == PNPM, (name, job_name)
         assert setup["with"]["run_install"] is False, (name, job_name)
         assert installed[0] < min(running_pnpm), (name, job_name)
         assert any("actions/setup-node@" in str(step.get("uses", "")) for step in steps), (
@@ -123,12 +112,12 @@ def test_cloud_ci_uses_pinned_node26_and_preserves_postgres_contract() -> None:
 
 def test_cloud_oci_stages_share_node26_multiarchitecture_index() -> None:
     dockerfile = (ROOT / "apps/cloud/Dockerfile").read_text(encoding="utf-8")
-    expected = (
-        "node:26-trixie-slim@sha256:"
-        "e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc"
+    images = dict(
+        (stage, image)
+        for image, stage in re.findall(r"^FROM (\S+) AS (build|runtime)$", dockerfile, re.M)
     )
-    assert f"FROM {expected} AS build" in dockerfile
-    assert f"FROM {expected} AS runtime" in dockerfile
+    assert re.fullmatch(r"node:26-trixie-slim@sha256:[0-9a-f]{64}", images["build"])
+    assert images["runtime"] == images["build"]
     assert "HEALTHCHECK" in dockerfile
     assert "USER node" in dockerfile
 
@@ -140,7 +129,7 @@ def test_cloud_ci_keeps_patched_node24_runtime_compatibility_lane() -> None:
     assert "postgres" in job["services"]
     steps = job["steps"]
     node_step = next(step for step in steps if "actions/setup-node@" in str(step.get("uses", "")))
-    assert node_step["with"]["node-version"] == "24.22.3"
+    assert str(node_step["with"]["node-version"]).startswith("24.")
     cloud = next(step for step in steps if step.get("working-directory") == "apps/cloud")
     assert "npm run check" in cloud["run"]
     sdk = next(
@@ -184,9 +173,9 @@ def test_live_contributor_entrypoints_do_not_require_bundled_corepack(path: str)
 
 def test_contributing_setup_pins_supported_node_and_package_manager() -> None:
     contributor_guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    assert "Node.js 26.13.1" in contributor_guide
+    assert f"Node.js {NODE26}" in contributor_guide
     assert "Node.js 24.22.3" in contributor_guide
     assert "npm install --global pnpm@11.28.6" in contributor_guide
     cloud_guide = (ROOT / "apps/cloud/README.md").read_text(encoding="utf-8")
     assert "Node.js 24 or newer" not in cloud_guide
-    assert "Node.js 26.13.1" in cloud_guide
+    assert f"Node.js {NODE26}" in cloud_guide

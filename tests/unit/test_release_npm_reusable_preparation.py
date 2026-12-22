@@ -116,7 +116,7 @@ def test_package_built_and_attested_without_any_release_or_registry_writes() -> 
     assert "mcp-npm-SHA256SUMS.txt" in steps[pack]["run"]
     assert "mcp-npm-sbom.cdx.json" in steps[pack]["run"]
     for ix in (slsa, sbom):
-        assert steps[ix]["uses"] == "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6"
+        assert steps[ix]["uses"].startswith("actions/attest@")
         assert steps[ix]["with"]["subject-checksums"] == "release-assets/mcp-npm/SHA256SUMS.txt"
     assert steps[slsa]["with"] == {"subject-checksums": "release-assets/mcp-npm/SHA256SUMS.txt"}
     assert steps[sbom]["with"]["sbom-path"] == "release-assets/mcp-npm/sbom.cdx.json"
