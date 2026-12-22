@@ -38,6 +38,7 @@ npm run build
 node --import tsx --test --test-concurrency=1 --experimental-test-coverage \
   --test-coverage-include='src/**' \
   --test-coverage-include='scripts/*.mjs' \
+  --test-coverage-include='scripts/*.ts' \
   --test-coverage-include='infra/edge-worker/*.mjs' \
   --test-reporter=spec --test-reporter-destination=stdout \
   --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \
@@ -54,7 +55,7 @@ sources="$(grep '^SF:' coverage/lcov.info)"
 while IFS= read -r record; do
   source_file="${record#SF:}"
   case "$source_file" in
-    src/*|scripts/*.mjs|infra/edge-worker/*.mjs) ;;
+    src/*|scripts/*.mjs|scripts/*.ts|infra/edge-worker/*.mjs) ;;
     *) echo "Unexpected Cloud coverage source path" >&2; exit 1 ;;
   esac
   if [[ "$source_file" == *"/../"* || "$source_file" == *"/./"* || ! -f "$source_file" ]]; then
