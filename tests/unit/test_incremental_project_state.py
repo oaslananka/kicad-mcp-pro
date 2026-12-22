@@ -889,20 +889,27 @@ def test_source_disappears_during_read_is_rejected(
 ) -> None:
     from kicad_mcp.project import incremental_state as module
 
+    real_open = module.os.open
     real_stat = module.Path.stat
     target = project / "main.kicad_pcb"
-    inspections = 0
+    opened = False
 
-    def disappear_on_final_identity(path: Path, *args: object, **kwargs: object):
-        nonlocal inspections
-        if path == target and kwargs.get("follow_symlinks") is False:
-            inspections += 1
-            if inspections == 2:
-                raise FileNotFoundError("simulated concurrent deletion")
+    def record_open(path: Path, *args: object, **kwargs: object) -> int:
+        nonlocal opened
+        fd = real_open(path, *args, **kwargs)
+        opened = opened or path == target
+        return fd
+
+    def disappear_once_opened(path: Path, *args: object, **kwargs: object):
+        # Path.is_symlink() calls Path.stat() on Python 3.13 but not on 3.14,
+        # so key the deletion on the open instead of counting stat calls.
+        if path == target and opened:
+            raise FileNotFoundError("simulated concurrent deletion")
         return real_stat(path, *args, **kwargs)
 
     with monkeypatch.context() as patch:
-        patch.setattr(module.Path, "stat", disappear_on_final_identity)
+        patch.setattr(module.os, "open", record_open)
+        patch.setattr(module.Path, "stat", disappear_once_opened)
         with pytest.raises(StateRebuildRequiredError, match="disappeared"):
             source_digests(project, SOURCES)
 
