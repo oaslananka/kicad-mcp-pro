@@ -12,6 +12,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
 from ..errors import UnsafePathError
+from ..export.output_safety import require_safe_export_file, write_export_text
 from ..path_safety import assert_within, reject_foreign_windows_path
 from .gates import _combined_status
 from .metadata import headless_compatible
@@ -32,6 +33,37 @@ _REPOSITORY_LOCAL_GIT_ENV = (
     "GIT_QUARANTINE_PATH",
     "GIT_WORK_TREE",
 )
+
+# The active project may come from someone else, and Git trusts the repository it
+# finds there. Command-line options and environment override repository config.
+_INERT_GIT_OPTIONS = (
+    "--no-pager",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={os.devnull}",
+    "-c",
+    "safe.bareRepository=explicit",
+)
+_INERT_GIT_ENV = {
+    # No checkpoint tool needs a remote. A promisor remote would otherwise fetch
+    # missing objects through a command or transport named in repository config.
+    "GIT_ALLOW_PROTOCOL": "none",
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_EDITOR": ":",
+}
+# These settings name a command and have no general command-line override.
+_COMMAND_CONFIG_KEY = re.compile(
+    r"filter\..*\.(clean|smudge|process)"
+    r"|diff\.external|diff\..*\.(command|textconv)"
+    r"|merge\..*\.driver"
+    r"|gpg\.(.*\.)?(program|defaultkeycommand)"
+    r"|hook\..*\.command"
+    r"|gc\.recentobjectshook",
+    re.IGNORECASE | re.DOTALL,
+)
+_REPOSITORY_CONFIG_SCOPES = frozenset({"local", "worktree"})
+_GITLINK_MODE = "160000"
 
 
 def _git_executable() -> str:
@@ -65,6 +97,7 @@ def _git_subprocess_env() -> dict[str, str]:
     env = os.environ.copy()
     for variable in _REPOSITORY_LOCAL_GIT_ENV:
         env.pop(variable, None)
+    env.update(_INERT_GIT_ENV)
     return env
 
 
@@ -74,7 +107,7 @@ def _run_git(
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
-        [_git_executable(), *args],
+        [_git_executable(), *_INERT_GIT_OPTIONS, *args],
         cwd=repo_dir,
         capture_output=True,
         text=True,
@@ -89,11 +122,61 @@ def _run_git(
     return result
 
 
+def _git_records(repo_dir: Path, *args: str) -> list[str]:
+    """Return NUL-separated Git output with file names decoded losslessly."""
+    result = subprocess.run(
+        [_git_executable(), *_INERT_GIT_OPTIONS, *args],
+        cwd=repo_dir,
+        capture_output=True,
+        env=_git_subprocess_env(),
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise UnsafePathError("Cannot verify that the Git repository configuration is safe.")
+    try:
+        return [os.fsdecode(record) for record in result.stdout.split(b"\0")[:-1]]
+    except UnicodeDecodeError as exc:
+        raise UnsafePathError("The Git repository contains an unreadable name.") from exc
+
+
+def _require_inert_repository_config(repo_root: Path) -> None:
+    """Refuse a repository, or a populated submodule, whose config can run a command.
+
+    Listing the configuration and the index does not run configured commands.
+    Settings from the user's own system or global configuration stay allowed.
+    """
+    pending = [repo_root]
+    checked: set[Path] = set()
+    while pending:
+        repo = pending.pop().resolve()
+        if repo in checked:
+            continue
+        checked.add(repo)
+        records = _git_records(repo, "config", "--list", "--show-scope", "--includes", "-z")
+        for scope, setting in zip(records[::2], records[1::2], strict=True):
+            key = setting.split("\n", 1)[0]
+            if scope in _REPOSITORY_CONFIG_SCOPES and _COMMAND_CONFIG_KEY.fullmatch(key):
+                raise UnsafePathError(
+                    f"Refusing Git repository '{repo.name}': its own configuration sets "
+                    f"{key!r}, which can run a command. Review the project first. If you trust "
+                    "this setting, move it to your global Git configuration."
+                )
+        # Git starts itself again inside each populated submodule.
+        for entry in _git_records(repo, "ls-files", "--stage", "-z"):
+            details, _, name = entry.partition("\t")
+            if details.startswith(_GITLINK_MODE) and os.path.lexists(repo / name / ".git"):
+                pending.append(repo / name)
+
+
 def _git_repo_root(project_dir: Path) -> Path | None:
     result = _run_git(project_dir, "rev-parse", "--show-toplevel", check=False)
     if result.returncode != 0:
         return None
     repo_root = Path(result.stdout.strip()).resolve()
+    git_dir = _run_git(project_dir, "rev-parse", "--absolute-git-dir").stdout.strip()
+    if project_dir.resolve().is_relative_to(Path(git_dir).resolve()):
+        raise UnsafePathError("Refusing a project directory that is itself a Git directory.")
     cfg = get_config()
     if getattr(cfg, "workspace_root", None) is not None:
         assert_within(cfg.workspace, repo_root)
@@ -107,6 +190,7 @@ def _git_repo_root(project_dir: Path) -> Path | None:
             if metadata.returncode != 0 or not metadata.stdout.strip():
                 raise UnsafePathError("Cannot verify that Git metadata stays inside the workspace.")
             assert_within(cfg.workspace, Path(metadata.stdout.strip()))
+    _require_inert_repository_config(repo_root)
     return repo_root
 
 
@@ -151,16 +235,14 @@ def _ensure_git_identity(repo_root: Path) -> list[str]:
 
 def _ensure_gitignore(project_dir: Path) -> None:
     gitignore = project_dir / ".gitignore"
+    require_safe_export_file(gitignore)
     lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
     wanted = ["output/", "*.step", "*.stp", "*.zip"]
     missing = [line for line in wanted if line not in lines]
     if not missing:
         return
     updated = "\n".join(lines + missing) + "\n" if lines else "\n".join(missing) + "\n"
-    gitignore.write_text(
-        updated,
-        encoding="utf-8",
-    )
+    write_export_text(gitignore, updated)
 
 
 def _project_status(repo_root: Path, pathspec: str) -> list[str]:
@@ -286,6 +368,8 @@ def vcs_commit_checkpoint(message: str, auto_drc: bool = True) -> str:
             raise ValueError(blocked_reason)
 
     _run_git(repo_root, "add", "--", pathspec)
+    # Adding a nested repository records it as a submodule; check it before Git enters it.
+    _verify_repo_scope(repo_root, project_dir)
     status_lines = _project_status(repo_root, pathspec)
     if not status_lines:
         return "No project changes were detected, so no checkpoint commit was created."
@@ -390,10 +474,11 @@ def vcs_diff_with_checkpoint(commit_hash: str) -> str:
         raise ValueError(_MISSING_GIT_REPOSITORY_MESSAGE)
     pathspec = _project_pathspec(repo_root, project_dir)
     _run_git(repo_root, "rev-parse", "--verify", commit_hash)
-    summary = _run_git(repo_root, "diff", "--stat", commit_hash, "--", pathspec).stdout.strip()
+    diff = ("diff", "--no-ext-diff", "--no-textconv")
+    summary = _run_git(repo_root, *diff, "--stat", commit_hash, "--", pathspec).stdout.strip()
     changed = _run_git(
         repo_root,
-        "diff",
+        *diff,
         "--name-status",
         commit_hash,
         "--",

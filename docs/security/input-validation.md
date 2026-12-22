@@ -33,6 +33,12 @@ KiCad project files are treated as data, not as trusted code. Tools that parse K
 - keep generated manufacturing output in explicit output directories;
 - report heuristic confidence honestly in tool results.
 
+The `vcs_*` tools also treat a Git repository found in a project as untrusted. They ignore its hooks
+and `core.fsmonitor`, never contact a remote, and refuse a project directory that is itself a Git
+directory. They stop with `UNSAFE_PATH` when repository or submodule configuration sets a command,
+such as a filter, `diff` or `merge` driver, or signing program. Set a trusted filter in the global
+Git configuration instead.
+
 ## Web, HTTP, and MCP transport input
 
 HTTP or remote-MCP mode must not infer filesystem or subprocess permissions from network reachability. Any future authenticated transport must validate:
