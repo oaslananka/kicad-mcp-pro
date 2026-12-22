@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   classify:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       mode: ${{ steps.policy.outputs.mode }}
       reason: ${{ steps.policy.outputs.reason }}
@@ -45,7 +45,7 @@ jobs:
     name: Live model smoke (${{ matrix.configuration }})
     needs: classify
     if: needs.classify.outputs.mode == 'smoke'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 17
     environment: live-model-evals
     strategy:
@@ -150,7 +150,7 @@ jobs:
     name: Live Model Smoke Assurance
     if: ${{ always() && needs.classify.outputs.mode == 'smoke' }}
     needs: [classify, smoke]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -195,7 +195,7 @@ jobs:
     name: Live Model Release Policy
     if: always()
     needs: [classify, smoke, smoke_assurance]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Enforce assurance decision
         env:

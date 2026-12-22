@@ -19,7 +19,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'release' && github.event.release.draft == false &&
         startsWith(github.event.release.tag_name, 'mcp-server-v')))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       id-token: write
@@ -138,7 +138,7 @@ jobs:
   publish-testpypi:
     if: github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: testpypi
       url: https://test.pypi.org/p/kicad-mcp-pro
@@ -206,7 +206,7 @@ jobs:
       github.event_name == 'release' && github.event.release.draft == false &&
       startsWith(github.event.release.tag_name, 'mcp-server-v')
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: pypi
       url: https://pypi.org/p/kicad-mcp-pro

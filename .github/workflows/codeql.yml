@@ -18,7 +18,7 @@ concurrency:
 jobs:
   changes:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       pull-requests: read
     outputs:
@@ -59,7 +59,7 @@ jobs:
     if: >-
       ${{ !cancelled() }}
     name: analyze (${{ matrix.language }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       security-events: write

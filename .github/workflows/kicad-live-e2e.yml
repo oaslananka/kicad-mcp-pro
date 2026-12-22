@@ -94,7 +94,7 @@ concurrency:
 jobs:
   kicad-10-0-9-primary-canary:
     name: KiCad 10.0.9 primary canary
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -139,7 +139,7 @@ jobs:
     # Retain the old exact Jammy regression for explicit operator requests.
     if: github.event_name == 'workflow_dispatch'
     name: KiCad 10.0.6 canary
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -176,7 +176,7 @@ jobs:
 
   kicad-11-preview-smoke:
     name: KiCad 11 preview smoke
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -18,7 +18,7 @@ jobs:
       github.actor_id == '285490571' &&
       github.triggering_actor == 'oaslananka' &&
       github.run_attempt == '1'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 3
     permissions:
       contents: read
@@ -46,7 +46,7 @@ jobs:
 
   sign:
     needs: dispatch
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -81,7 +81,7 @@ jobs:
 
   receipt:
     needs: [dispatch, sign]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read

@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   guard:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Validate protected dispatch
         env:
@@ -33,7 +33,7 @@ jobs:
   smoke:
     name: Live model smoke (${{ matrix.configuration }})
     needs: guard
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 18
     environment: live-model-evals
     strategy:
@@ -133,7 +133,7 @@ jobs:
 
   benchmark:
     needs: smoke
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     environment: live-model-evals
     strategy:
@@ -217,7 +217,7 @@ jobs:
   aggregate:
     if: ${{ always() && needs.smoke.result == 'success' }}
     needs: [smoke, benchmark]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   cloud:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Disposable PostgreSQL fixture runs all DB/connector integration tests.
     # The credentials below are isolated CI-only values, never production data.
     services:
@@ -89,7 +89,7 @@ jobs:
 
   # Dedicated hosted VM: do not replace Docker on a job with active DB services.
   docker-lifecycle-review:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 12
     defaults:
       run:
@@ -110,7 +110,7 @@ jobs:
   # This inexpensive parallel lane protects the still-supported Node 24 LTS path.
   # Keep the primary Cloud job on Node 26 (the pinned production default).
   node24-compat:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     services:
       postgres:
         image: postgres:17-alpine

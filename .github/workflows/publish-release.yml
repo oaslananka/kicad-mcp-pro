@@ -23,7 +23,7 @@ jobs:
       github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -104,7 +104,7 @@ jobs:
   publish:
     needs: authorize
     if: needs.authorize.outputs.approved == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       # The privileged GitHub App token is created only after authorization.

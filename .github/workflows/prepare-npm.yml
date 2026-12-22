@@ -22,7 +22,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       inputs.source_commit != '' &&
       startsWith(inputs.tag, 'mcp-npm-v')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       id-token: write

@@ -18,7 +18,7 @@ jobs:
       github.actor == 'oaslananka' &&
       github.actor_id == '285490571' &&
       github.triggering_actor == 'oaslananka'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -57,7 +57,7 @@ jobs:
           retention-days: 3
   verify:
     needs: sign
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

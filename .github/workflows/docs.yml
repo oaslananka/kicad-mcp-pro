@@ -29,7 +29,7 @@ concurrency:
 jobs:
   build:
     name: Build documentation
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
@@ -64,7 +64,7 @@ jobs:
     name: Deploy to GitHub Pages
     needs: build
     if: github.event_name != 'pull_request' && github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
