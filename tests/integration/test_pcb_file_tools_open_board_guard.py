@@ -174,3 +174,83 @@ async def test_stackup_explicit_open_board_opt_in_reloads_once(
     assert "Configured stackup" in result
     assert reloads == ["reload"]
     assert (sample_project / "output" / "stackup_profile.json").exists()
+
+
+def _write_editor_lock(project: Path) -> Path:
+    """Create the lock file pcbnew holds next to a board it has open."""
+    lock = project / "~demo.kicad_pcb.lck"
+    lock.write_text('{"hostname":"host","username":"user"}', encoding="utf-8")
+    return lock
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("tool", "setup"), _CASES, ids=[name for name, _ in _CASES])
+async def test_file_based_pcb_writer_refuses_while_editor_lock_file_exists(
+    sample_project: Path,
+    mock_board: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    setup: Setup,
+) -> None:
+    """An editor without the IPC API is invisible to IPC but still holds a lock."""
+    reloads: list[str] = []
+    monkeypatch.setattr("kicad_mcp.tools.pcb._board_is_open", lambda: False)
+    monkeypatch.setattr("kicad_mcp.tools.pcb._reload_board_after_file_sync", _recorder(reloads))
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    arguments = await setup(server, sample_project)
+    reloads.clear()
+
+    board = sample_project / "demo.kicad_pcb"
+    before = board.read_bytes()
+    _write_editor_lock(sample_project)
+
+    result = await call_tool_text(server, tool, arguments)
+
+    assert "Refusing file-based" in result, result
+    assert "~demo.kicad_pcb.lck" in result
+    assert "allow_open_board=True" in result
+    assert board.read_bytes() == before
+    assert reloads == []
+
+
+@pytest.mark.anyio
+async def test_editor_lock_file_can_be_overridden_without_a_reload(
+    sample_project: Path,
+    mock_board: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reloads: list[str] = []
+    monkeypatch.setattr("kicad_mcp.tools.pcb._board_is_open", lambda: False)
+    monkeypatch.setattr("kicad_mcp.tools.pcb._reload_board_after_file_sync", _recorder(reloads))
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    _write_editor_lock(sample_project)
+
+    result = await call_tool_text(
+        server,
+        "pcb_add_barcode",
+        {"content": "SN-0001", "x_mm": 10.0, "y_mm": 10.0, "allow_open_board": True},
+    )
+
+    assert "Barcode added" in result
+    assert reloads == []
+
+
+@pytest.mark.anyio
+async def test_schematic_sync_refuses_while_editor_lock_file_exists(
+    sample_project: Path,
+    mock_board: MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("kicad_mcp.tools.pcb._board_is_open", lambda: False)
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    board = sample_project / "demo.kicad_pcb"
+    before = board.read_bytes()
+    _write_editor_lock(sample_project)
+
+    result = await call_tool_text(server, "pcb_sync_from_schematic", {})
+
+    assert "~demo.kicad_pcb.lck" in result, result
+    assert board.read_bytes() == before

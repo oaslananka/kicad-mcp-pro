@@ -105,11 +105,10 @@ async def test_usb_guidance_actions(
     if native:
         Draft202012Validator(schemas[stackup["tool"]]).validate(stackup["arguments"])
     else:
-        assert stackup["tool"] not in schemas
+        # pcb_set_stackup is file-backed, so it is listed without a live editor.
         assert "tools/list" in synthesis
         assert "if absent" in synthesis.casefold()
-        registered = {tool.name: tool.parameters for tool in server._tool_manager.list_tools()}
-        Draft202012Validator(registered[stackup["tool"]]).validate(stackup["arguments"])
+        Draft202012Validator(schemas[stackup["tool"]]).validate(stackup["arguments"])
     plan = await call(bind["tool"], bind["arguments"])
     inspect, apply_rules = _actions(plan)
     assert inspect["tool"] == "pcb_get_nets"

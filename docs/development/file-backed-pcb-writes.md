@@ -30,7 +30,20 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 7. **Typed errors.** Failures raise `KiCadMcpError` subclasses. The server currently classifies agent-visible error
    codes from the message text, so clients see `TOOL_EXECUTION_FAILED` with the specific message and hint.
 8. **Open board.** Like the other file-based board tools, it refuses while the board is open in KiCad unless
-   `allow_open_board=True`, in which case KiCad is asked to reload the file.
+   `allow_open_board=True`, in which case KiCad is asked to reload the file. "Open" means IPC reports a board, or
+   pcbnew's lock file `~<board>.kicad_pcb.lck` sits next to it, which covers an editor running without the IPC API.
+   A lock left over from a crashed KiCad can be deleted or overridden with `allow_open_board=True`.
+
+## Which board writers work without a live editor
+
+A tool declared `@headless_compatible` edits saved project files or only computes a plan, so it is listed without
+KiCad running. That covers footprint sync and placement (`pcb_sync_from_schematic`, `pcb_auto_place_by_schematic`,
+`pcb_align_footprints`, `pcb_group_by_function`, `pcb_place_decoupling_caps`, `pcb_block_place`), board features
+(`pcb_add_mounting_holes`, `pcb_add_fiducial_marks`, `pcb_add_barcode`, `pcb_add_bitmap_board_art`,
+`add_footprint_inner_layer_graphic`), stackup and design rules (`pcb_set_stackup`, `pcb_set_design_rules`), and the
+outline and copper writers below. `tests/unit/test_pcb_runtime_discovery.py` fails when a tool's declaration and its
+runtime classification drift apart. Only the outline and copper writers follow the full verify-then-publish contract
+above; the older writers validate the board text and publish atomically, without a `kicad-cli` check or a backup.
 
 ## Tracks and vias (`pcb_add_copper_file`)
 
