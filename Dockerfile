@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29
 ARG KICAD_APPIMAGE_URL
 ARG UV_VERSION=0.13.7
 
