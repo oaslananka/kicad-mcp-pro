@@ -1256,11 +1256,121 @@ def _collect_domain_modules() -> tuple[dict[str, set[str]], list[str]]:
     return imports_by_module, errors
 
 
+# Raw writes follow a link that an untrusted project committed at the destination, so new
+# project outputs go through ``kicad_mcp.export.output_safety``. These are the reviewed
+# exceptions: temporary directories, caller-resolved paths, and entries checked first.
+# Raise a number only after checking that a committed link cannot redirect the new call.
+REVIEWED_RAW_WRITES: dict[str, int] = {
+    "analysis/solver_launcher.py": 2,
+    "config.py": 1,
+    "diagnostics.py": 1,
+    "export/board_stats.py": 1,
+    "export/bom.py": 1,
+    "export/manufacturing_package.py": 2,
+    "export/output_safety.py": 2,
+    "file_formats.py": 3,
+    "library/footprint_engineering.py": 2,
+    "library/local_authoring.py": 1,
+    "manufacturing/cpl_rotation.py": 1,
+    "manufacturing/release_evidence.py": 1,
+    "manufacturing/test_plan.py": 2,
+    "pcb/board_file_publish.py": 1,
+    "pcb/offline_copper.py": 2,
+    "pcb/offline_outline.py": 1,
+    "pcb/placement_drc_preflight.py": 5,
+    "pcb/route_drc_preflight.py": 5,
+    "project/creation.py": 1,
+    "project/design_spec.py": 1,
+    "project/incremental_state.py": 3,
+    "project/release_approval_audit.py": 1,
+    "schematic/hierarchy_authoring.py": 1,
+    "tools/embedded_files.py": 2,
+    "tools/sch_transaction.py": 3,
+    "tools/schematic.py": 1,
+    "tools/simulation.py": 1,
+    "tools/three_d_models.py": 1,
+    "tools/validation.py": 7,
+    "tools/variants.py": 4,
+    "utils/channel.py": 1,
+    "utils/freerouting.py": 5,
+    "utils/logging.py": 1,
+    "utils/ngspice.py": 4,
+    "utils/schematic_roundtrip.py": 1,
+    "utils/spice_inputs.py": 1,
+    "validation/drc_runner.py": 1,
+}
+# Host-side code that never writes into a user's KiCad project.
+_RAW_WRITE_EXEMPT_PREFIXES = (
+    "bridge.py",
+    "cli_init.py",
+    "cloud_",
+    "credentials/",
+    "evals/",
+    "services/",
+    "setup.py",
+    "skill_installation.py",
+)
+_RAW_WRITE_METHODS = frozenset({"mkdir", "write_bytes", "write_text"})
+_RAW_WRITE_SHUTIL = frozenset({"copy", "copy2", "copyfile", "copytree", "move"})
+
+
+def _is_raw_write(node: ast.Call) -> bool:
+    """Match writes that follow links; exclusive ``x`` opens and temporary files do not."""
+    func = node.func
+    if isinstance(func, ast.Attribute):
+        if func.attr in _RAW_WRITE_METHODS:
+            return True
+        if isinstance(func.value, ast.Name) and func.value.id == "shutil":
+            return func.attr in _RAW_WRITE_SHUTIL
+        mode_index = 0
+    elif isinstance(func, ast.Name):
+        mode_index = 1
+    else:
+        return False
+    if (func.attr if isinstance(func, ast.Attribute) else func.id) != "open":
+        return False
+    modes = [*node.args[mode_index : mode_index + 1]]
+    modes.extend(keyword.value for keyword in node.keywords if keyword.arg == "mode")
+    return any(
+        isinstance(mode, ast.Constant)
+        and isinstance(mode.value, str)
+        and bool(set(mode.value) & set("wa+"))
+        for mode in modes
+    )
+
+
+def _raw_write_errors(package_root: Path, reviewed: dict[str, int] | None = None) -> list[str]:
+    """Report files whose raw write count differs from the reviewed one."""
+    expected = REVIEWED_RAW_WRITES if reviewed is None else reviewed
+    found: dict[str, list[int]] = {}
+    for path in sorted(package_root.rglob("*.py")):
+        relative = path.relative_to(package_root).as_posix()
+        if relative.startswith(_RAW_WRITE_EXEMPT_PREFIXES):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and _is_raw_write(n)]
+        if lines:
+            found[relative] = sorted(lines)
+    errors: list[str] = []
+    for name in sorted(set(found) | set(expected)):
+        lines = found.get(name, [])
+        if len(lines) == expected.get(name, 0):
+            continue
+        errors.append(
+            f"kicad_mcp/{name} has {len(lines)} raw write(s) at lines {lines}, but "
+            f"{expected.get(name, 0)} reviewed. Write project outputs through "
+            "kicad_mcp.export.output_safety; update REVIEWED_RAW_WRITES only after checking "
+            "that a committed link cannot redirect the write."
+        )
+    return errors
+
+
 def main() -> int:
     errors: list[str] = _targeted_helper_definition_errors(SRC_ROOT)
     imports_by_module, domain_errors = _collect_domain_modules()
     errors.extend(domain_errors)
     errors.extend(_validate_domain_cycle(imports_by_module))
+    errors.extend(_raw_write_errors(SRC_ROOT / "kicad_mcp"))
 
     if errors:
         print("Architecture boundary check failed:", file=sys.stderr)

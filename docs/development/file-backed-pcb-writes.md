@@ -25,8 +25,8 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 5. **Verified before publish.** The candidate is parsed by `kicad-cli pcb drc` in a temporary directory; a non-zero exit
    or an `invalid_outline` violation rejects it and the real file is never touched.
 6. **Safe publish.** Path is confined under the allowed root, extension `.kicad_pcb`, no symlinks. A backup is copied
-   to `.kicad-mcp-backups/`. The file is replaced atomically with `replace_if_unchanged`, so a concurrent edit makes the
-   write fail instead of being overwritten.
+   to `.kicad-mcp-backups/`, which is refused when it is a link. The file is replaced
+   atomically with `replace_if_unchanged`, so a concurrent edit makes the write fail instead of being overwritten.
 7. **Typed errors.** Failures raise `KiCadMcpError` subclasses. The server currently classifies agent-visible error
    codes from the message text, so clients see `TOOL_EXECUTION_FAILED` with the specific message and hint.
 8. **Open board.** Like the other file-based board tools, it refuses while the board is open in KiCad unless

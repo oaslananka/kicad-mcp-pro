@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from ..export.output_safety import write_export_text
+from ..export.output_safety import project_state_dir, write_export_text
 from ..utils.footprint_gen import generate_footprint
 from ..utils.footprint_validate import (
     FootprintCheck,
@@ -72,8 +72,9 @@ class LibraryFootprintEngineeringService:
         if output_path:
             out_file = self.resolve_within_project(output_path)
         else:
-            out_dir = self.default_output_dir() / "footprints"
-            out_dir.mkdir(parents=True, exist_ok=True)
+            base = self.default_output_dir()
+            base.mkdir(parents=True, exist_ok=True)
+            out_dir = project_state_dir(base, "footprints")
             safe_name = package.upper().replace("/", "_").replace(" ", "_")
             if pin_count:
                 safe_name += f"-{pin_count}"

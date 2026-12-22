@@ -11,6 +11,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..export.output_safety import require_safe_export_target
 from .export_support import _ensure_output_dir, _run_cli, _run_cli_variants
 from .metadata import headless_compatible
 
@@ -72,7 +73,7 @@ def sym_export(output_path: str = "", format: str = "svg") -> str:
 
     out_dir = _ensure_output_dir("symbols")
     out_name = Path(output_path.strip() or f"{project_file.stem}.{format}").name
-    out_file = out_dir / out_name
+    out_file = require_safe_export_target(out_dir / out_name)
 
     code, _, stderr = _run_cli_variants(
         [
@@ -168,6 +169,7 @@ def sym_export_svg(
     else:
         out_dir = _ensure_output_dir("symbols")
 
+    require_safe_export_target(out_dir)
     cmd = _build_sym_export_svg_cmd(
         out_dir,
         in_path,
@@ -216,6 +218,7 @@ def sym_upgrade(
             f"and save to '{out_path}' (force={force})."
         )
 
+    require_safe_export_target(Path(out_path))
     cmd = ["sym", "upgrade"]
     if force:
         cmd.append("--force")

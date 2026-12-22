@@ -88,6 +88,16 @@ def require_safe_export_file(path: Path) -> Path:
     return path
 
 
+def require_safe_export_target(path: Path) -> Path:
+    """Reject a CLI destination, file or directory, that is or contains a link.
+
+    ``kicad-cli`` follows links at ``--output``, so check before handing it over.
+    """
+    if not (safe_export_file(path) or safe_export_tree(path)):
+        raise UnsafePathError("Refusing redirected or non-regular output destination.")
+    return path
+
+
 @contextmanager
 def staged_export_file(destination: Path) -> Iterator[Path]:
     """Give the CLI a fresh file in the already confined output directory.

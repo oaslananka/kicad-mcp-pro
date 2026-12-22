@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import KiCadMcpError
+from ..export.output_safety import project_state_dir
 from ..path_safety import resolve_under
 from ..utils.file_replace import FileChangedError, replace_if_unchanged
 
@@ -87,8 +88,7 @@ def publish_board_edit[PayloadT](
     verify(new_text)
 
     mode = stat.S_IMODE(safe.stat().st_mode)
-    backup_dir = safe.parent / BACKUP_DIR_NAME
-    backup_dir.mkdir(exist_ok=True)
+    backup_dir = project_state_dir(safe.parent, BACKUP_DIR_NAME)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
     backup = backup_dir / f"{safe.name}.{stamp}-{uuid.uuid4().hex[:6]}"
     staged: Path | None = None

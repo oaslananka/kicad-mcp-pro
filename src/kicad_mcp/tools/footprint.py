@@ -11,6 +11,7 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..export.output_safety import require_safe_export_target
 from .export_support import _ensure_output_dir, _run_cli, _run_cli_variants
 from .metadata import headless_compatible
 
@@ -40,7 +41,7 @@ def fp_export(
     out_dir = _ensure_output_dir("footprints")
     board_stem = cfg.pcb_file.stem
     out_name = Path(output_path.strip() or f"{board_stem}.{format}").name
-    out_file = out_dir / out_name
+    out_file = require_safe_export_target(out_dir / out_name)
 
     code, _, stderr = _run_cli_variants(
         [
@@ -137,6 +138,7 @@ def fp_export_svg(
     else:
         out_dir = _ensure_output_dir("footprints")
 
+    require_safe_export_target(out_dir)
     cmd = _build_fp_export_svg_cmd(out_dir, in_path, footprint, layers, theme, black_and_white)
 
     code, stdout, stderr = _run_cli(*cmd)
@@ -208,6 +210,7 @@ def fp_upgrade(
             f"and save to '{out_path}' (force={force})."
         )
 
+    require_safe_export_target(Path(out_path))
     cmd = ["fp", "upgrade"]
     if force:
         cmd.append("--force")

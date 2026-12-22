@@ -676,9 +676,7 @@ def register(mcp: FastMCP) -> None:
 
     footprint_engineering_service = LibraryFootprintEngineeringService(
         resolve_within_project=lambda path: get_config().resolve_within_project(path),
-        default_output_dir=lambda: (
-            get_config().output_dir or cast(Path, get_config().project_dir) / "output"
-        ),
+        default_output_dir=lambda: get_config().ensure_output_dir(),
         upgrade_generated_footprint=lambda path: upgrade_generated_file(
             path, "fp", _run_cli, allowed_root=get_config().workspace
         ),

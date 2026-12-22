@@ -12,6 +12,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..export.output_safety import require_safe_export_target
 from .export_support import _ensure_output_dir, _run_cli, _run_cli_variants
 from .metadata import headless_compatible
 
@@ -77,7 +78,7 @@ def jobset_export(output_name: str = "") -> str:
     out_dir = _ensure_output_dir("jobset")
     board_stem = cfg.pcb_file.stem
     out_stem = Path(output_name.strip() or board_stem).name
-    out_file = out_dir / f"{out_stem}.zip"
+    out_file = require_safe_export_target(out_dir / f"{out_stem}.zip")
 
     code, _, stderr = _run_cli_variants(
         [

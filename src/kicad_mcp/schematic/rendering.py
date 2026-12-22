@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, TypeGuard, cast
 
+from ..export.output_safety import project_state_dir, require_safe_export_target
+
 _INVALID_DPI_MESSAGE = "dpi must be between 72 and 600."
 
 
@@ -168,8 +170,9 @@ class SchematicRenderingService:
         except ValueError as exc:
             return self._text(f"Invalid output path: {exc}")
 
-        artifact_dir = diff_file.parent / "_visual-diff"
-        artifact_dir.mkdir(parents=True, exist_ok=True)
+        artifact_dir = require_safe_export_target(
+            project_state_dir(diff_file.parent, "_visual-diff")
+        )
         before_png = artifact_dir / f"{diff_file.stem}-before.png"
         after_png = artifact_dir / f"{diff_file.stem}-after.png"
         try:

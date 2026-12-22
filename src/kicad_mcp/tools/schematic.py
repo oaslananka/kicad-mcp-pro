@@ -30,7 +30,12 @@ from ..config import get_config
 from ..connection import KiCadConnectionError, get_kicad
 from ..discovery import is_numbered_duplicate_kicad_file
 from ..errors import SchematicWriteUnsafeError, UnsafePathError
-from ..export.output_safety import project_state_file
+from ..export.output_safety import (
+    project_state_dir,
+    project_state_file,
+    require_safe_export_file,
+    require_safe_export_target,
+)
 from ..file_formats import upgrade_generated_file
 from ..library.symbol_sources import (
     configured_library,
@@ -2169,7 +2174,7 @@ def _safe_render_output_path(raw_name: str | None, *, default_name: str) -> Path
         raise ValueError("output_file must use the .png extension.")
     if not name.lower().endswith(".png"):
         name = f"{name}.png"
-    return _ensure_output_dir("schematic-renders") / name
+    return require_safe_export_file(_ensure_output_dir("schematic-renders") / name)
 
 
 def _schematic_has_renderable_content(data: dict[str, Any]) -> bool:
@@ -2434,8 +2439,7 @@ def _render_schematic_png_artifact(
     crop_to_content: bool,
     include_title_block: bool,
 ) -> tuple[Path, dict[str, object]]:
-    svg_dir = output_file.parent / "_svg"
-    svg_dir.mkdir(parents=True, exist_ok=True)
+    svg_dir = require_safe_export_target(project_state_dir(output_file.parent, "_svg"))
     known_svg_files = set(svg_dir.glob("*.svg"))
     code, stdout, stderr = _export_schematic_svg_for_render(
         sch_file,

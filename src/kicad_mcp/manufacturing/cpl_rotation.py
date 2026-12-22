@@ -105,7 +105,8 @@ def _write_cpl_csv(
 ) -> str | None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with out_path.open("w", newline="", encoding="utf-8") as fh:
+        # Exclusive create: a dangling link passes exists() but must not be written through.
+        with out_path.open("x", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=fieldnames)
             writer.writeheader()
             writer.writerows(rows)

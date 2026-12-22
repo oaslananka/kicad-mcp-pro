@@ -54,6 +54,7 @@ Treat MCP arguments, paths, names, output locations, environment-controlled exec
 
 - Keep filesystem access confined through the repository path-safety helpers.
 - Preserve traversal, absolute/UNC path, symlink, extension, and destructive-operation checks.
+- Write project outputs through `kicad_mcp.export.output_safety`; the architecture check rejects unreviewed raw writes.
 - Keep subprocess execution argv-based with `shell=False`; do not introduce shell interpolation for user-controlled values.
 - Revalidate destructive targets at the boundary where repository policy requires it.
 - Security-sensitive filesystem/subprocess changes need hostile-input and failure-path tests.
