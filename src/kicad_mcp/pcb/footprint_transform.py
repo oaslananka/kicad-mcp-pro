@@ -269,6 +269,30 @@ def reject_lossy_polygon_resubmission(footprint: object) -> None:
             )
 
 
+# KiCad 10.0.8 / kicad-python 0.9.0: UpdateItems returns objects for these
+# types but silently retains original values (issue 2013 / KiCad IPC gap).
+_SILENT_LOSS_UPDATE_TYPE_NAMES = frozenset({"Table", "ReferencePoint"})
+
+
+def reject_silent_loss_update_items(items: object) -> None:
+    """Refuse native UpdateItems for board item types KiCad silently loses.
+
+    Real KiCad 10.0.8 accepts UpdateItems for PCB tables and reference points
+    but returns without applying the requested mutation. Reporting success would
+    be a false mutation, so these updates are blocked until a supported native
+    path proves requested/returned/re-read/persisted semantics.
+    """
+    candidates = items if isinstance(items, (list, tuple)) else (items,)
+    for item in candidates:
+        name = type(item).__name__
+        if name in _SILENT_LOSS_UPDATE_TYPE_NAMES:
+            raise RuntimeError(
+                f"Native UpdateItems refused for {name}: KiCad IPC may silently "
+                "lose this update (table/reference-point mutation is not supported "
+                "by the current KiCad/kicad-python path). No changes were made."
+            )
+
+
 def _has_repeated_polygon_endpoint(item: BoardShape) -> bool:
     shape = item.proto.shape
     if shape.WhichOneof("geometry") != "polygon":

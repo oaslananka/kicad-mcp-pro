@@ -101,6 +101,7 @@ from ..pcb.footprint_transform import (
     get_current_footprint_rotation,
     native_text_rotation,
     reject_lossy_polygon_resubmission,
+    reject_silent_loss_update_items,
     verify_footprint_rotation,
 )
 from ..pcb.groups_inspection import PcbGroupsInspectionService
@@ -1249,6 +1250,7 @@ def _set_footprint_layer_tag(
     target_layer: int,
 ) -> list[object]:
     cast(Any, footprint).layer = target_layer
+    reject_silent_loss_update_items([footprint])
     return list(cast(Any, board).update_items([footprint]))
 
 
@@ -1268,6 +1270,7 @@ def _flip_footprint_native(
     if restore_layer is not None:
         for item in flipped:
             item.layer = restore_layer
+        reject_silent_loss_update_items(flipped)
         return list(board_api.update_items(flipped))
     return flipped
 
@@ -5078,6 +5081,7 @@ def _move_footprint_on_board(
     else:
         attribute = apply_footprint_rotation(footprint, rotation_deg)
         degrees = rotation_deg
+    reject_silent_loss_update_items([footprint])
     list(board.update_items([cast(BoardItem, footprint)]))
     return native_id, attribute, degrees, True
 

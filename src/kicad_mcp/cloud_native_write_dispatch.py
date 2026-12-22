@@ -40,6 +40,7 @@ from kicad_mcp.pcb.footprint_transform import (
     footprint_pose_matches,
     get_current_footprint_rotation,
     reject_lossy_polygon_resubmission,
+    reject_silent_loss_update_items,
     verify_footprint_rotation,
 )
 from kicad_mcp.utils.units import _coord_nm, mm_to_nm
@@ -155,6 +156,7 @@ def _native_move(
             attribute = apply_footprint_rotation(footprint, float(rotation))
             degrees = float(rotation)
         expected_rotation.append((attribute, degrees))
+        reject_silent_loss_update_items([footprint])
         return list(board.update_items([cast("BoardItem", footprint)]))
 
     def verify(board: Board, _result: object) -> bool:
