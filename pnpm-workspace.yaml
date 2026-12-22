@@ -5,5 +5,5 @@ allowBuilds:
   lefthook: true
 
 overrides:
-  fast-uri: 3.1.9
+  fast-uri: 4.2.4
   js-yaml: 5.5.1
