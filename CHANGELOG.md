@@ -10,6 +10,23 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.35.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.34.0...mcp-server-v4.35.0) (2026-12-22)
+
+
+### Features
+
+* **pcb:** add pcb_add_copper_file headless track and via tool ([#2235](https://github.com/oaslananka/kicad-mcp-pro/issues/2235)) ([ced0bdb](https://github.com/oaslananka/kicad-mcp-pro/commit/ced0bdbc6c3a4ceea1b25d0dee4530ae37c5bf2d))
+
+
+### Bug Fixes
+
+* **pcb:** list file-backed PCB writers without a live KiCad editor ([#2238](https://github.com/oaslananka/kicad-mcp-pro/issues/2238)) ([3228c05](https://github.com/oaslananka/kicad-mcp-pro/commit/3228c052ff8c07151dbcc40d9486256d1a2d40f5))
+
+
+### Documentation
+
+* **security:** record the unreleased Pillow ImageMath fix ([#2240](https://github.com/oaslananka/kicad-mcp-pro/issues/2240)) ([ace7fdd](https://github.com/oaslananka/kicad-mcp-pro/commit/ace7fddcd62c320f599ab4e37d35b42bdce68c95))
+
 ## [4.34.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.33.1...mcp-server-v4.34.0) (2026-12-21)
 
 
