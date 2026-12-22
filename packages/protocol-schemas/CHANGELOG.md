@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.2.0...protocol-schemas-v2.2.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#2243](https://github.com/oaslananka/kicad-mcp-pro/issues/2243)) ([35273a2](https://github.com/oaslananka/kicad-mcp-pro/commit/35273a277e08a9d3c0577b0d72e91e644884ac15))
+
 ## [2.2.0](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.1.0...protocol-schemas-v2.2.0) (2026-11-29)
 
 
