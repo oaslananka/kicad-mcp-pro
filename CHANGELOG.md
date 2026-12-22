@@ -10,6 +10,14 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.35.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.1...mcp-server-v4.35.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **cloud:** update the better-auth packages together to 1.7.30 ([#2255](https://github.com/oaslananka/kicad-mcp-pro/issues/2255)) ([b4f8a6a](https://github.com/oaslananka/kicad-mcp-pro/commit/b4f8a6ab1c3070466c7d7278a0fe5c3e1470a0b9))
+* **deps:** update all non-major dependencies ([#2243](https://github.com/oaslananka/kicad-mcp-pro/issues/2243)) ([35273a2](https://github.com/oaslananka/kicad-mcp-pro/commit/35273a277e08a9d3c0577b0d72e91e644884ac15))
+
 ## [4.35.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.0...mcp-server-v4.35.1) (2026-12-22)
 
 
