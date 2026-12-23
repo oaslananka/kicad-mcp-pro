@@ -206,12 +206,17 @@ def begin_snapshot(root: Path, *, project_dir: Path, tool_name: str, now_unix_ms
     return snapshot_id
 
 
-def finish_snapshot(root: Path, snapshot_id: str) -> None:
-    """Record what the write changed; drop the snapshot when it changed nothing."""
+def finish_snapshot(root: Path, snapshot_id: str, *, keep_unchanged: bool = False) -> None:
+    """Record what the write changed; drop the snapshot when it changed nothing.
+
+    ``keep_unchanged`` is for a failed call: the worker may still finish the
+    write later, so the backup stays, without after-hashes.
+    """
     record = _read(root, snapshot_id)
     after = _current_hashes(record.project_dir)
     if after == record.before:
-        shutil.rmtree(root / snapshot_id, ignore_errors=True)
+        if not keep_unchanged:
+            shutil.rmtree(root / snapshot_id, ignore_errors=True)
         return
     _write_meta(
         root / snapshot_id,

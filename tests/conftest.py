@@ -276,6 +276,15 @@ def legacy_mutating_suite_mode(
     reset_config()
 
 
+@pytest.fixture(autouse=True)
+def isolated_write_snapshots(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Keep pre-write backups taken by tests out of the real user folder."""
+    root = tmp_path_factory.getbasetemp() / "cloud-state"
+    monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.default_registry_root", lambda: root)
+
+
 @pytest.fixture
 def fake_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Create a fake kicad-cli executable path."""
