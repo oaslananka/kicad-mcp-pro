@@ -10,6 +10,14 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.37.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.36.0...mcp-server-v4.37.0) (2026-12-23)
+
+
+### Features
+
+* **cloud:** account admin, blocking and deletion ([#2272](https://github.com/oaslananka/kicad-mcp-pro/issues/2272)) ([dbe5ed0](https://github.com/oaslananka/kicad-mcp-pro/commit/dbe5ed0fb4c957ba3b79529a49dcc61356c13ff4))
+* **validation:** ask an installed BoardReadyOps for its findings ([#2271](https://github.com/oaslananka/kicad-mcp-pro/issues/2271)) ([9406410](https://github.com/oaslananka/kicad-mcp-pro/commit/940641005e886aa800cf57084a09d846273150f2))
+
 ## [4.36.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.2...mcp-server-v4.36.0) (2026-12-23)
 
 
