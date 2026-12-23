@@ -101,6 +101,11 @@ for endpoint in '11.0.0.2 443' '11.0.0.2 444' '192.0.2.2 443' 'fd42:2::2 443'; d
   read -r address port <<< "$endpoint"
   /usr/bin/nsenter --target "$remote" --net -- /usr/bin/python3 -c "$probe" "$address" "$port" fixture
 done
+# The local http.server also starts in the background and can still be binding.
+for _ in $(seq 1 50); do
+  if /usr/bin/python3 -c "$probe" 10.200.0.1 443 local; then break; fi
+  sleep 0.1
+done
 /usr/bin/python3 -c "$probe" 10.200.0.1 443 local
 /usr/bin/nsenter --target "$app" --net -- /usr/bin/python3 -c "$probe" 11.0.0.2 443 fixture
 echo "PASS: TCP/443 positive control"
