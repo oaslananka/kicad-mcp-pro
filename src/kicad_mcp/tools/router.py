@@ -516,6 +516,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
             "erc_list_rules",
             "erc_set_rule_severity",
             "erc_reset_rules",
+            "run_boardreadyops",
         ],
     },
     "dfm": {

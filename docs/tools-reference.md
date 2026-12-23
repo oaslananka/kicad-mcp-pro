@@ -159,7 +159,7 @@ Built-in prompt helpers for the critic/fixer loop:
 
 Machine-maintained catalog. Refresh with `pnpm run docs:tools`.
 
-Total public tools: 400.
+Total public tools: 401.
 
 | Tool | Profile(s) | Read-Only | Destructive | Open-World | Idempotent | Headless | Requires KiCad Running | Summary |
 |---|---|---:|---:|---:|---:|---:|---:|---|
@@ -424,6 +424,7 @@ Total public tools: 400.
 | `route_single_track` | agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only | no | no | no | no | no | yes | Route a single straight track segment. This KiCad MCP Pro tool supports production EDA automation workflows for MCP c... |
 | `route_tune_length` | agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only | no | no | no | no | yes | no | Write a length-tuning rule and report the current delta for a net. |
 | `route_tune_time_domain` | agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only | no | no | no | no | yes | no | Create a time-domain tuning rule for one concrete net; wildcards are rejected. |
+| `run_boardreadyops` | agent_full, analysis, builder, critic, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release_manager, schematic, schematic_authoring | yes | no | no | yes | yes | no | Ask an installed BoardReadyOps for its findings on the active project. |
 | `run_drc` | agent_full, analysis, build, builder, critic, default, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release, release_manager, review, schematic, schematic_authoring | yes | no | no | yes | yes | no | Return full DRC report with PCB violations, unconnected items, and courtyard issues. |
 | `run_erc` | agent_full, analysis, builder, critic, default, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release, release_manager, review, schematic, schematic_authoring | yes | no | no | yes | yes | no | Run schematic electrical rule checks. |
 | `sch_add_bus` | agent_full, builder, critic, expert, full, high_speed, power, schematic, schematic_authoring, schematic_only, simulation | no | yes | no | no | no | no | Add a schematic bus, snapping endpoints to the 1.27 mm / 50 mil grid by default. |
@@ -827,6 +828,7 @@ Total public tools: 400.
 - `route_single_track`: profiles=agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only; readOnly=no; destructive=no; openWorld=no; idempotent=no; headless=no; requiresKiCadRunning=yes.
 - `route_tune_length`: profiles=agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only; readOnly=no; destructive=no; openWorld=no; idempotent=no; headless=yes; requiresKiCadRunning=no.
 - `route_tune_time_domain`: profiles=agent_full, builder, expert, full, high_speed, pcb, pcb_layout, pcb_only; readOnly=no; destructive=no; openWorld=no; idempotent=no; headless=yes; requiresKiCadRunning=no.
+- `run_boardreadyops`: profiles=agent_full, analysis, builder, critic, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release_manager, schematic, schematic_authoring; readOnly=yes; destructive=no; openWorld=no; idempotent=yes; headless=yes; requiresKiCadRunning=no.
 - `run_drc`: profiles=agent_full, analysis, build, builder, critic, default, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release, release_manager, review, schematic, schematic_authoring; readOnly=yes; destructive=no; openWorld=no; idempotent=yes; headless=yes; requiresKiCadRunning=no.
 - `run_erc`: profiles=agent_full, analysis, builder, critic, default, expert, full, high_speed, manufacturing, manufacturing_release, pcb, pcb_layout, power, release, release_manager, review, schematic, schematic_authoring; readOnly=yes; destructive=no; openWorld=no; idempotent=yes; headless=yes; requiresKiCadRunning=no.
 - `sch_add_bus`: profiles=agent_full, builder, critic, expert, full, high_speed, power, schematic, schematic_authoring, schematic_only, simulation; readOnly=no; destructive=yes; openWorld=no; idempotent=no; headless=no; requiresKiCadRunning=no.

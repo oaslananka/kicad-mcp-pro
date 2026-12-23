@@ -286,6 +286,7 @@ HEAVY_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "run_drc",
         "run_erc",
+        "run_boardreadyops",
         "validate_design",
         "schematic_quality_gate",
         "schematic_connectivity_gate",

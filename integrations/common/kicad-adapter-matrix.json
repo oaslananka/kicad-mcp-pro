@@ -494,7 +494,7 @@
           "toolCount": 12
         },
         "validation": {
-          "availableCount": 35,
+          "availableCount": 36,
           "blockedCount": 3,
           "canarySurfaces": [
             "read",
@@ -508,11 +508,11 @@
             "local-engine"
           ],
           "selectedBackends": {
-            "local-engine": 10,
+            "local-engine": 11,
             "local-filesystem": 25,
             "unavailable": 3
           },
-          "toolCount": 38
+          "toolCount": 39
         },
         "version_control": {
           "availableCount": 6,
@@ -826,7 +826,7 @@
           "toolCount": 12
         },
         "validation": {
-          "availableCount": 38,
+          "availableCount": 39,
           "blockedCount": 0,
           "canarySurfaces": [
             "read",
@@ -841,10 +841,10 @@
           ],
           "selectedBackends": {
             "kicad-cli": 3,
-            "local-engine": 10,
+            "local-engine": 11,
             "local-filesystem": 25
           },
-          "toolCount": 38
+          "toolCount": 39
         },
         "version_control": {
           "availableCount": 6,
@@ -1158,7 +1158,7 @@
           "toolCount": 12
         },
         "validation": {
-          "availableCount": 38,
+          "availableCount": 39,
           "blockedCount": 0,
           "canarySurfaces": [
             "read",
@@ -1173,10 +1173,10 @@
           ],
           "selectedBackends": {
             "kicad-cli": 3,
-            "local-engine": 10,
+            "local-engine": 11,
             "local-filesystem": 25
           },
-          "toolCount": 38
+          "toolCount": 39
         },
         "version_control": {
           "availableCount": 6,
@@ -1219,7 +1219,7 @@
     "previewBaseline": "11.x",
     "publicSupportClaim": "KiCad 11 remains preview until native canaries pass.",
     "stableBaseline": "10.0.x",
-    "toolCount": 400
+    "toolCount": 401
   },
   "tools": [
     {
@@ -7485,6 +7485,30 @@
       "tier": "write",
       "tool": "route_tune_time_domain",
       "writesFiles": true
+    },
+    {
+      "category": "validation",
+      "routes": {
+        "degradedNoKiCad": {
+          "available": true,
+          "backend": "local-engine",
+          "mutationGuard": null
+        },
+        "kicad10Gui": {
+          "available": true,
+          "backend": "local-engine",
+          "mutationGuard": null
+        },
+        "kicad11Headless": {
+          "available": true,
+          "backend": "local-engine",
+          "mutationGuard": null
+        }
+      },
+      "runtime": "none",
+      "tier": "read",
+      "tool": "run_boardreadyops",
+      "writesFiles": false
     },
     {
       "category": "validation",

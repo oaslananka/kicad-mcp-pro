@@ -62,6 +62,7 @@ _READ_ONLY_TOOL_NAMES = frozenset(
         "route_plan_coupled_differential_pair",
         "route_plan_one_through_via",
         "route_plan_straight_differential_pair",
+        "run_boardreadyops",
         "sch_visual_qa",
         "sim_run_physics_reference",
     }
