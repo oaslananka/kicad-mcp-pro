@@ -1,2 +1,10 @@
 packages:
   - .
+
+overrides:
+  # htmlparser2 10 still depends on unfixed domutils 3.x; 12 uses the 4.x line.
+  htmlparser2: 12.0.0
+  # GHSA-42h4-gpjh-8xhf and sibling advisories are fixed in 4.1.0.
+  domutils: 4.1.2
+  # GHSA-fchq-xxfc-3c5m is fixed in 4.13.26; stay on the compatible v4 line.
+  hono: 4.13.27
