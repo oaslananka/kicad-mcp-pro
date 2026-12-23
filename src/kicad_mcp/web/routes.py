@@ -734,7 +734,8 @@ def _shutdown_process() -> None:
 def _restart_process() -> None:
     """Restart the current process after a short delay."""
     time.sleep(0.5)
-    os.execl(sys.executable, sys.executable, "-m", "kicad_mcp.server", *sys.argv[1:])  # noqa: S606
+    # -P: never import a kicad_mcp/ planted in the inherited project cwd.
+    os.execl(sys.executable, sys.executable, "-P", "-m", "kicad_mcp.server", *sys.argv[1:])  # noqa: S606
 
 
 def _format_uptime(seconds: float) -> str:

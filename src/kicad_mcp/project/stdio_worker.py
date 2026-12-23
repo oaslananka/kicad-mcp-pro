@@ -106,7 +106,8 @@ def project_worker_parameters(
         env["KICAD_MCP_KICAD_SOCKET_PATH"] = env["KICAD_API_SOCKET"] = native_instance.endpoint
     return StdioServerParameters(
         command=sys.executable,
-        args=["-m", "kicad_mcp.server", "--transport", "stdio"],
+        # -P: never import a kicad_mcp/ planted in the inherited project cwd.
+        args=["-P", "-m", "kicad_mcp.server", "--transport", "stdio"],
         env=env,
     )
 

@@ -213,6 +213,7 @@ class KiCadTrayApp:
             self._server_proc = subprocess.Popen(
                 [
                     sys.executable,
+                    "-P",  # Never import a kicad_mcp/ planted in the inherited project cwd.
                     "-m",
                     "kicad_mcp.server",
                     "dashboard",

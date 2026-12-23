@@ -3822,7 +3822,8 @@ def _build_watch_subprocess_cmd(
     telemetry: bool | None = None,
 ) -> list[str]:
     """Build command args for watch child subprocess."""
-    cmd = [sys.executable, "-m", "kicad_mcp.server"]
+    # -P: never import a kicad_mcp/ planted in the inherited project cwd.
+    cmd = [sys.executable, "-P", "-m", "kicad_mcp.server"]
     options: list[tuple[str, object]] = [
         ("--transport", transport),
         ("--host", host),
@@ -3997,7 +3998,8 @@ def inspect_command(
 
     env["KICAD_MCP_MOUNT_PATH"] = "/mcp"
     server_proc = subprocess.Popen(
-        [sys.executable, "-m", "kicad_mcp.server"],
+        # -P: never import a kicad_mcp/ planted in the inherited project cwd.
+        [sys.executable, "-P", "-m", "kicad_mcp.server"],
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=None,

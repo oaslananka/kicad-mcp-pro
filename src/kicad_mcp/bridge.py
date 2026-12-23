@@ -560,6 +560,7 @@ def _start_daemon(state: BridgeState) -> None:
         # We start the same CLI command but without the --daemon flag
         args = [
             sys.executable,
+            "-P",  # Never import a kicad_mcp/ planted in the inherited project cwd.
             "-m",
             "kicad_mcp.server",
             "bridge",

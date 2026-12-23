@@ -62,6 +62,8 @@ verify_release() {
 }
 launch_release() {
   local slot="$1"
+  # The caller's folder may be an untrusted KiCad project; do not run from it.
+  cd -- "$INSTALL_ROOT" || die "Invalid local application directory."
   select_slot "$slot"
   connector_healthy "$cli" || die "Existing installation is no longer healthy."
   printf 'KiCad MCP Pro: Opening Cloud Connector...\n'
