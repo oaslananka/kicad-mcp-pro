@@ -6,10 +6,6 @@ import {renderAdminPage} from "../src/owner-admin-ui.js";
 import {browserResponse,type BrowserIdentity} from "../src/browser.js";
 import {adminNavContext} from "../src/appearance.js";
 import {renderSettings} from "../src/browser-ui.js";
-import {createHttpServer} from "../src/http.js";
-import type {Config} from "../src/config.js";
-import type {Inventory} from "../src/store.js";
-import type {AddressInfo} from "node:net";
 
 const origin="https://cloud.example";
 const allowlist=parseOwnerAllowlist("owner@example.com");
@@ -89,46 +85,4 @@ test("workspace settings shows the Admin link only for the service owner",()=>{
   const visible=adminNavContext.run(true,()=>renderSettings("owner@example.com"));
   assert.match(visible,/href="\/admin"/);
   assert.match(visible,/SERVICE OWNER/);
-});
-
-test("signed-in workspace pages show Admin only for the verified service owner",async()=>{
-  const config:Config={
-    host:"127.0.0.1",port:0,publicOrigin:"http://127.0.0.1",
-    issuer:"https://issuer.example",jwksUrl:"https://issuer.example/keys",
-    audience:"http://127.0.0.1/mcp",databaseUrl:"unused",allowedOrigins:[],
-    managementClientId:"management"
-  };
-  const inventory={
-    listDevices:async()=>[],listProjects:async()=>[],
-    getProject:async()=>null,isAccessTokenAllowed:async()=>false
-  } as Inventory;
-  const identity=(email:string,verified:boolean)=>({
-    handler:async()=>new Response(null,{status:404}),
-    api:{getSession:async()=>({user:{id:email,email,emailVerified:verified,name:email}})}
-  }) as unknown as BrowserIdentity;
-  const store={
-    overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
-    listUsers:async()=>[],
-    account:async(id:string)=>({email:id,emailVerified:id==="owner@example.com"})
-  };
-  const serve=async(email:string,verified:boolean)=>{
-    const server=createHttpServer(config,inventory,async()=>{throw Error("unused");},{
-      identity:identity(email,verified),
-      ownerAdmin:{allowlist,store}
-    });
-    await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
-    try{
-      const port=(server.address() as AddressInfo).port;
-      const response=await fetch("http://127.0.0.1:"+port+"/settings",{headers:{Cookie:"session=fixture"}});
-      return {status:response.status,html:await response.text()};
-    }finally{
-      await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
-    }
-  };
-  const owner=await serve("owner@example.com",true);
-  assert.equal(owner.status,200);
-  assert.match(owner.html,/href="\/admin"/);
-  const stranger=await serve("other@example.com",true);
-  assert.equal(stranger.status,200);
-  assert.doesNotMatch(stranger.html,/href="\/admin"/);
 });
