@@ -61,7 +61,7 @@ can catch long high-speed detours and clustered hot parts before routing starts.
 
 When a DSN is available, `route_autoroute_freerouting` selects Docker by default.
 The legacy default image tag is `ghcr.io/freerouting/freerouting:2.1.0`.
-As of 2026-12-14, that tag is unavailable and the upstream 2.5.0/2.6.0 image
+As of 2026-12-23, that tag is unavailable and the upstream 2.5.0/2.6.0 image
 indexes reference unavailable Linux amd64/arm64 manifests ([#2108](https://github.com/oaslananka/kicad-mcp-pro/issues/2108)).
 Do not assume that installing Docker or selecting a newer tag fixes this.
 A configured JAR is selected automatically only when the Docker executable is

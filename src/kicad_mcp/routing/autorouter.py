@@ -114,6 +114,22 @@ def _validate_ses_output(
             f"stderr: {result.stderr or 'unknown error'}"
         )
         if result.mode == "docker":
+            combined = f"{result.stdout}\n{result.stderr}".lower()
+            if any(
+                marker in combined
+                for marker in (
+                    "not found",
+                    "manifest unknown",
+                    "failed to resolve reference",
+                    "pull access denied",
+                )
+            ):
+                message += (
+                    "\nThe configured FreeRouting Docker image could not be pulled. "
+                    "The default ghcr.io/freerouting/freerouting:2.1.0 tag is currently "
+                    "unavailable, and upstream stable 2.5.0/2.6.0 indexes still lack "
+                    "pullable Linux manifests (#2108)."
+                )
             message += (
                 "\nIf the Docker image or runtime is unavailable, an operator can configure "
                 "a trusted absolute FreeRouting 2.6 executable via KICAD_MCP_FREEROUTING_CLI "
