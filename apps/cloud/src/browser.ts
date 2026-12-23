@@ -214,7 +214,8 @@ async function settingsPage(request:Request,identity:BrowserIdentity,admin?:Owne
   if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
   const email=session.user.email??undefined;
   // Offer deletion only where the server can perform it; /account/delete rechecks.
-  const deletion=admin?(isProtectedAccount(admin.allowlist,email??"")?"protected":"available"):undefined;
+  let deletion:"available"|"protected"|undefined;
+  if(admin)deletion=isProtectedAccount(admin.allowlist,email??"")?"protected":"available";
   return new Response(renderSettings(email??session.user.name??undefined,deletion),{
     status:200,headers:htmlHeaders
   });
