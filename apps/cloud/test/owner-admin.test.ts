@@ -4,6 +4,8 @@ import {parseOwnerAllowlist} from "../src/owner-allowlist.js";
 import {isCloudServiceOwner} from "../src/owner-admin.js";
 import {renderAdminPage} from "../src/owner-admin-ui.js";
 import {browserResponse,type BrowserIdentity} from "../src/browser.js";
+import {adminNavContext} from "../src/appearance.js";
+import {renderSettings} from "../src/browser-ui.js";
 
 const origin="https://cloud.example";
 const allowlist=parseOwnerAllowlist("owner@example.com");
@@ -22,14 +24,17 @@ test("admin page lists registered accounts without tokens or secrets",()=>{
     query:"",
     overview:{users:2,verifiedUsers:1,sessions:3},
     users:[
-      {id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"},
-      {id:"u2",name:"<script>x</script>",email:"other@example.com",emailVerified:false,createdAt:"2026-12-02T00:00:00.000Z"}
+      {id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z",lastSignIn:"2026-12-20T10:00:00.000Z"},
+      {id:"u2",name:"<script>x</script>",email:"other@example.com",emailVerified:false,createdAt:"2026-12-02T00:00:00.000Z",lastSignIn:null}
     ]
   });
   assert.match(html,/Registered accounts/);
   assert.match(html,/owner@example.com/);
   assert.match(html,/other@example.com/);
   assert.match(html,/href="\/admin"/);
+  assert.match(html,/SERVICE OWNER/);
+  assert.match(html,/Last sign-in/);
+  assert.match(html,/Visible only to the service owner/);
   assert.doesNotMatch(html,/<script>x<\/script>/);
   assert.doesNotMatch(html,/accessToken|refreshToken|BETTER_AUTH|clientSecret/i);
 });
@@ -65,11 +70,19 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
       allowlist,
       store:{
         overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
-        listUsers:async()=>[{id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"}],
+        listUsers:async()=>[{id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z",lastSignIn:"2026-12-20T10:00:00.000Z"}],
         account:async()=>({email:"owner@example.com",emailVerified:true})
       }
     }
   });
   assert.equal(owner?.status,200);
   assert.match(await owner!.text(),/owner@example.com/);
+});
+
+test("workspace settings shows the Admin link only for the service owner",()=>{
+  const hidden=renderSettings("owner@example.com");
+  assert.doesNotMatch(hidden,/href="\/admin"/);
+  const visible=adminNavContext.run(true,()=>renderSettings("owner@example.com"));
+  assert.match(visible,/href="\/admin"/);
+  assert.match(visible,/SERVICE OWNER/);
 });

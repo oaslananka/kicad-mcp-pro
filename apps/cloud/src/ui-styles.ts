@@ -1257,7 +1257,7 @@ body{line-height:1.5;letter-spacing:-.007em}
 .workspace-app .workspace-sidebar .sidebar-links .sidebar-section-label:first-child{margin-top:0}
 @media(max-width:750px){
   .workspace-app .workspace-sidebar .sidebar-links .sidebar-section-label{display:none}
-  .workspace-app .workspace-sidebar .sidebar-links{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .workspace-app .workspace-sidebar .sidebar-links{grid-template-columns:repeat(auto-fit,minmax(72px,1fr))}
   .workspace-app .workspace-sidebar .sidebar-links a{font-size:clamp(10px,2.7vw,12px)}
 }
 

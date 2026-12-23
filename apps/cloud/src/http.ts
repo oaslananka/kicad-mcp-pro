@@ -18,7 +18,8 @@ import type {RequestSourceResolver} from "./trusted-ingress.js";
 import { oauthProviderResponse } from "./oauth-error.js";
 import { renderLanding } from "./browser-ui.js";
 import { uiCss } from "./ui-styles.js";
-import {appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
+import {adminNavContext,appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
+import {isCloudServiceOwner} from "./owner-admin.js";
 import {publicAsset} from "./public-assets.js";
 import {pairingReviewClient} from "./pairing-review-client.js";
 import {deviceProjectsClient} from "./device-projects-client.js";
@@ -130,7 +131,7 @@ export type CloudWriteBlockStage=
   "response_mismatch"|"postgrant_revoked";
 export type CloudHttpServices={
   grants?:GrantManagement;
-  identity?:Pick<Identity,"handler">;
+  identity?:Pick<Identity,"handler"> & Partial<Pick<Identity,"api">>;
   /** Only passed from strictly loopback-gated local sandbox identity. */
   localDevWorkspace?:boolean;
   devices?:DeviceManagementPort;
@@ -206,12 +207,38 @@ export function createHttpServer(
 ):Server{
   const preparations=new OwnerSummaryHttpPreparations();
   return createServer((req,res)=>{
-    void appearanceContext.run(readAppearance(req.headers.cookie),()=>
-      handleRequest(req,res,config,inventory,verify,services,preparations)).catch(()=>{
+    void (async()=>{
+      const adminNav=await ownerAdminNavVisible(req,services);
+      await appearanceContext.run(readAppearance(req.headers.cookie),()=>
+        adminNavContext.run(adminNav,()=>
+          handleRequest(req,res,config,inventory,verify,services,preparations)));
+    })().catch(()=>{
       if(!res.headersSent)deny(res,500,"internal_error");
       else res.end();
     });
   });
+}
+
+async function ownerAdminNavVisible(req:IncomingMessage,services:CloudHttpServices):Promise<boolean>{
+  const admin=services.ownerAdmin;
+  const identity=services.identity;
+  if(!admin||!identity?.api?.getSession||!req.headers.cookie)return false;
+  try{
+    const session=await identity.api.getSession({headers:new Headers({cookie:req.headers.cookie})});
+    if(!session?.user)return false;
+    let email=session.user.email??undefined;
+    let verified=session.user.emailVerified===true;
+    if(session.user.id){
+      const account=await admin.store.account(session.user.id);
+      if(account){
+        email=account.email;
+        verified=account.emailVerified;
+      }
+    }
+    return isCloudServiceOwner(admin.allowlist,email,verified);
+  }catch{
+    return false;
+  }
 }
 
 async function handleRequest(
