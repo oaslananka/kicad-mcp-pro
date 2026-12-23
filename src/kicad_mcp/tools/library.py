@@ -438,32 +438,6 @@ def _symbol_instance_references(
     return refs
 
 
-def _init_component_rows(
-    symbols: list[dict[str, Any]], rows_by_reference: dict[str, dict[str, str]]
-) -> None:
-    """Initialize component row templates from parsed schematic symbols."""
-    for symbol in symbols:
-        reference = str(symbol["reference"])
-        lib_id = str(symbol.get("lib_id", ""))
-        if reference.startswith("#") or lib_id.startswith("power:"):
-            continue
-        if symbol.get("in_bom") is False:
-            continue
-        rows_by_reference.setdefault(
-            reference,
-            {
-                "reference": reference,
-                "value": str(symbol["value"]),
-                "footprint": str(symbol.get("footprint", "")),
-                "lib_id": lib_id,
-                "lcsc": "",
-                "mpn": "",
-                "manufacturer": "",
-                "populate": "",
-            },
-        )
-
-
 def _resolve_populate_property(block: str, existing_populate: str = "") -> str:
     """Determine the populate status for a symbol block."""
     populate_value = _symbol_property(block, "Populate")
@@ -502,8 +476,9 @@ def _apply_symbol_block(
     project_name: str | None = None,
     valid_paths: set[str] | None = None,
     accepted_projects: set[str] | None = None,
+    power_lib_ids: set[str] | None = None,
 ) -> None:
-    """Extract properties from a symbol S-expression block and update rows."""
+    """Build rows for one placed symbol block from its own properties and instances."""
     if '(lib_id "' not in block:
         return
     reference = _symbol_property(block, "Reference")
@@ -511,11 +486,11 @@ def _apply_symbol_block(
         return
     lib_id_match = re.search(r'\(lib_id\s+"([^"]*)"', block)
     lib_id = lib_id_match.group(1) if lib_id_match is not None else ""
-    if lib_id.startswith("power:") or re.search(r"\(in_bom\s+no\)", block):
-        rows_by_reference.pop(reference, None)
-        return
-    template = rows_by_reference.get(reference)
-    if template is None:
+    if (
+        lib_id.startswith("power:")
+        or (power_lib_ids is not None and lib_id in power_lib_ids)
+        or re.search(r"\(in_bom\s+no\)", block)
+    ):
         return
 
     instance_references = _symbol_instance_references(
@@ -525,23 +500,26 @@ def _apply_symbol_block(
         valid_paths=valid_paths,
         accepted_projects=accepted_projects,
     )
-    # The backend's property-reference row is only a template. If it belongs
-    # exclusively to a copied sheet's foreign project, do not count it as a part.
-    if _PROJECT_BLOCK_PREFIX in block and reference not in instance_references:
-        rows_by_reference.pop(reference, None)
-    instance_rows: list[dict[str, str]] = []
-    for inst_ref in instance_references:
-        if inst_ref.startswith("#"):
-            continue
-        instance_rows.append(
-            rows_by_reference.setdefault(inst_ref, {**template, "reference": inst_ref})
-        )
-
     lcsc_code = _symbol_property(block, "LCSC") or _symbol_property(block, "LCSC Part")
     mpn = _symbol_property(block, "MPN") or _symbol_property(block, "Manufacturer Part Number")
     manufacturer = _symbol_property(block, "Manufacturer") or _symbol_property(block, "MFR")
 
-    for row in instance_rows:
+    for inst_ref in instance_references:
+        if inst_ref.startswith("#"):
+            continue
+        row = rows_by_reference.setdefault(
+            inst_ref,
+            {
+                "reference": inst_ref,
+                "value": _symbol_property(block, "Value"),
+                "footprint": _symbol_property(block, "Footprint"),
+                "lib_id": lib_id,
+                "lcsc": "",
+                "mpn": "",
+                "manufacturer": "",
+                "populate": "",
+            },
+        )
         _update_component_row_properties(row, block, lcsc_code, mpn, manufacturer)
 
 
@@ -553,11 +531,10 @@ def _parse_schematic_symbols_and_blocks(
     valid_paths: set[str] | None = None,
     accepted_projects: set[str] | None = None,
 ) -> None:
-    """Parse symbols and S-expression blocks for a single schematic file."""
+    """Parse placed symbol S-expression blocks for a single schematic file."""
     parsed = get_schematic_backend().parse_schematic_file(sch_file)
+    power_lib_ids = {str(symbol.get("lib_id", "")) for symbol in parsed.get("power_symbols", [])}
     raw_content = sch_file.read_text(encoding="utf-8", errors="ignore")
-    if '(lib_id "' in raw_content:
-        _init_component_rows(parsed["symbols"], rows_by_reference)
 
     search_start = 0
     while True:
@@ -572,6 +549,7 @@ def _parse_schematic_symbols_and_blocks(
             project_name=project_name,
             valid_paths=valid_paths,
             accepted_projects=accepted_projects,
+            power_lib_ids=power_lib_ids,
         )
 
 

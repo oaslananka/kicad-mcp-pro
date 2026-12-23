@@ -3,19 +3,34 @@ from __future__ import annotations
 import csv
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from kicad_mcp.config import get_config, reset_config
 from kicad_mcp.tools import library
+from kicad_mcp.tools.export_support import _run_cli
 
 DEMO_ROOT = Path("/usr/share/kicad/demos")
-DEMOS = [
-    ("royalblue54L_feather", "RoyalBlue54L-Feather.kicad_sch"),
-    ("complex_hierarchy", "complex_hierarchy.kicad_sch"),
-]
+FEATURED_DEMOS = (
+    "royalblue54L_feather/RoyalBlue54L-Feather.kicad_sch",
+    "complex_hierarchy/complex_hierarchy.kicad_sch",
+    "simulation/power_supplies/boost/smps-com.kicad_sch",
+)
+
+
+def _demo_roots() -> list[Path]:
+    found = (
+        sorted(
+            project.with_suffix(".kicad_sch")
+            for project in DEMO_ROOT.rglob("*.kicad_pro")
+            if project.with_suffix(".kicad_sch").is_file()
+        )
+        if DEMO_ROOT.is_dir()
+        else []
+    )
+    featured = [DEMO_ROOT / relative for relative in FEATURED_DEMOS]
+    return list(dict.fromkeys([*featured, *found])) or [DEMO_ROOT / FEATURED_DEMOS[0]]
 
 
 def _expand_reference_field(value: str) -> set[str]:
@@ -36,24 +51,18 @@ def _expand_reference_field(value: str) -> set[str]:
 
 
 def _cli_references(root: Path, output: Path) -> set[str]:
-    cli = shutil.which("kicad-cli")
-    assert cli is not None
-    subprocess.run(
-        [
-            cli,
-            "sch",
-            "export",
-            "bom",
-            str(root),
-            "-o",
-            str(output),
-            "--fields",
-            "Reference,Value,Footprint,QUANTITY,DNP",
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
+    code, _stdout, stderr = _run_cli(
+        "sch",
+        "export",
+        "bom",
+        str(root),
+        "-o",
+        str(output),
+        "--fields",
+        "Reference,Value,Footprint,QUANTITY,DNP",
+        retry=False,
     )
+    assert code == 0, stderr
     with output.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     references: set[str] = set()
@@ -62,12 +71,13 @@ def _cli_references(root: Path, output: Path) -> set[str]:
     return references
 
 
-@pytest.mark.parametrize(("demo_name", "root_name"), DEMOS)
-def test_bom_references_match_kicad_cli_for_demo_hierarchy(
-    demo_name: str, root_name: str, tmp_path: Path
-) -> None:
-    root = DEMO_ROOT / demo_name / root_name
-    if not root.is_file() or shutil.which("kicad-cli") is None:
+@pytest.mark.parametrize("root", _demo_roots(), ids=lambda path: str(path.relative_to(DEMO_ROOT)))
+def test_bom_references_match_kicad_cli_for_demo_hierarchy(root: Path, tmp_path: Path) -> None:
+    if (
+        not root.is_file()
+        or shutil.which("kicad-cli") is None
+        or not get_config().kicad_cli.exists()
+    ):
         pytest.skip("KiCad demo project or kicad-cli is unavailable")
 
     reset_config()
@@ -77,6 +87,6 @@ def test_bom_references_match_kicad_cli_for_demo_hierarchy(
     assert rows.issues == []
     our_references = {row["reference"] for row in rows}
 
-    cli_references = _cli_references(root, tmp_path / f"{demo_name}.csv")
+    cli_references = _cli_references(root, tmp_path / f"{root.stem}.csv")
 
     assert our_references == cli_references

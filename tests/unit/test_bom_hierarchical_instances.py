@@ -132,7 +132,7 @@ def test_component_rows_propagate_dnp_to_every_instance(
     assert {row["populate"] for row in rows} == {"DNP"}
 
 
-def test_component_rows_ignore_raw_symbol_missing_from_backend_rows(
+def test_component_rows_use_placed_block_properties(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sch_file = tmp_path / "channel.kicad_sch"
@@ -162,7 +162,8 @@ def test_component_rows_ignore_raw_symbol_missing_from_backend_rows(
 
     rows = library_mod._schematic_component_rows()
 
-    assert [row["reference"] for row in rows] == ["R201"]
+    assert [row["reference"] for row in rows] == ["R999"]
+    assert rows[0]["value"] == "10k"
 
 
 def test_component_rows_skip_internal_instance_references(
@@ -197,7 +198,7 @@ def test_component_rows_skip_internal_instance_references(
 
     rows = library_mod._schematic_component_rows()
 
-    assert {row["reference"] for row in rows} == {"R201", "R301"}
+    assert {row["reference"] for row in rows} == {"R301"}
     assert all(not row["reference"].startswith("#") for row in rows)
 
 
@@ -529,3 +530,84 @@ def test_release_bom_readiness_reports_only_dnp_without_pass_wording(
     assert payload.dnp_refs == 1
     assert "nothing to confirm" in payload.summary.lower()
     assert "include mpn, lcsc, and footprint fields" not in payload.summary.lower()
+
+
+def test_component_rows_keep_duplicate_property_reference_holders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+
+    root = tmp_path / "P.kicad_sch"
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "1k") '
+        '(property "Footprint" "Resistor_SMD:R_0603") (property "MPN" "MPN-1K") '
+        '(instances (project "P" (path "/root" (reference "R2") (unit 1))))) '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "10k") '
+        '(property "Footprint" "Resistor_SMD:R_0805") (property "MPN" "MPN-10K") '
+        '(instances (project "P" (path "/root" (reference "R5") (unit 1))))) '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "100k") '
+        '(property "Footprint" "Resistor_SMD:R_1206") (property "MPN" "MPN-100K") '
+        '(instances (project "P" (path "/root" (reference "R6") (unit 1))))))',
+        encoding="utf-8",
+    )
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+
+    rows = library_mod._schematic_component_rows()
+    by_reference = {row["reference"]: row for row in rows}
+
+    assert set(by_reference) == {"R2", "R5", "R6"}
+    assert (by_reference["R2"]["value"], by_reference["R2"]["footprint"]) == (
+        "1k",
+        "Resistor_SMD:R_0603",
+    )
+    assert (by_reference["R5"]["value"], by_reference["R5"]["footprint"]) == (
+        "10k",
+        "Resistor_SMD:R_0805",
+    )
+    assert (by_reference["R6"]["value"], by_reference["R6"]["footprint"]) == (
+        "100k",
+        "Resistor_SMD:R_1206",
+    )
+    assert by_reference["R2"]["mpn"] == "MPN-1K"
+    assert by_reference["R5"]["mpn"] == "MPN-10K"
+    assert by_reference["R6"]["mpn"] == "MPN-100K"
+
+
+def test_component_rows_do_not_remove_real_part_when_non_bom_shares_property_reference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+
+    root = tmp_path / "P.kicad_sch"
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "10k") '
+        '(property "Footprint" "Resistor_SMD:R_0805") '
+        '(instances (project "P" (path "/root" (reference "R2") (unit 1))))) '
+        '(symbol (lib_id "Mechanical:MountingHole") (unit 1) (in_bom no) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "MountingHole") '
+        '(instances (project "P" (path "/root" (reference "H1") (unit 1))))) '
+        '(symbol (lib_id "power:GND") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R2") (property "Value" "GND") '
+        '(instances (project "P" (path "/root" (reference "#PWR01") (unit 1))))))',
+        encoding="utf-8",
+    )
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+
+    rows = library_mod._schematic_component_rows()
+
+    assert [row["reference"] for row in rows] == ["R2"]
+    assert rows[0]["value"] == "10k"
+    assert rows[0]["footprint"] == "Resistor_SMD:R_0805"
+    assert rows[0]["lib_id"] == "Device:R"
