@@ -138,7 +138,7 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
     </div></body></html>
   );
 }
-export function SettingsHome({identity}:{readonly identity?:string}){
+export function SettingsHome({identity,deletion}:Readonly<{identity?:string;deletion?:"available"|"protected"}>){
   return <div className="page-stack settings-workspace">
     <section className="card detail-card" aria-label="Account security">
       <div className="card-kicker"><Icon name="shield" size={15}/> ACCOUNT &amp; SECURITY</div>
@@ -173,6 +173,13 @@ export function SettingsHome({identity}:{readonly identity?:string}){
       <div><h2>Appearance</h2><p>Choose your theme on this browser. No account setting is changed.</p></div>
       <AppearancePicker returnTo="/settings"/>
     </section>
+    {deletion?<section className="card detail-card" aria-label="Delete account">
+      <h2>Delete account</h2>
+      {deletion==="available"?<><p>Remove your Cloud account, its paired devices, project permissions and
+         activity history. Files on your computer are not touched.</p>
+        <a className="button secondary" href="/account/delete">Delete account…</a></>
+        :<p>This is a service owner account. It cannot be deleted here.</p>}
+    </section>:null}
     <p className="card-footnote-inline"><Icon name="lock" size={14}/>
       Native remote project editing is not enabled. Changes require explicit local owner approval.</p>
     <nav className="settings-support-links" aria-label="Help and policies">

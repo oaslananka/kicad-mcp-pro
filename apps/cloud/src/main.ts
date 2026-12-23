@@ -20,6 +20,7 @@ import {createLocalDevIdentity} from "./local-dev-identity.js";
 import {recoverLocalDevSessions} from "./local-dev-recovery.js";
 import {PgUsage} from "./usage.js";
 import {PgOwnerAdmin} from "./owner-admin.js";
+import {PgAccountLifecycle} from "./account-lifecycle.js";
 import {parseOwnerAllowlist} from "./owner-allowlist.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
@@ -145,7 +146,8 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   ...(ownerApi?{ownerApi}:{}),
   ...(identity&&connectorPool?{ownerAdmin:{
     allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
-    store:new PgOwnerAdmin(connectorPool)
+    store:new PgOwnerAdmin(connectorPool),
+    lifecycle:new PgAccountLifecycle(connectorPool)
   }}:{})});
 const connectorWs=wsEnabled&&connectorPool?attachConnectorWebSocket(server,{
   publicOrigin:config.publicOrigin,

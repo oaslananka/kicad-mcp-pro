@@ -7,6 +7,7 @@ import pg from "pg";
 import {captureOAuthProviderError} from "./oauth-error.js";
 import type { Config } from "./config.js";
 import { ownerAllowlistHooks, parseOwnerAllowlist } from "./owner-allowlist.js";
+import { accountBlockSessionHooks, PgAccountLifecycle } from "./account-lifecycle.js";
 
 export type IdentitySecrets = {
   secret: string;
@@ -15,6 +16,21 @@ export type IdentitySecrets = {
   githubId: string;
   githubSecret: string;
 };
+
+function identityHooks(database:pg.Pool,allowedEmails?:ReadonlySet<string>){
+  const block=accountBlockSessionHooks(new PgAccountLifecycle(database),database);
+  const allowlist=allowedEmails?ownerAllowlistHooks(allowedEmails):undefined;
+  return {
+    ...(allowlist?{user:allowlist.user}:{}),
+    session:{create:{
+      before:async(...args:Parameters<NonNullable<typeof allowlist>["session"]["create"]["before"]>)=>{
+        if(allowlist)await allowlist.session.create.before(...args);
+        return block.before(args[0]);
+      },
+      after:block.after
+    }}
+  };
+}
 
 // Use Better Auth as a FIRST-PARTY issuer; an external OAuth provider is not
 // stacked on top of this. Resource, OAuth client and user identities are distinct.
@@ -31,6 +47,11 @@ export function createIdentity(
       Boolean(credentials.githubId)!==Boolean(credentials.githubSecret)) {
     throw new Error("Identity requires a secret and at least one complete social OAuth provider");
   }
+  const database=pool ?? new pg.Pool({
+    connectionString: config.databaseUrl,
+    max: 5,
+    connectionTimeoutMillis: 3000
+  });
   return betterAuth({
     baseURL: config.publicOrigin,
     // Gemini's Google-hosted CIMD is served from accountlinking.google.com,
@@ -40,11 +61,7 @@ export function createIdentity(
     // arbitrary remote jwks_uri hosts or disable the JWKS/SSRF validation.
     trustedOrigins: ["https://www.googleapis.com"],
     secret: credentials.secret,
-    database: pool ?? new pg.Pool({
-      connectionString: config.databaseUrl,
-      max: 5,
-      connectionTimeoutMillis: 3000
-    }),
+    database,
     onAPIError:{
       onError(error){
         captureOAuthProviderError(error);
@@ -59,9 +76,10 @@ export function createIdentity(
         }
       }
     },
-    // Optional private deployment: only listed, verified e-mail addresses may
-    // create an account or a session. Unset keeps sign-in unrestricted.
-    ...(allowedEmails?{databaseHooks:ownerAllowlistHooks(allowedEmails)}:{}),
+    // Blocked accounts never get a session. In an optional private deployment
+    // only listed, verified e-mail addresses may also create an account or a
+    // session; unset keeps sign-in unrestricted.
+    databaseHooks:identityHooks(database,allowedEmails),
     emailAndPassword: { enabled: false },
     user: { modelName: "users" },
     socialProviders: {
