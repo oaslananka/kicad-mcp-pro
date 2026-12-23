@@ -6,6 +6,8 @@ import type { UsagePort } from "./usage.js";
 import {renderSignIn,renderAccount,renderNotice,renderSettings} from "./browser-ui.js";
 import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
+import {isCloudServiceOwner,type OwnerAdminServices} from "./owner-admin.js";
+import {renderAdminPage} from "./owner-admin-ui.js";
 
 export type BrowserIdentity =
   Pick<Identity,"handler"> & Partial<Pick<Identity,"$context"|"api"|"options">> & {localDevSandbox?:true};
@@ -221,7 +223,37 @@ async function settingsPage(request:Request,identity:BrowserIdentity):Promise<Re
     status:200,headers:htmlHeaders
   });
 }
-export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,deviceConnection?:DeviceConnectionLookup):Promise<Response|null> {
+async function adminPage(request:Request,identity:BrowserIdentity,admin?:OwnerAdminServices):Promise<Response>{
+  const session=await identity.api?.getSession({headers:request.headers});
+  if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
+  let email=session.user.email??undefined;
+  let verified=session.user.emailVerified===true;
+  if(admin&&session.user.id){
+    try{
+      const account=await admin.store.account(session.user.id);
+      if(account){
+        email=account.email;
+        verified=account.emailVerified;
+      }
+    }catch{
+      return new Response(renderNotice("Admin unavailable","Registered accounts cannot be listed right now."),{
+        status:503,headers:htmlHeaders
+      });
+    }
+  }
+  if(!admin||!isCloudServiceOwner(admin.allowlist,email,verified))
+    return new Response(renderNotice("Not found","This page is not available."),{status:404,headers:htmlHeaders});
+  const query=new URL(request.url).searchParams.get("q")??"";
+  try{
+    const [overview,users]=await Promise.all([admin.store.overview(),admin.store.listUsers(query)]);
+    return new Response(renderAdminPage({userEmail:email,query,overview,users}),{status:200,headers:htmlHeaders});
+  }catch{
+    return new Response(renderNotice("Admin unavailable","Registered accounts cannot be listed right now."),{
+      status:503,headers:htmlHeaders
+    });
+  }
+}
+export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,deviceConnection?:DeviceConnectionLookup,admin?:OwnerAdminServices):Promise<Response|null> {
   const url=new URL(request.url);
   if(url.pathname==="/sign-in" && request.method==="GET") {
     if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/account","Cache-Control":"no-store"}});
@@ -234,5 +266,6 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,deviceConnection);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity);
+  if(url.pathname==="/admin" && request.method==="GET")return adminPage(request,identity,admin);
   return null;
 }

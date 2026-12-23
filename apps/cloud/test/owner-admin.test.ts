@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {parseOwnerAllowlist} from "../src/owner-allowlist.js";
+import {isCloudServiceOwner} from "../src/owner-admin.js";
+import {renderAdminPage} from "../src/owner-admin-ui.js";
+import {browserResponse,type BrowserIdentity} from "../src/browser.js";
+
+const origin="https://cloud.example";
+const allowlist=parseOwnerAllowlist("owner@example.com");
+
+test("service owner requires a configured allowlist and a verified listed mailbox",()=>{
+  assert.equal(isCloudServiceOwner(undefined,"owner@example.com",true),false);
+  assert.equal(isCloudServiceOwner(allowlist,"owner@example.com",true),true);
+  assert.equal(isCloudServiceOwner(allowlist,"OWNER@example.com",true),true);
+  assert.equal(isCloudServiceOwner(allowlist,"owner@example.com",false),false);
+  assert.equal(isCloudServiceOwner(allowlist,"other@example.com",true),false);
+});
+
+test("admin page lists registered accounts without tokens or secrets",()=>{
+  const html=renderAdminPage({
+    userEmail:"owner@example.com",
+    query:"",
+    overview:{users:2,verifiedUsers:1,sessions:3},
+    users:[
+      {id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"},
+      {id:"u2",name:"<script>x</script>",email:"other@example.com",emailVerified:false,createdAt:"2026-12-02T00:00:00.000Z"}
+    ]
+  });
+  assert.match(html,/Registered accounts/);
+  assert.match(html,/owner@example.com/);
+  assert.match(html,/other@example.com/);
+  assert.match(html,/href="\/admin"/);
+  assert.doesNotMatch(html,/<script>x<\/script>/);
+  assert.doesNotMatch(html,/accessToken|refreshToken|BETTER_AUTH|clientSecret/i);
+});
+
+test("admin route is hidden from anonymous visitors and non-owner sessions",async()=>{
+  const anonymous=await browserResponse(new Request(origin+"/admin"),{
+    handler:async()=>new Response("unused"),
+    api:{getSession:async()=>null}
+  } as unknown as BrowserIdentity,origin);
+  assert.equal(anonymous?.status,303);
+  assert.equal(anonymous?.headers.get("location"),"/sign-in");
+
+  const stranger=await browserResponse(new Request(origin+"/admin"),{
+    handler:async()=>new Response("unused"),
+    api:{getSession:async()=>({user:{id:"u2",email:"other@example.com",emailVerified:true,name:"Other"}})}
+  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,undefined,{
+    allowlist,
+    store:{
+      overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
+      listUsers:async()=>[],
+      account:async()=>({email:"other@example.com",emailVerified:true})
+    }
+  });
+  assert.equal(stranger?.status,404);
+
+  const owner=await browserResponse(new Request(origin+"/admin"),{
+    handler:async()=>new Response("unused"),
+    api:{getSession:async()=>({user:{id:"u1",email:"owner@example.com",emailVerified:true,name:"Owner"}})}
+  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,undefined,{
+    allowlist,
+    store:{
+      overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
+      listUsers:async()=>[{id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"}],
+      account:async()=>({email:"owner@example.com",emailVerified:true})
+    }
+  });
+  assert.equal(owner?.status,200);
+  assert.match(await owner!.text(),/owner@example.com/);
+});

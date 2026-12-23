@@ -3,9 +3,9 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {Icon} from "./ui-icons.js";
 import {appearanceContext,appearances,type Appearance} from "./appearance.js";
 
-export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings";
-type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string}>;
-const workspacePages=new Set<PageKind>(["account","projects","connections","devices","usage","settings"]);
+export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin";
+type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean}>;
+const workspacePages=new Set<PageKind>(["account","projects","connections","devices","usage","settings","admin"]);
 // The Python Streamable HTTP transport stays; no Tauri desktop binary is required.
 const httpGuideUrl="https://oaslananka.github.io/kicad-mcp-pro/installation/";
 const localHttpCommand="uvx kicad-mcp-pro --transport streamable-http --host 127.0.0.1 --port 3334";
@@ -32,7 +32,7 @@ function Brand({workspace=false}:Readonly<{workspace?:boolean}>){
     <span className="brand-title">KiCad MCP <small>Cloud workspace</small></span>
   </a>;
 }
-function WorkspaceNav({kind}:Readonly<{kind:PageKind}>){
+function WorkspaceNav({kind,adminNav=false}:Readonly<{kind:PageKind;adminNav?:boolean}>){
   return <aside className="workspace-sidebar" aria-label="Workspace navigation">
     <Brand workspace/>
     <nav className="sidebar-links" aria-label="Workspace">
@@ -42,6 +42,7 @@ function WorkspaceNav({kind}:Readonly<{kind:PageKind}>){
       <NavLink href="/usage" current={kind==="usage"}><Icon name="usage" size={17}/> Activity</NavLink>
       <span className="sidebar-section-label">ACCOUNT</span>
       <NavLink href="/settings" current={kind==="settings"}><Icon name="settings" size={17}/> Settings</NavLink>
+      {adminNav?<NavLink href="/admin" current={kind==="admin"}><Icon name="shield" size={17}/> Admin</NavLink>:null}
     </nav>
     <a href="/account" className="sidebar-profile"
        aria-label="Account overview" aria-current={kind==="account"?"page":undefined}>
@@ -85,7 +86,7 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
     </div>
   </div></header>;
 }
-export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions}:Props):string{
+export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
   return "<!doctype html>"+renderToStaticMarkup(
@@ -116,7 +117,7 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
       <link rel="stylesheet" href="/assets/ui.css"/><title>{title+" — KiCad MCP Cloud"}</title>
     </head><body><div className={workspace?("app-shell workspace-app"):"app-shell"}>
       <a href="#main-content" className="skip-link">Skip to content</a>
-      {workspace?<WorkspaceNav kind={kind}/>:<PublicHeader kind={kind} navEnabled={navEnabled}/>}
+      {workspace?<WorkspaceNav kind={kind} adminNav={adminNav}/>:<PublicHeader kind={kind} navEnabled={navEnabled}/>}
       <main id="main-content" className={"site-main page-"+kind}>
         {workspace?<div className="workspace-topbar"><span className="workspace-breadcrumb"><a href="/devices">Workspace</a> <span aria-hidden="true">/</span> {title}</span>
           <div className="workspace-topbar-actions"><span><Icon name="lock" size={15}/> Local files stay private</span>
