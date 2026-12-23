@@ -36,11 +36,13 @@ export function isCloudServiceOwner(
   return Boolean(allowlist)&&isOwnerAllowed(allowlist,email,emailVerified);
 }
 
-function isoStamp(value:Date|string):string{
+type DbTimestamp=Date|string;
+
+function isoStamp(value:DbTimestamp):string{
   return value instanceof Date?value.toISOString():String(value);
 }
 
-function optionalIsoStamp(value:Date|string|null):string|null{
+function optionalIsoStamp(value:DbTimestamp|null):string|null{
   return value==null?null:isoStamp(value);
 }
 
@@ -65,7 +67,7 @@ export class PgOwnerAdmin implements OwnerAdminPort{
   async listUsers(query=""):Promise<OwnerAdminUser[]>{
     const needle=query.trim().slice(0,120);
     const result=needle
-      ?await this.pool.query<{id:string;name:string;email:string;emailVerified:boolean;createdAt:Date|string;lastSignIn:Date|string|null}>(
+      ?await this.pool.query<{id:string;name:string;email:string;emailVerified:boolean;createdAt:DbTimestamp;lastSignIn:DbTimestamp|null}>(
         `SELECT u.id,u.name,u.email,u."emailVerified",u."createdAt",
                 (SELECT max(s."updatedAt") FROM session s WHERE s."userId"=u.id) AS "lastSignIn"
          FROM users u
@@ -74,7 +76,7 @@ export class PgOwnerAdmin implements OwnerAdminPort{
          LIMIT 100`,
         ["%"+needle.replaceAll("%",String.raw`\%`).replaceAll("_",String.raw`\_`)+"%"]
       )
-      :await this.pool.query<{id:string;name:string;email:string;emailVerified:boolean;createdAt:Date|string;lastSignIn:Date|string|null}>(
+      :await this.pool.query<{id:string;name:string;email:string;emailVerified:boolean;createdAt:DbTimestamp;lastSignIn:DbTimestamp|null}>(
         `SELECT u.id,u.name,u.email,u."emailVerified",u."createdAt",
                 (SELECT max(s."updatedAt") FROM session s WHERE s."userId"=u.id) AS "lastSignIn"
          FROM users u
