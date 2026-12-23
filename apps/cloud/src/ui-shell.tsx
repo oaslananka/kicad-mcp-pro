@@ -1,7 +1,7 @@
 import type {ReactNode} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {Icon} from "./ui-icons.js";
-import {appearanceContext,appearances,type Appearance} from "./appearance.js";
+import {adminNavContext,appearanceContext,appearances,type Appearance} from "./appearance.js";
 
 export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin";
 type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean}>;
@@ -42,7 +42,8 @@ function WorkspaceNav({kind,adminNav=false}:Readonly<{kind:PageKind;adminNav?:bo
       <NavLink href="/usage" current={kind==="usage"}><Icon name="usage" size={17}/> Activity</NavLink>
       <span className="sidebar-section-label">ACCOUNT</span>
       <NavLink href="/settings" current={kind==="settings"}><Icon name="settings" size={17}/> Settings</NavLink>
-      {adminNav?<NavLink href="/admin" current={kind==="admin"}><Icon name="shield" size={17}/> Admin</NavLink>:null}
+      {adminNav?<><span className="sidebar-section-label">SERVICE OWNER</span>
+        <NavLink href="/admin" current={kind==="admin"}><Icon name="shield" size={17}/> Admin</NavLink></>:null}
     </nav>
     <a href="/account" className="sidebar-profile"
        aria-label="Account overview" aria-current={kind==="account"?"page":undefined}>
@@ -89,6 +90,7 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
 export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
+  adminNav=adminNav||adminNavContext.getStore()===true;
   return "<!doctype html>"+renderToStaticMarkup(
     <html lang="en" data-theme={appearance}><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>

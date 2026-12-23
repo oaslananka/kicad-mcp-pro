@@ -3,6 +3,7 @@ import {AsyncLocalStorage} from "node:async_hooks";
 export const appearances=["dark","light","system"] as const;
 export type Appearance=typeof appearances[number];
 export const appearanceContext=new AsyncLocalStorage<Appearance>();
+export const adminNavContext=new AsyncLocalStorage<boolean>();
 const cookieName="kicad-appearance";
 
 function validAppearance(value:string|null|undefined):value is Appearance {
