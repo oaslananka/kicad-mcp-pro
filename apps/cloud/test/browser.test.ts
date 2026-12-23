@@ -126,19 +126,19 @@ test("account recovery action uses live owner-scoped Connector status, never sav
  const observed:Array<[string,string]>=[];
  const request=new Request(origin+"/account");
  const offline=await browserResponse(request,identity,origin,devices as any,grants as any,undefined,
-   (owner,deviceId)=>{observed.push([owner,deviceId]);return false;});
+   {deviceConnection:(owner,deviceId)=>{observed.push([owner,deviceId]);return false;}});
  assert.equal(offline?.status,200);
  assert.match(await offline!.text(),/data-next-action="reconnect-device"/);
  assert.deepEqual(observed,[["owner-1","device-1"]]);
  const connected=await browserResponse(request,identity,origin,devices as any,grants as any,undefined,
-   ()=>true);
+   {deviceConnection:()=>true});
  assert.match(await connected!.text(),/data-next-action="review-access"/);
  const strandedDevices={
    list:async()=>[{id:"connected",enabled:true,revoked:false},{id:"disconnected",enabled:true,revoked:false}],
    listProjects:async()=>[{id:"project-1",deviceId:"disconnected",enabled:true}]
  };
  const stranded=await browserResponse(request,identity,origin,strandedDevices as any,grants as any,undefined,
-   (_owner,deviceId)=>deviceId==="connected");
+   {deviceConnection:(_owner,deviceId)=>deviceId==="connected"});
  assert.match(await stranded!.text(),/data-next-action="reconnect-project-device"/);
  const unknown=await browserResponse(request,identity,origin,devices as any,grants as any);
  assert.match(await unknown!.text(),/data-next-action="check-device-status"/);

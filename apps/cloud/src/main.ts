@@ -19,6 +19,8 @@ import { configuredIdentity } from "./identity.js";
 import {createLocalDevIdentity} from "./local-dev-identity.js";
 import {recoverLocalDevSessions} from "./local-dev-recovery.js";
 import {PgUsage} from "./usage.js";
+import {PgOwnerAdmin} from "./owner-admin.js";
+import {parseOwnerAllowlist} from "./owner-allowlist.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
 import {openPinnedOfflineWriteIssuer} from "./connector-write-issuer.js";
@@ -140,7 +142,11 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   onWriteBlocked:stage=>process.stderr.write("Cloud WRITE blocked: "+stage+"\n"),
   ...(ownerIntentDelivery?{ownerIntentDelivery}:{}),
   ...(usage?{usage}:{}),
-  ...(ownerApi?{ownerApi}:{})});
+  ...(ownerApi?{ownerApi}:{}),
+  ...(identity&&connectorPool?{ownerAdmin:{
+    allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
+    store:new PgOwnerAdmin(connectorPool)
+  }}:{})});
 const connectorWs=wsEnabled&&connectorPool?attachConnectorWebSocket(server,{
   publicOrigin:config.publicOrigin,
   sourceOf:deviceSource!,
