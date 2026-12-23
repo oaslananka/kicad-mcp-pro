@@ -31,7 +31,8 @@ function page(title:string,message:string,status=200):Response {
   return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
 }
 function renderAdminHtml(body:string,status=200):Response {
-  return new Response(body,{status,headers:htmlHeaders});
+  const htmlResponseHeaders=htmlHeaders;
+  return new Response(body,{status,headers:htmlResponseHeaders});
 }
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
