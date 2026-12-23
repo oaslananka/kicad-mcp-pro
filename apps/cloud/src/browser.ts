@@ -8,7 +8,7 @@ import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
 import {accountBrowserResponse} from "./account-browser.js";
-import {htmlHeaders} from "./page-headers.js";
+import {pageHeaders as htmlHeaders} from "./page-headers.js";
 
 export type BrowserIdentity =
   Pick<Identity,"handler"> & Partial<Pick<Identity,"$context"|"api"|"options">> & {localDevSandbox?:true};

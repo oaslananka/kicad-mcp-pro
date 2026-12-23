@@ -6,7 +6,7 @@ import {
   ADMIN_PAGE_SIZE,renderAccountDeletedPage,renderAccountDeletionPage,
   renderAdminAccountPage,renderAdminPage
 } from "./owner-admin-ui.js";
-import {htmlHeaders} from "./page-headers.js";
+import {pageHeaders} from "./page-headers.js";
 
 /** Account administration and self-service deletion. Every check is server side. */
 type Context={
@@ -25,7 +25,7 @@ const CONFIRM_ERROR="Type the account e-mail exactly to confirm.";
 // Bodies are server-rendered React markup; React escapes every account value.
 function html(body:string,status=200):Response{
   // eslint-disable-next-line xss/no-mixed-html
-  return new Response(body,{status,headers:htmlHeaders});
+  return new Response(body,{status,headers:pageHeaders});
 }
 function notice(title:string,message:string,status:number):Response{
   return html(renderNotice(title,message),status);
@@ -137,7 +137,7 @@ async function adminRoute(context:Context):Promise<Response|null>{
 
 /** Expire the Better Auth session cookie; the session row is already gone. */
 function signedOutHeaders():Headers{
-  const answer=new Headers(htmlHeaders);
+  const answer=new Headers(pageHeaders);
   const expired="=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
   answer.append("Set-Cookie","better-auth.session_token"+expired);
   answer.append("Set-Cookie","__Secure-better-auth.session_token"+expired+"; Secure");

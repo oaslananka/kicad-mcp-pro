@@ -1,5 +1,5 @@
 /** Response headers of every server-rendered browser page. */
-export const htmlHeaders = {
+export const pageHeaders = {
   "Content-Type":"text/html; charset=utf-8",
   "Cache-Control":"no-store",
   "X-Content-Type-Options":"nosniff",
