@@ -1823,6 +1823,33 @@ _ZONE_PROBE_SIBLINGS = ("fp-lib-table", "sym-lib-table")
 _MAX_UNFILLED_ZONE_LINES = 10
 
 
+def _write_scratch_library_tables(project_dir: Path, work: Path) -> str | None:
+    """Write scratch copies of the project library tables with the project path resolved.
+
+    The original project files are only read. In the scratch copy, ``${KIPRJMOD}`` is
+    replaced by the absolute posix path of the original project directory so local
+    libraries stay reachable after the board is copied elsewhere.
+    """
+    replacement = project_dir.resolve().as_posix()
+    for name in _ZONE_PROBE_SIBLINGS:
+        source = project_dir / name
+        if not source.is_file():
+            continue
+        try:
+            text = source.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            return f"could not read {name} for the scratch copy ({exc})"
+        try:
+            write_export_text(
+                work / name,
+                text.replace("${KIPRJMOD}", replacement),
+                encoding="utf-8",
+            )
+        except (OSError, UnicodeError, UnsafePathError) as exc:
+            return f"could not write the scratch copy of {name} ({exc})"
+    return None
+
+
 def _refill_probe_report(
     pcb_file: Path,
     *,
@@ -1843,12 +1870,13 @@ def _refill_probe_report(
             for sibling in (
                 pcb_file.with_suffix(".kicad_pro"),
                 pcb_file.with_suffix(".kicad_dru"),
-                *(pcb_file.parent / name for name in _ZONE_PROBE_SIBLINGS),
             ):
                 if sibling.is_file():
                     shutil.copyfile(sibling, work / sibling.name)
         except OSError as exc:
             return None, None, f"could not prepare a scratch copy of the board ({exc})"
+        if table_error := _write_scratch_library_tables(pcb_file.parent, work):
+            return None, None, table_error
 
         out_file = work / "zone_probe_drc.json"
         command = ["pcb", "drc", "--output", str(out_file), "--format", "json", "--severity-all"]
