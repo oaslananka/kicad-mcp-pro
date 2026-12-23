@@ -31,6 +31,7 @@ from ..library_resolution import (
 )
 from ..path_safety import resolve_child_sheet
 from ..schematic.sheet_pins import (
+    SheetBlock,
     parse_sheet_blocks,
     parse_skipped_sheet_blocks,
     schematic_uuid,
@@ -400,6 +401,26 @@ def _project_path_references(project: str, valid_paths: set[str] | None) -> list
     return refs
 
 
+def _project_instance_references(
+    project: str,
+    project_name: str,
+    valid_paths: set[str] | None,
+    accepted_projects: set[str] | None,
+) -> list[str]:
+    """Read references from one project block belonging to this project."""
+    match = re.match(r'\(project\s+"([^"]*)"', project)
+    if match is None:
+        return []
+    project_label = match.group(1)
+    if (
+        project_label
+        and project_label != project_name
+        and project_label not in (accepted_projects or set())
+    ):
+        return []
+    return _project_path_references(project, valid_paths)
+
+
 def _symbol_instance_references(
     block: str,
     fallback_reference: str,
@@ -422,17 +443,9 @@ def _symbol_instance_references(
     while (project_start := instances.find(_PROJECT_BLOCK_PREFIX, cursor)) >= 0:
         project, length = _extract_block(instances, project_start)
         cursor = project_start + max(length, 1)
-        match = re.match(r'\(project\s+"([^"]*)"', project)
-        if match is None:
-            continue
-        project_label = match.group(1)
-        if (
-            project_label
-            and project_label != project_name
-            and project_label not in (accepted_projects or set())
+        for reference in _project_instance_references(
+            project, project_name, valid_paths, accepted_projects
         ):
-            continue
-        for reference in _project_path_references(project, valid_paths):
             if reference not in refs:
                 refs.append(reference)
     return refs
@@ -560,6 +573,7 @@ class _SheetOccurrence:
     path: Path
     instance_path: str | None
     label: str
+    text: str = ""
 
 
 class _SchematicComponentRows(list[dict[str, str]]):
@@ -578,6 +592,65 @@ def _sheet_display(root: Path, path: Path, label: str) -> str:
     return f"'{label}' ({relative})"
 
 
+def _resolve_sheet_occurrence(
+    root: Path,
+    current_file: Path,
+    sheet: SheetBlock,
+    prefix: str | None,
+    ancestry: frozenset[Path],
+) -> _SheetOccurrence | str:
+    """Resolve one child sheet block to an occurrence or a readable issue."""
+    name = sheet.name or sheet.filename or "<unnamed>"
+    if not sheet.filename:
+        return f"Sheet '{name}' has no Sheetfile property."
+    try:
+        child = resolve_child_sheet(root.parent, current_file, sheet.filename)
+    except UnsafePathError:
+        return (
+            f"Sheet '{name}' ({sheet.filename}) has a path that is invalid or outside the project."
+        )
+    display = _sheet_display(root, child, sheet.name or sheet.filename)
+    if child in ancestry:
+        return f"Sheet {display} creates a cyclic sheet reference."
+    if not child.is_file():
+        return f"Sheet {display} is missing and could not be read."
+    try:
+        child_text = child.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"Sheet {display} could not be read: {exc}"
+    child_prefix = f"{prefix}/{sheet.uuid}" if prefix is not None and sheet.uuid else None
+    return _SheetOccurrence(child, child_prefix, sheet.name or sheet.filename, child_text)
+
+
+def _visit_sheet_hierarchy(
+    root: Path,
+    current_file: Path,
+    text: str,
+    prefix: str | None,
+    ancestry: frozenset[Path],
+    occurrences: list[_SheetOccurrence],
+    issues: list[str],
+) -> None:
+    for skipped in parse_skipped_sheet_blocks(text):
+        label = skipped.name or "<unnamed>"
+        issues.append(f"Sheet '{label}' could not be read because {skipped.reason}.")
+    for sheet in parse_sheet_blocks(text):
+        resolved = _resolve_sheet_occurrence(root, current_file, sheet, prefix, ancestry)
+        if isinstance(resolved, str):
+            issues.append(resolved)
+            continue
+        occurrences.append(resolved)
+        _visit_sheet_hierarchy(
+            root,
+            resolved.path,
+            resolved.text,
+            resolved.instance_path,
+            ancestry | {resolved.path},
+            occurrences,
+            issues,
+        )
+
+
 def _hierarchy_sheet_occurrences(
     root: Path,
 ) -> tuple[list[_SheetOccurrence], list[str]]:
@@ -593,52 +666,12 @@ def _hierarchy_sheet_occurrences(
 
     root_uuid = schematic_uuid(root_text)
     root_path = f"/{root_uuid}" if root_uuid else None
-    occurrences.append(_SheetOccurrence(root, root_path, "Top level"))
-
-    def visit(
-        current_file: Path,
-        text: str,
-        prefix: str | None,
-        ancestry: frozenset[Path],
-    ) -> None:
-        for skipped in parse_skipped_sheet_blocks(text):
-            label = skipped.name or "<unnamed>"
-            issues.append(f"Sheet '{label}' could not be read because {skipped.reason}.")
-        for sheet in parse_sheet_blocks(text):
-            name = sheet.name or sheet.filename or "<unnamed>"
-            if not sheet.filename:
-                issues.append(f"Sheet '{name}' has no Sheetfile property.")
-                continue
-            try:
-                child = resolve_child_sheet(root.parent, current_file, sheet.filename)
-            except UnsafePathError:
-                issues.append(
-                    f"Sheet '{name}' ({sheet.filename}) has a path that is invalid "
-                    "or outside the project."
-                )
-                continue
-            display = _sheet_display(root, child, sheet.name or sheet.filename)
-            if child in ancestry:
-                issues.append(f"Sheet {display} creates a cyclic sheet reference.")
-                continue
-            if not child.is_file():
-                issues.append(f"Sheet {display} is missing and could not be read.")
-                continue
-            try:
-                child_text = child.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as exc:
-                issues.append(f"Sheet {display} could not be read: {exc}")
-                continue
-            child_prefix = f"{prefix}/{sheet.uuid}" if prefix is not None and sheet.uuid else None
-            occurrences.append(_SheetOccurrence(child, child_prefix, sheet.name or sheet.filename))
-            visit(child, child_text, child_prefix, ancestry | {child})
-
-    visit(root, root_text, root_path, frozenset({root}))
+    occurrences.append(_SheetOccurrence(root, root_path, "Top level", root_text))
+    _visit_sheet_hierarchy(root, root, root_text, root_path, frozenset({root}), occurrences, issues)
     return occurrences, issues
 
 
-def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list[str]]:
-    """Collect component rows from every reached sheet instance plus read issues."""
+def _inventory_root() -> Path:
     active = _active_schematic_file()
     cfg = get_config()
     root = active
@@ -646,11 +679,13 @@ def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list
         candidate = cfg.project_file.with_suffix(".kicad_sch")
         if candidate.exists():
             root = candidate
-    project_name = root.stem
-    occurrences, issues = _hierarchy_sheet_occurrences(root)
-    accepted_projects = {project_name}
+    return root
+
+
+def _accepted_project_names(root: Path, project_name: str) -> set[str]:
+    names = {project_name}
     try:
-        accepted_projects.update(
+        names.update(
             re.findall(
                 r'\(project\s+"([^"]*)"',
                 root.read_text(encoding="utf-8", errors="ignore"),
@@ -658,43 +693,72 @@ def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list
         )
     except OSError:
         pass
+    return names
+
+
+def _collect_sheet_rows(
+    root: Path,
+    path: Path,
+    label: str,
+    *,
+    project_name: str,
+    valid_paths: set[str] | None,
+    accepted_projects: set[str],
+    rows_by_reference: dict[str, dict[str, str]],
+) -> str | None:
+    local_rows: dict[str, dict[str, str]] = {}
+    try:
+        _parse_schematic_symbols_and_blocks(
+            path,
+            local_rows,
+            project_name=project_name,
+            valid_paths=valid_paths,
+            accepted_projects=accepted_projects,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        display = _sheet_display(root, path, label)
+        return f"Sheet {display} could not be read: {exc}"
+    for reference, row in local_rows.items():
+        rows_by_reference.setdefault(reference, row)
+    return None
+
+
+def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list[str]]:
+    """Collect component rows from every reached sheet instance plus read issues."""
+    root = _inventory_root()
+    project_name = root.stem
+    occurrences, issues = _hierarchy_sheet_occurrences(root)
+    accepted_projects = _accepted_project_names(root, project_name)
     rows_by_reference: dict[str, dict[str, str]] = {}
     for occurrence in occurrences:
-        local_rows: dict[str, dict[str, str]] = {}
-        try:
-            _parse_schematic_symbols_and_blocks(
-                occurrence.path,
-                local_rows,
-                project_name=project_name,
-                valid_paths={occurrence.instance_path} if occurrence.instance_path else None,
-                accepted_projects=accepted_projects,
-            )
-        except (OSError, RuntimeError, ValueError, UnicodeDecodeError) as exc:
-            display = _sheet_display(root, occurrence.path, occurrence.label)
-            issues.append(f"Sheet {display} could not be read: {exc}")
-            continue
-        for reference, row in local_rows.items():
-            rows_by_reference.setdefault(reference, row)
+        valid_paths = {occurrence.instance_path} if occurrence.instance_path else None
+        issue = _collect_sheet_rows(
+            root,
+            occurrence.path,
+            occurrence.label,
+            project_name=project_name,
+            valid_paths=valid_paths,
+            accepted_projects=accepted_projects,
+            rows_by_reference=rows_by_reference,
+        )
+        if issue is not None:
+            issues.append(issue)
     reached = {occurrence.path.resolve() for occurrence in occurrences}
     for sibling in project_schematic_files():
         path = sibling.resolve()
         if path in reached:
             continue
-        local_rows = {}
-        try:
-            _parse_schematic_symbols_and_blocks(
-                path,
-                local_rows,
-                project_name=project_name,
-                valid_paths=set(),
-                accepted_projects=accepted_projects,
-            )
-        except (OSError, RuntimeError, ValueError, UnicodeDecodeError) as exc:
-            display = _sheet_display(root, path, path.name)
-            issues.append(f"Sheet {display} could not be read: {exc}")
-            continue
-        for reference, row in local_rows.items():
-            rows_by_reference.setdefault(reference, row)
+        issue = _collect_sheet_rows(
+            root,
+            path,
+            path.name,
+            project_name=project_name,
+            valid_paths=set(),
+            accepted_projects=accepted_projects,
+            rows_by_reference=rows_by_reference,
+        )
+        if issue is not None:
+            issues.append(issue)
     return list(rows_by_reference.values()), list(dict.fromkeys(issues))
 
 

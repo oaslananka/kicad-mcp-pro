@@ -3631,6 +3631,37 @@ def _readiness_evidence_from_verdict(report: VerdictReport) -> ReadinessEvidence
     )
 
 
+def _limited_join(items: list[str], separator: str = ", ") -> str:
+    return separator.join(items[:8]) + ("..." if len(items) > 8 else "")
+
+
+def _release_bom_summary(
+    rows: list[dict[str, str]],
+    populated_rows: list[dict[str, str]],
+    unresolved: list[str],
+    sheet_issues: list[str],
+) -> str:
+    if sheet_issues:
+        summary = (
+            "BOM evidence is incomplete; sheet hierarchy could not be fully read: "
+            + _limited_join(sheet_issues, "; ")
+        )
+        if unresolved:
+            summary += " Populated BOM fields are also missing for: " + _limited_join(unresolved)
+        if not populated_rows:
+            summary += " No populated BOM references were found; there is nothing to confirm."
+        return summary
+    if not rows:
+        return (
+            "No schematic references were available for BOM evidence; there is nothing to confirm."
+        )
+    if not populated_rows:
+        return "No populated BOM references were found; there is nothing to confirm."
+    if unresolved:
+        return "BOM evidence is incomplete for populated references: " + _limited_join(unresolved)
+    return "Populated BOM references include MPN, LCSC, and footprint fields."
+
+
 def _release_bom_readiness() -> BomReadinessPayload:
     from .library import _schematic_component_rows
 
@@ -3647,34 +3678,7 @@ def _release_bom_readiness() -> BomReadinessPayload:
         str(row["reference"]) for row in populated_rows if not str(row.get("footprint", "")).strip()
     )
     unresolved = sorted(set(missing_mpn + missing_lcsc + missing_footprint))
-    if sheet_issues:
-        summary = (
-            "BOM evidence is incomplete; sheet hierarchy could not be fully read: "
-            + "; ".join(sheet_issues[:8])
-            + ("..." if len(sheet_issues) > 8 else "")
-        )
-        if unresolved:
-            summary += (
-                " Populated BOM fields are also missing for: "
-                + ", ".join(unresolved[:8])
-                + ("..." if len(unresolved) > 8 else "")
-            )
-        if not populated_rows:
-            summary += " No populated BOM references were found; there is nothing to confirm."
-    elif not rows:
-        summary = (
-            "No schematic references were available for BOM evidence; there is nothing to confirm."
-        )
-    elif not populated_rows:
-        summary = "No populated BOM references were found; there is nothing to confirm."
-    elif unresolved:
-        summary = (
-            "BOM evidence is incomplete for populated references: "
-            + ", ".join(unresolved[:8])
-            + ("..." if len(unresolved) > 8 else "")
-        )
-    else:
-        summary = "Populated BOM references include MPN, LCSC, and footprint fields."
+    summary = _release_bom_summary(rows, populated_rows, unresolved, sheet_issues)
     return BomReadinessPayload(
         summary=summary,
         total_refs=len(rows),
