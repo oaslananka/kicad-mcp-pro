@@ -44,9 +44,23 @@ test("only verified, exactly listed e-mail addresses are allowed", () => {
   assert.equal(isOwnerAllowed(undefined, "anyone@example.com", false), true);
 });
 
-test("without an allowlist the identity registers no restriction hooks", () => {
-  const id = createIdentity(config, secrets());
-  assert.equal(id.options.databaseHooks, undefined);
+// The session hook also asks the database whether the account is blocked.
+function fakeDatabase(blocked = false) {
+  return {
+    query: async () => ({ rows: [{ blocked }], rowCount: 1 }),
+    connect: async () => { throw new Error("unused"); }
+  } as never;
+}
+
+test("without an allowlist the identity only refuses blocked accounts", async () => {
+  const open = createIdentity(config, secrets(), fakeDatabase());
+  assert.equal(open.options.databaseHooks?.user, undefined);
+  assert.equal(await open.options.databaseHooks?.session?.create?.before?.({ userId: "u" } as never, undefined as never), true);
+  const blocked = createIdentity(config, secrets(), fakeDatabase(true));
+  await assert.rejects(
+    async () => blocked.options.databaseHooks!.session!.create!.before!({ userId: "u" } as never, undefined as never),
+    /blocked/i
+  );
 });
 
 test("user creation hook rejects accounts that are not on the allowlist", async () => {
@@ -66,7 +80,7 @@ test("user creation hook rejects accounts that are not on the allowlist", async 
 });
 
 test("session hook blocks sign-in of an already registered stranger", async () => {
-  const id = createIdentity(config, secrets(), undefined, parseOwnerAllowlist("owner@example.com"));
+  const id = createIdentity(config, secrets(), fakeDatabase(), parseOwnerAllowlist("owner@example.com"));
   const before = id.options.databaseHooks?.session?.create?.before;
   assert.equal(typeof before, "function");
   const users: Record<string, { email: string; emailVerified: boolean }> = {

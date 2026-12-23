@@ -6,8 +6,9 @@ import type { UsagePort } from "./usage.js";
 import {renderSignIn,renderAccount,renderNotice,renderSettings} from "./browser-ui.js";
 import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
-import {isCloudServiceOwner,type OwnerAdminServices} from "./owner-admin.js";
-import {renderAdminPage} from "./owner-admin-ui.js";
+import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
+import {accountBrowserResponse} from "./account-browser.js";
+import {pageHeaders as htmlHeaders} from "./page-headers.js";
 
 export type BrowserIdentity =
   Pick<Identity,"handler"> & Partial<Pick<Identity,"$context"|"api"|"options">> & {localDevSandbox?:true};
@@ -17,23 +18,10 @@ export function availableProviders(identity:BrowserIdentity):SocialName[]{
   if(!social)return ["google","github"]; // test-only handler mocks
   return (["google","github"] as const).filter(name=>Boolean(social[name]));
 }
-export const htmlHeaders = {
-  "Content-Type":"text/html; charset=utf-8",
-  "Cache-Control":"no-store",
-  "X-Content-Type-Options":"nosniff",
-  // HTML form navigations with no-referrer transmit Origin: null in Chrome;
-  // same-origin preserves the verified Origin for first-party OAuth POSTs.
-  "Referrer-Policy":"same-origin",
-  "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://github.com https://accounts.google.com; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
-};
+export {htmlHeaders};
 
 function page(title:string,message:string,status=200):Response {
   return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
-}
-function renderAdminHtml(html:string,status=200):Response {
-  // Same HTML Response pattern as the other browser pages; Codacy flags only new lines.
-  // eslint-disable-next-line xss/no-mixed-html
-  return new Response(html,{status,headers:htmlHeaders});
 }
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
@@ -221,38 +209,16 @@ async function socialResponse(request:Request,identity:BrowserIdentity,publicOri
     return page("Sign-in unavailable","This provider is not enabled.",404);
   return start(request,identity,publicOrigin,provider);
 }
-async function settingsPage(request:Request,identity:BrowserIdentity):Promise<Response>{
+async function settingsPage(request:Request,identity:BrowserIdentity,admin?:OwnerAdminServices):Promise<Response>{
   const session=await identity.api?.getSession({headers:request.headers});
   if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
-  return new Response(renderSettings(session.user.email??session.user.name??undefined),{
+  const email=session.user.email??undefined;
+  // Offer deletion only where the server can perform it; /account/delete rechecks.
+  let deletion:"available"|"protected"|undefined;
+  if(admin)deletion=isProtectedAccount(admin.allowlist,email??"")?"protected":"available";
+  return new Response(renderSettings(email??session.user.name??undefined,deletion),{
     status:200,headers:htmlHeaders
   });
-}
-async function adminPage(request:Request,identity:BrowserIdentity,admin?:OwnerAdminServices):Promise<Response>{
-  const session=await identity.api?.getSession({headers:request.headers});
-  if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
-  let email=session.user.email??undefined;
-  let verified=session.user.emailVerified===true;
-  if(admin&&session.user.id){
-    try{
-      const account=await admin.store.account(session.user.id);
-      if(account){
-        email=account.email;
-        verified=account.emailVerified;
-      }
-    }catch{
-      return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
-    }
-  }
-  if(!admin||!isCloudServiceOwner(admin.allowlist,email,verified))
-    return page("Not found","This page is not available.",404);
-  const query=new URL(request.url).searchParams.get("q")??"";
-  try{
-    const [overview,users]=await Promise.all([admin.store.overview(),admin.store.listUsers(query)]);
-    return renderAdminHtml(renderAdminPage({userEmail:email,query,overview,users}));
-  }catch{
-    return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
-  }
 }
 export type BrowserPageServices={
   deviceConnection?:DeviceConnectionLookup;
@@ -270,7 +236,6 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/account");
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,pages?.deviceConnection);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
-  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity);
-  if(url.pathname==="/admin" && request.method==="GET")return adminPage(request,identity,pages?.admin);
-  return null;
+  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages?.admin);
+  return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
 }

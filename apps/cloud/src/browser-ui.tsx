@@ -27,8 +27,8 @@ export function renderNotice(title:string,message:string){
   return renderPage({title,kind:"notice",eyebrow:"Account access",children:<Notice message={message}/>});
 }
 
-export function renderSettings(identity?:string){
+export function renderSettings(identity?:string,deletion?:"available"|"protected"){
   return renderPage({title:"Security settings",kind:"settings",eyebrow:"Workspace / Security",
     summary:"One place to review your account, connected computers and AI permissions.",
-    userEmail:identity,children:<SettingsHome identity={identity}/>});
+    userEmail:identity,children:<SettingsHome identity={identity} deletion={deletion}/>});
 }

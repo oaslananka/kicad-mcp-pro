@@ -276,6 +276,23 @@ the user explicitly opts in with `cloud enable` and separately grants
 Cloud project access. The Cloud switch and per-client authorization
 continue to be required.
 
+## Account deletion and blocking
+
+Signed-in users can delete their own account at `/account/delete`. Service
+owners (the verified addresses in `OWNER_ALLOWED_EMAILS`) can list, block,
+unblock and delete other accounts under `/admin`; owner accounts are never a
+target. Every check is server side, and blocking or deleting requires typing the
+account e-mail.
+
+- Blocking ends browser sessions and refuses new ones, rejects already issued
+  access tokens, and revokes paired devices, AI connections, project grants and
+  CLI tokens. Unblocking only lets the person sign in again.
+- Deleting removes the account and the records it owns. The person can register
+  again, so block an account that must stay out.
+- No migration is needed. A block is a far-future `client_token_cutoffs` row for
+  the reserved client id `*`. That row, holding only the opaque account id, is
+  kept after deletion so already issued tokens stay refused.
+
 ## Portable Cloud deployment
 
 Deploy on a selected owner-controlled Linux workstation or VPS using Docker

@@ -1,4 +1,5 @@
 import {premiumCss} from "./ui-premium.js";
+import {adminCss} from "./ui-admin-styles.js";
 // Shared first-party design tokens (Obsidian + Copper, Dark & Light). No font, script or image CDN is required.
 const lightPalette = `
     color-scheme:light;
@@ -1329,4 +1330,4 @@ body{line-height:1.5;letter-spacing:-.007em}
   .header-inner:has(.appearance-picker){flex-wrap:wrap}
   .header-inner:has(.appearance-picker) .header-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
 }
-`+premiumCss;
+`+premiumCss+adminCss;

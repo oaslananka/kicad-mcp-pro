@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 import { PgInventory } from "./store.js";
+import { ACCOUNT_CUTOFF_CLIENT } from "./account-lifecycle.js";
 
 export type AccessMode = "readonly" | "write" | "manufacturing";
 /** Saved client policies; not evidence of live OAuth, Connector or KiCad access. */
@@ -23,6 +24,8 @@ export class PgGrantManagement extends PgInventory implements GrantManagement {
     super(connectionString);
   }
   async revokeClient(ownerSub: string, clientId: string): Promise<number> {
+    // Reserved for the account-wide block; a client revocation must not move it.
+    if (clientId === ACCOUNT_CUTOFF_CLIENT) throw new Error("RESERVED_CLIENT_ID");
     const db = await this.pool.connect();
     try {
       await db.query("BEGIN");

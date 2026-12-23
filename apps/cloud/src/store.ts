@@ -40,7 +40,8 @@ export class PgInventory implements Inventory {
   async isAccessTokenAllowed(ownerSub:string,clientId:string,issuedAt:number):Promise<boolean> {
     if(!Number.isSafeInteger(issuedAt) || issuedAt<1 || !ownerSub || !clientId) return false;
     const result=await this.pool.query(
-      "SELECT NOT EXISTS (SELECT 1 FROM client_token_cutoffs WHERE owner_sub=$1 AND client_id=$2 AND revoked_at>=to_timestamp($3)) AS allowed",
+      // client_id '*' is the account-wide cutoff written when an account is blocked or erased.
+      "SELECT NOT EXISTS (SELECT 1 FROM client_token_cutoffs WHERE owner_sub=$1 AND client_id IN ($2,'*') AND revoked_at>=to_timestamp($3)) AS allowed",
       [ownerSub,clientId,issuedAt]
     );
     return result.rows[0]?.allowed===true;
