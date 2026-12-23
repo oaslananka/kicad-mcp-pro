@@ -301,3 +301,231 @@ def test_current_project_reused_sheet_expands_every_valid_instance() -> None:
         block, "R201", project_name="B", valid_paths={"/root/channel1", "/root/channel2"}
     )
     assert refs == ["R201", "R301"]
+
+
+def test_component_rows_traverse_subdirectory_and_reused_sheet_instances(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+
+    root = tmp_path / "P.kicad_sch"
+    child = tmp_path / "sch" / "channel.kicad_sch"
+    child.parent.mkdir()
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(sheet (at 10 10) (size 25 15) (uuid "sheet-a") '
+        '(property "Sheetname" "Channel A") '
+        '(property "Sheetfile" "sch/channel.kicad_sch")) '
+        '(sheet (at 50 10) (size 25 15) (uuid "sheet-b") '
+        '(property "Sheetname" "Channel B") '
+        '(property "Sheetfile" "sch/channel.kicad_sch")))',
+        encoding="utf-8",
+    )
+    child.write_text(
+        '(kicad_sch (uuid "child") (symbol (lib_id "Device:R") '
+        '(property "Reference" "R201") (property "Value" "10k") '
+        '(property "Footprint" "Resistor_SMD:R_0805") (property "LCSC" "C123") '
+        '(instances (project "P" '
+        '(path "/root/sheet-a" (reference "R201") (unit 1)) '
+        '(path "/root/sheet-b" (reference "R301") (unit 1)))))',
+        encoding="utf-8",
+    )
+
+    class FakeBackend:
+        def parse_schematic_file(self, path: Path) -> dict[str, object]:
+            if path != child:
+                return {"symbols": []}
+            return {
+                "symbols": [
+                    {
+                        "reference": "R201",
+                        "value": "10k",
+                        "footprint": "Resistor_SMD:R_0805",
+                        "lib_id": "Device:R",
+                    }
+                ]
+            }
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+    monkeypatch.setattr(library_mod, "get_schematic_backend", lambda: FakeBackend())
+
+    rows = library_mod._schematic_component_rows()
+    by_reference = {row["reference"]: row for row in rows}
+
+    assert set(by_reference) == {"R201", "R301"}
+    assert by_reference["R201"]["lcsc"] == "C123"
+    assert by_reference["R301"]["lcsc"] == "C123"
+    assert rows.issues == []
+
+
+def test_component_rows_dedupe_multiunit_and_skip_power_and_non_bom_symbols(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+
+    root = tmp_path / "P.kicad_sch"
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(symbol (lib_id "Amplifier:TL072") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "U1") (property "Value" "TL072") '
+        '(property "Footprint" "Package_SO:SOIC-8") '
+        '(instances (project "P" (path "/root" (reference "U1") (unit 1))))) '
+        '(symbol (lib_id "Amplifier:TL072") (unit 2) (in_bom yes) (dnp no) '
+        '(property "Reference" "U1") (property "Value" "TL072") '
+        '(property "Footprint" "Package_SO:SOIC-8") '
+        '(instances (project "P" (path "/root" (reference "U1") (unit 2))))) '
+        '(symbol (lib_id "power:GND") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "#PWR01") (property "Value" "GND") '
+        '(instances (project "P" (path "/root" (reference "#PWR01") (unit 1))))) '
+        '(symbol (lib_id "Mechanical:MountingHole") (unit 1) (in_bom no) (dnp no) '
+        '(property "Reference" "H1") (property "Value" "MountingHole") '
+        '(instances (project "P" (path "/root" (reference "H1") (unit 1))))))',
+        encoding="utf-8",
+    )
+
+    class FakeBackend:
+        def parse_schematic_file(self, _path: Path) -> dict[str, object]:
+            return {
+                "symbols": [
+                    {
+                        "reference": "U1",
+                        "value": "TL072",
+                        "footprint": "Package_SO:SOIC-8",
+                        "lib_id": "Amplifier:TL072",
+                        "in_bom": True,
+                    },
+                    {
+                        "reference": "U1",
+                        "value": "TL072",
+                        "footprint": "Package_SO:SOIC-8",
+                        "lib_id": "Amplifier:TL072",
+                        "in_bom": True,
+                    },
+                    {
+                        "reference": "#PWR01",
+                        "value": "GND",
+                        "footprint": "",
+                        "lib_id": "power:GND",
+                        "in_bom": True,
+                    },
+                    {
+                        "reference": "H1",
+                        "value": "MountingHole",
+                        "footprint": "",
+                        "lib_id": "Mechanical:MountingHole",
+                        "in_bom": False,
+                    },
+                ]
+            }
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+    monkeypatch.setattr(library_mod, "get_schematic_backend", lambda: FakeBackend())
+
+    rows = library_mod._schematic_component_rows()
+
+    assert [row["reference"] for row in rows] == ["U1"]
+    assert rows[0]["value"] == "TL072"
+    assert rows[0]["footprint"] == "Package_SO:SOIC-8"
+
+
+def test_component_rows_report_missing_sheet_and_release_bom_is_incomplete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+    from kicad_mcp.tools import validation
+
+    root = tmp_path / "P.kicad_sch"
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp no) '
+        '(property "Reference" "R1") (property "Value" "10k") '
+        '(property "Footprint" "Resistor_SMD:R_0805") '
+        '(property "MPN" "RC0805") (property "LCSC" "C1") '
+        '(instances (project "P" (path "/root" (reference "R1") (unit 1))))) '
+        '(sheet (at 50 50) (size 25 15) (uuid "sheet-missing") '
+        '(property "Sheetname" "Power") '
+        '(property "Sheetfile" "missing.kicad_sch")))',
+        encoding="utf-8",
+    )
+
+    class FakeBackend:
+        def parse_schematic_file(self, _path: Path) -> dict[str, object]:
+            return {
+                "symbols": [
+                    {
+                        "reference": "R1",
+                        "value": "10k",
+                        "footprint": "Resistor_SMD:R_0805",
+                        "lib_id": "Device:R",
+                        "in_bom": True,
+                    }
+                ]
+            }
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+    monkeypatch.setattr(library_mod, "get_schematic_backend", lambda: FakeBackend())
+
+    rows = library_mod._schematic_component_rows()
+    issues = rows.issues
+    assert {row["reference"] for row in rows} == {"R1"}
+    assert issues
+    assert any(
+        "Power" in issue and "missing.kicad_sch" in issue and "missing" in issue.lower()
+        for issue in issues
+    )
+
+    payload = validation._release_bom_readiness()
+    assert payload.populated_refs == 1
+    assert payload.sheet_issues == issues
+    assert "incomplete" in payload.summary.lower()
+    assert "Power" in payload.summary or "missing.kicad_sch" in payload.summary
+
+
+def test_release_bom_readiness_reports_only_dnp_without_pass_wording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.config import get_config
+    from kicad_mcp.tools import validation
+
+    root = tmp_path / "P.kicad_sch"
+    root.write_text(
+        '(kicad_sch (uuid "root") '
+        '(symbol (lib_id "Device:R") (unit 1) (in_bom yes) (dnp yes) '
+        '(property "Reference" "R1") (property "Value" "10k") '
+        '(property "Footprint" "Resistor_SMD:R_0805") '
+        '(instances (project "P" (path "/root" (reference "R1") (unit 1))))))',
+        encoding="utf-8",
+    )
+
+    class FakeBackend:
+        def parse_schematic_file(self, _path: Path) -> dict[str, object]:
+            return {
+                "symbols": [
+                    {
+                        "reference": "R1",
+                        "value": "10k",
+                        "footprint": "Resistor_SMD:R_0805",
+                        "lib_id": "Device:R",
+                        "in_bom": True,
+                    }
+                ]
+            }
+
+    cfg = get_config()
+    cfg.project_file = tmp_path / "P.kicad_pro"
+    monkeypatch.setattr(library_mod, "_active_schematic_file", lambda: root)
+    monkeypatch.setattr(library_mod, "get_schematic_backend", lambda: FakeBackend())
+
+    payload = validation._release_bom_readiness()
+
+    assert payload.total_refs == 1
+    assert payload.populated_refs == 0
+    assert payload.dnp_refs == 1
+    assert "nothing to confirm" in payload.summary.lower()
+    assert "include mpn, lcsc, and footprint fields" not in payload.summary.lower()
