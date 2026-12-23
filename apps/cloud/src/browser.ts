@@ -30,6 +30,9 @@ export const htmlHeaders = {
 function page(title:string,message:string,status=200):Response {
   return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
 }
+function html(body:string,status=200):Response {
+  return new Response(body,{status,headers:htmlHeaders});
+}
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
   const {secret}=await identity.$context;
@@ -236,21 +239,17 @@ async function adminPage(request:Request,identity:BrowserIdentity,admin?:OwnerAd
         verified=account.emailVerified;
       }
     }catch{
-      return new Response(renderNotice("Admin unavailable","Registered accounts cannot be listed right now."),{
-        status:503,headers:htmlHeaders
-      });
+      return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
     }
   }
   if(!admin||!isCloudServiceOwner(admin.allowlist,email,verified))
-    return new Response(renderNotice("Not found","This page is not available."),{status:404,headers:htmlHeaders});
+    return page("Not found","This page is not available.",404);
   const query=new URL(request.url).searchParams.get("q")??"";
   try{
     const [overview,users]=await Promise.all([admin.store.overview(),admin.store.listUsers(query)]);
-    return new Response(renderAdminPage({userEmail:email,query,overview,users}),{status:200,headers:htmlHeaders});
+    return html(renderAdminPage({userEmail:email,query,overview,users}));
   }catch{
-    return new Response(renderNotice("Admin unavailable","Registered accounts cannot be listed right now."),{
-      status:503,headers:htmlHeaders
-    });
+    return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
   }
 }
 export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,deviceConnection?:DeviceConnectionLookup,admin?:OwnerAdminServices):Promise<Response|null> {
