@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.conftest import resolve_posix_bash
 
 ROOT = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 
@@ -191,7 +192,7 @@ def test_release_provenance_gate_retries_api_failures_but_never_authorizes_unver
         "MOCK_LATER": later_response,
         "MOCK_GH_COUNT": str(tmp_path / "attempts"),
     }
-    shell = shutil.which("bash")
+    shell = resolve_posix_bash()
     if shell is None:
         pytest.skip("Bash is not installed on this platform")
     result = subprocess.run(
@@ -223,7 +224,7 @@ def test_release_gate_authorizes_only_exact_reviewed_release_merge(
     tmp_path: Path, branch: str, configured_id: str, expected_approval: bool
 ) -> None:
     """Exercise the actual shell without minting credentials or publishing."""
-    bash = shutil.which("bash")
+    bash = resolve_posix_bash()
     if bash is None:
         pytest.skip("Bash is not installed on this platform")
     repo = "example/project"
@@ -284,7 +285,7 @@ def test_manual_publish_recovery_requires_original_and_rerun_owner(
     tmp_path: Path, actor: str, triggering_actor: str, expected_approval: bool
 ) -> None:
     """Execute the actual authorization shell with no GitHub/network dependency."""
-    bash = shutil.which("bash")
+    bash = resolve_posix_bash()
     if bash is None:
         pytest.skip("Bash is not installed on this platform")
     output = tmp_path / "output"

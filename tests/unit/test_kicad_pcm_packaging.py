@@ -138,7 +138,9 @@ def test_pcm_builder_rejects_external_output_before_filesystem_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     builder = _load_builder()
-    external_output = ROOT.parent / "kicad-mcp-pro-unsafe-output"
+    # ROOT.parent is inside the process temp root when the checkout itself lives
+    # under tempfile.gettempdir(), which would make this "external" path legal.
+    external_output = Path(ROOT.anchor) / "kicad-mcp-pro-unsafe-output"
 
     def fail_if_mkdir_is_reached(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("output directory write was reached before path validation")
