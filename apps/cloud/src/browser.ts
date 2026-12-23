@@ -27,11 +27,8 @@ export const htmlHeaders = {
   "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://github.com https://accounts.google.com; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
 };
 
-function page(title:string,message:string,status=200):Response {
-  return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
-}
-function html(body:string,status=200):Response {
-  return new Response(body,{status,headers:htmlHeaders});
+function page(title:string,message:string,status=200,html?:string):Response {
+  return new Response(html??renderNotice(title,message),{status,headers:htmlHeaders});
 }
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
@@ -247,7 +244,7 @@ async function adminPage(request:Request,identity:BrowserIdentity,admin?:OwnerAd
   const query=new URL(request.url).searchParams.get("q")??"";
   try{
     const [overview,users]=await Promise.all([admin.store.overview(),admin.store.listUsers(query)]);
-    return html(renderAdminPage({userEmail:email,query,overview,users}));
+    return page("Admin","",200,renderAdminPage({userEmail:email,query,overview,users}));
   }catch{
     return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
   }
