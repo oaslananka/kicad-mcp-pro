@@ -62,12 +62,11 @@ Decide that first: it is an owner security decision, not a routine update.
    Keep a copy of the private key in an owner-controlled secret store. Never
    commit or log it.
 
-   The released Connector bundles a different public key, pinned in
-   `src/kicad_mcp/cloud_windows_write_issuer.py`. Until a release pins the key
-   above, Cloud-managed editing from Devices does not work. The owner-operated
-   Windows commands (`cloud trust-write-issuer`, then
-   `cloud connect --enable-native-write`) accept it after the fingerprint is
-   verified; a computer that already trusts another key must be paired again.
+   Connector 4.37.1 and later pin the key above in
+   `src/kicad_mcp/cloud_windows_write_issuer.py`. A computer that trusted the
+   previous key refuses the new one until its device is repaired once with
+   `kicad-mcp-pro cloud remote --repair-device`. Replacing this key again needs
+   a new Connector release.
 
 2. **Doppler values.** `CONNECTOR_WS_ENABLED`, `PAIRING_DEVICE_API_ENABLED`,
    `CONNECTOR_MANAGED_READ_ENABLED` and `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED`
