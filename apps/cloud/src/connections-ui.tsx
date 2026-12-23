@@ -56,11 +56,15 @@ function ConnectionSetup({endpoint}:Readonly<{endpoint:string|null}>){
 }
 
 export function renderConnectionsPage(
-  connections:DisplayConnection[],notice?:string,publicOrigin?:string
+  connections:DisplayConnection[],notice?:string,publicOrigin?:string,editingAvailable=false
 ):string {
   const endpoint=publicOrigin?new URL("/mcp",publicOrigin):null;
   const publicEndpoint=endpoint?.protocol==="https:"?endpoint.href:null;
   const setup=publicOrigin?<ConnectionSetup endpoint={publicEndpoint}/>:null;
+  // An app keeps the permissions it approved; only a new authorization adds editing.
+  const readOnlyHint=editingAvailable
+    ?"This app can only read. Remove this connection, add it again in your AI app and approve editing."
+    :"This app can only read. Editing is not enabled on this server.";
 
   return renderPage({title:"AI connections",kind:"connections",eyebrow:"Workspace / Connections",
     summary:"Review apps with access to your cloud account. A connection does not automatically share any KiCad project.",
@@ -92,6 +96,7 @@ export function renderConnectionsPage(
               <div className="permission-tags" aria-label={`Permissions for ${c.name}`}>
                 {c.scopes.map(scope=><span className="permission-tag" key={scope} title={scope}>{scopesInfo.get(scope)??scope}</span>)}
               </div>
+              {c.scopes.includes("projects:write")?null:<p className="field-help">{readOnlyHint}</p>}
             </div>
             <form method="post" action="/connections/revoke">
               <input type="hidden" name="id" value={c.id}/>

@@ -102,13 +102,19 @@ else if(kind==="target"){
     ["PAIRING_DEVICE_API_ENABLED",process.env.PAIRING_DEVICE_API_ENABLED??null],
     ["CONNECTOR_WS_ENABLED",process.env.CONNECTOR_WS_ENABLED??null],
     ["CONNECTOR_OPERATOR_ONESHOT_ENABLED",process.env.CONNECTOR_OPERATOR_ONESHOT_ENABLED??null],
-    ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null]
+    ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null],
+    ["CONNECTOR_MANAGED_READ_ENABLED",process.env.CONNECTOR_MANAGED_READ_ENABLED??null],
+    ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null]
   ];
   for(const [,configured] of deviceFlags){
     const value=configured??"false";
     if(!["true","false"].includes(value))throw new Error("INVALID_DEVICE_FLAG");
     if(kind!=="runtime-fingerprint"&&value==="true")throw new Error("DEVICE_ROLLOUT_REQUIRES_SEPARATE_SECURITY_ACCEPTANCE");
   }
+  // Remote editing is deployment-wide, so sign-in must be limited to listed owners.
+  if(process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED==="true"&&
+     !(process.env.OWNER_ALLOWED_EMAILS??"").trim())
+    throw new Error("NATIVE_WRITE_REQUIRES_OWNER_ALLOWLIST");
   if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of
@@ -134,7 +140,8 @@ else if(kind==="target"){
       ["KICAD_CLOUDFLARE_TUNNEL_TOKEN",process.env.KICAD_CLOUDFLARE_TUNNEL_TOKEN??null],
       ...deviceFlags,
       ["CONNECTOR_INGRESS_MODE",process.env.CONNECTOR_INGRESS_MODE??null],
-      ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null]
+      ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null],
+      ["OFFLINE_WRITE_ISSUER_PUBKEY_SHA256",process.env.OFFLINE_WRITE_ISSUER_PUBKEY_SHA256??null]
     ];
     const digest=scryptSync(
       JSON.stringify(values),process.env.BETTER_AUTH_SECRET,32
