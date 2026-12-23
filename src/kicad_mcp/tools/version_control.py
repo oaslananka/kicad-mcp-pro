@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -14,6 +13,7 @@ from ..config import get_config
 from ..errors import UnsafePathError
 from ..export.output_safety import require_safe_export_file, write_export_text
 from ..path_safety import assert_within, reject_foreign_windows_path
+from ..utils.launcher import find_program
 from .gates import _combined_status
 from .metadata import headless_compatible
 from .validation import _entries, _evaluate_project_gate, _run_drc_report
@@ -67,7 +67,7 @@ _GITLINK_MODE = "160000"
 
 
 def _git_executable() -> str:
-    git = shutil.which("git")
+    git = find_program("git")
     if git is None:
         raise ValueError("Git was not found on PATH. Install Git and retry.")
     return git

@@ -11,7 +11,6 @@ import io
 import json
 import os
 import secrets
-import shutil
 import subprocess
 import sys
 import threading
@@ -119,6 +118,7 @@ from .tools.router import (
     tools_for_profile,
 )
 from .utils import telemetry as otel
+from .utils.launcher import find_program
 from .utils.logging import setup_logging
 from .web.state import (
     _METRICS_LOCK,
@@ -3142,7 +3142,7 @@ def quickstart(
         _echo_setup_message(f"{selected_agent} supports: {', '.join(supported_scopes)}", err=True)
         raise typer.Exit(code=2)
 
-    launcher = shutil.which("uvx")
+    launcher = find_program("uvx")
     if launcher is None:
         _echo_setup_message(
             "Install uv first (https://docs.astral.sh/uv/), then rerun quickstart.", err=True

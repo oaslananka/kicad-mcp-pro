@@ -19,13 +19,13 @@ async def test_manufacturing_panelize_error_paths(
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 
     monkeypatch.setattr(
-        "kicad_mcp.tools.manufacturing_panelization.shutil.which", lambda _name: None
+        "kicad_mcp.tools.manufacturing_panelization.resolve_launcher", lambda _name: None
     )
     missing = await call_tool_text(server, "mfg_panelize", {})
     assert "KiKit is not installed" in missing
 
     monkeypatch.setattr(
-        "kicad_mcp.tools.manufacturing_panelization.shutil.which", lambda _name: "kikit"
+        "kicad_mcp.tools.manufacturing_panelization.resolve_launcher", lambda _name: "kikit"
     )
     invalid_layout = await call_tool_text(server, "mfg_panelize", {"layout": "radial"})
     invalid_size = await call_tool_text(server, "mfg_panelize", {"rows": 0, "cols": 2})
@@ -42,7 +42,7 @@ async def test_manufacturing_panelize_success_and_process_failures(
     server = build_server("manufacturing")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
     monkeypatch.setattr(
-        "kicad_mcp.tools.manufacturing_panelization.shutil.which", lambda _name: "kikit"
+        "kicad_mcp.tools.manufacturing_panelization.resolve_launcher", lambda _name: "kikit"
     )
 
     commands: list[list[str]] = []

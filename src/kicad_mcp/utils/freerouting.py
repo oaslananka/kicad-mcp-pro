@@ -20,6 +20,7 @@ from ..discovery import get_cli_capabilities
 from ..errors import ManualStepRequiredError
 from ..export.output_safety import write_export_text
 from .file_replace import replace_if_unchanged
+from .launcher import resolve_launcher as _resolve_launcher
 
 logger = structlog.get_logger(__name__)
 
@@ -286,45 +287,6 @@ def _parse_routed_pct(
         return min(round(explicit_pct, 2), 99.99)
     if autorouter_unrouted_items is None and 0 < len(unrouted_nets) <= total_nets:
         return min(round(((total_nets - len(unrouted_nets)) / total_nets) * 100.0, 2), 99.99)
-    return None
-
-
-def _resolve_launcher(executable: str) -> str | None:
-    """Resolve an executable outside untrusted project and working directories."""
-    cfg = get_config()
-    requested = Path(executable).expanduser()
-    roots = [Path.cwd().resolve()]
-    roots.extend(
-        root.resolve() for root in (cfg.project_dir, cfg.workspace_root) if root is not None
-    )
-    if requested.is_absolute():
-        candidates = [requested]
-    elif requested.name == executable and executable not in ("", ".", ".."):
-        name = executable
-        if os.name == "nt" and not requested.suffix:
-            name += ".exe"
-        candidates = [
-            Path(directory) / name
-            for directory in os.get_exec_path()
-            if Path(directory).is_absolute()
-        ]
-    else:
-        return None
-
-    for candidate in candidates:
-        try:
-            parent = candidate.parent.resolve(strict=True)
-            if any(parent.is_relative_to(root) for root in roots):
-                continue
-            resolved = candidate.resolve(strict=True)
-            if any(resolved.is_relative_to(root) for root in roots):
-                continue
-            if os.name == "nt" and resolved.suffix.lower() != ".exe":
-                continue
-            if resolved.is_file() and os.access(resolved, os.X_OK):
-                return str(resolved)
-        except (OSError, RuntimeError):
-            continue
     return None
 
 

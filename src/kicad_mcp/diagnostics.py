@@ -6,7 +6,6 @@ import json
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -21,6 +20,7 @@ from .capabilities import AccessTier, RuntimeRequirement, all_records
 from .config import get_config
 from .connection import KiCadConnectionError, get_board
 from .discovery import find_kicad_version, unavailable_windows_cli_path
+from .utils.launcher import find_program
 
 CheckStatus = Literal["ok", "warn", "error", "skipped"]
 OverallStatus = Literal["ok", "degraded", "error"]
@@ -277,7 +277,7 @@ def _find_checkout_root(start: Path) -> Path | None:
 
 
 def _git_value(repo: Path, *args: str) -> str | None:
-    git_executable = shutil.which("git")
+    git_executable = find_program("git")
     if git_executable is None:
         return None
     try:
@@ -343,7 +343,7 @@ def _development_tool_version(name: str, path: Path | None, arguments: list[str]
     if path is not None and path.is_file():
         executable = str(path)
     else:
-        executable = shutil.which(name)
+        executable = find_program(name)
     if executable is None:
         return None
     try:
@@ -403,6 +403,20 @@ def _evaluate_development_tool(
         status=status,
         remediation=remediation,
     )
+
+
+def _is_operator_checkout(checkout: Path) -> bool:
+    """True only for the checkout this package runs from, or one the operator named.
+
+    The current directory may be an untrusted project that merely looks like a
+    checkout, and the development inventory runs programs stored inside it.
+    """
+    named = (
+        os.environ.get(name, "").strip()
+        for name in ("KICAD_MCP_REPO_PATH", "KICAD_MCP_CHECKOUT_PATH")
+    )
+    starts = [Path(__file__), *(Path(value) for value in named if value)]
+    return any(_find_checkout_root(start) == checkout for start in starts)
 
 
 def build_development_diagnostics(
@@ -627,7 +641,7 @@ def _uv_version_hint(required: str) -> str:
 
 
 def _detect_uv_version() -> tuple[str | None, str | None]:
-    uv_executable = shutil.which("uv")
+    uv_executable = find_program("uv")
     if uv_executable is None:
         return None, None
     try:
@@ -922,7 +936,7 @@ def build_diagnostic_report(*, probe_cli: bool, probe_ipc: bool) -> DiagnosticRe
     # Desktop readiness and /api/status call build_health_report on the HTTP
     # event loop. Do not launch developer-tool version subprocesses there.
     # Keep the full toolchain inventory exclusively in explicit doctor runs.
-    if probe_cli and checkout is not None:
+    if probe_cli and checkout is not None and _is_operator_checkout(checkout):
         cli_path = Path(cfg.kicad_cli) if cfg.kicad_cli else None
         development = build_development_diagnostics(
             checkout,

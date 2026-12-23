@@ -63,10 +63,11 @@ def test_quickstart_pins_its_own_version_before_saved_stdio_smoke(
     from kicad_mcp.setup import configured_stdio_parameters
 
     monkeypatch.setenv("KICAD_MCP_OPENCODE_CONFIG_VERSION", opencode_version)
-    monkeypatch.setattr(
-        "kicad_mcp.server.shutil.which",
-        lambda name: "/trusted/uvx" if name in {"uvx", "/trusted/uvx"} else None,
-    )
+    for module in ("server", "setup"):
+        monkeypatch.setattr(
+            f"kicad_mcp.{module}.find_program",
+            lambda name: "/trusted/uvx" if name in {"uvx", "/trusted/uvx"} else None,
+        )
     (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf-8")
     called: list[bool] = []
 
@@ -106,7 +107,7 @@ def test_pinned_quickstart_rejects_saved_older_runtime(tmp_path: Path, monkeypat
     from kicad_mcp import __version__
     from kicad_mcp.setup import configured_stdio_parameters, setup_agent
 
-    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda name: "/trusted/uvx")
+    monkeypatch.setattr("kicad_mcp.setup.find_program", lambda name: "/trusted/uvx")
     setup_agent(
         "cursor",
         str(tmp_path),
@@ -257,7 +258,7 @@ def test_agent_detection_prefers_embedded_agent_environment(monkeypatch) -> None
 
 def test_missing_uvx_never_writes_config_or_reports_ready(tmp_path, monkeypatch) -> None:
     (tmp_path / "board.kicad_pro").write_text("{}")
-    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: None)
+    monkeypatch.setattr("kicad_mcp.server.find_program", lambda _: None)
     result = CliRunner().invoke(
         app, ["quickstart", "--agent", "cursor", "--project-dir", str(tmp_path)]
     )
@@ -274,7 +275,7 @@ async def test_saved_launcher_failure_cannot_be_hidden_by_current_python(
     from kicad_mcp.setup import run_local_mcp_smoke, setup_agent
 
     setup_agent("cursor", str(tmp_path), write=True, scope="project", stdio_version=__version__)
-    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: None)
+    monkeypatch.setattr("kicad_mcp.setup.find_program", lambda _: None)
     ok, message = await run_local_mcp_smoke(tmp_path, agent="cursor", scope="project")
     assert not ok
     assert "uvx" in message
@@ -286,7 +287,7 @@ async def test_saved_launcher_failure_cannot_be_hidden_by_current_python(
 def test_saved_stdio_parameters_match_each_native_config(tmp_path, monkeypatch, agent) -> None:
     from kicad_mcp.setup import AGENTS, configured_stdio_parameters, setup_agent
 
-    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: "/trusted/uvx")
+    monkeypatch.setattr("kicad_mcp.setup.find_program", lambda _: "/trusted/uvx")
     scope = "project" if "project" in AGENTS[agent].supports_scope else "user"
     setup_agent(agent, str(tmp_path), write=True, scope=scope, stdio_command="/trusted/uvx")
     parameters = configured_stdio_parameters(tmp_path, agent=agent, scope=scope)
@@ -401,7 +402,7 @@ async def test_smoke_checks_protocol_outcomes_from_saved_launch(
         scope="project",
         stdio_version=None if behavior == "unpinned" else __version__,
     )
-    monkeypatch.setattr("kicad_mcp.setup.shutil.which", lambda _: "/trusted/uvx")
+    monkeypatch.setattr("kicad_mcp.setup.find_program", lambda _: "/trusted/uvx")
 
     observed: list[str] = []
 

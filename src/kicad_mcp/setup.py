@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from packaging.version import InvalidVersion, Version
 
+from .utils.launcher import find_program
+
 if TYPE_CHECKING:
     from mcp import StdioServerParameters
 
@@ -253,7 +255,7 @@ def configured_stdio_parameters(
         agent, project_dir, raw_args, require_version_pin, unpinned, fmt
     )
     executable = command[0] if isinstance(command, list) else command
-    launcher = shutil.which("uvx")
+    launcher = find_program("uvx")
     if executable not in {"uvx", launcher}:
         raise ValueError("The saved MCP launch command changed")
     if agent == "vscode" and actual.get("sandboxEnabled") is True:
@@ -264,7 +266,7 @@ def configured_stdio_parameters(
     normalized["command"] = ["uvx", *command[1:]] if isinstance(command, list) else "uvx"
     if normalized != baseline:
         raise ValueError("The saved MCP entry does not match the selected read-only project")
-    resolved = shutil.which(executable)
+    resolved = find_program(executable)
     if resolved is None:
         raise ValueError("The saved uvx launcher is unavailable; install uv and reload the agent")
     args = command[1:] if isinstance(command, list) else actual["args"]
@@ -1236,7 +1238,7 @@ def run_wizard() -> str:
 def _run_smoke_test(agent_key: str) -> str:
     """Run a quick connectivity test after writing config."""
     if agent_key == "claude-code":
-        claude_path = shutil.which("claude")
+        claude_path = find_program("claude")
         if claude_path:
             try:
                 result = subprocess.run(

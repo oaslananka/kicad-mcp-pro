@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess  # nosec B404 -- validated argv-only KiKit execution.
 from dataclasses import dataclass
 
@@ -12,6 +11,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
 from ..manufacturing.panelization import PanelizationService, PanelizationTimeoutError
+from ..utils.launcher import resolve_launcher
 from .metadata import headless_compatible
 
 
@@ -26,9 +26,13 @@ def _run_kikit(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     if any(not isinstance(arg, str) or "\x00" in arg for arg in cmd):
         raise ValueError("Panelization command arguments must be valid strings.")
 
+    launcher = resolve_launcher("kikit")
+    if launcher is None:
+        raise FileNotFoundError("KiKit was not found outside the project directory.")
+
     try:
         return subprocess.run(  # nosec B603  # nosemgrep
-            cmd,
+            [launcher, *cmd[1:]],
             capture_output=True,
             text=True,
             errors="replace",
@@ -43,7 +47,7 @@ def _run_kikit(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def _default_dependencies() -> ManufacturingPanelizationDependencies:
     return ManufacturingPanelizationDependencies(
         service=PanelizationService(
-            kikit_available=lambda: shutil.which("kikit") is not None,
+            kikit_available=lambda: resolve_launcher("kikit") is not None,
             get_pcb_file=lambda: get_config().pcb_file,
             ensure_output_dir=lambda name: get_config().ensure_output_dir(name),
             resolve_output_path=lambda path: get_config().resolve_within_project(path),

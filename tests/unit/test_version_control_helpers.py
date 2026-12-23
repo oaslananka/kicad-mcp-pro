@@ -23,7 +23,7 @@ class FakeMCP:
 
 
 def test_version_control_helper_functions(monkeypatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(version_control.shutil, "which", lambda name: None)
+    monkeypatch.setattr(version_control, "find_program", lambda name: None)
     with pytest.raises(ValueError, match="Git was not found"):
         version_control._git_executable()
 

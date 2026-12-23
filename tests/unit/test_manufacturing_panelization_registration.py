@@ -94,11 +94,17 @@ def test_runner_rejects_untrusted_command_shapes_and_uses_shell_free_argv(monkey
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(adapter.subprocess, "run", fake_run)
+    monkeypatch.setattr(adapter, "resolve_launcher", lambda _name: "/trusted/kikit")
 
     result = adapter._run_kikit(["kikit", "panelize", "input.kicad_pcb", "output.kicad_pcb"])
 
     assert result.returncode == 0
-    assert captured["cmd"] == ["kikit", "panelize", "input.kicad_pcb", "output.kicad_pcb"]
+    assert captured["cmd"] == [
+        "/trusted/kikit",
+        "panelize",
+        "input.kicad_pcb",
+        "output.kicad_pcb",
+    ]
     assert captured["kwargs"] == {
         "capture_output": True,
         "text": True,
