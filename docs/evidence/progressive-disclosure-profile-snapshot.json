@@ -94,11 +94,11 @@
       ]
     },
     "expert": {
-      "callableTools": 400,
-      "catalogCharacters": 258138,
+      "callableTools": 401,
+      "catalogCharacters": 258672,
       "catalogReductionVsExpertPct": 0.0,
-      "declaredTools": 400,
-      "estimatedCatalogTokens": 64535,
+      "declaredTools": 401,
+      "estimatedCatalogTokens": 64668,
       "forbiddenToolExposures": 8,
       "goldenCases": 65,
       "goldenCasesCovered": 55,
@@ -374,6 +374,7 @@
         "route_single_track",
         "route_tune_length",
         "route_tune_time_domain",
+        "run_boardreadyops",
         "run_drc",
         "run_erc",
         "sch_add_bus",

@@ -23,16 +23,16 @@ redirected to a file parser.
 | `schematic` | 93 | `partial` | `kicad-11-headless-ipc` → `kicad-gui-ipc` → `guarded-schematic-file` → `kicad-cli` | `read`, `write`, `export` | `atomic-roundtrip-loss-detection` |
 | `signal_integrity` | 12 | `independent` | `local-engine` | `read`, `write` | `validated-design-rule-write` |
 | `simulation` | 12 | `not-applicable` | `ngspice` → `local-physics` | `read`, `write` | `isolated-simulation-artifacts` |
-| `validation` | 38 | `partial` | `kicad-cli` → `local-engine` | `read`, `export` | — |
+| `validation` | 39 | `partial` | `kicad-cli` → `local-engine` | `read`, `export` | — |
 | `version_control` | 6 | `independent` | `git` | `read`, `write` | `git-checkpoint-and-confirmation` |
 
 ## Reference scenarios
 
 | Scenario | Available tools | Blocked tools | Selected backends |
 | --- | ---: | ---: | --- |
-| `kicad10Gui` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-cli`: 60, `kicad-gui-ipc`: 51, `local-engine`: 97, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
-| `kicad11Headless` | 399 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-11-headless-ipc`: 51, `kicad-cli`: 60, `local-engine`: 97, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
-| `degradedNoKiCad` | 270 | 130 | `git`: 6, `guarded-schematic-file`: 69, `local-engine`: 97, `local-filesystem`: 69, `transactional-pcb-file`: 29, `unavailable`: 130 |
+| `kicad10Gui` | 400 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-cli`: 60, `kicad-gui-ipc`: 51, `local-engine`: 98, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
+| `kicad11Headless` | 400 | 1 | `freerouting`: 1, `git`: 6, `guarded-schematic-file`: 69, `kicad-11-headless-ipc`: 51, `kicad-cli`: 60, `local-engine`: 98, `local-filesystem`: 69, `network`: 6, `ngspice`: 11, `transactional-pcb-file`: 29, `unavailable`: 1 |
+| `degradedNoKiCad` | 271 | 130 | `git`: 6, `guarded-schematic-file`: 69, `local-engine`: 98, `local-filesystem`: 69, `transactional-pcb-file`: 29, `unavailable`: 130 |
 
 ## Mutation safety
 

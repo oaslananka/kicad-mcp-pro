@@ -56,7 +56,7 @@ from ..utils.dru import (
 )
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.schematic_rules import rail_voltage
-from ..validation import drc_runner
+from ..validation import boardreadyops_runner, drc_runner
 from ..validation.drc_report import (
     connectivity_evidence_problems,
     courtyard_violations,
@@ -83,7 +83,7 @@ from ..validation.report_view import (
     valid_erc_report,
 )
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
-from . import validation_policy_state
+from . import boardreadyops, validation_policy_state
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
 from .gates import GateOutcome, GateStatus, _combined_status
 from .metadata import headless_compatible
@@ -5536,6 +5536,11 @@ def register(mcp: FastMCP) -> None:
     _register_validation_gate_tools(mcp)
 
     _register_targeted_validation_tools(mcp)
+
+    boardreadyops.register(
+        mcp,
+        boardreadyops.BoardReadyOpsDependencies(run=boardreadyops_runner.run_boardreadyops),
+    )
 
     # ── FAZ 5.1 — DRC Exclusion tools ──────────────────────────────────
 

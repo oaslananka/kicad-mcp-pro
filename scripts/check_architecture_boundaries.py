@@ -1298,6 +1298,8 @@ REVIEWED_RAW_WRITES: dict[str, int] = {
     "utils/schematic_roundtrip.py": 1,
     "utils/spice_inputs.py": 1,
     "validation/drc_runner.py": 1,
+    # The log in a private temporary folder, and the copy into a staged output file.
+    "validation/boardreadyops_runner.py": 2,
 }
 # Host-side code that never writes into a user's KiCad project.
 _RAW_WRITE_EXEMPT_PREFIXES = (
