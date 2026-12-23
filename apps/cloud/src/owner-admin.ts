@@ -36,6 +36,14 @@ export function isCloudServiceOwner(
   return Boolean(allowlist)&&isOwnerAllowed(allowlist,email,emailVerified);
 }
 
+function isoStamp(value:Date|string):string{
+  return value instanceof Date?value.toISOString():String(value);
+}
+
+function optionalIsoStamp(value:Date|string|null):string|null{
+  return value==null?null:isoStamp(value);
+}
+
 export class PgOwnerAdmin implements OwnerAdminPort{
   constructor(private readonly pool:Pool){}
 
@@ -78,8 +86,8 @@ export class PgOwnerAdmin implements OwnerAdminPort{
       name:row.name,
       email:row.email,
       emailVerified:row.emailVerified===true,
-      createdAt:row.createdAt instanceof Date?row.createdAt.toISOString():String(row.createdAt),
-      lastSignIn:row.lastSignIn==null?null:row.lastSignIn instanceof Date?row.lastSignIn.toISOString():String(row.lastSignIn)
+      createdAt:isoStamp(row.createdAt),
+      lastSignIn:optionalIsoStamp(row.lastSignIn)
     }));
   }
 
