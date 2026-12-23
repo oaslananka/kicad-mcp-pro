@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from kicad_mcp.tools import validation
+from kicad_mcp.tools import export_support, validation
 from kicad_mcp.validation.zone_fill import (
     drc_outcome_changes,
     fill_geometry_changes,
@@ -754,26 +753,19 @@ def test_refill_probe_matches_project_drc_with_a_local_footprint_library(
         encoding="utf-8",
     )
     direct_output = tmp_path / "direct.json"
-    result = subprocess.run(
-        [
-            str(cli),
-            "pcb",
-            "drc",
-            "--output",
-            str(direct_output),
-            "--format",
-            "json",
-            "--severity-all",
-            "--refill-zones",
-            str(board),
-        ],
-        cwd=project,
-        capture_output=True,
-        text=True,
-        check=False,
+    returncode, _stdout, stderr = export_support._run_cli(
+        "pcb",
+        "drc",
+        "--output",
+        str(direct_output),
+        "--format",
+        "json",
+        "--severity-all",
+        "--refill-zones",
+        str(board),
         timeout=60,
     )
-    assert 0 == result.returncode, result.stderr
+    assert 0 == returncode, stderr
     direct = json.loads(direct_output.read_text(encoding="utf-8"))
     before = _tree_hashes(project)
 
