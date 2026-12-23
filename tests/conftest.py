@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -39,6 +40,56 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "slow: tests that are useful for scheduled/full validation but skipped by fast loops",
     )
+
+
+def resolve_posix_bash() -> str | None:
+    """Return a POSIX bash that can execute repository shell fixtures.
+
+    Windows ships a System32 WSL launcher named bash.exe. That process does not
+    honor a Windows temporary PATH entry for an extensionless ``gh`` mock, so
+    release-gate tests must prefer Git Bash and refuse the WSL shim.
+    """
+    if sys.platform == "win32":
+        git_exe = shutil.which("git")
+        if git_exe:
+            git_root = Path(git_exe).resolve().parents[1]
+            for candidate in (git_root / "bin" / "bash.exe", git_root / "usr" / "bin" / "bash.exe"):
+                if candidate.is_file():
+                    return str(candidate)
+        for standard_path in (
+            Path(r"C:\Program Files\Git\bin\bash.exe"),
+            Path(r"C:\Program Files\Git\usr\bin\bash.exe"),
+        ):
+            if standard_path.is_file():
+                return str(standard_path)
+    bash = shutil.which("bash")
+    if bash and sys.platform == "win32" and "system32" in bash.lower():
+        return None
+    return bash
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[object]) -> Iterator[None]:
+    """Skip a test body that needs a symlink this Windows host cannot create.
+
+    Pytest's tmp_path factory itself creates a ``*-current`` symlink during
+    fixture setup, so this conversion must not run in the setup phase.
+    """
+    outcome = yield
+    report = outcome.get_result()
+    if (
+        os.name == "nt"
+        and call.when == "call"
+        and call.excinfo is not None
+        and isinstance(call.excinfo.value, OSError)
+        and getattr(call.excinfo.value, "winerror", None) == 1314
+    ):
+        report.outcome = "skipped"
+        report.longrepr = (
+            str(item.path),
+            item.location[1],
+            "Skipped: This host cannot create symlinks",
+        )
 
 
 def tool_text(result: object) -> str:
