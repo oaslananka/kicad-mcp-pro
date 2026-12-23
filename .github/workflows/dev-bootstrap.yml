@@ -81,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           source .dev-env.sh
-          test "$(python --version)" = "Python 3.13.17"
+          test "$(python --version)" = "Python 3.13.18"
           test "$(uv --version | awk '{print $2}')" = "0.13.7"
           test "$(uvx --version | awk '{print $2}')" = "0.13.7"
           test "$(node --version)" = "v26.15.1"

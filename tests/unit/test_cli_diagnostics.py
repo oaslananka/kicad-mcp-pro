@@ -422,7 +422,7 @@ def test_development_diagnostics_classify_required_optional_and_live_tools(
     versions = {
         "node": "v26.15.1",
         "pnpm": "11.28.6",
-        "python": "Python 3.13.17",
+        "python": "Python 3.13.18",
         "task": "Task version: v3.52.0",
         "uv": "uv 0.10.8",
         "uvx": "uvx 0.10.8",

@@ -36,7 +36,7 @@ def test_bootstrap_plan_is_repository_scoped_and_exact() -> None:
     assert plan.versions == {
         "node": "26.15.1",
         "pnpm": "11.28.6",
-        "python": "3.13.17",
+        "python": "3.13.18",
         "task": "3.52.0",
         "uv": "0.13.7",
     }
@@ -172,7 +172,7 @@ def test_bootstrap_cli_plan_and_missing_check_are_machine_readable(tmp_path: Pat
         check=True,
     )
     payload = json.loads(plan.stdout)
-    assert payload["versions"]["python"] == "3.13.17"
+    assert payload["versions"]["python"] == "3.13.18"
     assert payload["installOptional"] is True
 
     check = subprocess.run(

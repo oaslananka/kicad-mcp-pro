@@ -81,7 +81,7 @@ def test_runtime_lines_stay_deliberate_migrations() -> None:
     python = _rule(matchDepNames=["python"])
     assert python["groupName"] == "Python runtime"
     allowed = re.compile(python["allowedVersions"].strip("/"))
-    for version in ("3.13.17", "3.14.10-alpine3.23", "3.14.11-slim", "3.14"):
+    for version in ("3.13.18", "3.14.10-alpine3.23", "3.14.11-slim", "3.14"):
         assert allowed.search(version), version
     for version in ("3.15.0", "3.15.0-alpine3.23", "3.16.1-slim", "4.0.0"):
         assert not allowed.search(version), version

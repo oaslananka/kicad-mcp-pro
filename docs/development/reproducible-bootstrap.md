@@ -31,7 +31,7 @@ pnpm run dev:doctor -- --ci
 The first command installs the exact versions committed in
 `scripts/dev-toolchain.env`:
 
-- Python 3.13.17
+- Python 3.13.18
 - uv and uvx 0.13.7
 - Node.js 26.15.1
 - pnpm 11.28.6
