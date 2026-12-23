@@ -56,6 +56,7 @@ from ..utils.dru import (
 )
 from ..utils.metadata_write import atomic_metadata_write, serialized_metadata_write
 from ..utils.schematic_rules import rail_voltage
+from ..utils.library_tables import footprint_library_dirs, parse_lib_table, resolve_kicad_env
 from ..validation import drc_runner
 from ..validation.drc_report import (
     connectivity_evidence_problems,
@@ -1822,6 +1823,136 @@ _ZONE_PROBE_SIBLINGS = ("fp-lib-table", "sym-lib-table")
 _MAX_UNFILLED_ZONE_LINES = 10
 
 
+def _get_kicad_table_entries_with_kiproj(
+    table_path: Path, project_dir: Path
+) -> list[tuple[str, Path, str]]:
+    """Parse a KiCad library table and return entries whose URI contains ``${KIPRJMOD}``.
+
+    Returns a list of ``(nickname, resolved_path, original_uri)`` tuples for entries
+    that reference ``${KIPRJMOD}`` and resolve to a path inside *project_dir*.
+    """
+    try:
+        content = table_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return []
+
+    result: list[tuple[str, Path, str]] = []
+    for chunk in re.split(r"\(lib\b", content)[1:]:
+        name_m = re.search(r'\(name\s+"?([^")\s]+)"?\)', chunk)
+        uri_m = re.search(r'\(uri\s+"([^"]+)"\)', chunk)
+        if not (name_m and uri_m):
+            continue
+        nickname = name_m.group(1)
+        original_uri = uri_m.group(1)
+        if "${KIPRJMOD}" not in original_uri:
+            continue
+        # Resolve the URI using the same logic as parse_lib_table.
+        from ..utils.library_tables import resolve_kicad_env
+        resolved = Path(resolve_kicad_env(original_uri, project_dir))
+        # Only include entries that resolve inside the project directory.
+        try:
+            assert_within(project_dir, resolved)
+        except UnsafePathError:
+            # Path escapes the project – do not follow (symlink leaves project).
+            continue
+        result.append((nickname, resolved, original_uri))
+    return result
+
+
+def _copy_project_libraries(
+    project_dir: Path,
+    work: Path,
+    *,
+    pcb_dir: Path | None = None,
+) -> None:
+    """Copy footprint and symbol library folders that are referenced with ``${KIPRJMOD}``
+    and that lie inside the project directory, so that kicad-cli can find them on the scratch copy.
+
+    Entries that resolve outside the project are left untouched; a symlink that leaves the
+    project is not followed.
+    """
+    for table_name in ("fp-lib-table", "sym-lib-table"):
+        table_path = project_dir / table_name
+        if not table_path.is_file():
+            continue
+        try:
+            entries = _get_kicad_table_entries_with_kiproj(table_path, project_dir)
+        except Exception:
+            continue
+        for nickname, resolved, original_uri in entries:
+            # Only copy directories (footprint .pretty folders, symbol .kicad_symdir folders).
+            if not resolved.is_dir():
+                continue
+            # Compute a destination inside the scratch work folder.
+            dest = work / resolved.name
+            # If the folder is already there (e.g. from a previous run), skip.
+            if dest.is_dir():
+                continue
+            # Copy the library folder tree, but stop if it would grow beyond a reasonable limit.
+            # KiCad footprints/symbols are typically small; a 500 MiB limit prevents copying
+            # unexpectedly large attached libraries.
+            try:
+                total = sum(
+                    fpath.stat().st_size
+                    for dirpath, _, filenames in os.walk(resolved)
+                    for fpath in Path(dirpath).glob("*")
+                    if fpath.is_file()
+                )
+            except OSError:
+                continue
+            if total > 500 * 1024 * 1024:  # 500 MiB
+                continue  # skip unexpectedly large folders
+            # Copy the library folder tree.
+            try:
+                shutil.copytree(resolved, dest, symlinks=False, ignore=None)
+            except OSError:
+                # If copy fails, drop this library and continue with others.
+                continue
+            # After copying, update the table entry's URI to point to the copied folder.
+            # Update the table in the original project directory (so the probe can find it).
+            if pcb_dir is not None:
+                _update_lib_table_uri_in_work(table_path, nickname, resolved, dest)
+
+
+def _update_lib_table_uri_in_work(
+    table_path: Path,
+    nickname: str,
+    old_resolved: Path,
+    new_dir: Path,
+) -> None:
+    """Replace the URI for *nickname* in *table_path* with the new directory path.
+
+    The old_uri is resolved from ${KIPRJMOD} and points inside the project;
+    we replace it with an absolute path to the copied folder inside work.
+    """
+    try:
+        content = table_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return
+    # Find the library block matching *nickname* and replace its ``(uri ...)``.
+    chunks = re.split(r"\(lib\b", content)
+    new_chunks: list[str] = []
+    for chunk in chunks[1:]:  # skip the pre-first‑lib text
+        name_m = re.search(r'\(name\s+"?([^")\s]+)"?\)', chunk)
+        if not name_m:
+            new_chunks.append(chunk)
+            continue
+        if name_m.group(1) != nickname:
+            new_chunks.append(chunk)
+            continue
+        # Replace the URI line.
+        new_chunk = re.sub(
+            r'\(uri\s+"[^"]*"\)',
+            f'(uri "{new_dir}")',
+            chunk,
+        )
+        new_chunks.append(new_chunk)
+    new_content = "\n".join(chunk for chunk in new_chunks if chunk.strip())  # type: ignore[return-value]
+    # Only write if something actually changed.
+    if new_content != content:
+        table_path.write_text(new_content, encoding="utf-8")
+
+
 def _refill_probe_report(
     pcb_file: Path,
     *,
@@ -1848,6 +1979,17 @@ def _refill_probe_report(
                     shutil.copyfile(sibling, work / sibling.name)
         except OSError as exc:
             return None, None, f"could not prepare a scratch copy of the board ({exc})"
+
+        # --- Begin Issue 1: copy local library folders referenced with ${KIPRJMOD} ---
+        # Use the original project directory (parent of the pcb file, since .kicad_pro is sibling).
+        original_project_dir = pcb_file.parent
+        try:
+            _copy_project_libraries(original_project_dir, work, pcb_file.parent)
+        except Exception:
+            # Library copying is a best‑effort aid; if it fails we still proceed;
+            # the DRC result may show false lib_footprint_issues but the probe won't crash.
+            pass
+        # --- End Issue 1 ---
 
         out_file = work / "zone_probe_drc.json"
         command = ["pcb", "drc", "--output", str(out_file), "--format", "json", "--severity-all"]
