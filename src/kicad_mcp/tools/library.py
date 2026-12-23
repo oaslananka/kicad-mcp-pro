@@ -10,6 +10,7 @@ from typing import Any, cast
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..errors import UnsafePathError
 from ..file_formats import upgrade_generated_file
 from ..library.catalog import (
     LibraryCatalogService,
@@ -28,7 +29,13 @@ from ..library_resolution import (
 from ..library_resolution import (
     footprint_library_dirs as _footprint_library_dirs,
 )
-from ..schematic.instance_paths import project_instance_paths
+from ..path_safety import resolve_child_sheet
+from ..schematic.sheet_pins import (
+    SheetBlock,
+    parse_sheet_blocks,
+    parse_skipped_sheet_blocks,
+    schematic_uuid,
+)
 from ..utils.component_search import (
     ComponentRecord,
     ComponentSearchClient,
@@ -394,12 +401,33 @@ def _project_path_references(project: str, valid_paths: set[str] | None) -> list
     return refs
 
 
+def _project_instance_references(
+    project: str,
+    project_name: str,
+    valid_paths: set[str] | None,
+    accepted_projects: set[str] | None,
+) -> list[str]:
+    """Read references from one project block belonging to this project."""
+    match = re.match(r'\(project\s+"([^"]*)"', project)
+    if match is None:
+        return []
+    project_label = match.group(1)
+    if (
+        project_label
+        and project_label != project_name
+        and project_label not in (accepted_projects or set())
+    ):
+        return []
+    return _project_path_references(project, valid_paths)
+
+
 def _symbol_instance_references(
     block: str,
     fallback_reference: str,
     *,
     project_name: str | None = None,
     valid_paths: set[str] | None = None,
+    accepted_projects: set[str] | None = None,
 ) -> list[str]:
     """Only expand instance references belonging to this project and sheet hierarchy."""
     instance_start = block.find("(instances")
@@ -415,36 +443,12 @@ def _symbol_instance_references(
     while (project_start := instances.find(_PROJECT_BLOCK_PREFIX, cursor)) >= 0:
         project, length = _extract_block(instances, project_start)
         cursor = project_start + max(length, 1)
-        match = re.match(r'\(project\s+"([^"]+)"', project)
-        if match is None or match.group(1) != project_name:
-            continue
-        for reference in _project_path_references(project, valid_paths):
+        for reference in _project_instance_references(
+            project, project_name, valid_paths, accepted_projects
+        ):
             if reference not in refs:
                 refs.append(reference)
     return refs
-
-
-def _init_component_rows(
-    symbols: list[dict[str, Any]], rows_by_reference: dict[str, dict[str, str]]
-) -> None:
-    """Initialize component row templates from parsed schematic symbols."""
-    for symbol in symbols:
-        reference = str(symbol["reference"])
-        if reference.startswith("#"):
-            continue
-        rows_by_reference.setdefault(
-            reference,
-            {
-                "reference": reference,
-                "value": str(symbol["value"]),
-                "footprint": str(symbol.get("footprint", "")),
-                "lib_id": str(symbol.get("lib_id", "")),
-                "lcsc": "",
-                "mpn": "",
-                "manufacturer": "",
-                "populate": "",
-            },
-        )
 
 
 def _resolve_populate_property(block: str, existing_populate: str = "") -> str:
@@ -484,37 +488,51 @@ def _apply_symbol_block(
     *,
     project_name: str | None = None,
     valid_paths: set[str] | None = None,
+    accepted_projects: set[str] | None = None,
+    power_lib_ids: set[str] | None = None,
 ) -> None:
-    """Extract properties from a symbol S-expression block and update rows."""
+    """Build rows for one placed symbol block from its own properties and instances."""
     if '(lib_id "' not in block:
         return
     reference = _symbol_property(block, "Reference")
     if not reference or reference.startswith("#"):
         return
-    template = rows_by_reference.get(reference)
-    if template is None:
+    lib_id_match = re.search(r'\(lib_id\s+"([^"]*)"', block)
+    lib_id = lib_id_match.group(1) if lib_id_match is not None else ""
+    if (
+        lib_id.startswith("power:")
+        or (power_lib_ids is not None and lib_id in power_lib_ids)
+        or re.search(r"\(in_bom\s+no\)", block)
+    ):
         return
 
     instance_references = _symbol_instance_references(
-        block, reference, project_name=project_name, valid_paths=valid_paths
+        block,
+        reference,
+        project_name=project_name,
+        valid_paths=valid_paths,
+        accepted_projects=accepted_projects,
     )
-    # The backend's property-reference row is only a template. If it belongs
-    # exclusively to a copied sheet's foreign project, do not count it as a part.
-    if _PROJECT_BLOCK_PREFIX in block and reference not in instance_references:
-        rows_by_reference.pop(reference, None)
-    instance_rows: list[dict[str, str]] = []
-    for inst_ref in instance_references:
-        if inst_ref.startswith("#"):
-            continue
-        instance_rows.append(
-            rows_by_reference.setdefault(inst_ref, {**template, "reference": inst_ref})
-        )
-
     lcsc_code = _symbol_property(block, "LCSC") or _symbol_property(block, "LCSC Part")
     mpn = _symbol_property(block, "MPN") or _symbol_property(block, "Manufacturer Part Number")
     manufacturer = _symbol_property(block, "Manufacturer") or _symbol_property(block, "MFR")
 
-    for row in instance_rows:
+    for inst_ref in instance_references:
+        if inst_ref.startswith("#"):
+            continue
+        row = rows_by_reference.setdefault(
+            inst_ref,
+            {
+                "reference": inst_ref,
+                "value": _symbol_property(block, "Value"),
+                "footprint": _symbol_property(block, "Footprint"),
+                "lib_id": lib_id,
+                "lcsc": "",
+                "mpn": "",
+                "manufacturer": "",
+                "populate": "",
+            },
+        )
         _update_component_row_properties(row, block, lcsc_code, mpn, manufacturer)
 
 
@@ -524,11 +542,12 @@ def _parse_schematic_symbols_and_blocks(
     *,
     project_name: str | None = None,
     valid_paths: set[str] | None = None,
+    accepted_projects: set[str] | None = None,
 ) -> None:
-    """Parse symbols and S-expression blocks for a single schematic file."""
+    """Parse placed symbol S-expression blocks for a single schematic file."""
     parsed = get_schematic_backend().parse_schematic_file(sch_file)
+    power_lib_ids = {str(symbol.get("lib_id", "")) for symbol in parsed.get("power_symbols", [])}
     raw_content = sch_file.read_text(encoding="utf-8", errors="ignore")
-    _init_component_rows(parsed["symbols"], rows_by_reference)
 
     search_start = 0
     while True:
@@ -538,22 +557,214 @@ def _parse_schematic_symbols_and_blocks(
         block, consumed = _extract_block(raw_content, block_start)
         search_start = block_start + max(consumed, 1)
         _apply_symbol_block(
-            block, rows_by_reference, project_name=project_name, valid_paths=valid_paths
+            block,
+            rows_by_reference,
+            project_name=project_name,
+            valid_paths=valid_paths,
+            accepted_projects=accepted_projects,
+            power_lib_ids=power_lib_ids,
         )
+
+
+@dataclass(frozen=True)
+class _SheetOccurrence:
+    """One reached schematic sheet instance and its hierarchical instance path."""
+
+    path: Path
+    instance_path: str | None
+    label: str
+    text: str = ""
+
+
+class _SchematicComponentRows(list[dict[str, str]]):
+    """Component rows with any hierarchy sheet-read issues carried alongside."""
+
+    def __init__(self, rows: list[dict[str, str]], issues: list[str]) -> None:
+        super().__init__(rows)
+        self.issues = list(issues)
+
+
+def _sheet_display(root: Path, path: Path, label: str) -> str:
+    try:
+        relative = path.relative_to(root.parent).as_posix()
+    except ValueError:
+        relative = str(path)
+    return f"'{label}' ({relative})"
+
+
+def _resolve_sheet_occurrence(
+    root: Path,
+    current_file: Path,
+    sheet: SheetBlock,
+    prefix: str | None,
+    ancestry: frozenset[Path],
+) -> _SheetOccurrence | str:
+    """Resolve one child sheet block to an occurrence or a readable issue."""
+    name = sheet.name or sheet.filename or "<unnamed>"
+    if not sheet.filename:
+        return f"Sheet '{name}' has no Sheetfile property."
+    try:
+        child = resolve_child_sheet(root.parent, current_file, sheet.filename)
+    except UnsafePathError:
+        return (
+            f"Sheet '{name}' ({sheet.filename}) has a path that is invalid or outside the project."
+        )
+    display = _sheet_display(root, child, sheet.name or sheet.filename)
+    if child in ancestry:
+        return f"Sheet {display} creates a cyclic sheet reference."
+    if not child.is_file():
+        return f"Sheet {display} is missing and could not be read."
+    try:
+        child_text = child.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"Sheet {display} could not be read: {exc}"
+    child_prefix = f"{prefix}/{sheet.uuid}" if prefix is not None and sheet.uuid else None
+    return _SheetOccurrence(child, child_prefix, sheet.name or sheet.filename, child_text)
+
+
+def _visit_sheet_hierarchy(
+    root: Path,
+    current_file: Path,
+    text: str,
+    prefix: str | None,
+    ancestry: frozenset[Path],
+    occurrences: list[_SheetOccurrence],
+    issues: list[str],
+) -> None:
+    for skipped in parse_skipped_sheet_blocks(text):
+        label = skipped.name or "<unnamed>"
+        issues.append(f"Sheet '{label}' could not be read because {skipped.reason}.")
+    for sheet in parse_sheet_blocks(text):
+        resolved = _resolve_sheet_occurrence(root, current_file, sheet, prefix, ancestry)
+        if isinstance(resolved, str):
+            issues.append(resolved)
+            continue
+        occurrences.append(resolved)
+        _visit_sheet_hierarchy(
+            root,
+            resolved.path,
+            resolved.text,
+            resolved.instance_path,
+            ancestry | {resolved.path},
+            occurrences,
+            issues,
+        )
+
+
+def _hierarchy_sheet_occurrences(
+    root: Path,
+) -> tuple[list[_SheetOccurrence], list[str]]:
+    """Walk the schematic hierarchy from root, preserving reused-sheet instances."""
+    root = root.resolve()
+    occurrences: list[_SheetOccurrence] = []
+    issues: list[str] = []
+    try:
+        root_text = root.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        issues.append(f"Sheet 'Top level' ({root.name}) could not be read: {exc}")
+        return occurrences, issues
+
+    root_uuid = schematic_uuid(root_text)
+    root_path = f"/{root_uuid}" if root_uuid else None
+    occurrences.append(_SheetOccurrence(root, root_path, "Top level", root_text))
+    _visit_sheet_hierarchy(root, root, root_text, root_path, frozenset({root}), occurrences, issues)
+    return occurrences, issues
+
+
+def _inventory_root() -> Path:
+    active = _active_schematic_file()
+    cfg = get_config()
+    root = active
+    if cfg.project_file is not None:
+        candidate = cfg.project_file.with_suffix(".kicad_sch")
+        if candidate.exists():
+            root = candidate
+    return root
+
+
+def _accepted_project_names(root: Path, project_name: str) -> set[str]:
+    names = {project_name}
+    try:
+        names.update(
+            re.findall(
+                r'\(project\s+"([^"]*)"',
+                root.read_text(encoding="utf-8", errors="ignore"),
+            )
+        )
+    except OSError:
+        pass
+    return names
+
+
+def _collect_sheet_rows(
+    root: Path,
+    path: Path,
+    label: str,
+    *,
+    project_name: str,
+    valid_paths: set[str] | None,
+    accepted_projects: set[str],
+    rows_by_reference: dict[str, dict[str, str]],
+) -> str | None:
+    local_rows: dict[str, dict[str, str]] = {}
+    try:
+        _parse_schematic_symbols_and_blocks(
+            path,
+            local_rows,
+            project_name=project_name,
+            valid_paths=valid_paths,
+            accepted_projects=accepted_projects,
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        display = _sheet_display(root, path, label)
+        return f"Sheet {display} could not be read: {exc}"
+    for reference, row in local_rows.items():
+        rows_by_reference.setdefault(reference, row)
+    return None
+
+
+def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list[str]]:
+    """Collect component rows from every reached sheet instance plus read issues."""
+    root = _inventory_root()
+    project_name = root.stem
+    occurrences, issues = _hierarchy_sheet_occurrences(root)
+    accepted_projects = _accepted_project_names(root, project_name)
+    rows_by_reference: dict[str, dict[str, str]] = {}
+    for occurrence in occurrences:
+        valid_paths = {occurrence.instance_path} if occurrence.instance_path else None
+        issue = _collect_sheet_rows(
+            root,
+            occurrence.path,
+            occurrence.label,
+            project_name=project_name,
+            valid_paths=valid_paths,
+            accepted_projects=accepted_projects,
+            rows_by_reference=rows_by_reference,
+        )
+        if issue is not None:
+            issues.append(issue)
+    reached = {occurrence.path.resolve() for occurrence in occurrences}
+    for sibling in project_schematic_files():
+        path = sibling.resolve()
+        if path in reached:
+            continue
+        issue = _collect_sheet_rows(
+            root,
+            path,
+            path.name,
+            project_name=project_name,
+            valid_paths=set(),
+            accepted_projects=accepted_projects,
+            rows_by_reference=rows_by_reference,
+        )
+        if issue is not None:
+            issues.append(issue)
+    return list(rows_by_reference.values()), list(dict.fromkeys(issues))
 
 
 def _schematic_component_rows() -> list[dict[str, str]]:
-    active = _active_schematic_file()
-    cfg = get_config()
-    root = cfg.project_file.with_suffix(".kicad_sch") if cfg.project_file else active
-    project_name = root.stem
-    valid_paths = project_instance_paths(root)
-    rows_by_reference: dict[str, dict[str, str]] = {}
-    for sch_file in project_schematic_files():
-        _parse_schematic_symbols_and_blocks(
-            sch_file, rows_by_reference, project_name=project_name, valid_paths=valid_paths
-        )
-    return list(rows_by_reference.values())
+    rows, issues = _collect_schematic_component_inventory()
+    return _SchematicComponentRows(rows, issues)
 
 
 def _lookup_component(

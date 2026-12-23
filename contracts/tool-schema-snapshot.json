@@ -1275,7 +1275,7 @@
     },
     "project_release_readiness": {
       "input_schema": "73758ff3c85eb9d2d9a99d5a9ebef50d34e259aed884a5eb0a628d2d2a40a014",
-      "output_schema": "12ab00286f8adce3da3a08c6d42e4cb950144c4a06ea1c8ead8d1e46f8518895",
+      "output_schema": "4cc46d60b7526ee5e203cb7f3e778e752f91f17a2e7f51644064d29f737d0fa2",
       "annotations": "790ede21a9c9989db413ed2c10fbad94f1951007f8c616b3e218b304e3c3d084"
     },
     "project_remove_embedded_file": {

@@ -197,6 +197,7 @@ class BomReadinessPayload(BaseModel):
     missing_mpn_refs: list[str] = Field(default_factory=list)
     missing_lcsc_refs: list[str] = Field(default_factory=list)
     missing_footprint_refs: list[str] = Field(default_factory=list)
+    sheet_issues: list[str] = Field(default_factory=list)
 
 
 class ProjectReleaseReadinessPayload(BaseModel):
@@ -3630,10 +3631,42 @@ def _readiness_evidence_from_verdict(report: VerdictReport) -> ReadinessEvidence
     )
 
 
+def _limited_join(items: list[str], separator: str = ", ") -> str:
+    return separator.join(items[:8]) + ("..." if len(items) > 8 else "")
+
+
+def _release_bom_summary(
+    rows: list[dict[str, str]],
+    populated_rows: list[dict[str, str]],
+    unresolved: list[str],
+    sheet_issues: list[str],
+) -> str:
+    if sheet_issues:
+        summary = (
+            "BOM evidence is incomplete; sheet hierarchy could not be fully read: "
+            + _limited_join(sheet_issues, "; ")
+        )
+        if unresolved:
+            summary += " Populated BOM fields are also missing for: " + _limited_join(unresolved)
+        if not populated_rows:
+            summary += " No populated BOM references were found; there is nothing to confirm."
+        return summary
+    if not rows:
+        return (
+            "No schematic references were available for BOM evidence; there is nothing to confirm."
+        )
+    if not populated_rows:
+        return "No populated BOM references were found; there is nothing to confirm."
+    if unresolved:
+        return "BOM evidence is incomplete for populated references: " + _limited_join(unresolved)
+    return "Populated BOM references include MPN, LCSC, and footprint fields."
+
+
 def _release_bom_readiness() -> BomReadinessPayload:
     from .library import _schematic_component_rows
 
     rows = _schematic_component_rows()
+    sheet_issues = list(getattr(rows, "issues", []))
     populated_rows = [row for row in rows if str(row.get("populate", "")).strip().upper() != "DNP"]
     missing_mpn = sorted(
         str(row["reference"]) for row in populated_rows if not str(row.get("mpn", "")).strip()
@@ -3644,17 +3677,8 @@ def _release_bom_readiness() -> BomReadinessPayload:
     missing_footprint = sorted(
         str(row["reference"]) for row in populated_rows if not str(row.get("footprint", "")).strip()
     )
-    if not rows:
-        summary = "No schematic references were available for BOM evidence."
-    elif missing_mpn or missing_lcsc or missing_footprint:
-        unresolved = sorted(set(missing_mpn + missing_lcsc + missing_footprint))
-        summary = (
-            "BOM evidence is incomplete for populated references: "
-            + ", ".join(unresolved[:8])
-            + ("..." if len(unresolved) > 8 else "")
-        )
-    else:
-        summary = "Populated BOM references include MPN, LCSC, and footprint fields."
+    unresolved = sorted(set(missing_mpn + missing_lcsc + missing_footprint))
+    summary = _release_bom_summary(rows, populated_rows, unresolved, sheet_issues)
     return BomReadinessPayload(
         summary=summary,
         total_refs=len(rows),
@@ -3663,6 +3687,7 @@ def _release_bom_readiness() -> BomReadinessPayload:
         missing_mpn_refs=missing_mpn,
         missing_lcsc_refs=missing_lcsc,
         missing_footprint_refs=missing_footprint,
+        sheet_issues=sheet_issues,
     )
 
 
@@ -3849,6 +3874,10 @@ def _render_release_readiness_text(
         f"- Populated references: {bom.populated_refs}",
         f"- DNP references: {bom.dnp_refs}",
         f"- BOM summary: {bom.summary}",
+    ]
+    if bom.sheet_issues:
+        lines.append(f"- Sheet evidence issues: {'; '.join(bom.sheet_issues)}")
+    lines += [
         "",
         "## Release artifacts",
         "- Artifact bundle: "
@@ -3980,6 +4009,10 @@ def _compute_readiness_required_failures(
         required_failures.append("ERC report unavailable")
     if bom.total_refs == 0:
         required_failures.append("BOM evidence missing")
+    if bom.populated_refs == 0:
+        required_failures.append("BOM has no populated references to confirm")
+    if bom.sheet_issues:
+        required_failures.append("BOM sheet evidence incomplete")
     if bom.missing_mpn_refs or bom.missing_lcsc_refs or bom.missing_footprint_refs:
         required_failures.append("populated BOM fields unresolved")
     if not artifacts.available:
@@ -4015,6 +4048,10 @@ def _compute_readiness_open_risks(
         open_risks.append(drc.summary)
     if not erc.available:
         open_risks.append(erc.summary)
+    for issue in bom.sheet_issues[:8]:
+        open_risks.append(f"BOM sheet evidence incomplete: {issue}")
+    if bom.populated_refs == 0:
+        open_risks.append("BOM has no populated references to confirm.")
     if bom.missing_mpn_refs:
         open_risks.append(
             "Missing MPN fields on populated refs: " + ", ".join(bom.missing_mpn_refs[:8])
@@ -4073,6 +4110,7 @@ def _compute_readiness_approval_checklist(
         (
             "[x]"
             if bom.populated_refs > 0
+            and not bom.sheet_issues
             and not bom.missing_mpn_refs
             and not bom.missing_lcsc_refs
             and not bom.missing_footprint_refs
