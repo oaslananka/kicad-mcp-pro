@@ -623,6 +623,28 @@ def test_fill_geometry_changes_accepts_a_new_zone_uuid_with_the_same_fill() -> N
     assert [] == fill_geometry_changes(_board(FILLED_ZONE), _board(renamed))
 
 
+def test_fill_geometry_changes_accepts_a_new_uuid_when_outline_is_rotated() -> None:
+    rotated = FILLED_ZONE.replace(
+        "11111111-1111-1111-1111-111111111111",
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    ).replace(
+        "(polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))",
+        "(polygon (pts (xy 10 0) (xy 10 10) (xy 0 0)))",
+    )
+
+    assert [] == fill_geometry_changes(_board(FILLED_ZONE), _board(rotated))
+
+
+def test_fill_geometry_changes_accepts_missing_uuid_when_outline_is_rotated() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    rotated = no_uuid.replace(
+        "(polygon (pts (xy 0 0) (xy 10 0) (xy 10 10)))",
+        "(polygon (pts (xy 10 0) (xy 10 10) (xy 0 0)))",
+    )
+
+    assert [] == fill_geometry_changes(_board(no_uuid), _board(rotated))
+
+
 def test_fill_geometry_changes_reports_a_different_fill_under_a_new_zone_uuid() -> None:
     renamed = FILLED_ZONE.replace(
         "11111111-1111-1111-1111-111111111111",

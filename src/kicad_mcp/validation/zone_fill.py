@@ -168,6 +168,30 @@ def _zone_net(block: str) -> str:
     return raw.group(1) if raw is not None else ""
 
 
+def _canonical_outline(points: tuple[tuple[int, int], ...]) -> tuple[tuple[int, int], ...]:
+    """Normalize a closed polygon outline so rotation and winding do not matter."""
+    if len(points) < 2:
+        return points
+    pts = list(points)
+    if pts[0] == pts[-1]:
+        pts.pop()
+    if len(pts) < 2:
+        return tuple(pts)
+    n = len(pts)
+
+    def minimal_rotation(seq: list[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
+        best = tuple(seq)
+        for i in range(1, n):
+            candidate = tuple(seq[i:] + seq[:i])
+            if candidate < best:
+                best = candidate
+        return best
+
+    forward = minimal_rotation(pts)
+    reverse = minimal_rotation(list(reversed(pts)))
+    return min(forward, reverse)
+
+
 def _zone_outline(block: str) -> tuple[tuple[int, int], ...]:
     match = _POLYGON_START.search(block)
     if match is None:
@@ -180,7 +204,7 @@ def _zone_outline(block: str) -> tuple[tuple[int, int], ...]:
         for pair in _POINT.finditer(body)
         for value in pair.groups()
     ]
-    return tuple(zip(coords[0::2], coords[1::2], strict=False))
+    return _canonical_outline(tuple(zip(coords[0::2], coords[1::2], strict=False)))
 
 
 def _zone_identity(
