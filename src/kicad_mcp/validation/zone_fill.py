@@ -168,6 +168,15 @@ def _zone_net(block: str) -> str:
     return raw.group(1) if raw is not None else ""
 
 
+def _min_rotation(seq: list[tuple[int, int]], starts: list[int]) -> tuple[tuple[int, int], ...]:
+    """Return the smallest rotation of *seq* among the rotations at *starts*.
+
+    Only a rotation that starts at one of the smallest points can be the smallest
+    one, so only those positions are considered.
+    """
+    return min(tuple(seq[start:] + seq[:start]) for start in starts)
+
+
 def _canonical_outline(points: tuple[tuple[int, int], ...]) -> tuple[tuple[int, int], ...]:
     """Normalize a closed polygon outline so rotation and winding do not matter."""
     if len(points) < 2:
@@ -181,20 +190,11 @@ def _canonical_outline(points: tuple[tuple[int, int], ...]) -> tuple[tuple[int, 
     starts = [index for index, point in enumerate(pts) if point == smallest]
     if len(starts) > 16:
         return tuple(sorted(pts))
-
-    forward = tuple(pts)
-    backward = forward[::-1]
-    last = len(pts) - 1
-    best = forward[starts[0] :] + forward[: starts[0]]
-    for start in starts:
-        mirror = last - start
-        for candidate in (
-            forward[start:] + forward[:start],
-            backward[mirror:] + backward[:mirror],
-        ):
-            if candidate < best:
-                best = candidate
-    return best
+    forward = _min_rotation(pts, starts)
+    backward_seq = list(reversed(pts))
+    backward_starts = [index for index, point in enumerate(backward_seq) if point == smallest]
+    backward = _min_rotation(backward_seq, backward_starts)
+    return min(forward, backward)
 
 
 def _zone_outline(block: str) -> tuple[tuple[int, int], ...]:
@@ -243,7 +243,7 @@ def _parse_zones(board_text: str) -> list[_ZoneData]:
             continue
         uuid_match = _UUID.search(block)
         uuid = uuid_match.group(1) if uuid_match is not None and uuid_match.group(1) else None
-        identity = _zone_identity(block, tuple(sorted(declared)))
+        identity = _zone_identity(block, tuple(sorted(intended)))
         zones.append(_ZoneData(uuid=uuid, identity=identity, fills=_zone_fills(block, intended)))
     return zones
 

@@ -684,6 +684,24 @@ def test_fill_geometry_changes_accepts_missing_uuid_when_outline_is_rotated() ->
     assert [] == fill_geometry_changes(_board(no_uuid), _board(rotated))
 
 
+def test_fill_geometry_changes_pairs_a_shorthand_zone_with_its_expanded_layers() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    expanded = no_uuid.replace('(layers "F&B.Cu")', '(layers "F.Cu" "B.Cu")')
+
+    assert [] == fill_geometry_changes(_board(no_uuid), _board(expanded))
+
+
+def test_fill_geometry_changes_still_finds_a_changed_fill_when_layer_notations_differ() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    expanded = no_uuid.replace('(layers "F&B.Cu")', '(layers "F.Cu" "B.Cu")')
+    changed = expanded.replace("(xy 9 9)", "(xy 8 8)")
+
+    changes = fill_geometry_changes(_board(no_uuid), _board(changed))
+
+    assert changes
+    assert any("B.Cu" in change and "after refill" in change for change in changes)
+
+
 def test_fill_geometry_changes_reports_a_different_fill_under_a_new_zone_uuid() -> None:
     renamed = FILLED_ZONE.replace(
         "11111111-1111-1111-1111-111111111111",
