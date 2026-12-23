@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.2](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.2.1...protocol-schemas-v2.2.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runtime:** pin Node 26.15.1 and 24.24.0 security releases ([#2263](https://github.com/oaslananka/kicad-mcp-pro/issues/2263)) ([dd505ca](https://github.com/oaslananka/kicad-mcp-pro/commit/dd505cabcb64a292b209e5606ebd636b9442785e))
+
 ## [2.2.1](https://github.com/oaslananka/kicad-mcp-pro/compare/protocol-schemas-v2.2.0...protocol-schemas-v2.2.1) (2026-12-22)
 
 

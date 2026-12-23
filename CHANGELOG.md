@@ -10,6 +10,29 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.36.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.2...mcp-server-v4.36.0) (2026-12-23)
+
+
+### Features
+
+* **cloud:** add owner-only admin account list ([#2264](https://github.com/oaslananka/kicad-mcp-pro/issues/2264)) ([e942f64](https://github.com/oaslananka/kicad-mcp-pro/commit/e942f64c2e3d385ae746f53c1485fb1abe0b64c7))
+* **cloud:** show the owner Admin link across the workspace ([#2269](https://github.com/oaslananka/kicad-mcp-pro/issues/2269)) ([d5db1ef](https://github.com/oaslananka/kicad-mcp-pro/commit/d5db1ef082c5dce3530ee061b3dbdebedc148b8c))
+
+
+### Bug Fixes
+
+* **bom:** count every sheet's parts in the release BOM check ([#2267](https://github.com/oaslananka/kicad-mcp-pro/issues/2267)) ([b7622a2](https://github.com/oaslananka/kicad-mcp-pro/commit/b7622a29500fc27ea5befa80beed34f8abd14412))
+* **deps:** Pin patched research fixture transitive packages ([#2261](https://github.com/oaslananka/kicad-mcp-pro/issues/2261)) ([860a3bd](https://github.com/oaslananka/kicad-mcp-pro/commit/860a3bdb0983ab4ed8a550648e95a58a762fc62b))
+* **routing:** Name the unavailable default FreeRouting image ([#2259](https://github.com/oaslananka/kicad-mcp-pro/issues/2259)) ([f748998](https://github.com/oaslananka/kicad-mcp-pro/commit/f74899854683897321df18c3f1beba52a3291ce7)), closes [#2108](https://github.com/oaslananka/kicad-mcp-pro/issues/2108)
+* **runtime:** pin development Python to 3.13.18 ([#2265](https://github.com/oaslananka/kicad-mcp-pro/issues/2265)) ([faad2af](https://github.com/oaslananka/kicad-mcp-pro/commit/faad2af2449d96d3ebf3aa3a53c76c63d7103994))
+* **runtime:** pin Node 26.15.1 and 24.24.0 security releases ([#2263](https://github.com/oaslananka/kicad-mcp-pro/issues/2263)) ([dd505ca](https://github.com/oaslananka/kicad-mcp-pro/commit/dd505cabcb64a292b209e5606ebd636b9442785e))
+* **validation:** refill probe finds local libraries and new zone ids ([#2266](https://github.com/oaslananka/kicad-mcp-pro/issues/2266)) ([bcd0c32](https://github.com/oaslananka/kicad-mcp-pro/commit/bcd0c321ae500cdf166f6c740e2db7d36e547138))
+
+
+### Documentation
+
+* Align license and Scorecard notes with current main ([#2260](https://github.com/oaslananka/kicad-mcp-pro/issues/2260)) ([ae839c7](https://github.com/oaslananka/kicad-mcp-pro/commit/ae839c721a24bfe1f82d7f713326969dd4a905f1))
+
 ## [4.35.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.35.1...mcp-server-v4.35.2) (2026-12-22)
 
 
