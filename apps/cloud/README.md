@@ -293,7 +293,7 @@ replacement database without explicit recovery authorization.
 
 ## Development
 
-Use Node.js 26.13.1 by default; Node.js 24.22.3 is the verified LTS fallback.
+Use Node.js 26.15.1 by default; Node.js 24.24.0 is the verified LTS fallback.
 Node.js 25 and older unpatched 24/26 releases are unsupported. From this directory:
 
 ```sh

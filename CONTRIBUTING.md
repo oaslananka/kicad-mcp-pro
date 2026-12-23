@@ -24,7 +24,7 @@ Follow [`docs/development/coding-standards.md`](docs/development/coding-standard
 
 Requirements:
 
-- Node.js 26.13.1 (default) or Node.js 24.22.3 (supported LTS fallback); Node 25 is not supported
+- Node.js 26.15.1 (default) or Node.js 24.24.0 (supported LTS fallback); Node 25 is not supported
 - pnpm 11.28.6 (install explicitly; Node 26 does not bundle Corepack)
 - Python 3.13 and uv
 
