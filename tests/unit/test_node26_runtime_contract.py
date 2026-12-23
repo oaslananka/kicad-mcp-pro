@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = load_toolchain_contract(ROOT)
 NODE26 = CONTRACT.node_version
 PNPM = CONTRACT.pnpm_version
-NODE24_RANGE = ">=24.22.3 <25"
+NODE24_RANGE = ">=24.24.0 <25"
 NODE26_RANGE = f">={NODE26} <27"
 DUAL_ENGINE = f"{NODE24_RANGE} || {NODE26_RANGE}"
 COREPACK_WORKFLOWS = (
@@ -174,7 +174,7 @@ def test_live_contributor_entrypoints_do_not_require_bundled_corepack(path: str)
 def test_contributing_setup_pins_supported_node_and_package_manager() -> None:
     contributor_guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert f"Node.js {NODE26}" in contributor_guide
-    assert "Node.js 24.22.3" in contributor_guide
+    assert "Node.js 24.24.0" in contributor_guide
     assert "npm install --global pnpm@11.28.6" in contributor_guide
     cloud_guide = (ROOT / "apps/cloud/README.md").read_text(encoding="utf-8")
     assert "Node.js 24 or newer" not in cloud_guide

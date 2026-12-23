@@ -731,7 +731,7 @@ vscode:
   nodeRuntime: 24.x
   state: primary
 node:
-  range: '>=24.22.3 <25 || >=26.13.1 <27'
+  range: '>=24.24.0 <25 || >=26.15.1 <27'
   primary: 26.x
 pnpm:
   range: '>=11.0.0 <12'
