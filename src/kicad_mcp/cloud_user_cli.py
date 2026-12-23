@@ -1184,6 +1184,63 @@ def remote(
     _run_remote_connector(origin, enable_write, trusted_issuer, allow_native_drc)
 
 
+@cloud_app.command("undo")
+def undo_remote_edit(
+    snapshot_id: Annotated[
+        str | None, typer.Argument(help="Snapshot to restore; the latest edit when omitted.")
+    ] = None,
+    show: Annotated[bool, typer.Option("--list", help="List the edits that can be undone.")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Restore even if files changed again afterwards.")
+    ] = False,
+) -> None:
+    """Undo a remote edit by restoring the backup taken before it."""
+    if not _owner_terminal():
+        raise typer.BadParameter("Undo requires an interactive owner terminal.")
+    from datetime import datetime
+
+    from kicad_mcp import cloud_write_snapshots as snapshots
+
+    root = snapshots.default_snapshot_root()
+    entries = snapshots.list_snapshots(root)
+    if show:
+        if not entries:
+            typer.echo("There is nothing to undo.")
+        for entry in entries:
+            when = datetime.fromtimestamp(entry.created_unix_ms / 1000).strftime("%Y-%m-%d %H:%M")
+            state = "" if entry.complete else "  (interrupted)"
+            typer.echo(f"{entry.snapshot_id}  {when}  {entry.tool_name}{state}")
+            typer.echo(f"    {entry.project_dir}: {', '.join(entry.changed) or 'no changes yet'}")
+        return
+    if snapshot_id is None:
+        chosen = next((entry for entry in entries if entry.complete), None)
+        if chosen is None:
+            typer.echo("There is nothing to undo. Use --list to see interrupted edits.")
+            raise typer.Exit(1)
+    else:
+        chosen = next((entry for entry in entries if entry.snapshot_id == snapshot_id), None)
+        if chosen is None:
+            typer.echo("No snapshot has that id. Use --list to see them.")
+            raise typer.Exit(1)
+    typer.echo(f"Edit by {chosen.tool_name} in {chosen.project_dir}")
+    for name in chosen.changed:
+        typer.echo(f"  {name}")
+    typer.echo("Close KiCad first, so it does not overwrite the restored files.")
+    typer.confirm("Restore these files?", abort=True)
+    try:
+        restored = snapshots.restore_snapshot(root, chosen.snapshot_id, force=force)
+    except snapshots.SnapshotConflictError as exc:
+        typer.echo("These files changed again after the edit:")
+        for name in exc.files:
+            typer.echo(f"  {name}")
+        typer.echo("Nothing was restored. Add --force to overwrite them with the backup.")
+        raise typer.Exit(1) from None
+    except snapshots.SnapshotError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from None
+    typer.echo(f"Restored {len(restored)} file(s).")
+
+
 @cloud_app.command("forget-native-write")
 def forget_native_write() -> None:
     """Revoke this user's remembered native-write choice for the paired project."""
