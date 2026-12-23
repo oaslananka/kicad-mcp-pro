@@ -44,22 +44,35 @@ Enabling it also opens the signed device endpoints described in
 [Device ingress is a separate acceptance gate](PORTABLE-DEPLOY.md#device-ingress-is-a-separate-acceptance-gate).
 Decide that first: it is an owner security decision, not a routine update.
 
-1. **Issuer key.** The released Connector trusts one Cloud issuer public key,
-   pinned in `src/kicad_mcp/cloud_windows_write_issuer.py`. The matching private
-   key belongs in the Docker volume `kicad-cloud-write-issuer` as `issuer.pem`,
-   owned by UID 1000 with mode `0400`. Check an existing file without printing
-   the private key, and compare the result with the pinned value:
+1. **Issuer key.** The Docker volume `kicad-cloud-write-issuer` holds the
+   private key as `issuer.pem`, owned by UID 1000 with mode `0400`. The current
+   production public key is below; its SPKI SHA-256 is
+   `240b9ffd4b2a769551aca284f73a6e5d2c6291d24915299dc389e9ef7668f861`.
+
+       -----BEGIN PUBLIC KEY-----
+       MCowBQYDK2VwAyEAPFITH8/oMyBN+84kHno1XF6i46/9voBPcNTNrMTRT1I=
+       -----END PUBLIC KEY-----
+
+   Check the file without printing the private key:
 
        docker run --rm -v kicad-cloud-write-issuer:/v:ro alpine ls -ln /v
        docker run --rm -v kicad-cloud-write-issuer:/v:ro alpine/openssl \
          pkey -in /v/issuer.pem -pubout -outform DER | sha256sum
 
-   If the private key is lost, a new key pair needs a new Connector release that
-   pins the new public key. Never commit or log the private key.
+   Keep a copy of the private key in an owner-controlled secret store. Never
+   commit or log it.
+
+   The released Connector bundles a different public key, pinned in
+   `src/kicad_mcp/cloud_windows_write_issuer.py`. Until a release pins the key
+   above, Cloud-managed editing from Devices does not work. The owner-operated
+   Windows commands (`cloud trust-write-issuer`, then
+   `cloud connect --enable-native-write`) accept it after the fingerprint is
+   verified; a computer that already trusts another key must be paired again.
 
 2. **Doppler values.** `CONNECTOR_WS_ENABLED`, `PAIRING_DEVICE_API_ENABLED`,
    `CONNECTOR_MANAGED_READ_ENABLED` and `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED`
-   set to `true`; `OFFLINE_WRITE_ISSUER_PUBKEY_SHA256` set to the pinned value;
+   set to `true`; `OFFLINE_WRITE_ISSUER_PUBKEY_SHA256` set to the
+   fingerprint above;
    `OWNER_ALLOWED_EMAILS` listing only the owner. Editing applies to every
    account that can sign in, so deployment is refused while that list is empty.
 
