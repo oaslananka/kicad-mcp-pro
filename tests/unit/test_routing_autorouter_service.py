@@ -205,6 +205,33 @@ async def test_autoroute_preserves_nonzero_runner_failure(tmp_path: Path) -> Non
 
 
 @pytest.mark.anyio
+async def test_missing_default_docker_image_names_the_unavailable_tag(tmp_path: Path) -> None:
+    dsn = tmp_path / "output" / "routing" / "board.dsn"
+    ses = tmp_path / "output" / "routing" / "board.ses"
+    dsn.parent.mkdir(parents=True)
+    dsn.write_text("(pcb)", encoding="utf-8")
+    missing = replace(
+        _result(dsn, ses, returncode=125),
+        stderr=(
+            'Unable to find image "ghcr.io/freerouting/freerouting:2.1.0" locally\n'
+            "docker: Error response from daemon: failed to resolve reference "
+            '"ghcr.io/freerouting/freerouting:2.1.0": not found.'
+        ),
+    )
+    runner = FakeRunner(dsn, missing)
+    service, writes = _service(tmp_path, runner)
+
+    result = await service.autoroute()
+
+    assert result.ok is False
+    assert result.changed is False
+    assert writes == []
+    assert "ghcr.io/freerouting/freerouting:2.1.0" in result.errors[0]
+    assert "#2108" in result.errors[0]
+    assert "KICAD_MCP_FREEROUTING_CLI" in result.errors[0]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("mode", ["jar", "native"])
 async def test_non_docker_failure_does_not_suggest_switching_off_docker(
     tmp_path: Path, mode: str
