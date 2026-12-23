@@ -62,7 +62,7 @@ export class PgOwnerAdmin implements OwnerAdminPort{
          WHERE email ILIKE $1 OR name ILIKE $1
          ORDER BY "createdAt" DESC
          LIMIT 100`,
-        ["%"+needle.replaceAll("%","\\%").replaceAll("_","\\_")+"%"]
+        ["%"+needle.replaceAll("%",String.raw`\%`).replaceAll("_",String.raw`\_`)+"%"]
       )
       :await this.pool.query<{id:string;name:string;email:string;emailVerified:boolean;createdAt:Date|string}>(
         `SELECT id,name,email,"emailVerified","createdAt"

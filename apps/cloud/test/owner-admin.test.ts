@@ -45,12 +45,14 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
   const stranger=await browserResponse(new Request(origin+"/admin"),{
     handler:async()=>new Response("unused"),
     api:{getSession:async()=>({user:{id:"u2",email:"other@example.com",emailVerified:true,name:"Other"}})}
-  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,undefined,{
-    allowlist,
-    store:{
-      overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
-      listUsers:async()=>[],
-      account:async()=>({email:"other@example.com",emailVerified:true})
+  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,{
+    admin:{
+      allowlist,
+      store:{
+        overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
+        listUsers:async()=>[],
+        account:async()=>({email:"other@example.com",emailVerified:true})
+      }
     }
   });
   assert.equal(stranger?.status,404);
@@ -58,12 +60,14 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
   const owner=await browserResponse(new Request(origin+"/admin"),{
     handler:async()=>new Response("unused"),
     api:{getSession:async()=>({user:{id:"u1",email:"owner@example.com",emailVerified:true,name:"Owner"}})}
-  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,undefined,{
-    allowlist,
-    store:{
-      overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
-      listUsers:async()=>[{id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"}],
-      account:async()=>({email:"owner@example.com",emailVerified:true})
+  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,{
+    admin:{
+      allowlist,
+      store:{
+        overview:async()=>({users:1,verifiedUsers:1,sessions:1}),
+        listUsers:async()=>[{id:"u1",name:"Owner",email:"owner@example.com",emailVerified:true,createdAt:"2026-12-01T00:00:00.000Z"}],
+        account:async()=>({email:"owner@example.com",emailVerified:true})
+      }
     }
   });
   assert.equal(owner?.status,200);

@@ -254,7 +254,11 @@ async function adminPage(request:Request,identity:BrowserIdentity,admin?:OwnerAd
     return page("Admin unavailable","Registered accounts cannot be listed right now.",503);
   }
 }
-export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,deviceConnection?:DeviceConnectionLookup,admin?:OwnerAdminServices):Promise<Response|null> {
+export type BrowserPageServices={
+  deviceConnection?:DeviceConnectionLookup;
+  admin?:OwnerAdminServices;
+};
+export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
   if(url.pathname==="/sign-in" && request.method==="GET") {
     if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/account","Cache-Control":"no-store"}});
@@ -264,9 +268,9 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if(provider)return socialResponse(request,identity,publicOrigin,provider,startSocialLogin,"/sign-in");
   const linkProvider=socialProvider(url.pathname,"/auth/link/");
   if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/account");
-  if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,deviceConnection);
+  if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,pages?.deviceConnection);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity);
-  if(url.pathname==="/admin" && request.method==="GET")return adminPage(request,identity,admin);
+  if(url.pathname==="/admin" && request.method==="GET")return adminPage(request,identity,pages?.admin);
   return null;
 }

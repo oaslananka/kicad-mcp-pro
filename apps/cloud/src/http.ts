@@ -316,7 +316,7 @@ async function handleRequest(
             identity,config.publicOrigin,services.ownerApi):null;
         } else {
           answer=await browserResponse(browserRequest,identity,config.publicOrigin,devices,grants,
-            services.usage,summaryRelay?.()?.isDeviceConnected,services.ownerAdmin);
+            services.usage,{deviceConnection:summaryRelay?.()?.isDeviceConnected,admin:services.ownerAdmin});
         }
         if (answer) {
           const responseHeaders=Object.fromEntries(answer.headers);
