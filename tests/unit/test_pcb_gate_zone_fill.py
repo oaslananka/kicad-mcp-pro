@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
 
 from kicad_mcp.tools import export_support, validation
 from kicad_mcp.validation.zone_fill import (
+    _canonical_outline,
     drc_outcome_changes,
     fill_geometry_changes,
     scan_zone_fill,
@@ -166,6 +168,18 @@ def test_scan_reports_a_zone_whose_fill_is_disabled() -> None:
     scan = scan_zone_fill(_board(disabled))
 
     assert 1 == len(scan.unfilled)
+
+
+def test_fill_geometry_changes_skips_non_copper_keepout_and_zoneless_outlines() -> None:
+    zone_without_polygon = """
+	(zone
+		(net 3)
+		(layer "F.Cu")
+		(filled_polygon (layer "F.Cu") (pts (xy 1 1) (xy 9 1) (xy 9 9)))
+	)"""
+    board = _board(FILLED_ZONE, KEEPOUT_ZONE, SILK_ZONE, zone_without_polygon)
+
+    assert [] == fill_geometry_changes(board, board)
 
 
 def test_drc_outcome_changes_is_empty_for_identical_reports() -> None:
@@ -608,6 +622,31 @@ def test_refill_probe_reports_a_library_table_that_cannot_be_read(
     assert [] == calls
 
 
+def test_refill_probe_reports_a_library_table_that_cannot_be_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    board = _write_local_library_project(tmp_path / "project")
+    calls: list[list[list[str]]] = []
+
+    def fail_write(_destination: Path, _text: str, *, encoding: str = "utf-8") -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(validation, "write_export_text", fail_write)
+    monkeypatch.setattr(
+        validation,
+        "_run_cli_variants",
+        lambda variants: calls.append(variants) or (0, "", ""),
+    )
+
+    report, refilled_text, error = validation._refill_probe_report(board)
+
+    assert report is None
+    assert refilled_text is None
+    assert error is not None
+    assert "could not write the scratch copy of fp-lib-table" in error
+    assert [] == calls
+
+
 def _without_zone_uuid(block: str, uuid: str) -> str:
     marker = f'\t\t(uuid "{uuid}")\n'
     assert marker in block
@@ -698,6 +737,18 @@ def test_fill_geometry_changes_reports_zones_that_exist_on_one_side_only() -> No
     assert any("only in the refilled board" in change for change in changes)
 
 
+def test_fill_geometry_changes_reports_zones_that_exist_only_in_the_stored_board() -> None:
+    extra = FILLED_ZONE.replace(
+        "11111111-1111-1111-1111-111111111111",
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    ).replace('(net_name "GND")', '(net_name "+3V3")')
+
+    changes = fill_geometry_changes(_board(FILLED_ZONE, extra), _board(FILLED_ZONE))
+
+    assert changes
+    assert any("only in the stored board" in change for change in changes)
+
+
 def test_fill_geometry_changes_reports_a_different_fill_under_the_same_zone_uuid() -> None:
     moved = FILLED_ZONE.replace("(xy 9 9)", "(xy 8 8)")
 
@@ -706,6 +757,29 @@ def test_fill_geometry_changes_reports_a_different_fill_under_the_same_zone_uuid
     assert changes
     assert any("11111111-1111-1111-1111-111111111111" in change for change in changes)
     assert any("B.Cu" in change for change in changes)
+
+
+def test_canonical_outline_reduces_closed_short_and_repeated_minimum_outlines() -> None:
+    assert () == _canonical_outline(())
+    assert ((0, 0),) == _canonical_outline(((0, 0), (0, 0)))
+    closed = ((0, 0), (2, 0), (0, 2), (0, 0))
+    assert _canonical_outline(closed) == _canonical_outline(closed[:-1])
+    repeated = ((0, 0),) * 17 + ((1, 1),)
+    assert tuple(sorted(repeated)) == _canonical_outline(repeated)
+    assert _canonical_outline(repeated) == _canonical_outline(repeated[::-1])
+
+
+def test_canonical_outline_compares_fifty_thousand_points_quickly() -> None:
+    points = tuple((index, (index * 7919) % 50000) for index in range(50000))
+    rotated = points[12345:] + points[:12345]
+    reversed_outline = points[::-1]
+    started = time.monotonic()
+
+    identity = _canonical_outline(points)
+
+    assert identity == _canonical_outline(rotated)
+    assert identity == _canonical_outline(reversed_outline)
+    assert time.monotonic() - started < 2.0
 
 
 def test_refill_probe_matches_project_drc_with_a_local_footprint_library(

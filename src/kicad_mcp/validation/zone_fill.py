@@ -177,19 +177,24 @@ def _canonical_outline(points: tuple[tuple[int, int], ...]) -> tuple[tuple[int, 
         pts.pop()
     if len(pts) < 2:
         return tuple(pts)
-    n = len(pts)
+    smallest = min(pts)
+    starts = [index for index, point in enumerate(pts) if point == smallest]
+    if len(starts) > 16:
+        return tuple(sorted(pts))
 
-    def minimal_rotation(seq: list[tuple[int, int]]) -> tuple[tuple[int, int], ...]:
-        best = tuple(seq)
-        for i in range(1, n):
-            candidate = tuple(seq[i:] + seq[:i])
+    forward = tuple(pts)
+    backward = forward[::-1]
+    last = len(pts) - 1
+    best = forward[starts[0] :] + forward[: starts[0]]
+    for start in starts:
+        mirror = last - start
+        for candidate in (
+            forward[start:] + forward[:start],
+            backward[mirror:] + backward[:mirror],
+        ):
             if candidate < best:
                 best = candidate
-        return best
-
-    forward = minimal_rotation(pts)
-    reverse = minimal_rotation(list(reversed(pts)))
-    return min(forward, reverse)
+    return best
 
 
 def _zone_outline(block: str) -> tuple[tuple[int, int], ...]:
@@ -285,6 +290,87 @@ def _zone_label(zone: _ZoneData) -> str:
     return zone.uuid if zone.uuid is not None else _identity_label(zone.identity)
 
 
+_ZoneIdentity = tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]]
+
+
+def _zones_by_uuid(zones: list[_ZoneData]) -> dict[str, list[_ZoneData]]:
+    grouped: dict[str, list[_ZoneData]] = {}
+    for zone in zones:
+        if zone.uuid is not None:
+            grouped.setdefault(zone.uuid, []).append(zone)
+    return grouped
+
+
+def _zones_by_identity(zones: list[_ZoneData]) -> dict[_ZoneIdentity, list[_ZoneData]]:
+    grouped: dict[_ZoneIdentity, list[_ZoneData]] = {}
+    for zone in zones:
+        grouped.setdefault(zone.identity, []).append(zone)
+    return grouped
+
+
+def _matched_uuid_changes(
+    matched_uuids: set[str],
+    stored_by_uuid: dict[str, list[_ZoneData]],
+    fresh_by_uuid: dict[str, list[_ZoneData]],
+) -> list[str]:
+    changes: list[str] = []
+    for uuid in sorted(matched_uuids):
+        changes.extend(
+            _compare_zone_fills(
+                uuid,
+                _merge_fills(stored_by_uuid[uuid]),
+                _merge_fills(fresh_by_uuid[uuid]),
+            )
+        )
+    return changes
+
+
+def _one_sided_zone_changes(zones: list[_ZoneData], side: str) -> list[str]:
+    changes: list[str] = []
+    for zone in zones:
+        for layer in sorted(zone.fills):
+            changes.append(f"zone {_zone_label(zone)} on {layer}: changed, the zone exists {side}")
+    return changes
+
+
+def _layer_fill_multiset(zones: list[_ZoneData], layer: str) -> Counter[_FillSignature]:
+    return Counter(_fill_signature(zone.fills.get(layer, Counter())) for zone in zones)
+
+
+def _ambiguous_group_changes(
+    identity: _ZoneIdentity,
+    stored_group: list[_ZoneData],
+    fresh_group: list[_ZoneData],
+) -> list[str]:
+    layers = sorted({layer for zone in stored_group + fresh_group for layer in zone.fills})
+    changes: list[str] = []
+    for layer in layers:
+        if _layer_fill_multiset(stored_group, layer) == _layer_fill_multiset(fresh_group, layer):
+            continue
+        changes.append(
+            f"zone fill {_identity_label(identity)} on {layer}: the fill of these "
+            "zones could not be matched and must be refilled"
+        )
+    return changes
+
+
+def _group_changes(
+    identity: _ZoneIdentity,
+    stored_group: list[_ZoneData],
+    fresh_group: list[_ZoneData],
+) -> list[str]:
+    if len(stored_group) == 1 and len(fresh_group) == 1:
+        stored_zone = stored_group[0]
+        fresh_zone = fresh_group[0]
+        label = stored_zone.uuid or fresh_zone.uuid or _identity_label(identity)
+        return _compare_zone_fills(label, stored_zone.fills, fresh_zone.fills)
+    if not stored_group or not fresh_group:
+        if stored_group:
+            return _one_sided_zone_changes(stored_group, "only in the stored board")
+        return _one_sided_zone_changes(fresh_group, "only in the refilled board")
+    return _ambiguous_group_changes(identity, stored_group, fresh_group)
+
+
 def fill_geometry_changes(stored_text: str, refilled_text: str) -> list[str]:
     """Describe where a fresh refill's fill geometry differs from the stored fill.
 
@@ -298,79 +384,24 @@ def fill_geometry_changes(stored_text: str, refilled_text: str) -> list[str]:
     """
     stored_zones = _parse_zones(stored_text)
     fresh_zones = _parse_zones(refilled_text)
-
-    stored_by_uuid: dict[str, list[_ZoneData]] = {}
-    fresh_by_uuid: dict[str, list[_ZoneData]] = {}
-    for zone in stored_zones:
-        if zone.uuid is not None:
-            stored_by_uuid.setdefault(zone.uuid, []).append(zone)
-    for zone in fresh_zones:
-        if zone.uuid is not None:
-            fresh_by_uuid.setdefault(zone.uuid, []).append(zone)
-
+    stored_by_uuid = _zones_by_uuid(stored_zones)
+    fresh_by_uuid = _zones_by_uuid(fresh_zones)
     matched_uuids = stored_by_uuid.keys() & fresh_by_uuid.keys()
-    changes: list[str] = []
-    for uuid in sorted(matched_uuids):
+    changes = _matched_uuid_changes(matched_uuids, stored_by_uuid, fresh_by_uuid)
+    stored_groups = _zones_by_identity(
+        [zone for zone in stored_zones if zone.uuid not in matched_uuids]
+    )
+    fresh_groups = _zones_by_identity(
+        [zone for zone in fresh_zones if zone.uuid not in matched_uuids]
+    )
+    for identity in sorted(stored_groups.keys() | fresh_groups.keys()):
         changes.extend(
-            _compare_zone_fills(
-                uuid,
-                _merge_fills(stored_by_uuid[uuid]),
-                _merge_fills(fresh_by_uuid[uuid]),
+            _group_changes(
+                identity,
+                stored_groups.get(identity, []),
+                fresh_groups.get(identity, []),
             )
         )
-
-    stored_left = [zone for zone in stored_zones if zone.uuid not in matched_uuids]
-    fresh_left = [zone for zone in fresh_zones if zone.uuid not in matched_uuids]
-
-    stored_groups: dict[
-        tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]], list[_ZoneData]
-    ] = {}
-    fresh_groups: dict[
-        tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]], list[_ZoneData]
-    ] = {}
-    for zone in stored_left:
-        stored_groups.setdefault(zone.identity, []).append(zone)
-    for zone in fresh_left:
-        fresh_groups.setdefault(zone.identity, []).append(zone)
-
-    for identity in sorted(stored_groups.keys() | fresh_groups.keys()):
-        stored_group = stored_groups.get(identity, [])
-        fresh_group = fresh_groups.get(identity, [])
-        if len(stored_group) == 1 and len(fresh_group) == 1:
-            stored_zone = stored_group[0]
-            fresh_zone = fresh_group[0]
-            label = stored_zone.uuid or fresh_zone.uuid or _identity_label(identity)
-            changes.extend(_compare_zone_fills(label, stored_zone.fills, fresh_zone.fills))
-            continue
-        if not stored_group or not fresh_group:
-            if stored_group:
-                for zone in stored_group:
-                    for layer in sorted(zone.fills):
-                        changes.append(
-                            f"zone {_zone_label(zone)} on {layer}: changed, the zone exists "
-                            "only in the stored board"
-                        )
-            else:
-                for zone in fresh_group:
-                    for layer in sorted(zone.fills):
-                        changes.append(
-                            f"zone {_zone_label(zone)} on {layer}: changed, the zone exists "
-                            "only in the refilled board"
-                        )
-            continue
-        layers = sorted({layer for zone in stored_group + fresh_group for layer in zone.fills})
-        for layer in layers:
-            before = Counter(
-                _fill_signature(zone.fills.get(layer, Counter())) for zone in stored_group
-            )
-            after = Counter(
-                _fill_signature(zone.fills.get(layer, Counter())) for zone in fresh_group
-            )
-            if before != after:
-                changes.append(
-                    f"zone fill {_identity_label(identity)} on {layer}: the fill of these "
-                    "zones could not be matched and must be refilled"
-                )
     return changes
 
 
