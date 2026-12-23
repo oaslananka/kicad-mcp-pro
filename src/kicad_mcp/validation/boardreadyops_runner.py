@@ -227,6 +227,9 @@ class _Run:
         deadline = time.monotonic() + seconds
         try:
             with log.open("wb") as stream:
+                # A list without a shell. The program comes from find_command, never from the
+                # project, and the only words from outside are paths.
+                # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
                 process = subprocess.Popen(  # nosec B603
                     command,
                     cwd=self._stage,
@@ -285,7 +288,10 @@ def _end_tree(process: subprocess.Popen[bytes]) -> None:
 
         folder = ctypes.create_unicode_buffer(260)
         ctypes.windll.kernel32.GetSystemDirectoryW(folder, len(folder))
+        # taskkill from the folder that Windows itself names, not from PATH or the environment.
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
         subprocess.run(  # nosec B603
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args  # noqa: E501
             [str(Path(folder.value) / "taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
             capture_output=True,
             check=False,
