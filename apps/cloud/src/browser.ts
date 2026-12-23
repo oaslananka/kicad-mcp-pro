@@ -8,6 +8,7 @@ import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
 import {accountBrowserResponse} from "./account-browser.js";
+import {htmlHeaders} from "./page-headers.js";
 
 export type BrowserIdentity =
   Pick<Identity,"handler"> & Partial<Pick<Identity,"$context"|"api"|"options">> & {localDevSandbox?:true};
@@ -17,15 +18,7 @@ export function availableProviders(identity:BrowserIdentity):SocialName[]{
   if(!social)return ["google","github"]; // test-only handler mocks
   return (["google","github"] as const).filter(name=>Boolean(social[name]));
 }
-export const htmlHeaders = {
-  "Content-Type":"text/html; charset=utf-8",
-  "Cache-Control":"no-store",
-  "X-Content-Type-Options":"nosniff",
-  // HTML form navigations with no-referrer transmit Origin: null in Chrome;
-  // same-origin preserves the verified Origin for first-party OAuth POSTs.
-  "Referrer-Policy":"same-origin",
-  "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://github.com https://accounts.google.com; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
-};
+export {htmlHeaders};
 
 function page(title:string,message:string,status=200):Response {
   return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
@@ -243,5 +236,5 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,pages?.deviceConnection);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages?.admin);
-  return accountBrowserResponse(request,identity,publicOrigin,htmlHeaders,pages?.admin);
+  return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
 }

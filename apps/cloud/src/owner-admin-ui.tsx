@@ -19,9 +19,9 @@ const day=(value:string|null)=>format(dateOnly,value);
 const count=(value:number)=>new Intl.NumberFormat("en-US").format(value);
 const capitalized=(value:string)=>value.slice(0,1).toUpperCase()+value.slice(1);
 
+const PROVIDER_NAMES:ReadonlyMap<string,string>=new Map([["google","Google"],["github","GitHub"]]);
 function providerNames(providers:readonly string[]):string{
-  const known:Readonly<Record<string,string>>={google:"Google",github:"GitHub"};
-  return providers.map(provider=>known[provider]??provider).join(", ")||"None";
+  return providers.map(provider=>PROVIDER_NAMES.get(provider)??provider).join(", ")||"None";
 }
 
 function Badges({user,owner}:Readonly<{user:OwnerAdminUser;owner:boolean}>){

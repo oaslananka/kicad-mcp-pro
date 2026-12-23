@@ -6,35 +6,35 @@ import {
   ADMIN_PAGE_SIZE,renderAccountDeletedPage,renderAccountDeletionPage,
   renderAdminAccountPage,renderAdminPage
 } from "./owner-admin-ui.js";
+import {htmlHeaders} from "./page-headers.js";
 
 /** Account administration and self-service deletion. Every check is server side. */
 type Context={
   request:Request;identity:BrowserIdentity;origin:string;url:URL;admin:OwnerAdminServices;
-  headers:Record<string,string>;
 };
 type Viewer={id:string;email:string;owner:boolean};
 
-const DONE:Readonly<Record<string,string>>={
-  blocked:"Account blocked. Its sessions, tokens, devices and permissions were revoked.",
-  unblocked:"Account unblocked. It can sign in again; devices and permissions stay revoked.",
-  deleted:"Account and its data were deleted."
-};
+const DONE:ReadonlyMap<string,string>=new Map([
+  ["blocked","Account blocked. Its sessions, tokens, devices and permissions were revoked."],
+  ["unblocked","Account unblocked. It can sign in again; devices and permissions stay revoked."],
+  ["deleted","Account and its data were deleted."]
+]);
 const ACTIONS=new Set(["block","unblock","delete"]);
 const CONFIRM_ERROR="Type the account e-mail exactly to confirm.";
 
-function html(context:Context,body:string,status=200):Response{
-  // Server-rendered React markup; all account values are escaped by React.
+// Bodies are server-rendered React markup; React escapes every account value.
+function html(body:string,status=200):Response{
   // eslint-disable-next-line xss/no-mixed-html
-  return new Response(body,{status,headers:context.headers});
+  return new Response(body,{status,headers:htmlHeaders});
 }
-function notice(context:Context,title:string,message:string,status:number):Response{
-  return html(context,renderNotice(title,message),status);
+function notice(title:string,message:string,status:number):Response{
+  return html(renderNotice(title,message),status);
 }
 function redirect(location:string):Response{
   return new Response(null,{status:303,headers:{Location:location,"Cache-Control":"no-store"}});
 }
-const notFound=(context:Context)=>notice(context,"Not found","This page is not available.",404);
-const unavailable=(context:Context)=>notice(context,"Admin unavailable",
+const notFound=()=>notice("Not found","This page is not available.",404);
+const unavailable=()=>notice("Admin unavailable",
   "Account management is not available right now. Nothing was changed.",503);
 
 async function viewer({request,identity,admin}:Context):Promise<Viewer|null>{
@@ -81,33 +81,33 @@ async function accountList(context:Context,me:Viewer):Promise<Response>{
     admin.store.overview(),
     admin.store.listUsers({query,offset:(page-1)*ADMIN_PAGE_SIZE,limit:ADMIN_PAGE_SIZE})
   ]);
-  return html(context,renderAdminPage({
+  return html(renderAdminPage({
     userEmail:me.email,query,page,overview,accounts,
     isOwner:email=>isProtectedAccount(admin.allowlist,email),
-    notice:url.searchParams.get("done")==="deleted"?DONE.deleted:undefined
+    notice:url.searchParams.get("done")==="deleted"?DONE.get("deleted"):undefined
   }));
 }
 
 async function accountDetail(context:Context,me:Viewer,id:string,
   extra:{notice?:string;error?:string;status?:number}={}):Promise<Response>{
   const account=await context.admin.store.detail(id);
-  if(!account)return notFound(context);
+  if(!account)return notFound();
   const owner=account.id===me.id||isProtectedAccount(context.admin.allowlist,account.email);
-  return html(context,renderAdminAccountPage({
+  return html(renderAdminAccountPage({
     userEmail:me.email,account,owner,notice:extra.notice,error:extra.error
   }),extra.status??200);
 }
 
 async function accountAction(context:Context,me:Viewer,action:string):Promise<Response>{
   const fields=await formFields(context,action==="unblock"?["id"]:["id","confirm"]);
-  if(!(fields instanceof URLSearchParams))return notice(context,"Request refused",fields.message,fields.status);
+  if(!(fields instanceof URLSearchParams))return notice("Request refused",fields.message,fields.status);
   const id=fields.get("id")??"";
-  if(!id||id.length>256)return notFound(context);
+  if(!id||id.length>256)return notFound();
   const {admin}=context;
   const target=await admin.store.account(id);
-  if(!target)return notFound(context);
+  if(!target)return notFound();
   if(id===me.id||isProtectedAccount(admin.allowlist,target.email))
-    return notice(context,"Not allowed","Service owner accounts cannot be blocked or deleted.",409);
+    return notice("Not allowed","Service owner accounts cannot be blocked or deleted.",409);
   if(action!=="unblock"&&!confirmed(fields.get("confirm"),target.email))
     return accountDetail(context,me,id,{error:CONFIRM_ERROR,status:400});
   let done:boolean;
@@ -128,17 +128,16 @@ async function adminRoute(context:Context):Promise<Response|null>{
   if(!isAction&&!isPage)return null;
   const me=await viewer(context);
   if(!me)return redirect("/sign-in");
-  if(!me.owner)return notFound(context);
+  if(!me.owner)return notFound();
   if(isAction)return accountAction(context,me,action);
   if(url.pathname==="/admin")return accountList(context,me);
   const done=url.searchParams.get("done")??"";
-  return accountDetail(context,me,url.searchParams.get("id")??"",
-    {notice:Object.hasOwn(DONE,done)?DONE[done]:undefined});
+  return accountDetail(context,me,url.searchParams.get("id")??"",{notice:DONE.get(done)});
 }
 
 /** Expire the Better Auth session cookie; the session row is already gone. */
-function signedOutHeaders(headers:Record<string,string>):Headers{
-  const answer=new Headers(headers);
+function signedOutHeaders():Headers{
+  const answer=new Headers(htmlHeaders);
   const expired="=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
   answer.append("Set-Cookie","better-auth.session_token"+expired);
   answer.append("Set-Cookie","__Secure-better-auth.session_token"+expired+"; Secure");
@@ -152,32 +151,32 @@ async function selfDeletion(context:Context):Promise<Response|null>{
   if(!me)return redirect("/sign-in");
   const owner=isProtectedAccount(admin.allowlist,me.email);
   if(request.method==="GET")
-    return html(context,renderAccountDeletionPage({email:me.email,owner}));
+    return html(renderAccountDeletionPage({email:me.email,owner}));
   // No account id is accepted: this form can only delete the signed-in account.
   const fields=await formFields(context,["confirm"]);
-  if(!(fields instanceof URLSearchParams))return notice(context,"Request refused",fields.message,fields.status);
-  if(owner)return html(context,renderAccountDeletionPage({email:me.email,owner}),409);
+  if(!(fields instanceof URLSearchParams))return notice("Request refused",fields.message,fields.status);
+  if(owner)return html(renderAccountDeletionPage({email:me.email,owner}),409);
   if(!confirmed(fields.get("confirm"),me.email))
-    return html(context,renderAccountDeletionPage({email:me.email,owner,error:CONFIRM_ERROR}),400);
-  if(!await admin.lifecycle.erase(me.id))return notFound(context);
+    return html(renderAccountDeletionPage({email:me.email,owner,error:CONFIRM_ERROR}),400);
+  if(!await admin.lifecycle.erase(me.id))return notFound();
   audit("self-delete",me.id);
   return new Response(renderAccountDeletedPage(),
-    {status:200,headers:signedOutHeaders(context.headers)});
+    {status:200,headers:signedOutHeaders()});
 }
 
 export async function accountBrowserResponse(request:Request,identity:BrowserIdentity,origin:string,
-  headers:Record<string,string>,admin?:OwnerAdminServices):Promise<Response|null>{
+  admin?:OwnerAdminServices):Promise<Response|null>{
   const url=new URL(request.url);
   const selfService=url.pathname==="/account/delete";
   if(!selfService&&url.pathname!=="/admin"&&!url.pathname.startsWith("/admin/"))return null;
-  const context={request,identity,origin,url,headers,admin:admin!};
   if(!admin){
     const session=await identity.api?.getSession({headers:request.headers});
-    return session?.user?notFound(context):redirect("/sign-in");
+    return session?.user?notFound():redirect("/sign-in");
   }
+  const context={request,identity,origin,url,admin};
   try{
     return selfService?await selfDeletion(context):await adminRoute(context);
   }catch{
-    return unavailable(context);
+    return unavailable();
   }
 }
