@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=24.22.3 <25 || >=26.13.1 <27"
+    "node": ">=24.24.0 <25 || >=26.15.1 <27"
   },
   "scripts": {
     "dev": "tsx watch src/main.ts",

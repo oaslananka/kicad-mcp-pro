@@ -5,7 +5,7 @@ This tutorial is the first guided path for a new user who wants to verify that K
 ## Prerequisites
 
 - Python 3.13.
-- Node.js 26.13.1 (or supported Node.js 24.22.3) for the npm wrapper or repository development flow; install pnpm 11.28.6 explicitly for repository tasks.
+- Node.js 26.15.1 (or supported Node.js 24.24.0) for the npm wrapper or repository development flow; install pnpm 11.28.6 explicitly for repository tasks.
 - KiCad 10.x when you want live KiCad CLI/IPC integration.
 - A local project directory for experiments. Do not begin with customer or private manufacturing data.
 
