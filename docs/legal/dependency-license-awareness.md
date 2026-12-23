@@ -1,13 +1,13 @@
 # Dependency license awareness
 
-KiCad MCP Pro is distributed under the MIT license. Third-party packages are tracked through manifests and lockfiles.
+KiCad MCP Pro is distributed under the AGPL-3.0-only license. Third-party packages are tracked through manifests and lockfiles.
 
 ## Policy
 
 - Keep the root LICENSE as the project license source of truth.
 - Review dependency updates for license changes when Renovate opens update PRs.
 - Do not vendor external code unless source, version, license, update procedure, and reason are documented.
-- Add a NOTICE file only if an asset or dependency requires attribution beyond the MIT license file.
+- Add a NOTICE file only if an asset or dependency requires attribution beyond the AGPL-3.0-only license file.
 
 ## Current evidence
 
