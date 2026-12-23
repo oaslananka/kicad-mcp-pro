@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -489,6 +491,311 @@ def test_fill_geometry_changes_pinpoints_the_zone_and_layer() -> None:
     assert "11111111-1111-1111-1111-111111111111" in changes[0]
     assert "B.Cu" in changes[0]
     assert [] == fill_geometry_changes(_board(FILLED_ZONE), _board(FILLED_ZONE))
+
+
+def _tree_hashes(root: Path) -> dict[str, str]:
+    return {
+        path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _write_local_library_project(project: Path) -> Path:
+    project.mkdir(parents=True, exist_ok=True)
+    board = project / "demo.kicad_pcb"
+    board.write_text(_board(FILLED_ZONE), encoding="utf-8")
+    (project / "demo.kicad_pro").write_text("{}", encoding="utf-8")
+    pretty = project / "footprints.pretty"
+    pretty.mkdir()
+    (pretty / "part.kicad_mod").write_text('(footprint "part")', encoding="utf-8")
+    (project / "fp-lib-table").write_text(
+        "(fp_lib_table (version 7)\n"
+        '  (lib (name "local")(type "KiCad")'
+        ' (uri "${KIPRJMOD}/footprints.pretty")(options "")(descr ""))\n'
+        ")\n",
+        encoding="utf-8",
+    )
+    (project / "sym-lib-table").write_text(
+        "(sym_lib_table (version 7)\n"
+        '  (lib (name "local")(type "KiCad")'
+        ' (uri "${KIPRJMOD}/symbols/local.kicad_sym")(options "")(descr ""))\n'
+        ")\n",
+        encoding="utf-8",
+    )
+    return board
+
+
+def _fake_probe_cli(captured: dict[str, str]) -> object:
+    def fake_cli(variants: list[list[str]]) -> tuple[int, str, str]:
+        (args,) = variants
+        work = Path(args[-1]).parent
+        for name in ("fp-lib-table", "sym-lib-table"):
+            table = work / name
+            if table.is_file():
+                captured[name] = table.read_text(encoding="utf-8")
+        Path(args[args.index("--output") + 1]).write_text(
+            json.dumps(_clean_report()), encoding="utf-8"
+        )
+        Path(args[-1]).write_text(_board(FILLED_ZONE), encoding="utf-8")
+        return 0, "", ""
+
+    return fake_cli
+
+
+def test_refill_probe_resolves_project_library_tables_in_scratch_only(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = tmp_path / "project"
+    board = _write_local_library_project(project)
+    before = _tree_hashes(project)
+    captured: dict[str, str] = {}
+    monkeypatch.setattr(validation, "_run_cli_variants", _fake_probe_cli(captured))
+
+    report, refilled_text, error = validation._refill_probe_report(board)
+
+    expected = project.resolve().as_posix()
+    assert error is None
+    assert _clean_report() == report
+    assert refilled_text is not None
+    assert f'(uri "{expected}/footprints.pretty")' in captured["fp-lib-table"]
+    assert f'(uri "{expected}/symbols/local.kicad_sym")' in captured["sym-lib-table"]
+    assert "${KIPRJMOD}" not in captured["fp-lib-table"]
+    assert "${KIPRJMOD}" not in captured["sym-lib-table"]
+    assert captured["fp-lib-table"].startswith("(fp_lib_table")
+    assert captured["sym-lib-table"].startswith("(sym_lib_table")
+    assert before == _tree_hashes(project)
+
+
+def test_refill_probe_resolves_library_tables_for_a_project_path_with_spaces(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = tmp_path / "a project folder with spaces"
+    board = _write_local_library_project(project)
+    before = _tree_hashes(project)
+    captured: dict[str, str] = {}
+    monkeypatch.setattr(validation, "_run_cli_variants", _fake_probe_cli(captured))
+
+    report, refilled_text, error = validation._refill_probe_report(board)
+
+    expected = project.resolve().as_posix()
+    assert error is None
+    assert report is not None
+    assert refilled_text is not None
+    assert f'(uri "{expected}/footprints.pretty")' in captured["fp-lib-table"]
+    assert "${KIPRJMOD}" not in captured["fp-lib-table"]
+    assert before == _tree_hashes(project)
+
+
+def test_refill_probe_reports_a_library_table_that_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    board = tmp_path / "demo.kicad_pcb"
+    board.write_text(_board(FILLED_ZONE), encoding="utf-8")
+    (tmp_path / "fp-lib-table").write_bytes(b"\xff\xfe")
+    calls: list[list[list[str]]] = []
+    monkeypatch.setattr(
+        validation,
+        "_run_cli_variants",
+        lambda variants: calls.append(variants) or (0, "", ""),
+    )
+
+    report, refilled_text, error = validation._refill_probe_report(board)
+
+    assert report is None
+    assert refilled_text is None
+    assert error is not None
+    assert "fp-lib-table" in error
+    assert [] == calls
+
+
+def _without_zone_uuid(block: str, uuid: str) -> str:
+    marker = f'\t\t(uuid "{uuid}")\n'
+    assert marker in block
+    return block.replace(marker, "")
+
+
+def test_fill_geometry_changes_accepts_a_new_zone_uuid_with_the_same_fill() -> None:
+    renamed = FILLED_ZONE.replace(
+        "11111111-1111-1111-1111-111111111111",
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    )
+
+    assert [] == fill_geometry_changes(_board(FILLED_ZONE), _board(renamed))
+
+
+def test_fill_geometry_changes_reports_a_different_fill_under_a_new_zone_uuid() -> None:
+    renamed = FILLED_ZONE.replace(
+        "11111111-1111-1111-1111-111111111111",
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    ).replace("(xy 9 9)", "(xy 8 8)")
+
+    changes = fill_geometry_changes(_board(FILLED_ZONE), _board(renamed))
+
+    assert changes
+    assert any("B.Cu" in change for change in changes)
+
+
+def test_fill_geometry_changes_accepts_missing_uuids_on_equal_zones_with_same_fill() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    board = _board(no_uuid, no_uuid)
+
+    assert [] == fill_geometry_changes(board, board)
+
+
+def test_fill_geometry_changes_reports_a_changed_fill_when_uuids_are_missing() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    moved = no_uuid.replace("(xy 9 9)", "(xy 8 8)")
+
+    changes = fill_geometry_changes(_board(no_uuid), _board(moved))
+
+    assert changes
+    assert any("B.Cu" in change for change in changes)
+
+
+def test_fill_geometry_changes_blocks_ambiguous_zones_whose_fills_differ() -> None:
+    no_uuid = _without_zone_uuid(FILLED_ZONE, "11111111-1111-1111-1111-111111111111")
+    moved = no_uuid.replace("(xy 9 9)", "(xy 8 8)")
+
+    changes = fill_geometry_changes(_board(no_uuid, no_uuid), _board(no_uuid, moved))
+
+    assert changes
+    assert any(
+        "could not be matched" in change and "must be refilled" in change for change in changes
+    )
+
+
+def test_fill_geometry_changes_reports_zones_that_exist_on_one_side_only() -> None:
+    extra = FILLED_ZONE.replace(
+        "11111111-1111-1111-1111-111111111111",
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    ).replace('(net_name "GND")', '(net_name "+3V3")')
+
+    changes = fill_geometry_changes(_board(FILLED_ZONE), _board(FILLED_ZONE, extra))
+
+    assert changes
+    assert any("only in the refilled board" in change for change in changes)
+
+
+def test_fill_geometry_changes_reports_a_different_fill_under_the_same_zone_uuid() -> None:
+    moved = FILLED_ZONE.replace("(xy 9 9)", "(xy 8 8)")
+
+    changes = fill_geometry_changes(_board(FILLED_ZONE), _board(moved))
+
+    assert changes
+    assert any("11111111-1111-1111-1111-111111111111" in change for change in changes)
+    assert any("B.Cu" in change for change in changes)
+
+
+def test_refill_probe_matches_project_drc_with_a_local_footprint_library(
+    tmp_path: Path,
+) -> None:
+    from kicad_mcp.config import get_config
+
+    cli = get_config().kicad_cli
+    if not cli.is_file():
+        pytest.skip("kicad-cli is not available")
+    project = tmp_path / "local library project"
+    pretty = project / "footprints.pretty"
+    pretty.mkdir(parents=True)
+    (pretty / "part.kicad_mod").write_text(
+        '(footprint "part"\n'
+        "  (version 20240108)\n"
+        '  (generator "test")\n'
+        '  (layer "F.Cu")\n'
+        "  (attr smd)\n"
+        '  (property "Reference" "REF**" (at 0 -1 0) (layer "F.SilkS"))\n'
+        '  (property "Value" "part" (at 0 1 0) (layer "F.Fab"))\n'
+        '  (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu"))\n'
+        '  (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu"))\n'
+        ")\n",
+        encoding="utf-8",
+    )
+    (project / "fp-lib-table").write_text(
+        "(fp_lib_table\n"
+        "  (version 7)\n"
+        '  (lib (name "local")(type "KiCad")'
+        ' (uri "${KIPRJMOD}/footprints.pretty")(options "")(descr ""))\n'
+        ")\n",
+        encoding="utf-8",
+    )
+    board = project / "demo.kicad_pcb"
+    board.write_text(
+        "(kicad_pcb\n"
+        "  (version 20260206)\n"
+        '  (generator "test")\n'
+        "  (general (thickness 1.6))\n"
+        '  (paper "A4")\n'
+        "  (layers\n"
+        '    (0 "F.Cu" signal)\n'
+        '    (31 "B.Cu" signal)\n'
+        '    (44 "Edge.Cuts" user)\n'
+        "  )\n"
+        "  (setup (pad_to_mask_clearance 0))\n"
+        '  (net 0 "")\n'
+        '  (net 1 "GND")\n'
+        '  (footprint "local:part"\n'
+        '    (layer "F.Cu")\n'
+        "    (at 100 100)\n"
+        '    (property "Reference" "J1" (at 0 -1 0) (layer "F.SilkS"))\n'
+        '    (property "Value" "part" (at 0 1 0) (layer "F.Fab"))\n'
+        "    (attr smd)\n"
+        '    (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu"))\n'
+        '    (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 1 "GND"))\n'
+        "  )\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (project / "demo.kicad_pro").write_text(
+        '{"board": {"design_settings": {"defaults": {}, "diff_pair_dimensions": [], '
+        '"drc_exclusions": [], "rules": {}}}, '
+        '"meta": {"filename": "demo.kicad_pro", "version": 1}, '
+        '"net_settings": {"classes": [], "meta": {"version": 3}, "nets": []}}\n',
+        encoding="utf-8",
+    )
+    direct_output = tmp_path / "direct.json"
+    result = subprocess.run(
+        [
+            str(cli),
+            "pcb",
+            "drc",
+            "--output",
+            str(direct_output),
+            "--format",
+            "json",
+            "--severity-all",
+            "--refill-zones",
+            str(board),
+        ],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert 0 == result.returncode, result.stderr
+    direct = json.loads(direct_output.read_text(encoding="utf-8"))
+    before = _tree_hashes(project)
+
+    probe, refilled_text, error = validation._refill_probe_report(board)
+
+    assert error is None
+    assert probe is not None
+    assert refilled_text is not None
+    assert before == _tree_hashes(project)
+
+    def violation_types(report: dict[str, object]) -> list[str]:
+        violations = report.get("violations")
+        if not isinstance(violations, list):
+            return []
+        return sorted(
+            str(entry.get("type"))
+            for entry in violations
+            if isinstance(entry, dict) and entry.get("type") is not None
+        )
+
+    assert violation_types(direct) == violation_types(probe)
+    assert "lib_footprint_issues" not in violation_types(probe)
 
 
 def test_refill_probe_leaves_the_original_board_and_project_files_byte_identical(

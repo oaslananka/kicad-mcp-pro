@@ -122,31 +122,6 @@ def _unfilled_zone_description(block: str, layers: list[str], missing: list[str]
     return f"zone on net {name} ({', '.join(layers)}): {reason} on {', '.join(missing)}"
 
 
-def _zone_identifier(block: str) -> dict[str, str | None]:
-    """Extract zone identifying attributes from a zone block.
-
-    Returns a dict with keys: net, layers (as pipe-joined string), name.
-    The net is extracted from ``(net ...)`` or ``(net_name \"...)``;
-    layers from ``(layers ...)``; name from ``(net_name \"...)``.
-    """
-    net_match = re.search(r'\(net\s+"([^"]*)"\)', block)
-    if not net_match:
-        net_match = re.search(r'\(net\s+(\S+)\)', block)
-    net = net_match.group(1) if net_match else None
-
-    layers_match = re.search(r'\(layers\s+"([^"]*)"\)', block)
-    if layers_match:
-        layer_names = re.findall(r'"([^"]*)"', layers_match.group(1))
-        layers = " | ".join(layer_names)
-    else:
-        layers = None
-
-    name_match = re.search(r'\(net_name\s+"([^"]*)"\)', block)
-    name = name_match.group(1) if name_match else None
-
-    return {"net": net, "layers": layers, "name": name}
-
-
 def scan_zone_fill(board_text: str) -> ZoneFillScan:
     """Find copper zones that lack a stored fill on any of their copper layers.
 
@@ -171,48 +146,119 @@ def scan_zone_fill(board_text: str) -> ZoneFillScan:
     return ZoneFillScan(copper_zones=copper, unfilled=unfilled)
 
 
-def _fill_geometry(board_text: str) -> tuple[dict[tuple[str, str], Counter[tuple[int, ...]]], dict[tuple[str, str], dict[str, str | None]]]:
-    """Normalised stored fill per ``(zone, layer)``.
+@dataclass(slots=True)
+class _ZoneData:
+    uuid: str | None
+    identity: tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]]
+    fills: dict[str, Counter[tuple[int, ...]]]
 
-    Returns a tuple ``(geometry, identifiers)`` where *geometry* maps
-    ``(zone_id, layer)`` to polygon counters, and *identifiers* maps the same
-    keys to zone-attributing dicts (net, layers, name) for cross-board matching
-    when uuids differ.
 
-    Each polygon is reduced to its sorted set of integer-nanometre-ish points, so the
-    start vertex, winding direction and whitespace of the file do not matter.
-    """
-    geometry: dict[tuple[str, str], Counter[tuple[int, ...]]] = {}
-    identifiers: dict[tuple[str, str], dict[str, str | None]] = {}
-    index = 0
+_FillSignature = tuple[tuple[tuple[int, ...], int], ...]
+_PRIORITY = re.compile(r"\(priority\s+(-?\d+)\)")
+_ZONE_NAME = re.compile(r'\(name\s+"((?:\\.|[^"\\])*)"\)')
+_NET_RAW = re.compile(r"\(net\s+([^\s()]+)\)")
+_POLYGON_START = re.compile(r"\(polygon(?=[\s)])")
+
+
+def _zone_net(block: str) -> str:
+    match = _NAME.search(block)
+    if match is not None:
+        return match.group(1)
+    raw = _NET_RAW.search(block)
+    return raw.group(1) if raw is not None else ""
+
+
+def _zone_outline(block: str) -> tuple[tuple[int, int], ...]:
+    match = _POLYGON_START.search(block)
+    if match is None:
+        return ()
+    body = _filled_polygon_body(block, match.start())
+    if body is None:
+        return ()
+    coords = [
+        round(float(value) * _GEOMETRY_SCALE)
+        for pair in _POINT.finditer(body)
+        for value in pair.groups()
+    ]
+    return tuple(zip(coords[0::2], coords[1::2], strict=False))
+
+
+def _zone_identity(
+    block: str, layers: tuple[str, ...]
+) -> tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]]:
+    priority_match = _PRIORITY.search(block)
+    priority = int(priority_match.group(1)) if priority_match is not None else 0
+    name_match = _ZONE_NAME.search(block)
+    name = name_match.group(1) if name_match is not None else ""
+    return (_zone_net(block), layers, priority, name, _zone_outline(block))
+
+
+def _zone_fills(block: str, intended: list[str]) -> dict[str, Counter[tuple[int, ...]]]:
+    fills: dict[str, Counter[tuple[int, ...]]] = {layer: Counter() for layer in intended}
+    for layer, coords in _filled_polygons(block, intended):
+        pairs = sorted(zip(coords[0::2], coords[1::2], strict=False))
+        polygon = tuple(value for pair in pairs for value in pair)
+        fills.setdefault(layer, Counter())[polygon] += 1
+    return fills
+
+
+def _parse_zones(board_text: str) -> list[_ZoneData]:
+    zones: list[_ZoneData] = []
     for block in _zone_blocks(board_text):
         layers_match = _LAYERS.search(block)
         if layers_match is None or "(keepout" in block:
             continue
-        intended = _intended_copper_layers(_LAYER_NAME.findall(layers_match.group(1)))
+        declared = _LAYER_NAME.findall(layers_match.group(1))
+        intended = _intended_copper_layers(declared)
         if not intended:
             continue
         uuid_match = _UUID.search(block)
-        zone_id = uuid_match.group(1) if uuid_match else f"#{index}"
-        index += 1
-        identifier = _zone_identifier(block)
-        identifiers[(zone_id, identifier.get("layers", ""))] = identifier
-        for layer in intended:
-            geometry[(zone_id, layer)] = Counter()
-        for layer, coords in _filled_polygons(block, intended):
-            pairs = sorted(zip(coords[0::2], coords[1::2], strict=False))
-            polygon = tuple(value for pair in pairs for value in pair)
-            geometry.setdefault((zone_id, layer), Counter())[polygon] += 1
-    return geometry, identifiers
+        uuid = uuid_match.group(1) if uuid_match is not None and uuid_match.group(1) else None
+        identity = _zone_identity(block, tuple(sorted(declared)))
+        zones.append(_ZoneData(uuid=uuid, identity=identity, fills=_zone_fills(block, intended)))
+    return zones
 
 
-def _zones_by_identifier(geo: dict, idents: dict) -> dict[tuple[str, ...], list[tuple[str, str]]]:
-    """Group geometry keys by their net/layers/name identifier."""
-    by_id: dict[tuple[str, ...], list[tuple[str, str]]] = {}
-    for (zid, layer), ident in idents.items():
-        key = (ident.get("net") or "", ident.get("layers") or "", ident.get("name") or "")
-        by_id.setdefault(key, []).append((zid, layer))
-    return by_id
+def _merge_fills(zones: list[_ZoneData]) -> dict[str, Counter[tuple[int, ...]]]:
+    merged: dict[str, Counter[tuple[int, ...]]] = {}
+    for zone in zones:
+        for layer, fill in zone.fills.items():
+            merged.setdefault(layer, Counter()).update(fill)
+    return merged
+
+
+def _compare_zone_fills(
+    zone_label: str,
+    before_fills: dict[str, Counter[tuple[int, ...]]],
+    after_fills: dict[str, Counter[tuple[int, ...]]],
+) -> list[str]:
+    changes: list[str] = []
+    for layer in sorted(before_fills.keys() | after_fills.keys()):
+        before = before_fills.get(layer, Counter())
+        after = after_fills.get(layer, Counter())
+        if before == after:
+            continue
+        changes.append(
+            f"zone {zone_label} on {layer}: {sum(before.values())} stored polygon(s) vs "
+            f"{sum(after.values())} after refill, {sum((before - after).values())} stored "
+            f"polygon(s) differ"
+        )
+    return changes
+
+
+def _fill_signature(fill: Counter[tuple[int, ...]]) -> _FillSignature:
+    return tuple(sorted(fill.items()))
+
+
+def _identity_label(
+    identity: tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]],
+) -> str:
+    net, layers, _priority, _name, _outline = identity
+    return f"on net {net or '(no net)'} ({', '.join(layers)})"
+
+
+def _zone_label(zone: _ZoneData) -> str:
+    return zone.uuid if zone.uuid is not None else _identity_label(zone.identity)
 
 
 def fill_geometry_changes(stored_text: str, refilled_text: str) -> list[str]:
@@ -221,107 +267,86 @@ def fill_geometry_changes(stored_text: str, refilled_text: str) -> list[str]:
     Both arguments are board texts: the original and the copy that KiCad refilled and
     saved. DRC output can be identical for different fills, so the geometry is compared.
 
-    When a zone's uuid changed between stored and refilled (e.g. KiCad-generated zones),
-    the zones are first paired by net, layers, name and outline.  If a pair is not unique
-    the fill for those zones is not counted as changed.
+    Zones with a uuid present on both boards are compared by uuid. Remaining zones are
+    grouped by net, sorted layers, priority, name and outline; a unique pair is compared
+    directly, while a group with several zones is compared by the multiset of its layer
+    fills. An unmatched group is reported as not verified.
     """
-    stored_geo, stored_idents = _fill_geometry(stored_text)
-    fresh_geo, fresh_idents = _fill_geometry(refilled_text)
+    stored_zones = _parse_zones(stored_text)
+    fresh_zones = _parse_zones(refilled_text)
 
-    # Group zones by their identifying attributes (net, layers, name)
-    stored_by_id = _zones_by_identifier(stored_geo, stored_idents)
-    fresh_by_id = _zones_by_identifier(fresh_geo, fresh_idents)
+    stored_by_uuid: dict[str, list[_ZoneData]] = {}
+    fresh_by_uuid: dict[str, list[_ZoneData]] = {}
+    for zone in stored_zones:
+        if zone.uuid is not None:
+            stored_by_uuid.setdefault(zone.uuid, []).append(zone)
+    for zone in fresh_zones:
+        if zone.uuid is not None:
+            fresh_by_uuid.setdefault(zone.uuid, []).append(zone)
 
-    # Collect all zone keys from both boards, grouped by zone ID
-    all_zone_ids: set[str] = set()
-    for key in stored_geo.keys() | fresh_geo.keys():
-        all_zone_ids.add(key[0])
-
+    matched_uuids = stored_by_uuid.keys() & fresh_by_uuid.keys()
     changes: list[str] = []
-    matched_stored_ids: set[str] = set()
-    matched_fresh_ids: set[str] = set()
+    for uuid in sorted(matched_uuids):
+        changes.extend(
+            _compare_zone_fills(
+                uuid,
+                _merge_fills(stored_by_uuid[uuid]),
+                _merge_fills(fresh_by_uuid[uuid]),
+            )
+        )
 
-    # Process each unique zone ID
-    for zone_id in sorted(all_zone_ids):
-        # Find all (zone_id, layer) keys for this zone in stored and fresh
-        stored_keys = [k for k in stored_geo.keys() if k[0] == zone_id]
-        fresh_keys = [k for k in fresh_geo.keys() if k[0] == zone_id]
+    stored_left = [zone for zone in stored_zones if zone.uuid not in matched_uuids]
+    fresh_left = [zone for zone in fresh_zones if zone.uuid not in matched_uuids]
 
-        if not stored_keys and not fresh_keys:
+    stored_groups: dict[
+        tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]], list[_ZoneData]
+    ] = {}
+    fresh_groups: dict[
+        tuple[str, tuple[str, ...], int, str, tuple[tuple[int, int], ...]], list[_ZoneData]
+    ] = {}
+    for zone in stored_left:
+        stored_groups.setdefault(zone.identity, []).append(zone)
+    for zone in fresh_left:
+        fresh_groups.setdefault(zone.identity, []).append(zone)
+
+    for identity in sorted(stored_groups.keys() | fresh_groups.keys()):
+        stored_group = stored_groups.get(identity, [])
+        fresh_group = fresh_groups.get(identity, [])
+        if len(stored_group) == 1 and len(fresh_group) == 1:
+            stored_zone = stored_group[0]
+            fresh_zone = fresh_group[0]
+            label = stored_zone.uuid or fresh_zone.uuid or _identity_label(identity)
+            changes.extend(_compare_zone_fills(label, stored_zone.fills, fresh_zone.fills))
             continue
-
-        # Get identifiers for this zone
-        stored_ident = stored_idents.get((zone_id, ""), {})
-        fresh_ident = fresh_idents.get((zone_id, ""), {})
-
-        stored_key = (
-            stored_ident.get("net") or "",
-            stored_ident.get("layers") or "",
-            stored_ident.get("name") or "",
-        )
-        fresh_key = (
-            fresh_ident.get("net") or "",
-            fresh_ident.get("layers") or "",
-            fresh_ident.get("name") or "",
-        )
-
-        # Check if identifiers match (same net/layers/name)
-        id_match = stored_key == fresh_key
-
-        if id_match:
-            # Same identifier - compare geometries layer by layer
-            # Get all layers involved for this zone
-            all_layers = set()
-            for k in stored_keys + fresh_keys:
-                all_layers.add(k[1])
-
-            for layer in sorted(all_layers):
-                # Get before/after counts for this layer
-                before = Counter()
-                after = Counter()
-
-                for sk in stored_keys:
-                    if sk[1] == layer:
-                        before += stored_geo.get(sk, Counter())
-
-                for fk in fresh_keys:
-                    if fk[1] == layer:
-                        after += fresh_geo.get(fk, Counter())
-
-                if before == after:
-                    continue  # No change on this layer
-
-                diff = sum((before - after).values())
-                if diff > 0:
-                    changes.append(
-                        f"zone {zone_id} on {layer}: {sum(before.values())} stored polygon(s) vs "
-                        f"{sum(after.values())} after refill, {diff} stored polygon(s) differ"
-                    )
-                    matched_stored_ids.add(zone_id)
-                elif sum((after - before).values()) > 0:
-                    changes.append(
-                        f"zone {zone_id} on {layer}: {sum(before.values())} stored polygon(s) vs "
-                        f"{sum(after.values())} after refill, {sum((after - before).values())} newly reported"
-                    )
-                    matched_fresh_ids.add(zone_id)
-        else:
-            # Identifiers don't match - report as different zones
-            # Different net/layers/name means these are different zones, report regardless of geometry
-            for sk in stored_keys:
-                before = stored_geo.get(sk, Counter())
-                for fk in fresh_keys:
-                    after = fresh_geo.get(fk, Counter())
-                    changes.append(
-                        f"zone {zone_id} on {sk[1]}: {sum(before.values())} stored polygon(s) vs "
-                        f"{sum(after.values())} after refill, "
-                        f"{sum((before - after).values())} stored polygon(s) differ"
-                    )
-                    matched_stored_ids.add(zone_id)
-                    matched_fresh_ids.add(zone_id)
-                    break
-            if zone_id in matched_stored_ids:
-                break
-
+        if not stored_group or not fresh_group:
+            if stored_group:
+                for zone in stored_group:
+                    for layer in sorted(zone.fills):
+                        changes.append(
+                            f"zone {_zone_label(zone)} on {layer}: changed, the zone exists "
+                            "only in the stored board"
+                        )
+            else:
+                for zone in fresh_group:
+                    for layer in sorted(zone.fills):
+                        changes.append(
+                            f"zone {_zone_label(zone)} on {layer}: changed, the zone exists "
+                            "only in the refilled board"
+                        )
+            continue
+        layers = sorted({layer for zone in stored_group + fresh_group for layer in zone.fills})
+        for layer in layers:
+            before = Counter(
+                _fill_signature(zone.fills.get(layer, Counter())) for zone in stored_group
+            )
+            after = Counter(
+                _fill_signature(zone.fills.get(layer, Counter())) for zone in fresh_group
+            )
+            if before != after:
+                changes.append(
+                    f"zone fill {_identity_label(identity)} on {layer}: the fill of these "
+                    "zones could not be matched and must be refilled"
+                )
     return changes
 
 
