@@ -324,7 +324,8 @@ async function handleRequest(
         if (path==="/consent") {
           answer=await consentResponse(browserRequest,identity,config.publicOrigin,config.managementClientId);
         } else if (path==="/connections" || path==="/connections/revoke") {
-          answer=await connectionsResponse(browserRequest,identity,config.publicOrigin,grants);
+          answer=await connectionsResponse(browserRequest,identity,config.publicOrigin,grants,
+            nativeWriteReady(services));
         } else if(path==="/projects" || path==="/devices" || path==="/devices/revoke" || path==="/devices/delete" || path==="/devices/enable" || path==="/devices/projects/create" || path==="/devices/projects/grant" || path==="/devices/projects/managed" || path==="/devices/projects/native" || path==="/devices/projects/delete" ||
           path==="/devices/projects/browse" || path==="/devices/projects/select" ||
           path==="/devices/projects/rename"){
@@ -343,7 +344,8 @@ async function handleRequest(
             identity,config.publicOrigin,services.ownerApi):null;
         } else {
           answer=await browserResponse(browserRequest,identity,config.publicOrigin,devices,grants,
-            services.usage,{deviceConnection:summaryRelay?.()?.isDeviceConnected,admin:services.ownerAdmin});
+            services.usage,{deviceConnection:summaryRelay?.()?.isDeviceConnected,admin:services.ownerAdmin,
+              nativeWriteAvailable:nativeWriteReady(services)});
         }
         if (answer) {
           const responseHeaders=Object.fromEntries(answer.headers);

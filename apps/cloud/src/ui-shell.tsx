@@ -138,7 +138,8 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
     </div></body></html>
   );
 }
-export function SettingsHome({identity,deletion}:Readonly<{identity?:string;deletion?:"available"|"protected"}>){
+export function SettingsHome({identity,deletion,remoteEditing=false}:Readonly<{
+  identity?:string;deletion?:"available"|"protected";remoteEditing?:boolean}>){
   return <div className="page-stack settings-workspace">
     <section className="card detail-card" aria-label="Account security">
       <div className="card-kicker"><Icon name="shield" size={15}/> ACCOUNT &amp; SECURITY</div>
@@ -181,7 +182,9 @@ export function SettingsHome({identity,deletion}:Readonly<{identity?:string;dele
         :<p>This is a service owner account. It cannot be deleted here.</p>}
     </section>:null}
     <p className="card-footnote-inline"><Icon name="lock" size={14}/>
-      Native remote project editing is not enabled. Changes require explicit local owner approval.</p>
+      {remoteEditing
+        ?"Remote project editing is available. Each AI app still needs editing approval and Edit access on a project."
+        :"Remote project editing is not enabled on this server. AI apps can only read."}</p>
     <nav className="settings-support-links" aria-label="Help and policies">
       <a href="https://oaslananka.github.io/kicad-mcp-pro/" target="_blank" rel="noopener noreferrer">Documentation</a>
       <a href="https://oaslananka.github.io/kicad-mcp-pro/privacy/" target="_blank" rel="noopener noreferrer">Privacy policy</a>

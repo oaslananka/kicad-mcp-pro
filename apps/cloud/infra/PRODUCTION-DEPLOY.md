@@ -37,6 +37,56 @@ kicad-cloud-production.timer` to pause it before a move. If the previous VPS
 is unreachable, do not assume its watcher was stopped; resolve the cutover
 independently before enabling another automatic watcher.
 
+## Remote editing (owner only)
+
+Remote editing is OFF by default and stays off until every step below is done.
+Enabling it also opens the signed device endpoints described in
+[Device ingress is a separate acceptance gate](PORTABLE-DEPLOY.md#device-ingress-is-a-separate-acceptance-gate).
+Decide that first: it is an owner security decision, not a routine update.
+
+1. **Issuer key.** The Docker volume `kicad-cloud-write-issuer` holds the
+   private key as `issuer.pem`, owned by UID 1000 with mode `0400`. The current
+   production public key is below; its SPKI SHA-256 is
+   `240b9ffd4b2a769551aca284f73a6e5d2c6291d24915299dc389e9ef7668f861`.
+
+       -----BEGIN PUBLIC KEY-----
+       MCowBQYDK2VwAyEAPFITH8/oMyBN+84kHno1XF6i46/9voBPcNTNrMTRT1I=
+       -----END PUBLIC KEY-----
+
+   Check the file without printing the private key:
+
+       docker run --rm -v kicad-cloud-write-issuer:/v:ro alpine ls -ln /v
+       docker run --rm -v kicad-cloud-write-issuer:/v:ro alpine/openssl \
+         pkey -in /v/issuer.pem -pubout -outform DER | sha256sum
+
+   Keep a copy of the private key in an owner-controlled secret store. Never
+   commit or log it.
+
+   Connector 4.37.1 and later pin the key above in
+   `src/kicad_mcp/cloud_windows_write_issuer.py`. A computer that trusted the
+   previous key refuses the new one until its device is repaired once with
+   `kicad-mcp-pro cloud remote --repair-device`. Replacing this key again needs
+   a new Connector release.
+
+2. **Doppler values.** `CONNECTOR_WS_ENABLED`, `PAIRING_DEVICE_API_ENABLED`,
+   `CONNECTOR_MANAGED_READ_ENABLED` and `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED`
+   set to `true`; `OFFLINE_WRITE_ISSUER_PUBKEY_SHA256` set to the
+   fingerprint above;
+   `OWNER_ALLOWED_EMAILS` listing only the owner. Editing applies to every
+   account that can sign in, so deployment is refused while that list is empty.
+
+3. **Deploy.** A Doppler change alone does not redeploy: the watcher exits when
+   the running revision already matches `main`. Set the values before the merge
+   that should carry them. A missing or wrong key stops the new app, and the
+   previous image is restored.
+
+4. **Verify.** `/health` reports `"nativeWriteReady":true`. Then reconnect each
+   AI app so that it asks for editing, pair the computer, and choose **Edit** on
+   the project.
+
+To turn editing off, set `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED=false` and
+deploy a new revision.
+
 ## Recovery
 
 Before moving the public origin, establish whether old PostgreSQL data is

@@ -18,8 +18,8 @@ function readCookie(request:Request,origin:string):string|null {
     .find(v=>v.startsWith(name+"="))?.slice(name.length+1)??null;
 }
 function page(connections:DisplayConnection[],status=200,extraCookie?:string,
-  notice?:string,publicOrigin?:string):Response {
-  const response = new Response(renderConnectionsPage(connections,notice,publicOrigin),{status});
+  notice?:string,publicOrigin?:string,editingAvailable=false):Response {
+  const response = new Response(renderConnectionsPage(connections,notice,publicOrigin,editingAvailable),{status});
   response.headers.set("Content-Type","text/html; charset=utf-8");
   response.headers.set("Cache-Control","no-store");
   // Same-origin form POSTs must retain the real Origin; no-referrer sends Origin: null.
@@ -61,7 +61,7 @@ function sessionUser(session:Awaited<ReturnType<NonNullable<BrowserIdentity["api
   if (!session?.user?.id || !session.session?.id) return null;
   return {user:session.user.id,session:session.session.id};
 }
-async function list(request:Request,identity:BrowserIdentity,origin:string):Promise<Response> {
+async function list(request:Request,identity:BrowserIdentity,origin:string,editingAvailable:boolean):Promise<Response> {
   if(!identity.api || !identity.$context) return failure(503);
   const session=await identity.api.getSession({headers:request.headers});
   const owner=sessionUser(session);
@@ -85,7 +85,7 @@ async function list(request:Request,identity:BrowserIdentity,origin:string):Prom
       csrf:await token(secret,owner.user,owner.session,consent.id,clientId,stamp,nonce)};
   }));
   const notice=new URL(request.url).searchParams.has("removed") ? "Connection access was removed. Project grants were disabled." : undefined;
-  return page(rows,200,cookie(stamp+"."+nonce,origin,300),notice,origin);
+  return page(rows,200,cookie(stamp+"."+nonce,origin,300),notice,origin,editingAvailable);
 }
 async function revoke(request:Request,identity:BrowserIdentity,origin:string,grants:Pick<GrantManagement,"revokeClient">):Promise<Response> {
   if(!identity.api || !identity.$context) return failure(503);
@@ -123,9 +123,9 @@ async function revoke(request:Request,identity:BrowserIdentity,origin:string,gra
     "Set-Cookie":cookie("",origin,0)
   }});
 }
-export async function connectionsResponse(request:Request,identity:BrowserIdentity,origin:string,grants?:Pick<GrantManagement,"revokeClient">):Promise<Response|null> {
+export async function connectionsResponse(request:Request,identity:BrowserIdentity,origin:string,grants?:Pick<GrantManagement,"revokeClient">,editingAvailable=false):Promise<Response|null> {
   const path=new URL(request.url).pathname;
-  if(path==="/connections" && request.method==="GET") return list(request,identity,origin);
+  if(path==="/connections" && request.method==="GET") return list(request,identity,origin,editingAvailable);
   if(path==="/connections/revoke" && request.method==="POST") {
     return grants ? revoke(request,identity,origin,grants) : failure(503);
   }

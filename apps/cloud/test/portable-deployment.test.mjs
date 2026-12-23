@@ -54,7 +54,9 @@ test("fail closed on unsafe or inconsistent deployment config",()=>{
     {KICAD_TUNNEL_NETWORK:"bad network/name"},
     {KICAD_TUNNEL_SUBNET:addresses.nonPrivateSubnet},{KICAD_TUNNEL_APP_IP:addresses.peer},{TRUSTED_CLOUDFLARED_PEERS:addresses.gateway},{TRUSTED_CLOUDFLARED_PEERS:""},
     {CONNECTOR_WS_ENABLED:"true"},
-    {PAIRING_DEVICE_API_ENABLED:"true"}
+    {PAIRING_DEVICE_API_ENABLED:"true"},
+    {CONNECTOR_MANAGED_READ_ENABLED:"true"},
+    {CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true",OWNER_ALLOWED_EMAILS:"owner@example.com"}
   ]) {
     const out=cli("validate",delta);
     assert.notEqual(out.status,0,JSON.stringify(Object.keys(delta)));
@@ -95,6 +97,25 @@ test("new VPS accepts exact 32-character auth secret and HTTPS allowlist",()=>{
     ALLOWED_ORIGINS:"https://owner.example.test, https://client.example.test"
   });
   assert.equal(result.status,0,result.stderr);
+});
+test("remote editing deploys only when sign-in is limited to listed owners",()=>{
+  const editing={CONNECTOR_WS_ENABLED:"true",PAIRING_DEVICE_API_ENABLED:"true",
+    CONNECTOR_MANAGED_READ_ENABLED:"true",CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true",
+    OFFLINE_WRITE_ISSUER_PUBKEY_SHA256:"a".repeat(64)};
+  const open=cli("runtime-fingerprint",editing);
+  assert.notEqual(open.status,0);
+  assert.match(open.stderr,/NATIVE_WRITE_REQUIRES_OWNER_ALLOWLIST/);
+  const owned=cli("runtime-fingerprint",{...editing,OWNER_ALLOWED_EMAILS:"owner@example.com"});
+  assert.equal(owned.status,0,owned.stderr);
+});
+test("editing settings change the deployment fingerprint",()=>{
+  const owner={OWNER_ALLOWED_EMAILS:"owner@example.com"};
+  const print=delta=>cli("runtime-fingerprint",{...owner,...delta}).stdout.trim();
+  const prints=[{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},
+    {CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"},
+    {OFFLINE_WRITE_ISSUER_PUBKEY_SHA256:"b".repeat(64)}].map(print);
+  assert.ok(prints.every(value=>/^[a-f0-9]{64}$/.test(value)));
+  assert.equal(new Set(prints).size,prints.length);
 });
 test("production compose accepts configurable external network and forwards management config",()=>{
   const output=execFileSync("/usr/bin/docker",["compose","-f","infra/compose.production.yml","config","--format","json"],

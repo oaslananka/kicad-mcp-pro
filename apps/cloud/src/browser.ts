@@ -209,20 +209,22 @@ async function socialResponse(request:Request,identity:BrowserIdentity,publicOri
     return page("Sign-in unavailable","This provider is not enabled.",404);
   return start(request,identity,publicOrigin,provider);
 }
-async function settingsPage(request:Request,identity:BrowserIdentity,admin?:OwnerAdminServices):Promise<Response>{
+async function settingsPage(request:Request,identity:BrowserIdentity,pages:BrowserPageServices={}):Promise<Response>{
+  const {admin,nativeWriteAvailable}=pages;
   const session=await identity.api?.getSession({headers:request.headers});
   if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
   const email=session.user.email??undefined;
   // Offer deletion only where the server can perform it; /account/delete rechecks.
   let deletion:"available"|"protected"|undefined;
   if(admin)deletion=isProtectedAccount(admin.allowlist,email??"")?"protected":"available";
-  return new Response(renderSettings(email??session.user.name??undefined,deletion),{
+  return new Response(renderSettings(email??session.user.name??undefined,deletion,nativeWriteAvailable),{
     status:200,headers:htmlHeaders
   });
 }
 export type BrowserPageServices={
   deviceConnection?:DeviceConnectionLookup;
   admin?:OwnerAdminServices;
+  nativeWriteAvailable?:boolean;
 };
 export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
@@ -236,6 +238,6 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/account");
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,pages?.deviceConnection);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
-  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages?.admin);
+  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages);
   return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
 }
