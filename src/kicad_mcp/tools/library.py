@@ -675,6 +675,26 @@ def _collect_schematic_component_inventory() -> tuple[list[dict[str, str]], list
             continue
         for reference, row in local_rows.items():
             rows_by_reference.setdefault(reference, row)
+    reached = {occurrence.path.resolve() for occurrence in occurrences}
+    for sibling in project_schematic_files():
+        path = sibling.resolve()
+        if path in reached:
+            continue
+        local_rows = {}
+        try:
+            _parse_schematic_symbols_and_blocks(
+                path,
+                local_rows,
+                project_name=project_name,
+                valid_paths=set(),
+                accepted_projects=accepted_projects,
+            )
+        except (OSError, RuntimeError, ValueError, UnicodeDecodeError) as exc:
+            display = _sheet_display(root, path, path.name)
+            issues.append(f"Sheet {display} could not be read: {exc}")
+            continue
+        for reference, row in local_rows.items():
+            rows_by_reference.setdefault(reference, row)
     return list(rows_by_reference.values()), list(dict.fromkeys(issues))
 
 

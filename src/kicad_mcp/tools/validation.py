@@ -3659,6 +3659,8 @@ def _release_bom_readiness() -> BomReadinessPayload:
                 + ", ".join(unresolved[:8])
                 + ("..." if len(unresolved) > 8 else "")
             )
+        if not populated_rows:
+            summary += " No populated BOM references were found; there is nothing to confirm."
     elif not rows:
         summary = (
             "No schematic references were available for BOM evidence; there is nothing to confirm."

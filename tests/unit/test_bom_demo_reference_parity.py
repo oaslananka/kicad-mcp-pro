@@ -82,7 +82,11 @@ def test_bom_references_match_kicad_cli_for_demo_hierarchy(root: Path, tmp_path:
 
     reset_config()
     cfg = get_config()
-    cfg.apply_project(root.parent)
+    cfg.apply_project(
+        root.parent,
+        project_file=root.with_suffix(".kicad_pro"),
+        sch_file=root,
+    )
     rows = library._schematic_component_rows()
     assert rows.issues == []
     our_references = {row["reference"] for row in rows}
