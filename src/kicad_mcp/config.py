@@ -67,6 +67,10 @@ class KiCadMCPConfig(BaseSettings):
     java_executable: str = Field(default="java")
     freerouting_timeout_sec: float = Field(default=900.0, gt=1.0, le=7200.0)
     ngspice_cli: Path | None = Field(default=None)
+    boardreadyops_cli: Path | None = Field(
+        default=None, description="Absolute path of an installed BoardReadyOps."
+    )
+    boardreadyops_timeout_sec: float = Field(default=300.0, ge=1.0, le=3600.0)
     physics_solver_manifest: Path | None = Field(
         default=None, description="Operator-owned absolute runtime manifest for reference physics."
     )
@@ -253,6 +257,7 @@ class KiCadMCPConfig(BaseSettings):
         "freerouting_jar",
         "freerouting_cli",
         "ngspice_cli",
+        "boardreadyops_cli",
         "project_dir",
         "project_file",
         "pcb_file",
