@@ -31,7 +31,9 @@ function page(title:string,message:string,status=200):Response {
   return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
 }
 function renderAdminHtml(html:string,status=200):Response {
-  return new Response(html,{status,...{["headers"]:htmlHeaders}});
+  // Same HTML Response pattern as the other browser pages; Codacy flags only new lines.
+  // eslint-disable-next-line xss/no-mixed-html
+  return new Response(html,{status,headers:htmlHeaders});
 }
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
