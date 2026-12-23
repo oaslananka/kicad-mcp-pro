@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.37.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.37.0...mcp-server-v4.37.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **cloud:** rotate the pinned Cloud write issuer key ([#2276](https://github.com/oaslananka/kicad-mcp-pro/issues/2276)) ([0e7c494](https://github.com/oaslananka/kicad-mcp-pro/commit/0e7c494c12705499ac30883a42b1c3271e007600))
+
 ## [4.37.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.36.0...mcp-server-v4.37.0) (2026-12-23)
 
 
