@@ -177,6 +177,11 @@ kicad-mcp-pro cloud trust-write-issuer --public-key-file .\issuer-public.pem --s
 kicad-mcp-pro cloud connect --enable-native-write
 ```
 
+The official Cloud issuer key was replaced after version 4.37.0. A computer
+that already trusted the previous key refuses the new one; run
+`kicad-mcp-pro cloud remote --repair-device` once, approve it in the browser,
+and then enable editing again.
+
 The key and fingerprint are pinned to the current Windows user's credential
 store; a different issuer cannot replace them silently. The foreground
 owner command also checks and prepares the Windows-local replay-protection
