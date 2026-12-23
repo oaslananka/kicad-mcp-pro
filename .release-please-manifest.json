@@ -1,5 +1,5 @@
 {
-  ".": "4.37.0",
-  "packages/mcp-npm": "4.37.0",
+  ".": "4.37.1",
+  "packages/mcp-npm": "4.37.1",
   "packages/protocol-schemas": "2.2.2"
 }

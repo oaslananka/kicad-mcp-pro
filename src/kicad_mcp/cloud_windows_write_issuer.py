@@ -124,7 +124,7 @@ def load_pinned_windows_write_issuer_key(
 # Pin of the verified production Cloud issuer PUBLIC key. Rotating this key
 # requires an updated client release, never an untrusted network substitution.
 _KICAD_CLOUD_ORIGIN = "https://kicad-mcp-pro.oaslananka.dev"
-_KICAD_CLOUD_ISSUER_SHA256 = "f49abb8687a184f842e259744eedcc3ceb80254c91942b7dd485df92ee688b01"
+_KICAD_CLOUD_ISSUER_SHA256 = "240b9ffd4b2a769551aca284f73a6e5d2c6291d24915299dc389e9ef7668f861"
 
 
 def load_bundled_cloud_issuer(origin: str) -> Ed25519PublicKey:

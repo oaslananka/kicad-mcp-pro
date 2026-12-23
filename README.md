@@ -88,7 +88,7 @@ separate until the qualification work in #730 is complete.
 | PyPI package | [`kicad-mcp-pro`](https://pypi.org/project/kicad-mcp-pro/) |
 | npm wrapper | [`kicad-mcp-pro`](https://www.npmjs.com/package/kicad-mcp-pro) |
 | MCP Registry name | `io.github.oaslananka/kicad-mcp-pro` |
-| Version | `4.37.0` | <!-- x-release-please-version -->
+| Version | `4.37.1` | <!-- x-release-please-version -->
 | OSS maturity report | [`docs/repo-maturity-report.md`](docs/repo-maturity-report.md) |
 | OpenSSF evidence | [`docs/openssf-evidence.md`](docs/openssf-evidence.md) |
 
@@ -176,6 +176,11 @@ that is already paired, run:
 kicad-mcp-pro cloud trust-write-issuer --public-key-file .\issuer-public.pem --sha256 <verified-64-character-SPKI-sha256>
 kicad-mcp-pro cloud connect --enable-native-write
 ```
+
+The official Cloud issuer key was replaced after version 4.37.0. A computer
+that already trusted the previous key refuses the new one; run
+`kicad-mcp-pro cloud remote --repair-device` once, approve it in the browser,
+and then enable editing again.
 
 The key and fingerprint are pinned to the current Windows user's credential
 store; a different issuer cannot replace them silently. The foreground

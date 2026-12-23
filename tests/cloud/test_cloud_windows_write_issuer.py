@@ -244,6 +244,10 @@ def test_bundled_cloud_issuer_public_key_matches_independently_verified_fingerpr
     assert _KICAD_CLOUD_ORIGIN == "https://kicad-mcp-pro.oaslananka.dev"
     public = (files("kicad_mcp") / "data" / "cloud_write_issuer_public.txt").read_bytes()
     assert _fingerprint(_issuer_key(public)) == _KICAD_CLOUD_ISSUER_SHA256
+    # Read from the key that production Cloud signs with; rotate both together.
+    assert _KICAD_CLOUD_ISSUER_SHA256 == (
+        "240b9ffd4b2a769551aca284f73a6e5d2c6291d24915299dc389e9ef7668f861"
+    )
     assert b"PRIVATE" not in public
 
 
