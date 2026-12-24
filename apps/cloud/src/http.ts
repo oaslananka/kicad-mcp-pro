@@ -356,6 +356,7 @@ async function handleRequest(
       if ((path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") && req.method === "GET") {
         json(res, 200, {
           resource: config.audience,
+          resource_name: "KiCad MCP Pro",
           authorization_servers: [config.issuer],
           // The scope only makes Edit selectable. Each project stays Off, Read
           // or Edit as the owner chooses on the consent screen.
