@@ -32,13 +32,25 @@ function identityHooks(database:pg.Pool,allowedEmails?:ReadonlySet<string>){
   };
 }
 
+// Gemini's client metadata lives on accountlinking.google.com, but Google
+// publishes its signing keys on another origin. Allow that pair only: a global
+// trusted origin would also be accepted for redirects and cross-site requests.
+const GOOGLE_KEY_ORIGINS = new Set(["https://www.gstatic.com","https://www.googleapis.com"]);
+export function isGoogleAccountLinkingKeys(clientId: string, jwksUri: string): boolean {
+  return URL.canParse(clientId) && URL.canParse(jwksUri) &&
+    new URL(clientId).origin === "https://accountlinking.google.com" &&
+    GOOGLE_KEY_ORIGINS.has(new URL(jwksUri).origin);
+}
+
 // Use Better Auth as a FIRST-PARTY issuer; an external OAuth provider is not
 // stacked on top of this. Resource, OAuth client and user identities are distinct.
 export function createIdentity(
   config: Pick<Config, "publicOrigin" | "audience" | "databaseUrl">,
   credentials: IdentitySecrets,
   pool?: pg.Pool,
-  allowedEmails?: ReadonlySet<string>
+  allowedEmails?: ReadonlySet<string>,
+  // Tests replace the network fetch of client metadata documents.
+  fetchMetadata: typeof fetchClientMetadataResource = fetchClientMetadataResource
 ) {
   const googleConfigured=Boolean(credentials.googleId&&credentials.googleSecret);
   const githubConfigured=Boolean(credentials.githubId&&credentials.githubSecret);
@@ -54,12 +66,6 @@ export function createIdentity(
   });
   return betterAuth({
     baseURL: config.publicOrigin,
-    // Gemini's Google-hosted CIMD is served from accountlinking.google.com,
-    // while its signed public client JWKS can live on www.googleapis.com.
-    // Better Auth requires the different HTTPS JWKS origin to be explicitly
-    // trusted. Keep this to Google's single exact origin: never allow
-    // arbitrary remote jwks_uri hosts or disable the JWKS/SSRF validation.
-    trustedOrigins: ["https://www.googleapis.com"],
     secret: credentials.secret,
     database,
     onAPIError:{
@@ -111,7 +117,12 @@ export function createIdentity(
         consentPage: "/consent",
         scopes: ["openid", "profile", "offline_access", "projects:read", "projects:write", "projects:manage"]
       }),
-      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" })
+      cimd({
+        fetchClientMetadataResource: fetchMetadata,
+        metadataProfile: "mcp-2026-07-28",
+        isCrossOriginJwksUriAllowed: ({clientId,jwksUri}) =>
+          isGoogleAccountLinkingKeys(clientId,jwksUri)
+      })
     ]
   });
 }
