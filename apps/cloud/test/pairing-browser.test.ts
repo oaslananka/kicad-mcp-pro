@@ -109,3 +109,40 @@ test("no authenticator or store fails closed",async()=>{
   assert.equal((await pairingBrowserResponse(form(randomUUID(),"ABCDEF-123456",csrf,cookie),
     f.identity,origin))?.status,503);
 });
+
+async function decide(verdict:BrowserPairingReview){
+  const f=fixture("owner-a",verdict),page=await get(f);
+  const token=/name="csrf" value="([^"]+)"/.exec(await page!.text())?.[1]??"";
+  const cookie=(page!.headers.get("set-cookie")??"").split(";")[0];
+  const response=await pairingBrowserResponse(
+    form(randomUUID(),"ABCDEF-123456",token,cookie),f.identity,origin,f.pairings);
+  const result=response!.headers.getSetCookie().find(x=>x.startsWith("kicad-pairing-result="));
+  return {f,response:response!,result:result??""};
+}
+test("a decision is confirmed once on the page it returns to",async()=>{
+  for(const [verdict,heading] of [["approved",/Device approved/],["denied",/Device denied/]] as const){
+    const {f,response,result}=await decide(verdict);
+    assert.equal(response.status,303);
+    assert.match(result,/; HttpOnly; SameSite=Strict; Max-Age=60/);
+    const shown=await pairingBrowserResponse(new Request(origin+"/devices/pairing",
+      {headers:{Cookie:result.split(";")[0]}}),f.identity,origin,f.pairings);
+    const html=await shown!.text();
+    assert.equal(shown!.status,200);
+    assert.match(html,heading);
+    assert.doesNotMatch(html,/name="csrf"|Approve device</);
+    assert.match(shown!.headers.get("set-cookie")??"",/^kicad-pairing-result=; .*Max-Age=0/);
+  }
+});
+test("an address or an unknown cookie value cannot claim a successful pairing",async()=>{
+  const f=fixture();
+  for(const request of [
+    new Request(origin+"/devices/pairing?approved=1"),
+    new Request(origin+"/devices/pairing",{headers:{Cookie:"kicad-pairing-result=yes"}})
+  ]){
+    const html=await (await pairingBrowserResponse(request,f.identity,origin,f.pairings))!.text();
+    assert.doesNotMatch(html,/Device approved/);
+    assert.match(html,/Approve device/);
+    assert.match(html,/KiCad Cloud connector/);
+    assert.doesNotMatch(html,/KiCad app/);
+  }
+});

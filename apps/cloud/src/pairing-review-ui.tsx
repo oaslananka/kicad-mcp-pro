@@ -1,16 +1,28 @@
 import {renderPage} from "./ui-shell.js";
 import {Icon} from "./ui-icons.js";
-export function renderPairingReviewPage(csrf:string,notice?:string):string {
+function renderResult(result:"approved"|"denied"):string {
+  const approved=result==="approved";
+  return renderPage({title:approved?"Device approved":"Device denied",kind:"devices",eyebrow:"DEVICE PAIRING",
+    summary:approved?"Your computer finishes connecting on its own.":"Nothing was connected.",
+    children:<section className="card detail-card">
+      <div className="card-kicker"><Icon name="shield" size={15}/> SECURE DEVICE APPROVAL</div>
+      <p>{approved?"Keep the KiCad Cloud connector open. Your computer appears in Devices within a few seconds; add a project there next.":
+        "The request was refused. Start again from the KiCad Cloud connector if this was a mistake."}</p>
+      <a className="button primary" href="/devices">Open Devices</a>
+    </section>});
+}
+export function renderPairingReviewPage(csrf:string,notice?:string,result?:"approved"|"denied"):string {
+  if(result)return renderResult(result);
   return renderPage({title:"Connect your device",kind:"devices",eyebrow:"DEVICE PAIRING",
-    summary:"Start from KiCad on your computer. The pairing details are filled in automatically.",
+    summary:"Start from the KiCad Cloud connector on your computer. The pairing details are filled in automatically.",
     children:<section className="card detail-card">
       <div className="card-kicker"><Icon name="shield" size={15}/> SECURE DEVICE APPROVAL</div>
       {notice?<output className="output-notice">{notice}</output>:null}
-      <p id="pairing-start">To approve this device, start Connect to Cloud from your KiCad app on this computer.</p>
-      <p id="pairing-invalid" role="alert" hidden={true}>This pairing link is invalid or incomplete. Start again from KiCad.</p>
+      <p id="pairing-start">To approve this device, start the KiCad Cloud connector on this computer.</p>
+      <p id="pairing-invalid" role="alert" hidden={true}>This pairing link is invalid or incomplete. Start again from the KiCad Cloud connector.</p>
       <div id="pairing-ready" hidden={true}>
         <p><strong>Approve this connection?</strong> Only continue if you started pairing on your own device.</p>
-        <p>Verify this code matches KiCad on your computer: <strong id="pairing-code" className="pairing-code"/></p>
+        <p>Verify this code matches the KiCad Cloud connector on your computer: <strong id="pairing-code" className="pairing-code"/></p>
       </div>
       <form action="/devices/pairing/review" method="post">
         <details id="pairing-manual">
