@@ -24,7 +24,6 @@ import {PgAccountLifecycle} from "./account-lifecycle.js";
 import {parseOwnerAllowlist} from "./owner-allowlist.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
-import {openPinnedOfflineWriteIssuer} from "./connector-write-issuer.js";
 
 const config = loadConfig();
 const localDevWorkspace=process.env.AUTH_MODE==="local_dev";
@@ -55,13 +54,8 @@ if(wsEnabled&&!localDevWorkspace&&!config.publicOrigin.startsWith("https://")){
 const connectorPool=(wsEnabled||Boolean(identity))?new Pool({connectionString:config.databaseUrl}):null;
 // Only the isolated, single-worker sandbox may expire its own stale sockets.
 if(localDevWorkspace&&connectorPool)await recoverLocalDevSessions(connectorPool);
-if(managedNativeWriteEnabled &&
-   (!connectorPool||!process.env.OFFLINE_WRITE_ISSUER_KEY_PATH||
-    !process.env.OFFLINE_WRITE_ISSUER_PUBKEY_SHA256))
-  throw Error("Native write requires a pinned issuer and signed connector database");
-const writeIssuer = (managedNativeWriteEnabled && process.env.OFFLINE_WRITE_ISSUER_KEY_PATH && process.env.OFFLINE_WRITE_ISSUER_PUBKEY_SHA256)
-  ? await openPinnedOfflineWriteIssuer(process.env.OFFLINE_WRITE_ISSUER_KEY_PATH, process.env.OFFLINE_WRITE_ISSUER_PUBKEY_SHA256)
-  : undefined;
+if(managedNativeWriteEnabled&&!connectorPool)
+  throw Error("Native write requires a signed connector database");
 // Explicitly independent PostgreSQL role; never issue owner approvals here.
 // With the default flag OFF, reads remain disabled even if WSS is enabled.
 const ownerConsentRuntime=await openOwnerConsentRuntime(
@@ -134,12 +128,11 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   mcpProjectInspectionEnabled:operatorInspection,
   mcpProjectBoardCountsEnabled:operatorBoardCounts,
   mcpProjectSchematicCountsEnabled:operatorSchematicCounts,summaryRelay:()=>connectorRelay,
-  mcpProjectWriteEnabled:managedNativeWriteEnabled&&Boolean(writeIssuer)&&Boolean(connectorPool),
+  mcpProjectWriteEnabled:managedNativeWriteEnabled&&Boolean(connectorPool),
   mcpGenericBridgeEnabled,
   mcpDirectToolPilotEnabled,
   ...(connectorPool&&managedNativeWriteEnabled?{writePreflight:new PgConnectorWritePreflight(connectorPool)}:{}),
-  ...(writeIssuer?{writeIssuer}:{}),
-  // Stage-only diagnostic: no signed payloads, access tokens or KiCad content.
+  // Stage-only diagnostic: no write tickets, access tokens or KiCad content.
   onWriteBlocked:stage=>process.stderr.write("Cloud WRITE blocked: "+stage+"\n"),
   ...(ownerIntentDelivery?{ownerIntentDelivery}:{}),
   ...(usage?{usage}:{}),

@@ -139,30 +139,6 @@ type ReadResult=SummaryReadResult|DrcReadResult|InspectionReadResult|
 type PendingRead={requestId:string;projectId:string;operation:ReadOperation;sequence:number;
   deadline:number;monotonicDeadline:number;
   resolve:(value:ReadResult|null)=>void;timer:NodeJS.Timeout};
-export type PreparedWriteRevisions = Readonly<{
-  expectedBoardSha256: string;
-  expectedLiveBoardSha256?: string;
-}>;
-export type WriteOperationResult = Readonly<{
-  requestId: string;
-  projectId: string;
-  operation: "pcb_move_footprint";
-  nativeCommitted: boolean;
-  savedToDisk: boolean;
-  diskBoardSha256?: string;
-}>;
-type RevisionsPending = {
-  requestId: string;
-  timer: NodeJS.Timeout;
-  resolve: (value: PreparedWriteRevisions | null) => void;
-};
-type WritePending = {
-  requestId: string;
-  projectId: string;
-  sequence: number;
-  timer: NodeJS.Timeout;
-  resolve: (value: WriteOperationResult | null) => void;
-};
 export type GenericMcpReply=Readonly<{
   kind:"connector.mcp_result";version:1;requestId:string;projectId:string;
   method:"catalog"|"call";ok:boolean;
@@ -172,7 +148,7 @@ export type GenericMcpReply=Readonly<{
 }>;
 // Local KiCad checks may include an external CLI run after MCP worker startup.
 // Catalog discovery also starts a fresh local worker; live KiCad and cold
-// Windows startup can exceed 11s. Keep proof-bearing calls on the short deadline.
+// Windows startup can exceed 11s. Keep ticket-bearing calls on the short deadline.
 export function mcpRequestBudget(
   request:Readonly<{method:"catalog"|"call";toolName?:string;proof?:object}>
 ):Readonly<{timeoutMs:number;minSessionRemainingMs:number}>{
@@ -181,7 +157,7 @@ export function mcpRequestBudget(
     (request.toolName==="run_drc"||request.toolName==="run_erc");
   const discovery=request.method==="catalog"&&request.proof===undefined;
   // One atomic group has multiple verified mutations but a single signed
-  // admission deadline. Extend only its response budget, never proof expiry.
+  // admission deadline. Extend only its response budget, never ticket expiry.
   const atomicGroup=request.method==="call"&&request.proof!==undefined&&
     request.toolName==="pcb_apply_edit_group";
   let timeoutMs=11_000;
@@ -204,7 +180,6 @@ type Entry={
   pendingCatalogClaim?:ConnectorCapabilityClaim;
   catalogClaim?:ConnectorCapabilityClaim;
   awaiting?:PendingRead; validating?:PendingRead; folderPending?:FolderPending;
-  revisionsPending?:RevisionsPending; writePending?:WritePending;
   mcpBridgeSupported?:boolean; mcpPending?:McpPending;
 };
 const hello=z.strictObject({
@@ -275,26 +250,6 @@ const readResult=z.strictObject({
           counts.inBom<=counts.components,"Invalid schematic counts")
     })  ])
 });
-const writeRevisionsResult = z.strictObject({
-  kind: z.literal("connector.write_revisions_result"),
-  version: z.literal(1),
-  requestId: z.uuid(),
-  expectedBoardSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  expectedLiveBoardSha256: z.string().regex(/^[a-f0-9]{64}$/).optional()
-});
-const writeResult = z.strictObject({
-  kind: z.literal("connector.write_result"),
-  version: z.literal(1),
-  sequence: z.number().int().min(1).max(16),
-  result: z.strictObject({
-    requestId: z.uuid(),
-    projectId: z.uuid(),
-    operation: z.literal("pcb_move_footprint"),
-    nativeCommitted: z.boolean(),
-    savedToDisk: z.boolean(),
-    diskBoardSha256: z.string().regex(/^[a-f0-9]{64}$/).optional()
-  })
-});
 const mcpResponse=z.strictObject({
   kind:z.literal("connector.mcp_result"),version:z.literal(1),
   sequence:z.number().int().min(1).max(16),
@@ -316,7 +271,7 @@ const CLOSE_POLICY=1008;
 
 /** A trusted read timeout is not a revoked grant. The old session is closed;
  * only a *new*, freshly signed session may accept another request. A
- * proof-bearing tool call is potentially mutating, so it stays fail-closed.
+ * ticket-bearing tool call is potentially mutating, so it stays fail-closed.
  */
 export function mcpTimeoutDisposition(
   request:Readonly<{method:"catalog"|"call";proof?:object}>
@@ -429,10 +384,6 @@ export function attachConnectorWebSocket(
   isDeviceConnected:(ownerSub:string,deviceId:string)=>boolean;
   /** Authenticated claim only; an advertised operation is not a grant. */
   getDeviceCapabilityClaim:(ownerSub:string,deviceId:string)=>ConnectorCapabilityClaim|null;
-  prepareWriteRevisions:(owner:string,deviceId:string,
-    projectId:string)=>Promise<PreparedWriteRevisions|null>;
-  requestWrite:(oauth:TrustedOAuthReadIdentity,deviceId:string,
-    projectId:string,proof:object,persistToDisk?:boolean)=>Promise<WriteOperationResult|null>;
   requestMcp:(oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
     request:Readonly<{requestId:string;method:"catalog"|"call";offset?:number;
       toolName?:string;argumentsJson?:string;proof?:object}>)
@@ -536,16 +487,6 @@ export function attachConnectorWebSocket(
             clearTimeout(entry.folderPending.timer);
             entry.folderPending.resolve(null);
             entry.folderPending=undefined;
-          }
-          if(entry.revisionsPending){
-            clearTimeout(entry.revisionsPending.timer);
-            entry.revisionsPending.resolve(null);
-            entry.revisionsPending=undefined;
-          }
-          if(entry.writePending){
-            clearTimeout(entry.writePending.timer);
-            entry.writePending.resolve(null);
-            entry.writePending=undefined;
           }
           if(entry.mcpPending){
             clearTimeout(entry.mcpPending.timer);
@@ -664,20 +605,6 @@ export function attachConnectorWebSocket(
             }else{pending.resolve(reply.data.ok);}
             return;
           }
-          if(entry.phase==="ready"&&entry.revisionsPending){
-            const pending=entry.revisionsPending;
-            entry.revisionsPending=undefined;
-            clearTimeout(pending.timer);
-            const reply=writeRevisionsResult.safeParse(raw);
-            if(!reply.success||pending.requestId!==reply.data.requestId){
-              pending.resolve(null);fail();return;
-            }
-            pending.resolve({
-              expectedBoardSha256:reply.data.expectedBoardSha256,
-              ...(reply.data.expectedLiveBoardSha256?{expectedLiveBoardSha256:reply.data.expectedLiveBoardSha256}:{})
-            });
-            return;
-          }
           if(entry.phase==="ready"&&entry.mcpPending){
             const pending=entry.mcpPending;
             entry.mcpPending=undefined;
@@ -693,32 +620,6 @@ export function attachConnectorWebSocket(
             try{send({kind:"connector.mcp_ack",version:1,
               sequence:pending.sequence,requestId:pending.requestId});}
             catch{pending.resolve(null);fail();return;}
-            pending.resolve(reply.data.result);
-            return;
-          }
-          if(entry.phase==="ready"&&entry.writePending){
-            const pending=entry.writePending;
-            entry.writePending=undefined;
-            clearTimeout(pending.timer);
-            const reply=writeResult.safeParse(raw);
-            if(!reply.success||reply.data.sequence!==pending.sequence||
-               reply.data.result.requestId!==pending.requestId||
-               reply.data.result.projectId!==pending.projectId){
-              pending.resolve(null);fail();return;
-            }
-            // Never acknowledge a response until the signed-session
-            // sequence has been validated and released for the next call.
-            if(!entry.readSequence.complete(pending.sequence)){
-              pending.resolve(null);fail();return;
-            }
-            try{
-              send({
-                kind:"connector.write_ack",version:1,
-                sequence:pending.sequence,requestId:pending.requestId
-              });
-            }catch{
-              pending.resolve(null);fail();return;
-            }
             pending.resolve(reply.data.result);
             return;
           }
@@ -802,16 +703,6 @@ export function attachConnectorWebSocket(
             clearTimeout(entry.folderPending.timer);
             entry.folderPending.resolve(null);
             entry.folderPending=undefined;
-          }
-          if(entry.revisionsPending){
-            clearTimeout(entry.revisionsPending.timer);
-            entry.revisionsPending.resolve(null);
-            entry.revisionsPending=undefined;
-          }
-          if(entry.writePending){
-            clearTimeout(entry.writePending.timer);
-            entry.writePending.resolve(null);
-            entry.writePending=undefined;
           }
           if(entry.mcpPending){
             clearTimeout(entry.mcpPending.timer);
@@ -1180,112 +1071,6 @@ export function attachConnectorWebSocket(
     const claim=readyDevices.get(socketKey(ownerSub,deviceId))?.entry.catalogClaim;
     return claim?{...claim,operations:[...claim.operations]}:null;
   }
-  async function prepareWriteRevisions(
-    owner: string, deviceId: string, projectId: string
-  ): Promise<PreparedWriteRevisions | null> {
-    if (stopped || !owner || !/^[0-9a-f-]{36}$/i.test(deviceId) || !/^[0-9a-f-]{36}$/i.test(projectId)) return null;
-    const active = readyDevices.get(socketKey(owner, deviceId));
-    if (!active || active.entry.phase !== "ready" || active.socket.readyState !== WebSocket.OPEN ||
-        active.entry.awaiting || active.entry.validating || active.entry.folderPending ||
-        active.entry.revisionsPending || active.entry.writePending ||
-        (active.entry.sessionDeadline ?? 0) - performance.now() < 8_000) return null;
-    if (active.entry.catalogClaim && !active.entry.catalogClaim.operations.includes("move_footprint")) {
-      return null;
-    }
-    const requestId = randomUUID();
-    return new Promise<PreparedWriteRevisions | null>(resolve => {
-      const timer = setTimeout(() => {
-        if (active.entry.revisionsPending?.requestId === requestId) {
-          active.entry.revisionsPending = undefined;
-        }
-        resolve(null);
-      }, 5_000);
-      timer.unref();
-      active.entry.revisionsPending = { requestId, timer, resolve };
-      try {
-        active.socket.send(JSON.stringify({
-          kind: "connector.prepare_write_revisions",
-          version: 1,
-          requestId,
-          deviceId,
-          projectId
-        }));
-      } catch {
-        clearTimeout(timer);
-        active.entry.revisionsPending = undefined;
-        resolve(null);
-      }
-    });
-  }
-  async function requestWrite(
-    oauth: TrustedOAuthReadIdentity, deviceId: string, projectId: string,
-    proof: object, persistToDisk: boolean = true
-  ): Promise<WriteOperationResult | null> {
-    if (stopped || !oauth || !/^[0-9a-f-]{36}$/i.test(deviceId) || !/^[0-9a-f-]{36}$/i.test(projectId)) return null;
-    const active = readyDevices.get(socketKey(oauth.ownerSub, deviceId));
-    if (!active || active.entry.phase !== "ready" || active.socket.readyState !== WebSocket.OPEN ||
-        active.entry.awaiting || active.entry.validating || active.entry.folderPending ||
-        active.entry.revisionsPending || active.entry.writePending || active.entry.mcpPending ||
-        (active.entry.sessionDeadline ?? 0) - performance.now() < 10_000) return null;
-    if (active.entry.catalogClaim && !active.entry.catalogClaim.operations.includes("move_footprint")) {
-      return null;
-    }
-    // This is a second, transport-owned authorization boundary AFTER Cloud's
-    // earlier issuer/DB reservation. A grant, token or signed device session
-    // can be revoked in between; never send to the owner socket unchecked.
-    if (!await options.connections.authorizeOutgoingWrite(active.socket,oauth,projectId)) {
-      return null;
-    }
-    // The auth lookup may await a DB transaction while the owner disconnects
-    // or a fresh signed socket replaces this one. Do not reserve a sequence on
-    // a stale transport even if the DB lookup succeeded.
-    if (stopped || readyDevices.get(socketKey(oauth.ownerSub,deviceId))!==active ||
-        active.entry.phase!=="ready" || active.socket.readyState!==WebSocket.OPEN ||
-        active.entry.awaiting || active.entry.validating || active.entry.folderPending ||
-        active.entry.revisionsPending || active.entry.writePending || active.entry.mcpPending ||
-        (active.entry.sessionDeadline??0)-performance.now()<10_000) return null;
-    // Validate the sealed proposal before reserving a sequence; malformed
-    // input must not strand the signed session's single in-flight slot.
-    const proposal = proof as { payload?: string };
-    if (!proposal || typeof proposal.payload !== "string") return null;
-    let decodedPayload: { requestId?: string };
-    try {
-      decodedPayload = JSON.parse(Buffer.from(proposal.payload, "base64url").toString("utf8"));
-    } catch {
-      return null;
-    }
-    const requestId = decodedPayload.requestId;
-    if (!requestId || typeof requestId !== "string") return null;
-    const sequence = active.entry.readSequence.reserve();
-    if (sequence === null) return null;
-
-    return new Promise<WriteOperationResult | null>(resolve => {
-      const timer = setTimeout(() => {
-        if (active.entry.writePending?.requestId === requestId) {
-          active.entry.writePending = undefined;
-        }
-        resolve(null);
-        reject(active.socket);
-      }, 12_000);
-      timer.unref();
-      active.entry.writePending = { requestId, projectId, sequence, timer, resolve };
-      try {
-        active.socket.send(JSON.stringify({
-          kind: "connector.authorized_write",
-          version: 1,
-          sequence,
-          projectId,
-          proof,
-          persistToDisk
-        }));
-      } catch {
-        clearTimeout(timer);
-        active.entry.writePending = undefined;
-        resolve(null);
-        reject(active.socket);
-      }
-    });
-  }
   async function requestMcp(
     oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
     request:Readonly<{requestId:string;method:"catalog"|"call";offset?:number;
@@ -1301,10 +1086,10 @@ export function attachConnectorWebSocket(
        current.entry.mcpBridgeSupported!==true||
        current.entry.catalogClaim?.operations.includes("mcp_bridge")!==true||
        current.entry.awaiting||current.entry.validating||
-       current.entry.folderPending||current.entry.revisionsPending||
-       current.entry.writePending||current.entry.mcpPending||
+       current.entry.folderPending||
+       current.entry.mcpPending||
        (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
-    // Signed generic MCP calls are potentially mutating. A live Read grant
+    // Ticket-bearing MCP calls are potentially mutating. A live Read grant
     // must not survive as permission to dispatch WRITE after an Edit downgrade.
     const admitted=request.proof
       ?await options.connections.authorizeOutgoingWrite(current.socket,oauth,projectId)
@@ -1313,8 +1098,8 @@ export function attachConnectorWebSocket(
        readyDevices.get(socketKey(oauth.ownerSub,deviceId))!==current||
        current.entry.phase!=="ready"||current.socket.readyState!==WebSocket.OPEN||
        current.entry.awaiting||current.entry.validating||
-       current.entry.folderPending||current.entry.revisionsPending||
-       current.entry.writePending||current.entry.mcpPending||
+       current.entry.folderPending||
+       current.entry.mcpPending||
        (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
     if(request.method==="catalog"){
       if(!Number.isSafeInteger(request.offset)||request.offset!<0||
@@ -1371,7 +1156,7 @@ export function attachConnectorWebSocket(
   }
   return {prepareOwnerSummary,requestSummary,prepareOwnerDrc,requestDrc,
     prepareOwnerInspection,requestInspection,prepareOwnerBoardCounts,requestBoardCounts,
-    prepareOwnerSchematicCounts,requestSchematicCounts,prepareWriteRevisions,requestWrite,
+    prepareOwnerSchematicCounts,requestSchematicCounts,
     requestMcp,
     getTrustedContext,isDeviceConnected,
     getDeviceCapabilityClaim,localFolders,

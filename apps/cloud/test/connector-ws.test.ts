@@ -725,9 +725,9 @@ test("an acknowledged signed WSS write releases the sequence for the next write"
     try{
       ws=await connect("ws://127.0.0.1:"+port+"/api/v1/connector/ws");
       const ch=await send(ws,{kind:"device.hello",version:1,
-        ownerSub:owner,deviceId:device,
+        ownerSub:owner,deviceId:device,mcpBridge:1,
         catalog:{schemaVersion:"1.0.0",catalogRevision:"c".repeat(64),
-          operations:["move_footprint"]}});
+          operations:["move_footprint","mcp_bridge"]}});
       const first=sign(null,deviceHandshakeProof(field(ch,"challengeId"),
         device,field(ch,"nonce")),keys.privateKey).toString("base64url");
       const session=await send(ws,{kind:"device.proof",version:1,signature:first});
@@ -739,56 +739,46 @@ test("an acknowledged signed WSS write releases the sequence for the next write"
         version:1,signature:signed})).kind,"connector.ready");
       const oauth={ownerSub:owner,clientId:"test-client",
         accessTokenIssuedAtSeconds:Math.floor(Date.now()/1000)};
-      const expectedDigest="d".repeat(64);
-      assert.equal(await attached.requestWrite(oauth,device,project,
-        {payload:"not-base64-json"},true),null,
-        "Malformed proposals cannot strand a signed session sequence");
+      const call=(requestId:string,toolName="pcb_save")=>({requestId,
+        method:"call" as const,toolName,argumentsJson:"{}",proof:{kind:"test-only"}});
+      assert.equal(await attached.requestMcp(oauth,device,project,
+        call(randomUUID(),"Not A Tool")),null,
+        "A malformed call cannot strand a signed session sequence");
       for(const sequence of [1,2]){
         const requestId=randomUUID();
-        const payload=Buffer.from(JSON.stringify({requestId})).toString("base64url");
         const outbound=waitMessage(ws);
-        const pending=attached.requestWrite(oauth,device,project,{payload},true);
+        const pending=attached.requestMcp(oauth,device,project,call(requestId));
         const frame=await outbound;
-        assert.equal(frame.kind,"connector.authorized_write");
+        assert.equal(frame.kind,"connector.mcp_request");
         assert.equal(frame.sequence,sequence);
-        assert.equal(frame.projectId,project);
+        assert.equal((frame.request as {projectId:string}).projectId,project);
         const ack=waitMessage(ws);
-        const result={requestId,projectId:project,
-          operation:"pcb_move_footprint",nativeCommitted:true,
-          savedToDisk:true,diskBoardSha256:expectedDigest};
-        ws.send(JSON.stringify({kind:"connector.write_result",
-          version:1,sequence,result}));
-        assert.deepEqual(await pending,result);
+        ws.send(JSON.stringify({kind:"connector.mcp_result",version:1,sequence,
+          result:{kind:"connector.mcp_result",version:1,requestId,projectId:project,
+            method:"call",ok:true,result:{isError:false}}}));
+        assert.equal((await pending)?.ok,true);
         const confirmation=await ack;
-        assert.equal(confirmation.kind,"connector.write_ack");
+        assert.equal(confirmation.kind,"connector.mcp_ack");
         assert.equal(confirmation.requestId,requestId);
       }
 
       // An Edit downgrade must block before a third sequence is reserved,
       // even though the same client still holds an authorized Read grant.
-      const revokedId=randomUUID();
-      const revokedPayload=Buffer.from(JSON.stringify({requestId:revokedId}))
-        .toString("base64url");
       await db.query("UPDATE project_client_grants SET max_mode='readonly' "+
         "WHERE project_id=$1 AND client_id='test-client'",[project]);
-      assert.equal(await attached.requestWrite(oauth,device,project,
-        {payload:revokedPayload},true),null,
-        "a Read grant cannot authorize signed native WRITE after downgrade");
+      assert.equal(await attached.requestMcp(oauth,device,project,call(randomUUID())),null,
+        "a Read grant cannot authorize a ticket-bearing WRITE after downgrade");
       await db.query("UPDATE project_client_grants SET max_mode='write' "+
         "WHERE project_id=$1 AND client_id='test-client'",[project]);
 
       // An owner Connector disconnect after dispatch must abandon the
       // pending write response; it cannot be acknowledged as committed.
       // This exercises the WSS boundary only, not a native KiCad transaction.
-      const interruptedRequestId=randomUUID();
-      const interruptedPayload=Buffer.from(JSON.stringify({
-        requestId:interruptedRequestId
-      })).toString("base64url");
+      const interruptedId=randomUUID();
       const interruptedFrame=waitMessage(ws);
-      const interrupted=attached.requestWrite(oauth,device,project,
-        {payload:interruptedPayload},true);
+      const interrupted=attached.requestMcp(oauth,device,project,call(interruptedId));
       const outbound=await interruptedFrame;
-      assert.equal(outbound.kind,"connector.authorized_write");
+      assert.equal(outbound.kind,"connector.mcp_request");
       assert.equal(outbound.sequence,3);
       const disconnected=waitClose(ws);
       ws.close(1000,"test_disconnect");
@@ -796,8 +786,7 @@ test("an acknowledged signed WSS write releases the sequence for the next write"
       assert.equal(await interrupted,null,
         "Disconnected Connector cannot leave an acknowledged write");
       assert.equal(attached.isDeviceConnected(owner,device),false);
-      assert.equal(await attached.requestWrite(oauth,device,project,
-        {payload:interruptedPayload},true),null,
+      assert.equal(await attached.requestMcp(oauth,device,project,call(interruptedId)),null,
         "A disconnected signed session cannot accept a replay");
     }finally{
       ws?.terminate();

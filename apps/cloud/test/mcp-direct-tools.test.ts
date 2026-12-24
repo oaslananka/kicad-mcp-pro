@@ -62,7 +62,7 @@ function setup(
   };
   const handler=createCloudMcpHandler(
     inventory,actor,undefined,undefined,undefined,undefined,undefined,
-    undefined,undefined,undefined,undefined,localCatalog,localCall,directTools);
+    undefined,undefined,undefined,localCatalog,localCall,directTools);
   const invoke=async(method:string,params:Record<string,unknown>={},id=1)=>{
     const payload={jsonrpc:"2.0",id,method,params:{...params,_meta:{
       "io.modelcontextprotocol/clientInfo":{name:"direct-tools-test",version:"1"},
