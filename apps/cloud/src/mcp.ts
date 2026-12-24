@@ -654,8 +654,6 @@ export function createCloudMcpHandler(
       });
     }
 
-    if(legacyOnly){
-    }
     return mcp;
   });
 }

@@ -55,7 +55,7 @@ const connectorPool=(wsEnabled||Boolean(identity))?new Pool({connectionString:co
 // Only the isolated, single-worker sandbox may expire its own stale sockets.
 if(localDevWorkspace&&connectorPool)await recoverLocalDevSessions(connectorPool);
 if(managedNativeWriteEnabled&&!connectorPool)
-  throw Error("Native write requires a signed connector database");
+  throw new Error("Native write requires a signed connector database");
 // Explicitly independent PostgreSQL role; never issue owner approvals here.
 // With the default flag OFF, reads remain disabled even if WSS is enabled.
 const ownerConsentRuntime=await openOwnerConsentRuntime(

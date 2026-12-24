@@ -43,6 +43,7 @@ _NAMES = frozenset({"sym-lib-table", "fp-lib-table", ".kicad_mcp_spice_directive
 _STATE_DIR = ".kicad-mcp"  # variants, rules and other state the write tools keep
 _ID = re.compile(r"[0-9a-f]{32}")
 _SHA = re.compile(r"[0-9a-f]{64}")
+_INVALID_RECORD = "The snapshot record is not valid."
 
 
 class SnapshotError(ValueError):
@@ -76,6 +77,18 @@ def _tracked(name: str) -> bool:
     return name in _NAMES or name.lower().endswith(_SUFFIXES)
 
 
+def _backable(path: Path, *, strict: bool) -> bool:
+    if safe_export_file(path):
+        return True
+    if strict:
+        raise SnapshotError("A project file cannot be backed up safely.")
+    return False
+
+
+def _entered(folder_name: str) -> bool:
+    return folder_name != ".git" and not folder_name.endswith("-backups")
+
+
 def _walk(directory: Path, *, strict: bool, state: bool = False) -> Iterator[Path]:
     """Yield tracked files without following links or entering backup folders.
 
@@ -83,20 +96,17 @@ def _walk(directory: Path, *, strict: bool, state: bool = False) -> Iterator[Pat
     skips them instead: it never follows one and they must not block it.
     """
     for child in sorted(directory.iterdir()):
-        tracked = state or _tracked(child.name) or child.name == _STATE_DIR
+        in_state = state or child.name == _STATE_DIR
+        tracked = in_state or _tracked(child.name)
         if child.is_symlink() or child.is_junction():
             if tracked and strict:
                 # A tool could write through this link; it cannot be backed up safely.
                 raise SnapshotError("A project file is a link and cannot be backed up.")
-            continue
-        if child.is_dir():
-            if child.name != ".git" and not child.name.endswith("-backups"):
-                yield from _walk(child, strict=strict, state=state or child.name == _STATE_DIR)
-        elif tracked:
-            if safe_export_file(child):
-                yield child
-            elif strict:
-                raise SnapshotError("A project file cannot be backed up safely.")
+        elif child.is_dir():
+            if _entered(child.name):
+                yield from _walk(child, strict=strict, state=in_state)
+        elif tracked and _backable(child, strict=strict):
+            yield child
 
 
 def _digest(path: Path) -> str:
@@ -118,17 +128,17 @@ def _relative(value: object) -> str:
         or ":" in value
         or any(part in {"", ".", ".."} for part in value.split("/"))
     ):
-        raise SnapshotError("The snapshot record is not valid.")
+        raise SnapshotError(_INVALID_RECORD)
     return value
 
 
 def _hashes(value: object) -> dict[str, str]:
     if not isinstance(value, dict):
-        raise SnapshotError("The snapshot record is not valid.")
+        raise SnapshotError(_INVALID_RECORD)
     result: dict[str, str] = {}
     for name, digest in value.items():
         if not isinstance(digest, str) or _SHA.fullmatch(digest) is None:
-            raise SnapshotError("The snapshot record is not valid.")
+            raise SnapshotError(_INVALID_RECORD)
         result[_relative(name)] = digest
     return result
 
@@ -155,7 +165,7 @@ def _read(root: Path, snapshot_id: str) -> _Record:
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise SnapshotError("No snapshot has that id.") from exc
     if not project_dir.is_absolute() or not isinstance(tool_name, str) or type(created) is not int:
-        raise SnapshotError("The snapshot record is not valid.")
+        raise SnapshotError(_INVALID_RECORD)
     return _Record(
         project_dir,
         tool_name,
@@ -288,6 +298,21 @@ def _destination(project_dir: Path, name: str) -> Path:
     return require_safe_export_file(path / parts[-1])
 
 
+def _saved_contents(
+    saved: Path, changed: tuple[str, ...], before: dict[str, str]
+) -> dict[str, bytes]:
+    """Read and verify every saved copy before anything in the project is touched."""
+    contents: dict[str, bytes] = {}
+    for name in changed:
+        if name not in before:
+            continue
+        data = (saved / name).read_bytes()
+        if hashlib.sha256(data).hexdigest() != before[name]:
+            raise SnapshotError("The saved copy is damaged.")
+        contents[name] = data
+    return contents
+
+
 def restore_snapshot(root: Path, snapshot_id: str, *, force: bool = False) -> list[str]:
     """Put back the files as they were before the write and consume the snapshot."""
     record = _read(root, snapshot_id)
@@ -301,15 +326,8 @@ def restore_snapshot(root: Path, snapshot_id: str, *, force: bool = False) -> li
     if conflicts and not force:
         raise SnapshotConflictError(conflicts)
     saved = root / snapshot_id / "before"
-    contents: dict[str, bytes] = {}
     try:
-        for name in changed:
-            if name not in before:
-                continue
-            data = (saved / name).read_bytes()
-            if hashlib.sha256(data).hexdigest() != before[name]:
-                raise SnapshotError("The saved copy is damaged.")
-            contents[name] = data
+        contents = _saved_contents(saved, changed, before)
         # Delete first: on Windows a name differing only in case is the same file.
         for name in changed:
             if name not in contents:

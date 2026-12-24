@@ -29,7 +29,7 @@ function returnHost(returnTo?:string):string|null{
   }catch{return null;}
 }
 const accessModes=[["off","Off"],["readonly","Read"],["write","Edit"]] as const;
-function ProjectAccess({projects,canEdit}:{projects:ConsentProject[];canEdit:boolean}){
+function ProjectAccess({projects,canEdit}:Readonly<{projects:ConsentProject[];canEdit:boolean}>){
   if(projects.length===0)return <p className="consent-empty">You have not added a project yet.
     {" "}<a href="/devices">Add one in Devices</a>, then choose what this app can do in AI connections.</p>;
   return <>

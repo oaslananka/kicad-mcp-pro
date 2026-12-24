@@ -891,8 +891,8 @@ async function handleRequest(
           // unknown write outcome, never as authorization to retry.
           if(!reply?.ok||reply.method!=="call"||
              reply.requestId!==requestId||reply.projectId!==projectId){
-            if(requiresWrite)writeBlocked(!reply?"transport_no_result":
-              !reply.ok?"local_refused":"response_mismatch");
+            const unusable=reply?.ok?"response_mismatch":"local_refused";
+            if(requiresWrite)writeBlocked(reply?unusable:"transport_no_result");
             return null;
           }
           // A revoke while the edit was running never yields a success reply.

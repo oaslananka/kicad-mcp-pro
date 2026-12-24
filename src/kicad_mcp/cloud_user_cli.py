@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from functools import partial, wraps
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
@@ -32,6 +32,9 @@ from kicad_mcp.cloud_windows_single_instance import (
     CloudConnectorLockUnavailableError,
     owner_connector_instance,
 )
+
+if TYPE_CHECKING:
+    from kicad_mcp.cloud_write_snapshots import Snapshot
 
 DEFAULT_CLOUD_ORIGIN = "https://kicad-mcp-pro.oaslananka.dev"
 _DEFAULT_DEVICE_ALIAS = "My computer"
@@ -1100,6 +1103,32 @@ def reset_pairing() -> None:
     typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
 
 
+def _echo_snapshots(entries: list[Snapshot]) -> None:
+    from datetime import datetime
+
+    if not entries:
+        typer.echo("There is nothing to undo.")
+    for entry in entries:
+        when = datetime.fromtimestamp(entry.created_unix_ms / 1000).strftime("%Y-%m-%d %H:%M")
+        state = "" if entry.complete else "  (interrupted)"
+        typer.echo(f"{entry.snapshot_id}  {when}  {entry.tool_name}{state}")
+        typer.echo(f"    {entry.project_dir}: {', '.join(entry.changed) or 'no changes yet'}")
+
+
+def _chosen_snapshot(entries: list[Snapshot], snapshot_id: str | None) -> Snapshot:
+    """Return the named snapshot, or the latest complete edit; exit when there is none."""
+    if snapshot_id is None:
+        chosen = next((entry for entry in entries if entry.complete), None)
+        missing = "There is nothing to undo. Use --list to see interrupted edits."
+    else:
+        chosen = next((entry for entry in entries if entry.snapshot_id == snapshot_id), None)
+        missing = "No snapshot has that id. Use --list to see them."
+    if chosen is None:
+        typer.echo(missing)
+        raise typer.Exit(1)
+    return chosen
+
+
 @cloud_app.command("undo")
 def undo_remote_edit(
     snapshot_id: Annotated[
@@ -1115,31 +1144,14 @@ def undo_remote_edit(
     """Undo a remote edit by restoring the backup taken before it."""
     if not _owner_terminal():
         raise typer.BadParameter("Undo requires an interactive owner terminal.")
-    from datetime import datetime
-
     from kicad_mcp import cloud_write_snapshots as snapshots
 
     root = snapshots.default_snapshot_root()
     entries = snapshots.list_snapshots(root)
     if show:
-        if not entries:
-            typer.echo("There is nothing to undo.")
-        for entry in entries:
-            when = datetime.fromtimestamp(entry.created_unix_ms / 1000).strftime("%Y-%m-%d %H:%M")
-            state = "" if entry.complete else "  (interrupted)"
-            typer.echo(f"{entry.snapshot_id}  {when}  {entry.tool_name}{state}")
-            typer.echo(f"    {entry.project_dir}: {', '.join(entry.changed) or 'no changes yet'}")
+        _echo_snapshots(entries)
         return
-    if snapshot_id is None:
-        chosen = next((entry for entry in entries if entry.complete), None)
-        if chosen is None:
-            typer.echo("There is nothing to undo. Use --list to see interrupted edits.")
-            raise typer.Exit(1)
-    else:
-        chosen = next((entry for entry in entries if entry.snapshot_id == snapshot_id), None)
-        if chosen is None:
-            typer.echo("No snapshot has that id. Use --list to see them.")
-            raise typer.Exit(1)
+    chosen = _chosen_snapshot(entries, snapshot_id)
     typer.echo(f"Edit by {chosen.tool_name} in {chosen.project_dir}")
     for name in chosen.changed:
         note = "  (will be deleted)" if name in chosen.removed else ""

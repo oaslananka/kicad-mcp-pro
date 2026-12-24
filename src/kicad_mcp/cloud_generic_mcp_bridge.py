@@ -327,6 +327,29 @@ class GenericMcpDeniedError(ValueError):
     """An operation is not in the owner-approved, project-scoped MCP surface."""
 
 
+def _require_safe_arguments(arguments: dict[str, object], *, tool_name: str) -> None:
+    if not isinstance(arguments, dict) or not _safe_arguments(arguments, tool_name=tool_name):
+        raise GenericMcpDeniedError(_DENIED)
+    try:
+        encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise GenericMcpDeniedError(_DENIED) from exc
+    if len(encoded.encode("utf8")) > _MAX_ARGUMENT_BYTES:
+        raise GenericMcpDeniedError(_DENIED)
+
+
+async def _call_read(
+    session: ClientSession, name: str, arguments: dict[str, object]
+) -> dict[str, object]:
+    if name in _LONG_READ_MCP_TOOLS:
+        result = await session.call_tool(
+            name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
+        )
+    else:
+        result = await session.call_tool(name, arguments=arguments)
+    return result.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
 class GenericProjectMcpBridge:
     """Delegate to locally installed, project-scoped MCP without copying methods.
 
@@ -478,17 +501,38 @@ class GenericProjectMcpBridge:
         deadline: int | None,
     ) -> dict[str, object]:
         fence = self._recovery_fence
-        if fence is None:
-            snapshot_id = self._back_up(name)
-            try:
-                self.assert_current(project_id, session_id)
-                self._assert_write_deadline("write", deadline)
-            except GenericMcpDeniedError:
-                self._close_backup(snapshot_id)  # nothing dispatched
-                raise
-            return await self._call_backed_up(
-                session, name=name, arguments=arguments, snapshot_id=snapshot_id
+        if fence is not None:
+            return await self._invoke_fenced_write(
+                fence,
+                session,
+                name=name,
+                arguments=arguments,
+                project_id=project_id,
+                session_id=session_id,
+                deadline=deadline,
             )
+        snapshot_id = self._back_up(name)
+        try:
+            self.assert_current(project_id, session_id)
+            self._assert_write_deadline("write", deadline)
+        except GenericMcpDeniedError:
+            self._close_backup(snapshot_id)  # nothing dispatched
+            raise
+        return await self._call_backed_up(
+            session, name=name, arguments=arguments, snapshot_id=snapshot_id
+        )
+
+    async def _invoke_fenced_write(
+        self,
+        fence: PcbGroupRecoveryFence,
+        session: ClientSession,
+        *,
+        name: str,
+        arguments: dict[str, object],
+        project_id: str,
+        session_id: str,
+        deadline: int | None,
+    ) -> dict[str, object]:
         group = name == "pcb_apply_edit_group"
         count = _validated_group_count(arguments) if group else 0
         try:
@@ -544,14 +588,7 @@ class GenericProjectMcpBridge:
         mode = self._access_mode(name)
         if mode == "write" and (not self._write or write_approved is not True):
             raise GenericMcpDeniedError(_DENIED)
-        if not isinstance(arguments, dict) or not _safe_arguments(arguments, tool_name=name):
-            raise GenericMcpDeniedError(_DENIED)
-        try:
-            encoded = json.dumps(arguments, ensure_ascii=False, allow_nan=False)
-        except (TypeError, ValueError) as exc:
-            raise GenericMcpDeniedError(_DENIED) from exc
-        if len(encoded.encode("utf8")) > _MAX_ARGUMENT_BYTES:
-            raise GenericMcpDeniedError(_DENIED)
+        _require_safe_arguments(arguments, tool_name=name)
         # Tool is retrieved from *this local worker's* registered surface, not
         # from untrusted metadata sent by Cloud.
         catalog = await self.list_tools(session, project_id=project_id, session_id=session_id)
@@ -580,13 +617,7 @@ class GenericProjectMcpBridge:
                     "backup_failed", f"No edit was made. {exc}", backupError=str(exc)
                 )
         else:
-            if name in _LONG_READ_MCP_TOOLS:
-                result = await session.call_tool(
-                    name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
-                )
-            else:
-                result = await session.call_tool(name, arguments=arguments)
-            raw_data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
+            raw_data = await _call_read(session, name, arguments)
         self.assert_current(project_id, session_id)
         raw_data = _compact_redundant_json_before_redaction(raw_data)
         data = _redact_private_paths(raw_data, str(self._project.directory), str(Path.home()))
