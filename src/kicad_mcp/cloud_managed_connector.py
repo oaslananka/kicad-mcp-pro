@@ -569,7 +569,7 @@ def _posix_mcp_settings(
     if marker != _FOREGROUND_FILE:
         return {}
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     def authorized() -> bool:
         return _is_enabled(root, record, marker)
@@ -577,7 +577,7 @@ def _posix_mcp_settings(
     if not authorized():
         raise LocalApprovalDeniedError(_DENIED)
     # The official Cloud only: another origin never gets automatic editing.
-    edit = _EDIT_ALLOWED.get() and record["cloudOrigin"] == _KICAD_CLOUD_ORIGIN
+    edit = _EDIT_ALLOWED.get() and record["cloudOrigin"] == KICAD_CLOUD_ORIGIN
     replay = _private_write_replay(root) if edit else None
     recovery_fence = PcbGroupRecoveryFence(root / "write-markers") if edit else None
 
@@ -721,9 +721,9 @@ async def _verify_registered_inventory(
     if marker != _FOREGROUND_FILE or session_runner is not execute_owner_managed_read_session:
         return True
     from kicad_mcp.cloud_device_inventory_status import inspect_inventory
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
-    if record["cloudOrigin"] != _KICAD_CLOUD_ORIGIN:
+    if record["cloudOrigin"] != KICAD_CLOUD_ORIGIN:
         return True
 
     def current() -> bool:

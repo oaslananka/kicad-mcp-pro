@@ -6,7 +6,6 @@ never start KiCad, connect Cloud, or invoke a native PCB mutation.
 
 from __future__ import annotations
 
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -92,69 +91,6 @@ def test_windows_marker_fsync_failure_is_denied_and_non_replayable(
     monkeypatch.setattr(os, "fsync", original)
     assert LocalWriteMarker(directory).consume_once(SESSION, REQUEST) is False
     assert (directory / (REQUEST + ".used")).exists()
-
-
-@WINDOWS
-def test_windows_marker_is_usable_by_signed_write_proof_verifier(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    import base64
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-    from kicad_mcp.cloud_write_proof import verify_offline_signed_write_proof
-
-    directory = _approved_directory(monkeypatch, tmp_path)
-    proof_fixture = (
-        Path(__file__).resolve().parents[1] / "fixtures" / "cloud_write_contract_v1.json"
-    ).read_bytes()
-    command = json.loads(proof_fixture)
-    key = Ed25519PrivateKey.generate()
-
-    def encoded(raw: bytes) -> str:
-        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-    proof = json.dumps(
-        {
-            "kind": "connector.signed_write_proposal",
-            "version": 1,
-            "payload": encoded(proof_fixture),
-            "signature": encoded(
-                key.sign(b"kicad-cloud-signed-write-proposal-v1\x00" + proof_fixture)
-            ),
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
-    binding = VerifiedLocalBinding(
-        device_id=command["deviceId"],
-        project_id=command["projectId"],
-        session_id=command["sessionId"],
-        operations=frozenset({"pcb_move_footprint"}),
-        session_expires_unix_ms=1_800_000_020_000,
-    )
-    local = OperatorProject(
-        device_id=command["deviceId"],
-        project_id=command["projectId"],
-        directory=tmp_path,
-        filename_stem="disposable",
-    )
-
-    def verify() -> dict[str, object]:
-        return verify_offline_signed_write_proof(
-            proof,
-            trusted_issuer_key=key.public_key(),
-            verified=binding,
-            operator_project=local,
-            now_unix_ms=1_800_000_000_000,
-            consume_once=LocalWriteMarker(directory).consume_once,
-        )
-
-    assert verify() == command
-    with pytest.raises(LocalWriteDeniedError, match="request denied"):
-        verify()
-    assert len(list(directory.iterdir())) == 1
 
 
 @WINDOWS

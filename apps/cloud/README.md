@@ -28,7 +28,7 @@ acceptance; automatic OAuth step-up support varies by host.
 An account login authorizes only the Cloud account. The owner must also
 grant that OAuth client access to an eligible project under **Devices**.
 The Cloud portal does not store native KiCad project files or run an
-arbitrary command shell. Its owner-signed generic MCP bridge can proxy
+arbitrary command shell. Its generic MCP bridge over the signed device session can proxy
 owner-granted, project-scoped tools already registered by the **local** server
 without duplicating each tool in Cloud. Existing account-free local MCP clients
 remain supported.
@@ -62,7 +62,7 @@ files and installed tool engines stay on the owner's computer.
 
 Every mutation requires the live OAuth `projects:write` scope, a current
 per-project **Edit** grant, an owner-started compatible foreground Connector, a current
-signed Connector session, and an issuer-signed one-use write authorization.
+signed Connector session, and a one-use write ticket sent on that session.
 Read-only project grants never allow a mutation merely because a client has
 cached older tool metadata. Old Connectors safely retain their existing
 limited capabilities until updated; do not claim a live generic bridge
@@ -89,16 +89,16 @@ board; a different open board is never an authorized target.
    scope provides the standard MCP mcp/www_authenticate challenge; some hosts
    require a manual reconnection.
 
-For the official Cloud, supported foreground Connectors prepare signed editing
-as part of normal setup. Windows setup selects managed editing when the installed
-release supports it; Linux and macOS use the official foreground connection.
-Older or incompatible Connectors may need an update. No separate native-write
-command is needed in that normal supported path. Saved grants do not prove
+For the official Cloud, foreground Connectors allow editing by default;
+`--read-only` turns that off. No key or separate native-write command is needed.
+The Connector and Cloud must be updated together: older Connectors refuse the
+current write ticket. Saved grants do not prove
 that a local board is open or ready to edit.
 
 The Cloud validates actual OAuth scopes and current project access for every
-operation. The local Connector independently validates the trusted Ed25519
-issuer, signed one-use command, project binding, revision and save result.
+operation. The local Connector independently validates the one-use ticket,
+project binding and deadline, and backs the project files up before each
+change so that `kicad-mcp-pro cloud undo` can restore them.
 The AI host controls its own action confirmations; Cloud does not ask for an
 additional approval per edit. Off revokes that app's project grant. Stopping
 the Connector disconnects the computer without removing its pairing or grants.
@@ -422,12 +422,10 @@ The Cloud server lists its pilot tool contracts independently of whether the
 owner's device is online. A call revalidates the actual client's OAuth scopes,
 enabled project and Edit grant, checks the local signed catalog matches the
 published name/mode/input schema, and delegates through the existing Connector.
-The pilot requires managed native-write configuration, including the existing
-pinned offline issuer and database preflight; startup fails closed if those
-gates are absent. A missing or older local contract fails with an actionable
+The pilot requires managed native-write configuration and the database
+preflight; startup fails closed if those gates are absent. A missing or older local contract fails with an actionable
 error rather than trying a different local operation. Mutations continue to
-require the owner's signed native write proof; timeouts are not safe to retry
-blindly.
+require a one-use write ticket; timeouts are not safe to retry blindly.
 
 When this pilot is on, the generic `local_mcp_catalog` and `local_mcp_call`
 tools are hidden from the public MCP list so that publicly visible operations

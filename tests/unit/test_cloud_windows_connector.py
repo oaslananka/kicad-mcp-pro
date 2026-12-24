@@ -1242,10 +1242,10 @@ async def test_official_windows_foreground_checks_primary_before_socket(
 ) -> None:
     from types import SimpleNamespace
 
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     project = SimpleNamespace(
-        origin=_KICAD_CLOUD_ORIGIN,
+        origin=KICAD_CLOUD_ORIGIN,
         owner_sub="owner",
         device_id=str(uuid4()),
         project_id=str(uuid4()),

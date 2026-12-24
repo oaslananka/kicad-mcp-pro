@@ -14,12 +14,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 from kicad_mcp.cloud_pair_keys import (
     LocalApprovalDeniedError,
     _read_private_json,
     _write_private_json,
 )
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
 LEASE = "update-lease.json"
 REQUEST = "update-request.json"
@@ -89,7 +89,7 @@ async def watch(root: Path, origin: str) -> AsyncIterator[asyncio.Event | None]:
 
     generation = os.environ.get("KICAD_CLOUD_UPDATE_GENERATION", "")
     slot = os.environ.get("KICAD_CLOUD_UPDATE_SLOT", "")
-    if os.name != "posix" or origin != _KICAD_CLOUD_ORIGIN or not _valid(generation, slot):
+    if os.name != "posix" or origin != KICAD_CLOUD_ORIGIN or not _valid(generation, slot):
         yield None
         return
     if not _session_lock_held(root):

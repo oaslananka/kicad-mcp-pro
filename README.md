@@ -143,7 +143,7 @@ curl -fsSL https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scrip
 The installer creates a separate managed CLI installation, updates it when
 possible, and starts the owner-terminal connection. On macOS and Linux the
 updated Connector pairs the device before project selection. Supported
-foreground releases use the official Cloud's signed MCP tools and project
+foreground releases use the official Cloud's MCP tools and project
 Edit grants, subject to local KiCad tool and editor availability. Approve the device in your browser, then use Add Project in
 Cloud Devices to choose a local KiCad project.
 
@@ -155,43 +155,36 @@ irm https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/inst
 
 Use this same command to install, update and reconnect. First pairing requires
 browser approval; use Add Project in Cloud Devices to select a project on the
-computer. Supported owner-started Connector releases prepare signed editing
-automatically; the AI application's OAuth permission and your project Edit
-grant still control actual edits. Keep the terminal open while working.
+computer. Keep the terminal open while working. Local MCP use does not require
+a Cloud account.
 
-Open the [Cloud Devices page](https://kicad-mcp-pro.oaslananka.dev/devices)
-and choose **Manage access** for the project to grant/revoke each AI client's
-**project-summary** permission. Cloud remote editing is not yet available:
-no write controls are presented as functional. Local MCP use does not require
-a Cloud account. Selecting a different project on a paired device is not yet
-supported in this foreground CLI.
+When an AI app connects, the approval screen lets you choose **Off**, **Read**
+or **Edit** for each project. You can change that later in Cloud under
+**AI connections** or with **Manage access** on the
+[Devices page](https://kicad-mcp-pro.oaslananka.dev/devices).
 
-**Owner-operated Cloud editing (opt-in, not available on the public Cloud by default):**
-After a Cloud operator has enabled the signed write service, obtain its
-**public** Ed25519 issuer key and independently verify the operator-provided
-SHA-256 SPKI fingerprint. From an interactive Windows terminal, for a device
-that is already paired, run:
+A Connector you start in a terminal can apply edits for apps you set to
+**Edit**, when the Cloud you use has editing turned on. Add `--read-only` to a
+`kicad-mcp-pro cloud` command to connect without allowing changes. The
+background Connector stays read-only. No key or extra setup command is needed.
+
+Before each change your computer saves a copy of the project files:
 
 ```powershell
-kicad-mcp-pro cloud trust-write-issuer --public-key-file .\issuer-public.pem --sha256 <verified-64-character-SPKI-sha256>
-kicad-mcp-pro cloud connect --enable-native-write
+kicad-mcp-pro cloud undo
+kicad-mcp-pro cloud undo --list
 ```
 
-The official Cloud issuer key was replaced after version 4.37.0. A computer
-that already trusted the previous key refuses the new one; run
-`kicad-mcp-pro cloud remote --repair-device` once, approve it in the browser,
-and then enable editing again.
+If Windows keeps an old pairing that Cloud no longer accepts and repairing the
+device does not help, reset it and set up again. Device keys and project files
+are kept:
 
-The key and fingerprint are pinned to the current Windows user's credential
-store; a different issuer cannot replace them silently. The foreground
-owner command also checks and prepares the Windows-local replay-protection
-directory. Neither command gives an AI app access to any design. The AI client must separately request and
-receive OAuth projects:write consent, then the owner must allow editing for
-that **specific client and project** in Cloud Devices. Existing clients
-and projects remain read-only. The write service and real KiCad save/reopen
-acceptance must be operational before presenting editing as available. Do not
-enable editing on production designs to validate the feature; use a disposable
-KiCad test board and verify its independent on-disk state.
+```powershell
+kicad-mcp-pro cloud reset-pairing
+```
+
+Try remote editing on a disposable KiCad project first and check the saved
+result in KiCad.
 
 `setup` guides the local MCP client configuration without requiring a Cloud
 account. For scripts, use `kicad-mcp-pro setup --agent claude-code`; the

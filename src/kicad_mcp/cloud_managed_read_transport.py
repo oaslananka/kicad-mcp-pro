@@ -40,7 +40,6 @@ _SESSION_TIMEOUT_SECONDS = 295
 _LEASE_REFRESH_MESSAGE = "Refreshing signed Cloud session"
 _SESSION_REFRESH_SECONDS = 240
 _FOLDER_REQUEST_KIND = "connector.local_browser_request"
-_WRITE_REQUEST_KIND = "connector.authorized_write"
 _MCP_REQUEST_KIND = "connector.mcp_request"
 # Only the bounded ASCII tool identifier may appear in human-readable activity.
 _SAFE_ACTIVITY_TOOL = re.compile(r"[a-z][a-z0-9_]{0,63}", re.ASCII)
@@ -159,91 +158,6 @@ async def _serve_folder_request(
         raise CloudHandshakeDeniedError(_DENIED)
     await socket.send(encoded)
     return response
-
-
-async def _serve_write_revisions_request(
-    socket: AuthenticatedReadSocket,
-    raw: str,
-    allow_native_write: bool,
-    revisions_preparer: Callable[[str], dict[str, str]] | None,
-) -> None:
-    if not allow_native_write or revisions_preparer is None:
-        raise CloudHandshakeDeniedError(_DENIED)
-    req = _read_strict_json(raw, "connector.prepare_write_revisions")
-    if (
-        req.get("version") != 1
-        or not isinstance(req.get("requestId"), str)
-        or not isinstance(req.get("deviceId"), str)
-        or not isinstance(req.get("projectId"), str)
-    ):
-        raise CloudHandshakeDeniedError(_DENIED)
-    project_id = _canonical_project_id(req["projectId"])
-    revisions = await asyncio.to_thread(revisions_preparer, project_id)
-    await socket.send(
-        json.dumps(
-            {
-                "kind": "connector.write_revisions_result",
-                "version": 1,
-                "requestId": req["requestId"],
-                **revisions,
-            },
-            separators=(",", ":"),
-        )
-    )
-
-
-async def _serve_authorized_write_request(
-    socket: AuthenticatedReadSocket,
-    raw: str,
-    allow_native_write: bool,
-    write_executor: Callable[[str, bytes, bool], dict[str, object]] | None,
-    fallback_seq: int,
-    on_activity: Callable[[str], None] | None,
-) -> dict[str, object]:
-    if not allow_native_write or write_executor is None:
-        raise CloudHandshakeDeniedError(_DENIED)
-    envelope = _read_strict_json(raw, _WRITE_REQUEST_KIND)
-    if envelope.get("version") != 1 or not isinstance(envelope.get("proof"), dict):
-        raise CloudHandshakeDeniedError(_DENIED)
-    project_id = _canonical_project_id(envelope.get("projectId"))
-    proof_bytes = json.dumps(envelope["proof"], separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-    persist = envelope.get("persistToDisk", True)
-    if type(persist) is not bool:
-        raise CloudHandshakeDeniedError(_DENIED)
-    _report_activity(on_activity, "Cloud WRITE envelope validated")
-    try:
-        result = await asyncio.to_thread(write_executor, project_id, proof_bytes, persist)
-    except Exception:
-        _report_activity(on_activity, "Cloud WRITE local executor rejected")
-        raise
-    _report_activity(on_activity, "Cloud WRITE local executor returned")
-    seq_val = envelope.get("sequence")
-    seq = int(seq_val) if isinstance(seq_val, (int, str)) else fallback_seq
-    await socket.send(
-        json.dumps(
-            {
-                "kind": "connector.write_result",
-                "version": 1,
-                "sequence": seq,
-                "result": result,
-            },
-            separators=(",", ":"),
-        )
-    )
-    raw_ack = await socket.recv()
-    if not isinstance(raw_ack, str):
-        raise CloudHandshakeDeniedError(_DENIED)
-    ack = _read_strict_json(raw_ack, "connector.write_ack")
-    if (
-        ack.get("version") != 1
-        or ack.get("sequence") != seq
-        or ack.get("requestId") != result.get("requestId")
-    ):
-        raise CloudHandshakeDeniedError(_DENIED)
-    _report_activity(on_activity, "Cloud WRITE response acknowledged")
-    return result
 
 
 async def _serve_folder_frame(
@@ -367,8 +281,6 @@ def _signed_activity_label(kind: object, raw: str, sequence: int) -> str:
     if kind == _MCP_REQUEST_KIND:
         name = _mcp_activity_tool(raw, sequence)
         return "mcp " + name if name is not None else "mcp"
-    if kind == _WRITE_REQUEST_KIND:
-        return "write"
     return "read"
 
 
@@ -405,20 +317,13 @@ async def _serve_one_signed_frame(
     receipt: HandshakeReceipt,
     folder_service: LocalFolderBrowseService | None,
     on_activity: Callable[[str], None] | None,
-    allow_native_write: bool = False,
-    revisions_preparer: Callable[[str], dict[str, str]] | None = None,
-    write_executor: Callable[[str, bytes, bool], dict[str, object]] | None = None,
     mcp_service: GenericMcpDispatch | None = None,
 ) -> int:
-    """Serve a single authenticated frame; return 1 if frame counts as a read/write, else 0."""
+    """Serve a single authenticated frame; return 1 if it counts as a tool call, else 0."""
     kind = _top_level_kind(raw)
     if kind == _FOLDER_REQUEST_KIND:
         return await _serve_folder_frame(socket, raw, folder_service, on_activity)
-    if kind == "connector.prepare_write_revisions":
-        await _serve_write_revisions_request(socket, raw, allow_native_write, revisions_preparer)
-        _report_activity(on_activity, "Write revision preparation completed")
-        return 0
-    if kind not in {_WRITE_REQUEST_KIND, "connector.authorized_read", _MCP_REQUEST_KIND}:
+    if kind not in {"connector.authorized_read", _MCP_REQUEST_KIND}:
         raise CloudHandshakeDeniedError(_DENIED)
     sequence = reads_served + 1
     label = _signed_activity_label(kind, raw, sequence)
@@ -427,17 +332,13 @@ async def _serve_one_signed_frame(
     try:
         if kind == _MCP_REQUEST_KIND:
             result = await _dispatch_signed_mcp(socket, raw, sequence, mcp_service)
-        elif kind == _WRITE_REQUEST_KIND:
-            result = await _serve_authorized_write_request(
-                socket, raw, allow_native_write, write_executor, sequence, on_activity
-            )
         else:
             result = await _serve_one_authenticated_read(socket, dispatcher, receipt, sequence, raw)
     except Exception:
         _report_activity(on_activity, f"Tool call {sequence}: {label} failed")
         raise
     operation = result.get("operation")
-    safe = operation if operation in {"project_summary", "run_drc", "pcb_move_footprint"} else label
+    safe = operation if operation in {"project_summary", "run_drc"} else label
     elapsed = round((perf_counter() - start) * 1000)
     outcome = _signed_frame_outcome(kind, result)
     _report_activity(on_activity, f"Tool call {sequence}: {safe} {outcome} ({elapsed} ms)")
@@ -484,13 +385,10 @@ async def _serve_signed_read_frames(
     max_reads: int,
     folder_service: LocalFolderBrowseService | None,
     on_activity: Callable[[str], None] | None,
-    allow_native_write: bool = False,
-    revisions_preparer: Callable[[str], dict[str, str]] | None = None,
-    write_executor: Callable[[str, bytes, bool], dict[str, object]] | None = None,
     mcp_service: GenericMcpDispatch | None = None,
     drain: asyncio.Event | None = None,
 ) -> None:
-    """Process authenticated frames without charging folder or write prep requests as reads."""
+    """Process authenticated frames without charging folder requests as tool calls."""
     reads_served = 0
     loop = asyncio.get_running_loop()
     refresh_deadline = loop.time() + _SESSION_REFRESH_SECONDS
@@ -518,9 +416,6 @@ async def _serve_signed_read_frames(
             receipt,
             folder_service,
             on_activity,
-            allow_native_write,
-            revisions_preparer,
-            write_executor,
             mcp_service,
         )
 
@@ -533,14 +428,11 @@ async def serve_authenticated_reads(
     max_reads: int = _MAX_MANAGED_READS,
     folder_service: LocalFolderBrowseService | None = None,
     allow_native_drc: bool = False,
-    allow_native_write: bool = False,
-    revisions_preparer: Callable[[str], dict[str, str]] | None = None,
-    write_executor: Callable[[str, bytes, bool], dict[str, object]] | None = None,
     mcp_service_factory: Callable[[HandshakeReceipt], GenericMcpDispatch] | None = None,
     on_activity: Callable[[str], None] | None = None,
     drain: asyncio.Event | None = None,
 ) -> HandshakeReceipt:
-    """Serve bounded serial, independently authorized READs/WRITEs on a signed socket.
+    """Serve bounded serial, independently authorized tool calls on a signed socket.
 
     Does not grant any read by itself. Dispatcher's independently sourced
     authorization is checked around every file read and before each send;
@@ -559,10 +451,6 @@ async def serve_authenticated_reads(
         or not 1 <= max_reads <= _MAX_MANAGED_READS
         or (folder_service is not None and not callable(getattr(folder_service, "list", None)))
         or type(allow_native_drc) is not bool
-        or type(allow_native_write) is not bool
-        or (allow_native_write and (revisions_preparer is None or write_executor is None))
-        or (revisions_preparer is not None and not callable(revisions_preparer))
-        or (write_executor is not None and not callable(write_executor))
         or (mcp_service_factory is not None and not callable(mcp_service_factory))
         or (on_activity is not None and not callable(on_activity))
         or (drain is not None and not isinstance(drain, asyncio.Event))
@@ -586,9 +474,6 @@ async def serve_authenticated_reads(
                     max_reads,
                     folder_service,
                     on_activity,
-                    allow_native_write=allow_native_write,
-                    revisions_preparer=revisions_preparer,
-                    write_executor=write_executor,
                     mcp_service=mcp_service,
                     drain=drain,
                 )

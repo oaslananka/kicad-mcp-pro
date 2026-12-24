@@ -1445,59 +1445,6 @@ def _connect_posix(origin: str, alias: str, new_device: bool, no_browser: bool) 
     _pair_explicit_device(origin, alias, no_browser)
 
 
-@cloud_app.command("trust-write-issuer")
-def trust_write_issuer(
-    public_key_file: Annotated[
-        Path,
-        typer.Option(
-            "--public-key-file",
-            help="Owner-obtained, independently verified Ed25519 issuer PUBLIC key PEM file.",
-        ),
-    ],
-    sha256: Annotated[
-        str,
-        typer.Option(
-            "--sha256",
-            help="Independently verified SHA-256 fingerprint of Ed25519 SPKI (64 hex chars).",
-        ),
-    ],
-    cloud_origin: Annotated[
-        str, typer.Option("--cloud-origin", help="Trusted HTTPS Cloud origin.")
-    ] = DEFAULT_CLOUD_ORIGIN,
-) -> None:
-    """Trust an owner-approved write issuer; never enable a project grant by itself."""
-    if not _is_windows() or not _owner_terminal():
-        raise typer.BadParameter(
-            "Write issuer trust requires an interactive Windows owner terminal."
-        )
-    from kicad_mcp.cloud_windows_connector import selected_project
-    from kicad_mcp.cloud_windows_write_issuer import trust_owner_windows_write_issuer
-    from kicad_mcp.cloud_windows_write_marker import prepare_owner_windows_write_marker_directory
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    existing = selected_project()
-    if existing is None or existing.origin != _verified_origin(cloud_origin):
-        raise typer.BadParameter("First pair this computer with the trusted Cloud site.")
-    try:
-        if public_key_file.is_symlink() or not public_key_file.is_file():
-            raise OSError("issuer file is not an ordinary file")
-        if not 80 <= public_key_file.stat().st_size <= 512:
-            raise OSError("issuer file size is invalid")
-        pem = public_key_file.read_bytes()
-        prepare_owner_windows_write_marker_directory()
-        trust_owner_windows_write_issuer(existing.record_id, pem, expected_spki_sha256=sha256)
-    except (OSError, LocalWriteDeniedError):
-        raise typer.BadParameter(
-            "Issuer public key or independently verified fingerprint is invalid, "
-            "or a different issuer is already trusted. Nothing was enabled."
-        ) from None
-    typer.echo(
-        "Issuer public key pinned to this Windows owner identity. "
-        "Cloud editing no longer needs this key. "
-        "Cloud also requires explicit OAuth and per-project edit permission."
-    )
-
-
 def _resolve_device_alias(alias: str | None) -> str:
     if not alias:
         try:

@@ -14,7 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
 from kicad_mcp import cloud_pair, cloud_windows_binding, cloud_windows_device_bootstrap
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN as ORIGIN
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN as ORIGIN
 
 
 @pytest.mark.parametrize(

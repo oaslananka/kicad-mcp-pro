@@ -10,8 +10,8 @@ from uuid import uuid4
 import pytest
 
 from kicad_mcp.cloud_managed_connector import _connector_session_lock
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN as ORIGIN
 from kicad_mcp.cloud_pair_keys import _write_private_json
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN as ORIGIN
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX private registry")
 

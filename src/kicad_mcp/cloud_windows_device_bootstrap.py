@@ -375,10 +375,10 @@ def restore_existing_project(device: WindowsEnrolledDevice) -> bool:
 def _restore_device_projects(
     device: WindowsEnrolledDevice, status_callback: Callable[[str], None]
 ) -> bool:
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
     from kicad_mcp.cloud_windows_connector import selected_project
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
-    if device.origin == _KICAD_CLOUD_ORIGIN:
+    if device.origin == KICAD_CLOUD_ORIGIN:
         from kicad_mcp.cloud_legacy_project_migration import legacy_candidates
         from kicad_mcp.cloud_windows_scoped_projects import migrate_legacy
 

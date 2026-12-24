@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN as ORIGIN
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN as ORIGIN
 
 
 @pytest.fixture

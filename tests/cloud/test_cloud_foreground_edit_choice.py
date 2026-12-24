@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from kicad_mcp import cloud_managed_connector as connector
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
 DEVICE = "11111111-1111-4111-8111-111111111111"
 PROJECT = "22222222-2222-4222-8222-222222222222"
@@ -19,8 +19,8 @@ SESSION = "33333333-3333-4333-8333-333333333333"
 @pytest.mark.parametrize(
     ("origin", "allow_edit", "expected"),
     [
-        (_KICAD_CLOUD_ORIGIN, True, True),
-        (_KICAD_CLOUD_ORIGIN, False, False),
+        (KICAD_CLOUD_ORIGIN, True, True),
+        (KICAD_CLOUD_ORIGIN, False, False),
         ("https://cloud.example.org", True, False),
     ],
 )

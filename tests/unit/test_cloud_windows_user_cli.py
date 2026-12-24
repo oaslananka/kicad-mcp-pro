@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from typer.testing import CliRunner
 
-from kicad_mcp import cloud_user_cli, cloud_windows_user_cli, cloud_windows_write_preference
+from kicad_mcp import cloud_user_cli, cloud_windows_user_cli
 from kicad_mcp.cloud_windows_enrollment import (
     WindowsEnrolledDevice,
     WindowsEnrollmentError,
@@ -128,11 +128,6 @@ def windows_cli(
     monkeypatch.setattr(cloud_windows_user_cli, "bind_owner_selected_project", bind)
     monkeypatch.setattr(cloud_windows_user_cli, "remember_selected_project", remember)
     monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: state["selected"])
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        lambda _record, _project: False,
-    )
     monkeypatch.setattr(
         cloud_windows_user_cli, "inspect_owner_selected_project", lambda _project: selected
     )

@@ -39,9 +39,6 @@ if TYPE_CHECKING:
 CONNECTOR_WS_PATH = "/api/v1/connector/ws"
 _HANDSHAKE_DENIED = "handshake denied"
 _FOLDER_SESSION_MAX_PAYLOAD = 8192
-# A v2 signed write contains both disk/live SHA-256 values; the complete
-# bounded outer WebSocket envelope exceeds the legacy 1 KiB read frame.
-_SIGNED_WRITE_FRAME_MAX_PAYLOAD = 3072
 
 _DEVICE_UUID = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
@@ -62,14 +59,6 @@ class HandshakeReceipt:
 
 
 @dataclass(frozen=True)
-class ManagedNativeWriteConfig:
-    """Bounded, owner-approved local native write execution handlers."""
-
-    revisions_preparer: Callable[[str], dict[str, str]]
-    write_executor: Callable[[str, bytes, bool], dict[str, object]]
-
-
-@dataclass(frozen=True)
 class OutboundSessionOptions:
     """Explicit operation mode layered onto the shared signed handshake."""
 
@@ -84,9 +73,6 @@ class OutboundSessionOptions:
     # Signed device without any selected KiCad project: owner folder picker only.
     owner_folder_only: bool = False
     managed_native_drc: bool = False
-    managed_native_write: bool = False
-    revisions_preparer: Callable[[str], dict[str, str]] | None = None
-    write_executor: Callable[[str, bytes, bool], dict[str, object]] | None = None
     # Opt-in ONLY after the target Cloud deployment accepts extended device.hello.
     # Legacy devices and servers retain the byte-identical v1 handshake by default.
     advertise_catalog: bool = False
@@ -141,12 +127,10 @@ def _endpoint(*, origin: str, trusted_origin: str) -> str:
 
 
 def _read_strict_json(raw: str, expected_kind: str) -> dict[str, object]:
-    # Extend the byte limit ONLY for the sealed owner-granted write envelope;
-    # handshake, read, acknowledgment and other frames retain 1 KiB.
+    # Only the bounded tool request is larger; handshake, read, acknowledgment
+    # and other frames retain 1 KiB.
     if expected_kind == "connector.mcp_request":
         max_bytes = 65_536
-    elif expected_kind == "connector.authorized_write":
-        max_bytes = _SIGNED_WRITE_FRAME_MAX_PAYLOAD
     else:
         max_bytes = 1024
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > max_bytes:
@@ -646,29 +630,16 @@ def _invalid_owner_folder_mode(options: OutboundSessionOptions) -> bool:
         or options.board_counts_pilot
         or options.schematic_counts_pilot
         or options.managed_native_drc
-        or options.managed_native_write
         or options.mcp_service_factory is not None
-        or options.revisions_preparer is not None
-        or options.write_executor is not None
         or not callable(options.folder_service_factory)
         or options.advertise_catalog
     )
 
 
 def _invalid_native_option_settings(options: OutboundSessionOptions) -> bool:
-    """DRC and WRITE require explicit owner-managed read mode and executors."""
-    return (
-        type(options.managed_native_drc) is not bool
-        or (options.managed_native_drc and not options.owner_managed_read)
-        or type(options.managed_native_write) is not bool
-        or (
-            options.managed_native_write
-            and (
-                not options.owner_managed_read
-                or not callable(options.revisions_preparer)
-                or not callable(options.write_executor)
-            )
-        )
+    """Native DRC requires the explicit owner-managed read mode."""
+    return type(options.managed_native_drc) is not bool or (
+        options.managed_native_drc and not options.owner_managed_read
     )
 
 
@@ -707,8 +678,6 @@ def _managed_read_catalog(options: OutboundSessionOptions) -> list[str]:
     ops = ["project_summary"]
     if options.managed_native_drc:
         ops.append("run_drc")
-    if options.managed_native_write:
-        ops.append("move_footprint")
     if options.mcp_service_factory is not None:
         ops.append("mcp_bridge")
     return ops
@@ -804,9 +773,6 @@ async def _complete_outbound_operation(
             max_reads=options.managed_max_reads,
             folder_service=folder_service,
             allow_native_drc=options.managed_native_drc,
-            allow_native_write=options.managed_native_write,
-            revisions_preparer=options.revisions_preparer,
-            write_executor=options.write_executor,
             on_activity=options.on_activity,
             mcp_service_factory=options.mcp_service_factory,
             drain=options.drain,
@@ -867,15 +833,13 @@ async def _perform_outbound_session(
     def now_ms() -> int:
         return int(datetime.now(UTC).timestamp() * 1000)
 
-    # A write-enabled session needs the bounded signed-v2 frame capacity.
-    # Other handshake/read frames retain their own strict decoder limits.
+    # Tool and folder sessions need larger frames; handshake and read frames
+    # keep their own strict decoder limits.
     max_frame_size = 1024
     if session_options.mcp_service_factory is not None:
         max_frame_size = 65_536
     elif session_options.folder_service_factory is not None:
         max_frame_size = _FOLDER_SESSION_MAX_PAYLOAD
-    elif session_options.managed_native_write:
-        max_frame_size = _SIGNED_WRITE_FRAME_MAX_PAYLOAD
 
     try:
         async with (
@@ -1192,7 +1156,6 @@ async def execute_owner_managed_read_session(
     folder_service_factory: Callable[[HandshakeReceipt], LocalFolderBrowseService] | None = None,
     on_ready: Callable[[HandshakeReceipt], None] | None = None,
     allow_native_drc: bool = False,
-    native_write: ManagedNativeWriteConfig | None = None,
     **extras: Unpack[ManagedSessionExtras],
 ) -> HandshakeReceipt:
     """One signed, owner-managed session; no key loading or persistence.
@@ -1213,13 +1176,6 @@ async def execute_owner_managed_read_session(
     if (
         not callable(dispatcher_factory)
         or type(allow_native_drc) is not bool
-        or (
-            native_write is not None
-            and (
-                not callable(native_write.revisions_preparer)
-                or not callable(native_write.write_executor)
-            )
-        )
         or (folder_service_factory is not None and not callable(folder_service_factory))
         or (on_activity is not None and not callable(on_activity))
         or (mcp_bridge_factory is not None and not callable(mcp_bridge_factory))
@@ -1236,14 +1192,7 @@ async def execute_owner_managed_read_session(
             dispatcher_factory=dispatcher_factory,
             owner_managed_read=True,
             managed_native_drc=allow_native_drc,
-            managed_native_write=native_write is not None,
-            revisions_preparer=(
-                native_write.revisions_preparer if native_write is not None else None
-            ),
-            write_executor=native_write.write_executor if native_write is not None else None,
-            advertise_catalog=allow_native_drc
-            or (native_write is not None)
-            or (mcp_bridge_factory is not None),
+            advertise_catalog=allow_native_drc or (mcp_bridge_factory is not None),
             mcp_service_factory=mcp_bridge_factory,
             managed_max_reads=max_reads,
             folder_service_factory=folder_service_factory,

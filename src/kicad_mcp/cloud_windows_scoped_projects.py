@@ -167,9 +167,9 @@ def migrate_legacy(
 ) -> int:
     """Owner foreground only, with the verified device key and session mutex."""
     from kicad_mcp.cloud_legacy_project_migration import migrate
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
-    if device.origin != _KICAD_CLOUD_ORIGIN:
+    if device.origin != KICAD_CLOUD_ORIGIN:
         return 0
 
     def completed(pid: str) -> bool:

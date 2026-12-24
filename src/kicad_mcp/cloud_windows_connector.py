@@ -30,7 +30,6 @@ from kicad_mcp.cloud_folder_browse_receiver import LocalFolderBrowseService
 from kicad_mcp.cloud_managed_read_transport import GenericMcpDispatch
 from kicad_mcp.cloud_outbound_handshake import (
     HandshakeReceipt,
-    ManagedNativeWriteConfig,
     execute_owner_managed_read_session,
 )
 from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError
@@ -665,7 +664,6 @@ def _session_runner_with_status(
         folder_service_factory: Callable[[HandshakeReceipt], LocalFolderBrowseService]
         | None = None,
         allow_native_drc: bool = False,
-        native_write: ManagedNativeWriteConfig | None = None,
         mcp_bridge_factory: Callable[[HandshakeReceipt], GenericMcpDispatch] | None = None,
     ) -> HandshakeReceipt:
         return await execute_owner_managed_read_session(
@@ -679,7 +677,6 @@ def _session_runner_with_status(
             on_ready=on_ready,
             folder_service_factory=folder_service_factory,
             allow_native_drc=allow_native_drc,
-            native_write=native_write,
             mcp_bridge_factory=mcp_bridge_factory,
             on_activity=status_callback,
             drain=drain,
@@ -794,10 +791,10 @@ async def _verify_foreground_inventory(
     if status_callback is None or session_runner is not execute_owner_managed_read_session:
         return True
     from kicad_mcp.cloud_device_inventory_status import inspect_inventory
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     project, key = active.project, active.signing_key
-    if project.origin != _KICAD_CLOUD_ORIGIN:
+    if project.origin != KICAD_CLOUD_ORIGIN:
         return True
 
     def current() -> bool:

@@ -341,7 +341,7 @@ def test_foreign_marker_created_during_vault_error_is_never_overwritten(
 def test_one_command_cli_passes_real_interactive_owner_migration_flag(
     repaired, monkeypatch
 ) -> None:
-    from kicad_mcp import cloud_user_cli, cloud_windows_write_issuer
+    from kicad_mcp import cloud_user_cli
 
     calls = []
     replacement = repaired["replacement"]
@@ -353,11 +353,6 @@ def test_one_command_cli_passes_real_interactive_owner_migration_flag(
         lambda project, **kwargs: calls.append(("migrate", project, kwargs)),
     )
     monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "trust_bundled_owner_cloud_issuer",
-        lambda record_id, **kwargs: calls.append(("issuer", record_id, kwargs)),
-    )
-    monkeypatch.setattr(
         cloud_user_cli,
         "_connect_windows_foreground",
         lambda *args, **kwargs: calls.append(("connect", args, kwargs)),
@@ -366,4 +361,3 @@ def test_one_command_cli_passes_real_interactive_owner_migration_flag(
     assert calls[0] == ("migrate", replacement, {"allow_repair_migration": True})
     assert calls[1][0] == "connect"
     assert calls[1][2]["read_only"] is False
-    assert all(event[0] != "issuer" for event in calls)

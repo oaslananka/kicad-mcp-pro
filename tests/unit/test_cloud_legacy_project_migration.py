@@ -91,10 +91,10 @@ def test_posix_cache_rejects_shared_writers_and_ambiguous_json(tmp_path, monkeyp
 
 def test_windows_migration_receipt_survives_binding_removal(tmp_path, monkeypatch) -> None:
     from kicad_mcp import cloud_windows_scoped_projects as scoped
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
     from kicad_mcp.cloud_windows_enrollment import WindowsEnrolledDevice
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
-    device = WindowsEnrolledDevice("a" * 32, _KICAD_CLOUD_ORIGIN, "owner", str(uuid4()), "b" * 64)
+    device = WindowsEnrolledDevice("a" * 32, KICAD_CLOUD_ORIGIN, "owner", str(uuid4()), "b" * 64)
     pid = str(uuid4())
     file = tmp_path / "board.kicad_pro"
     file.touch()
@@ -125,14 +125,14 @@ def test_posix_migration_receipt_survives_binding_removal(tmp_path, monkeypatch)
     import os
 
     from kicad_mcp import cloud_posix_project_bindings as scoped
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     if os.name != "posix":
         pytest.skip("POSIX private registry")
     root = tmp_path / "registry"
     root.mkdir(mode=0o700)
     record = {
-        "cloudOrigin": _KICAD_CLOUD_ORIGIN,
+        "cloudOrigin": KICAD_CLOUD_ORIGIN,
         "ownerSub": "owner",
         "deviceId": str(uuid4()),
         "keySlot": str(uuid4()),
