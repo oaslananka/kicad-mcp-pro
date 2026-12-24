@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+from pathlib import Path
 
 import pytest
 
@@ -148,3 +151,83 @@ def test_tampered_metadata_cannot_write_outside_the_project(tmp_path) -> None:
         restore_snapshot(root, sid, force=True)
     assert not (tmp_path / "escape.kicad_sch").exists()
     assert (project / "board.kicad_sch").read_text(encoding="utf8") == "v2"
+
+
+def test_case_only_rename_does_not_lose_the_file(tmp_path) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    root = tmp_path / "snapshots"
+    (project / "Board.kicad_sch").write_text("v1", encoding="utf8")
+    sid = begin_snapshot(root, project_dir=project, tool_name="x", now_unix_ms=1)
+    (project / "Board.kicad_sch").rename(project / "board.kicad_sch")
+    (project / "board.kicad_sch").write_text("v2", encoding="utf8")
+    finish_snapshot(root, sid)
+    restore_snapshot(root, sid)
+    assert [p.name for p in project.iterdir()] == ["Board.kicad_sch"]
+    assert (project / "Board.kicad_sch").read_text(encoding="utf8") == "v1"
+
+
+def test_an_edit_that_passes_the_size_limit_stays_undoable(tmp_path, monkeypatch) -> None:
+    project, root = _project(tmp_path)
+    monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.MAX_SNAPSHOT_BYTES", 10)
+    sid = _write(root, project, "x" * 100, 1)
+    (entry,) = list_snapshots(root)
+    assert (entry.snapshot_id, entry.complete) == (sid, True)
+    restore_snapshot(root, sid)
+    assert (project / "board.kicad_sch").read_text(encoding="utf8") == "v1"
+
+
+def test_later_unbackable_files_do_not_block_undo(tmp_path, monkeypatch) -> None:
+    project, root = _project(tmp_path)
+    monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.MAX_SNAPSHOT_BYTES", 10)
+    sid = _write(root, project, "v2", 1)
+    (project / "big.kicad_pcb").write_text("x" * 100, encoding="utf8")
+    original = tmp_path / "outside.kicad_sym"
+    original.write_text("shared", encoding="utf8")
+    os.link(original, project / "shared.kicad_sym")
+    assert restore_snapshot(root, sid) == ["board.kicad_sch"]
+    assert (project / "board.kicad_sch").read_text(encoding="utf8") == "v1"
+    assert (project / "big.kicad_pcb").exists()
+    assert (project / "shared.kicad_sym").read_text(encoding="utf8") == "shared"
+
+
+def test_the_backup_holds_what_was_copied(tmp_path, monkeypatch) -> None:
+    project, root = _project(tmp_path)
+    real = shutil.copyfile
+
+    def saved_by_kicad_meanwhile(source, target):
+        Path(source).write_text("saved meanwhile", encoding="utf8")
+        return real(source, target)
+
+    monkeypatch.setattr("shutil.copyfile", saved_by_kicad_meanwhile)
+    sid = begin_snapshot(root, project_dir=project, tool_name="x", now_unix_ms=1)
+    monkeypatch.setattr("shutil.copyfile", real)
+    (project / "board.kicad_sch").write_text("v2", encoding="utf8")
+    finish_snapshot(root, sid)
+    restore_snapshot(root, sid)
+    assert (project / "board.kicad_sch").read_text(encoding="utf8") == "saved meanwhile"
+
+
+@pytest.mark.parametrize(
+    "name", [".kicad-mcp/variants.json", "output/.kicad_mcp_spice_directives.cir"]
+)
+def test_files_the_tools_keep_state_in_are_backed_up(tmp_path, name) -> None:
+    project, root = _project(tmp_path)
+    state = project / name
+    state.parent.mkdir()
+    state.write_text("old", encoding="utf8")
+    sid = begin_snapshot(root, project_dir=project, tool_name="x", now_unix_ms=1)
+    state.write_text("new", encoding="utf8")
+    finish_snapshot(root, sid)
+    assert restore_snapshot(root, sid) == [name]
+    assert state.read_text(encoding="utf8") == "old"
+
+
+def test_listing_names_the_files_undo_will_delete(tmp_path) -> None:
+    project, root = _project(tmp_path)
+    begin_snapshot(root, project_dir=project, tool_name="x", now_unix_ms=1)
+    (project / "board.kicad_sch").write_text("half", encoding="utf8")
+    (project / "mine.kicad_sch").write_text("new", encoding="utf8")
+    (entry,) = list_snapshots(root)
+    assert entry.changed == ("board.kicad_sch", "mine.kicad_sch")
+    assert entry.removed == ("mine.kicad_sch",)

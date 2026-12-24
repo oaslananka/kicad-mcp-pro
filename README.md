@@ -168,7 +168,9 @@ A Connector you start in a terminal can apply edits for apps you set to
 `kicad-mcp-pro cloud` command to connect without allowing changes. The
 background Connector stays read-only. No key or extra setup command is needed.
 
-Before each change your computer saves a copy of the project files:
+Before each change your computer saves a copy of the project's KiCad files
+(schematics, boards, libraries, rules and tool settings such as variants).
+Exported outputs such as BOM or Gerber files are not part of that copy.
 
 ```powershell
 kicad-mcp-pro cloud undo

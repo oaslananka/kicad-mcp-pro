@@ -2,7 +2,7 @@
 
 Each snapshot is a folder outside the project (remote tools are confined to the
 project, so they cannot reach it) holding the previous bytes of the tracked
-KiCad files and their hashes before and after the write. A write that changes
+KiCad and tool state files and their hashes before and after the write. A write that changes
 nothing leaves no snapshot; restoring one consumes it.
 """
 
@@ -38,7 +38,9 @@ _SUFFIXES = (
     ".kicad_mod",
     ".kicad_dru",
 )
-_NAMES = frozenset({"sym-lib-table", "fp-lib-table"})
+# The last one is where the simulation tools keep their SPICE directives.
+_NAMES = frozenset({"sym-lib-table", "fp-lib-table", ".kicad_mcp_spice_directives.cir"})
+_STATE_DIR = ".kicad-mcp"  # variants, rules and other state the write tools keep
 _ID = re.compile(r"[0-9a-f]{32}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 
@@ -63,6 +65,7 @@ class Snapshot:
     created_unix_ms: int
     changed: tuple[str, ...]  # POSIX paths relative to the project
     complete: bool
+    removed: tuple[str, ...] = ()  # changed files that undo deletes
 
 
 def default_snapshot_root() -> Path:
@@ -73,35 +76,32 @@ def _tracked(name: str) -> bool:
     return name in _NAMES or name.lower().endswith(_SUFFIXES)
 
 
-def _walk(directory: Path) -> Iterator[Path]:
-    """Yield tracked files without following links or entering backup folders."""
+def _walk(directory: Path, *, strict: bool, state: bool = False) -> Iterator[Path]:
+    """Yield tracked files without following links or entering backup folders.
+
+    ``strict`` refuses a tracked link or unsafe file, which a backup needs. Undo
+    skips them instead: it never follows one and they must not block it.
+    """
     for child in sorted(directory.iterdir()):
+        tracked = state or _tracked(child.name) or child.name == _STATE_DIR
         if child.is_symlink() or child.is_junction():
-            if _tracked(child.name):
+            if tracked and strict:
                 # A tool could write through this link; it cannot be backed up safely.
                 raise SnapshotError("A project file is a link and cannot be backed up.")
             continue
         if child.is_dir():
             if child.name != ".git" and not child.name.endswith("-backups"):
-                yield from _walk(child)
-        elif _tracked(child.name):
-            if not safe_export_file(child):
+                yield from _walk(child, strict=strict, state=state or child.name == _STATE_DIR)
+        elif tracked:
+            if safe_export_file(child):
+                yield child
+            elif strict:
                 raise SnapshotError("A project file cannot be backed up safely.")
-            yield child
 
 
-def _hash_project(project_dir: Path) -> dict[str, str]:
-    total = 0
-    hashes: dict[str, str] = {}
-    for path in _walk(project_dir):
-        total += path.stat().st_size
-        if total > MAX_SNAPSHOT_BYTES:
-            raise SnapshotError("The project is too large to back up.")
-        with path.open("rb") as handle:
-            hashes[path.relative_to(project_dir).as_posix()] = hashlib.file_digest(
-                handle, "sha256"
-            ).hexdigest()
-    return hashes
+def _digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def _write_meta(folder: Path, meta: dict[str, object]) -> None:
@@ -170,8 +170,12 @@ def _differences(left: dict[str, str], right: dict[str, str]) -> tuple[str, ...]
 
 
 def _current_hashes(project_dir: Path) -> dict[str, str]:
+    """Hash what is there now. No size limit: an existing backup must stay usable."""
     try:
-        return _hash_project(project_dir)
+        return {
+            path.relative_to(project_dir).as_posix(): _digest(path)
+            for path in _walk(project_dir, strict=False)
+        }
     except OSError as exc:
         raise SnapshotError("The project folder cannot be read.") from exc
 
@@ -184,12 +188,19 @@ def begin_snapshot(root: Path, *, project_dir: Path, tool_name: str, now_unix_ms
     snapshot_id = uuid.uuid4().hex
     folder = root / snapshot_id
     try:
-        before = _hash_project(project)
         (folder / "before").mkdir(parents=True, mode=0o700)
-        for name in before:
+        before: dict[str, str] = {}
+        total = 0
+        for path in _walk(project, strict=True):
+            total += path.stat().st_size
+            if total > MAX_SNAPSHOT_BYTES:
+                raise SnapshotError("The project is too large to back up.")
+            name = path.relative_to(project).as_posix()
             target = folder / "before" / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(project / name, target)
+            shutil.copyfile(path, target)
+            # Hash the copy, so the record always matches what can be restored.
+            before[name] = _digest(target)
         _write_meta(
             folder,
             {
@@ -200,6 +211,9 @@ def begin_snapshot(root: Path, *, project_dir: Path, tool_name: str, now_unix_ms
                 "after": None,
             },
         )
+    except SnapshotError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
     except OSError as exc:
         shutil.rmtree(folder, ignore_errors=True)
         raise SnapshotError("The project could not be backed up.") from exc
@@ -257,6 +271,7 @@ def list_snapshots(root: Path) -> list[Snapshot]:
                 record.created_unix_ms,
                 changed,
                 after is not None,
+                tuple(name for name in changed if name not in record.before),
             )
         )
     result.sort(key=lambda item: (item.created_unix_ms, item.snapshot_id), reverse=True)
@@ -295,11 +310,12 @@ def restore_snapshot(root: Path, snapshot_id: str, *, force: bool = False) -> li
             if hashlib.sha256(data).hexdigest() != before[name]:
                 raise SnapshotError("The saved copy is damaged.")
             contents[name] = data
+        # Delete first: on Windows a name differing only in case is the same file.
         for name in changed:
-            destination = _destination(record.project_dir, name)
             if name not in contents:
-                destination.unlink(missing_ok=True)
-                continue
+                _destination(record.project_dir, name).unlink(missing_ok=True)
+        for name in contents:
+            destination = _destination(record.project_dir, name)
             with staged_export_file(destination) as staged:
                 staged.write_bytes(contents[name])
                 publish_staged_export(staged, destination)

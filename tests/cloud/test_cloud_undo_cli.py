@@ -113,3 +113,15 @@ def test_undo_an_unknown_id_is_refused(edited) -> None:
     result, output = _run("0" * 32)
     assert result.exit_code != 0
     assert "No snapshot" in output
+
+
+def test_undo_says_which_files_it_will_delete(edited) -> None:
+    target, write = edited
+    sid = begin_snapshot(
+        default_snapshot_root(), project_dir=target.parent, tool_name="x", now_unix_ms=1
+    )
+    (target.parent / "mine.kicad_sch").write_text("new", encoding="utf8")
+    result, output = _run(sid, "--force", confirm="n\n")
+    assert result.exit_code != 0
+    assert "mine.kicad_sch  (will be deleted)" in output
+    assert (target.parent / "mine.kicad_sch").exists()

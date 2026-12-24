@@ -1142,7 +1142,8 @@ def undo_remote_edit(
             raise typer.Exit(1)
     typer.echo(f"Edit by {chosen.tool_name} in {chosen.project_dir}")
     for name in chosen.changed:
-        typer.echo(f"  {name}")
+        note = "  (will be deleted)" if name in chosen.removed else ""
+        typer.echo(f"  {name}{note}")
     typer.echo("Close KiCad first, so it does not overwrite the restored files.")
     typer.confirm("Restore these files?", abort=True)
     try:
