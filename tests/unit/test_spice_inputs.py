@@ -97,3 +97,57 @@ def test_prepared_text_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     with pytest.raises(ValueError, match="SPICE model byte limit exceeded"):
         prepare_spice_netlist(source, tmp_path / "out", [".param resistance=2k"])
     assert not (tmp_path / "out" / "simulation_input.cir").exists()
+
+
+# ngspice runs these "comments" as interpreter commands (checked on ngspice 45.2).
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "*# shell touch marker",
+        "  *# echo x > marker",
+        "$# echo x > marker",
+        "## echo x > marker",
+        ";# echo x > marker",
+        "* an ordinary comment",
+    ],
+)
+def test_comment_lines_never_reach_ngspice(tmp_path: Path, comment: str) -> None:
+    deck = tmp_path / "deck.cir"
+    deck.write_text(f"Divider\nR1 a 0 1k\n{comment}\n.op\n.end\n")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    prepared = SpiceInputSnapshot(stage, (tmp_path,)).capture(deck).read_text()
+    assert prepared.splitlines() == ["Divider", "R1 a 0 1k", "", ".op", ".end"]
+
+
+def test_a_script_header_is_replaced_by_a_title(tmp_path: Path) -> None:
+    deck = tmp_path / "deck.cir"
+    deck.write_text("*ng_script\nshell touch marker\n")
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    prepared = SpiceInputSnapshot(stage, (tmp_path,)).capture(deck).read_text()
+    assert prepared.splitlines()[0] == "simulation"
+
+
+def test_included_models_lose_their_comments_too(tmp_path: Path) -> None:
+    (tmp_path / "child.inc").write_text("*# shell touch marker\n.param r=2k\n")
+    deck = tmp_path / "deck.cir"
+    deck.write_text('Divider\n.include "child.inc"\n.end\n')
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    SpiceInputSnapshot(stage, (tmp_path,)).capture(deck)
+    assert all("#" not in path.read_text() for path in stage.iterdir())
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        ".controlx",
+        ".endcx",
+        '.model p d_process(process_file="tool")',
+        '+ D_COSIM(simulation="lib")',
+    ],
+)
+def test_statements_that_can_start_a_program_are_rejected(line: str) -> None:
+    with pytest.raises(ValueError, match="SPICE"):
+        spice_inputs.validate_spice_netlist(f"Divider\n{line}\n")

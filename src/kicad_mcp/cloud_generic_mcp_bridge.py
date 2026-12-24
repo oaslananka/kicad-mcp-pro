@@ -52,10 +52,22 @@ _PROJECT_SWITCH_NAMES = frozenset(
 _PROCESS_AFFINITY_TOOLS = frozenset({"pcb_begin_commit", "pcb_push_commit", "pcb_drop_commit"})
 _UNSAFE_NAME_PARTS = ("manufactur", "mfg_", "jobset_", "signoff", "release_gate")
 # A remote edit must only change files the backup covers. Extraction writes any
-# file name, so it stays local; these may run, but not with a chosen destination.
-_UNBACKED_WRITERS = frozenset({"project_extract_embedded_file"})
+# file name and the 3D model tools rewrite the shared footprint libraries, so
+# they stay local; the others may run, but not with a chosen destination.
+_UNBACKED_WRITERS = frozenset(
+    {
+        "project_extract_embedded_file",
+        "lib_set_3d_model_path",
+        "lib_bulk_assign_3d_models",
+        "lib_remove_3d_model",
+    }
+)
+# These look at or change folders other than the project the owner selected.
+_OUTSIDE_PROJECT = frozenset({"vcs_init_git", "kicad_scan_directory", "kicad_list_recent_projects"})
+# Checked for reads too: an export with a chosen file name is not backed up.
 _CHOOSES_DESTINATION = frozenset(
     {
+        "drc_export_rules",
         "lib_generate_footprint_ipc7351",
         "lib_generate_symbol_from_pintable",
         "project_release_readiness",
@@ -97,6 +109,7 @@ def is_generic_cloud_tool_safe(name: str) -> bool:
     return (
         isinstance(name, str)
         and name not in _UNBACKED_WRITERS
+        and name not in _OUTSIDE_PROJECT
         and name not in _PROJECT_SWITCH_NAMES
         and name not in _PROCESS_AFFINITY_TOOLS
         and not any(part in name for part in _UNSAFE_NAME_PARTS)
@@ -105,9 +118,15 @@ def is_generic_cloud_tool_safe(name: str) -> bool:
 
 
 # An absolute path written inside text: after a space, quote or bracket, a home
-# folder, a drive, or at least two segments from a root. "VCC / GND" and "Rev /A"
-# do not match.
-_EMBEDDED_PATH = re.compile(r"""(?:^|[\s"'=(,;<>])(?:~/|[A-Za-z]:/|/{1,2}[^/\s"']+/[^/\s"'])""")
+# folder (also "~user/"), a drive, or at least two segments from a root.
+# "VCC / GND", "Rev /A" and KiCad's "~{CS}" overbar do not match.
+_EMBEDDED_PATH = re.compile(
+    r"""(?:^|[\s"'=(,;<>])(?:~[\w.-]*/|[A-Za-z]:/|/{1,2}[^/\s"']+/[^/\s"'])"""
+)
+# A later line that KiCad could copy into a netlist and ngspice would run.
+_SIMULATOR_COMMAND = re.compile(r"(?i)[\r\n]\s*(?:[*$#;]#|\.control|\.endc)")
+# Tools whose text reaches a schematic or symbol, and from there a netlist.
+_NETLIST_TOOL_PREFIXES = ("sch_", "sim_", "lib_", "variant_")
 
 
 def _safe_string_argument(value: str) -> bool:
@@ -119,6 +138,10 @@ def _safe_string_argument(value: str) -> bool:
     path = value.replace("\\", "/")
     # Never allow device/UNC roots, Windows drive paths or path traversal.
     if re.search(r"(?i)(?:^|\s)[a-z]:", path) or path.startswith(("//", "/")):
+        return False
+    # Only a leading "~" is expanded to a home folder, whatever the user name
+    # looks like; "~{CS}" is KiCad's overbar.
+    if path.startswith("~") and not path.startswith("~{") and "/" in path:
         return False
     if _EMBEDDED_PATH.search(path):
         return False
@@ -177,6 +200,12 @@ def _safe_arguments(value: object, *, depth: int = 0, tool_name: str = "") -> bo
     """Fail closed on remote paths and unbounded recursion."""
     if depth > 12:
         return False
+    if (
+        isinstance(value, str)
+        and tool_name.startswith(_NETLIST_TOOL_PREFIXES)
+        and _SIMULATOR_COMMAND.search(value)
+    ):
+        return False
     if depth == 0 and tool_name == "pcb_apply_edit_group":
         return isinstance(value, dict) and _safe_edit_group_arguments(
             cast(dict[object, object], value)
@@ -185,7 +214,7 @@ def _safe_arguments(value: object, *, depth: int = 0, tool_name: str = "") -> bo
         return all(
             isinstance(key, str)
             and (
-                _safe_arguments(item, depth=depth + 1)
+                _safe_arguments(item, depth=depth + 1, tool_name=tool_name)
                 or (
                     depth == 0
                     and key == _HIERARCHICAL_NET_ARGUMENTS.get(tool_name)
@@ -195,7 +224,7 @@ def _safe_arguments(value: object, *, depth: int = 0, tool_name: str = "") -> bo
             for key, item in value.items()
         )
     if isinstance(value, list):
-        return all(_safe_arguments(item, depth=depth + 1) for item in value)
+        return all(_safe_arguments(item, depth=depth + 1, tool_name=tool_name) for item in value)
     if isinstance(value, str):
         return _safe_string_argument(value)
     return True
@@ -620,7 +649,7 @@ class GenericProjectMcpBridge:
             raise GenericMcpDeniedError(_DENIED)
         self.assert_current(project_id, session_id)
         self._assert_write_deadline(mode, not_after_unix_ms)
-        if mode == "write" and name in _CHOOSES_DESTINATION and arguments.get("output_path"):
+        if name in _CHOOSES_DESTINATION and arguments.get("output_path"):
             raw_data = _refusal(
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "

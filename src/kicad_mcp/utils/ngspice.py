@@ -115,6 +115,7 @@ def prepare_spice_netlist(
         read_bounded_spice_bytes(netlist_path).decode("utf-8-sig"),
         base,
         lambda path: path.absolute(),
+        title=True,
     )
     if directives:
         trimmed = _strip_spice_end(content)

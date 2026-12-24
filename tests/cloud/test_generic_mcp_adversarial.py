@@ -1146,3 +1146,34 @@ def test_an_absolute_path_inside_text_is_refused(value: str) -> None:
 )
 def test_ordinary_text_with_slashes_is_still_accepted(value: str) -> None:
     assert _safe_arguments({"text": value})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "~owner/Pictures/scan.png",
+        "~owner\\Documents\\a.png",
+        "see ~owner/.bashrc",
+        "~user1/scan.png",
+        "~Jane Roe/scan.png",
+    ],
+)
+def test_another_users_home_folder_is_refused(value: str) -> None:
+    assert not _safe_arguments({"source_image": value})
+
+
+@pytest.mark.parametrize("value", ["~", "~{CS}", "~{RESET}/BOOT", "~100 ohm"])
+def test_kicad_tilde_text_stays_usable(value: str) -> None:
+    assert _safe_arguments({"value": value})
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["10k\n*# shell touch x", "10k\n.control", "10k\r\n $# echo x"],
+)
+def test_text_that_would_become_a_simulator_command_is_refused(value: str) -> None:
+    assert not _safe_arguments({"value": value}, tool_name="sch_modify_property")
+
+
+def test_markdown_headings_stay_usable_in_design_notes() -> None:
+    assert _safe_arguments({"text": "Goals\n## Power"}, tool_name="project_set_design_intent")
