@@ -296,7 +296,12 @@ async function handleRequest(
         });
         let answer: Response | null;
         if (path==="/consent") {
-          answer=await consentResponse(browserRequest,identity,config.publicOrigin,config.managementClientId);
+          const access=devices?.listProjects&&grants?.listBrowserGrants&&grants.setBrowserGrant?{
+            listProjects:devices.listProjects.bind(devices),
+            listBrowserGrants:grants.listBrowserGrants.bind(grants),
+            setBrowserGrant:grants.setBrowserGrant.bind(grants)}:undefined;
+          answer=await consentResponse(browserRequest,identity,config.publicOrigin,
+            config.managementClientId,access);
         } else if (path==="/connections" || path==="/connections/revoke") {
           answer=await connectionsResponse(browserRequest,identity,config.publicOrigin,grants,
             nativeWriteReady(services));
