@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-import base64
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
-from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
 from kicad_mcp.cloud_write_marker import LocalWriteMarker
-from kicad_mcp.cloud_write_proof import verify_offline_signed_write_proof
 
 NOW = 1_800_000_000_000
 DEVICE = "11111111-1111-4111-8111-111111111111"
@@ -105,53 +99,6 @@ def test_fsync_failure_is_denied_and_marker_is_not_reusable(
     monkeypatch.setattr(os, "fsync", original)
     assert LocalWriteMarker(directory).consume_once(SESSION, REQUEST) is False
     assert len(list(directory.iterdir())) == 1
-
-
-@pytest.mark.skipif(os.name != "posix", reason="requires POSIX private-directory and O_EXCL")
-def test_signed_proof_replay_denied_after_new_store_instance(tmp_path: Path) -> None:
-    directory = _directory(tmp_path / "approved")
-    private = Ed25519PrivateKey.generate()
-
-    def encode(raw: bytes) -> str:
-        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-    frame = json.dumps(
-        {
-            "kind": "connector.signed_write_proposal",
-            "version": 1,
-            "payload": encode(GOLDEN),
-            "signature": encode(private.sign(PREFIX + GOLDEN)),
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
-    verified = VerifiedLocalBinding(
-        device_id=DEVICE,
-        project_id=PROJECT,
-        session_id=SESSION,
-        operations=frozenset({"pcb_move_footprint"}),
-        session_expires_unix_ms=NOW + 20_000,
-    )
-    policy = OperatorProject(
-        device_id=DEVICE,
-        project_id=PROJECT,
-        directory=Path("/not-used-offline"),
-        filename_stem="not-used",
-    )
-
-    def run(store: LocalWriteMarker) -> dict[str, object]:
-        return verify_offline_signed_write_proof(
-            frame,
-            trusted_issuer_key=private.public_key(),
-            verified=verified,
-            operator_project=policy,
-            now_unix_ms=NOW,
-            consume_once=store.consume_once,
-        )
-
-    assert run(LocalWriteMarker(directory)) == json.loads(GOLDEN)
-    replay_store = LocalWriteMarker(directory)
-    with pytest.raises(LocalWriteDeniedError, match="^request denied$"):
-        run(replay_store)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX pinned directory handles")

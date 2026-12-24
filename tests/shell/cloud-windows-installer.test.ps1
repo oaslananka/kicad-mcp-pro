@@ -114,7 +114,8 @@ public class Fixture {
                     if (File.Exists(check)) return 1;
                     File.WriteAllText(check, "checked");
                 }
-                Console.WriteLine("--managed-edit"); return 0;
+                bool editsByDefault = Environment.GetEnvironmentVariable("KICAD_TEST_SCENARIO") == "edits-by-default";
+                Console.WriteLine(editsByDefault ? "--read-only" : "--managed-edit"); return 0;
             }
             File.AppendAllText(Environment.GetEnvironmentVariable("KICAD_TEST_LOG"),
                 "connected " + self + Environment.NewLine);
@@ -364,6 +365,13 @@ public class Fixture {
         throw "Unsafe marker or directory triggered installation"
     }
     Write-Output "PASS: Windows hardlinked/shared-write markers and directories fail closed"
+    # A Connector that edits by default must not be announced as unable to edit.
+    $env:KICAD_TEST_SCENARIO = "edits-by-default"
+    $shown = (& $install 6>&1 3>&1 | Out-String)
+    if ($shown -match "does not yet support managed editing" -or $shown -notmatch "Editing is on") {
+        throw ("Wrong editing notice: " + $shown)
+    }
+    Write-Output "PASS: Windows installer says editing is on for a Connector that edits by default"
 
 
 

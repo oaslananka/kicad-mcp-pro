@@ -17,7 +17,6 @@ import {PgDeviceManagement} from "../src/device-management.js";
 import {PgPairingReview} from "../src/pairing-review.js";
 import {PgPairingDeviceAPI} from "../src/pairing-device-api.js";
 import {PgConnectorSessions, connectorSessionProof} from "../src/connector-session.js";
-import {createOfflineSignedWriteProposal} from "../src/connector-write-proof.js";
 import {PgDeviceHandshakes} from "../src/device-handshake.js";
 import {PgConnectorReadGate} from "../src/connector-read-gate.js";
 import {PgConnectorWritePreflight} from "../src/connector-write-preflight.js";
@@ -99,12 +98,6 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
       const {publicKey: devicePublic, privateKey: devicePrivate} = generateKeyPairSync("ed25519");
       const deviceSpkiDer = devicePublic.export({format: "der", type: "spki"});
 
-      // 4. Offline Write Issuer key pair (Ed25519)
-      const {publicKey: issuerPublic, privateKey: issuerPrivate} = generateKeyPairSync("ed25519");
-      const writeIssuer = (candidate: unknown, binding: any, nowMs: number) => {
-        return createOfflineSignedWriteProposal(candidate, binding, nowMs, issuerPrivate);
-      };
-
       // 5. Ephemeral test server
       let port = 0;
       let registeredProjectId = "";
@@ -177,22 +170,23 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
             connectionBinding: activeBinding
           };
         },
-        prepareWriteRevisions: async (user: string, devId: string, projId: string) => {
-          if (user !== ownerSub || devId !== registeredDeviceId || projId !== registeredProjectId) return null;
-          return {
-            expectedBoardSha256: initialPcbSha,
-            expectedLiveBoardSha256: initialPcbSha
-          };
-        },
-        requestWrite: async (
+        requestMcp: async (
           _oauth: unknown,
           _devId: string,
           projId: string,
-          proof: object,
-          persistToDisk: boolean
+          request: {requestId: string; method: string; toolName?: string;
+            argumentsJson?: string; proof?: Record<string, unknown>}
         ) => {
-          const proposal = proof as { payload: string };
-          const parsed = JSON.parse(Buffer.from(proposal.payload, "base64url").toString("utf8"));
+          const reply = {kind: "connector.mcp_result" as const, version: 1 as const,
+            requestId: request.requestId, projectId: projId, ok: true};
+          if (request.method === "catalog") return {...reply, method: "catalog" as const,
+            tools: [{name: "pcb_move_footprint", description: "Move one footprint",
+              inputSchema: {type: "object"}, accessMode: "write" as const}],
+            nextOffset: null};
+          assert.equal(request.proof?.version, 2, "Step 10: Unsigned write ticket");
+          assert.equal(request.proof?.argumentsSha256,
+            createHash("sha256").update(request.argumentsJson!, "utf-8").digest("hex"),
+            "Step 10: Ticket binds the exact arguments");
           // Native write execution on the disposable file
           const updatedPcb = `(kicad_pcb (version 20240108) (generator "journey-acceptance")
   (footprint "Capacitor_SMD:C_0603" (layer "F.Cu") (at 25.4 30)
@@ -201,14 +195,9 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
 )`;
           writeFileSync(pcbPath, updatedPcb, "utf-8");
           const newSha = createHash("sha256").update(updatedPcb, "utf-8").digest("hex");
-          return {
-            requestId: parsed.requestId,
-            projectId: projId,
-            operation: "pcb_move_footprint" as const,
-            nativeCommitted: true,
-            savedToDisk: persistToDisk,
-            diskBoardSha256: newSha
-          };
+          return {...reply, method: "call" as const,
+            result: {isError: false, content: [{type: "text", text: "moved"}],
+              structuredContent: {success: true, diskBoardSha256: newSha}}};
         }
       };
 
@@ -227,7 +216,7 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
           grants, identity, devices, pairings, pairingDevice,
           deviceSource: () => "local-test-loopback",
           mcpProjectWriteEnabled: true,
-          writeIssuer: writeIssuer as never,
+          mcpGenericBridgeEnabled: true,
           writePreflight,
           summaryRelay: () => relay as never
         }
@@ -415,26 +404,23 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
       const toolsList = await invokeMcp("tools/list");
       assert.equal(toolsList.status, 200, "Step 9: MCP tools/list succeeds");
       const tools = (toolsList.data.result?.tools ?? []).map((t: {name: string}) => t.name);
-      assert.ok(tools.includes("pcb_move_footprint"), "Step 9: pcb_move_footprint tool is discovered");
+      assert.ok(tools.includes("local_mcp_write"), "Step 9: local tool gateway is discovered");
+      assert.ok(!tools.includes("pcb_move_footprint"), "Step 9: single-purpose write tool is gone");
 
       // 10. Execute write modification
+      const move = {
+        project_id: registeredProjectId,
+        tool_name: "pcb_move_footprint",
+        arguments: {reference: "C1", x_mm: 25.4, y_mm: 30.0, rotation_deg: 0}
+      };
       const moveCall = await invokeMcp("tools/call", {
-        name: "pcb_move_footprint",
-        arguments: {
-          project_id: registeredProjectId,
-          reference: "C1",
-          x_mm: 25.4,
-          y_mm: 30.0,
-          rotation_deg: 0,
-          save_to_disk: true
-        }
-      }, "pcb_move_footprint");
+        name: "local_mcp_write", arguments: move
+      }, "local_mcp_write");
 
       assert.equal(moveCall.status, 200, "Step 10: Tool call returned status 200");
-      const toolResult = JSON.parse(moveCall.data.result.content[0].text);
-      assert.equal(toolResult.success, true, "Step 10: Native write succeeded");
-      assert.equal(toolResult.nativeCommitted, true, "Step 10: KiCad transaction committed");
-      assert.equal(toolResult.savedToDisk, true, "Step 10: Changes persisted to disk");
+      const written = moveCall.data.result.structuredContent;
+      assert.equal(written.success, true, "Step 10: Native write succeeded");
+      const toolResult = written.local_result.structuredContent;
       const savedDiskSha = toolResult.diskBoardSha256;
       assert.ok(savedDiskSha, "Step 10: Updated disk SHA returned");
       assert.notEqual(savedDiskSha, initialPcbSha, "Step 10: Disk SHA updated from initial");
@@ -459,24 +445,17 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
 
       // Subsequent tool call must fail
       const revokedCall = await invokeMcp("tools/call", {
-        name: "pcb_move_footprint",
-        arguments: {
-          project_id: registeredProjectId,
-          reference: "C1",
-          x_mm: 0,
-          y_mm: 0
-        }
-      }, "pcb_move_footprint");
+        name: "local_mcp_write", arguments: move
+      }, "local_mcp_write");
       assert.equal(revokedCall.status, 200);
-      const revokedResult = JSON.parse(revokedCall.data.result.content[0].text);
-      assert.equal(revokedResult.success, false, "Step 12: Tool call denied after revocation");
+      assert.equal(revokedCall.data.result.structuredContent.success, false,
+        "Step 12: Tool call denied after revocation");
 
       // Scope removal test
       tokenScope = new Set();
       const forbiddenCall = await invokeMcp("tools/call", {
-        name: "pcb_move_footprint",
-        arguments: {project_id: registeredProjectId, reference: "C1", x_mm: 0, y_mm: 0}
-      }, "pcb_move_footprint");
+        name: "local_mcp_write", arguments: move
+      }, "local_mcp_write");
       assert.equal(forbiddenCall.status, 403, "Step 12: Missing scope rejected with 403");
 
       // Token revocation test

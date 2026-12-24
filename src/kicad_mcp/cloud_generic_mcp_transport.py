@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from mcp.client.session import ClientSession
 
 from kicad_mcp.cloud_generic_mcp_bridge import (
@@ -24,7 +23,7 @@ from kicad_mcp.cloud_generic_mcp_bridge import (
     native_group_reconciled_result,
     native_group_recovery_result,
 )
-from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_proof
+from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_ticket
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
 from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
 from kicad_mcp.cloud_pcb_instance import NativePcbInstance, probe_native_pcb_instance
@@ -306,7 +305,6 @@ class GenericProjectMcpService:
         local_project: Callable[[str], OperatorProject | None],
         current_authorization: Callable[[], bool],
         allow_native_write: bool = False,
-        trusted_issuer_key: Ed25519PublicKey | None = None,
         consume_once: Callable[[str, str], bool] | None = None,
         recovery_fence: PcbGroupRecoveryFence | None = None,
     ) -> None:
@@ -315,20 +313,13 @@ class GenericProjectMcpService:
             or not callable(local_project)
             or not callable(current_authorization)
             or type(allow_native_write) is not bool
-            or (
-                allow_native_write
-                and (
-                    not isinstance(trusted_issuer_key, Ed25519PublicKey)
-                    or not callable(consume_once)
-                )
-            )
+            or (allow_native_write and not callable(consume_once))
         ):
             raise GenericMcpTransportError(_DENIED)
         self.receipt = receipt
         self.local_project = local_project
         self.authorized = current_authorization
         self.allow_write = allow_native_write
-        self.issuer = trusted_issuer_key
         self.consume_once = consume_once
         self.recovery_fence = recovery_fence
 
@@ -350,16 +341,15 @@ class GenericProjectMcpService:
         self, frame: dict[str, Any], project: OperatorProject, binding: VerifiedLocalBinding
     ) -> int:
         proof = frame.get("proof")
-        if not isinstance(proof, dict) or not isinstance(self.issuer, Ed25519PublicKey):
+        if not isinstance(proof, dict):
             raise GenericMcpTransportError(_DENIED)
         consumer = self.consume_once
         if consumer is None:
             raise GenericMcpTransportError(_DENIED)
         proof_bytes = json.dumps(proof, separators=(",", ":"), ensure_ascii=False).encode("utf8")
-        details = verify_generic_mcp_write_proof(
+        details = verify_generic_mcp_write_ticket(
             proof_bytes,
             arguments_json=frame["argumentsJson"],
-            trusted_issuer_key=self.issuer,
             verified=binding,
             operator_project=project,
             now_unix_ms=time.time_ns() // 1_000_000,

@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from typing import cast
 
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError, _unique
 from kicad_mcp.cloud_windows_credentials import (
     create_credential,
@@ -19,7 +20,6 @@ from kicad_mcp.cloud_windows_credentials import (
     read_credential,
 )
 from kicad_mcp.cloud_windows_single_instance import _SESSION_MUTEX_HELD
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
 _SLOT = "f" * 32
 _GENERATION = re.compile(r"[0-9a-f]{32}")
@@ -179,7 +179,7 @@ async def _poll_update_lease(identity: tuple[str, str], drain: asyncio.Event) ->
 async def watch(origin: str) -> AsyncIterator[asyncio.Event | None]:
     generation = os.environ.get("KICAD_CLOUD_UPDATE_GENERATION", "")
     slot = os.environ.get("KICAD_CLOUD_UPDATE_SLOT", "")
-    if not _supported() or origin != _KICAD_CLOUD_ORIGIN or not _valid(generation, slot):
+    if not _supported() or origin != KICAD_CLOUD_ORIGIN or not _valid(generation, slot):
         yield None
         return
     if not _owner_held():

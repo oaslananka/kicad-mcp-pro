@@ -12,8 +12,13 @@ from types import SimpleNamespace
 import pytest
 from mcp.types import Tool
 
-from kicad_mcp.cloud_generic_mcp_bridge import GenericMcpDeniedError, GenericProjectMcpBridge
+from kicad_mcp.cloud_generic_mcp_bridge import (
+    GenericMcpDeniedError,
+    GenericProjectMcpBridge,
+    is_generic_cloud_tool_safe,
+)
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
+from kicad_mcp.cloud_write_snapshots import list_snapshots, restore_snapshot
 from kicad_mcp.operating_modes import OperatingMode
 from kicad_mcp.server import build_server
 
@@ -22,7 +27,13 @@ PROJECT = "22222222-2222-4222-8222-222222222222"
 SESSION = "33333333-3333-4333-8333-333333333333"
 
 
-def bridge(tmp_path, *, edit=False, authorized=lambda: True) -> GenericProjectMcpBridge:
+def snapshots_for(project) -> Path:
+    return project.parent / (project.name + "-snapshots")
+
+
+def bridge(
+    tmp_path, *, edit=False, authorized=lambda: True, now=lambda: 3000000000000, snapshot_root=None
+) -> GenericProjectMcpBridge:
     (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf8")
     return GenericProjectMcpBridge(
         verified=VerifiedLocalBinding(
@@ -41,7 +52,8 @@ def bridge(tmp_path, *, edit=False, authorized=lambda: True) -> GenericProjectMc
         current_authorization=authorized,
         allow_native_write=edit,
         profile="expert",
-        now_ms=lambda: 3000000000000,
+        now_ms=now,
+        snapshot_root=snapshot_root or snapshots_for(tmp_path),
     )
 
 
@@ -376,3 +388,136 @@ def test_typed_group_rejects_missing_or_invalid_operation_before_marker() -> Non
         {"operations": [{"tool_name": "pcb_move_footprint"}], "disposition": "invalid"},
     ):
         assert not _safe_arguments(args, tool_name="pcb_apply_edit_group")
+
+
+class WritingSession(FakeSession):
+    def __init__(self, target, *, fail=False, land=True) -> None:
+        super().__init__()
+        self.target, self.fail, self.land = target, fail, land
+
+    async def call_tool(self, name, arguments=None, **_: object) -> object:
+        self.calls.append((name, arguments))
+        if self.land:
+            self.target.write_text("changed", encoding="utf8")
+        if self.fail:
+            raise RuntimeError("tool failed")
+        return SimpleNamespace(model_dump=lambda **_: {"ok": True})
+
+
+def _approved_write(local, session):
+    return local.call_tool(
+        session,
+        project_id=PROJECT,
+        session_id=SESSION,
+        name="sch_add_symbol",
+        arguments={"reference": "R1"},
+        write_approved=True,
+        not_after_unix_ms=3000000005000,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_write_is_restorable_even_when_the_tool_fails(tmp_path, fail) -> None:
+    local = bridge(tmp_path, edit=True)
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    call = _approved_write(local, WritingSession(target, fail=fail))
+    if fail:
+        with pytest.raises(RuntimeError):
+            await call
+    else:
+        await call
+    root = snapshots_for(tmp_path)
+    (entry,) = list_snapshots(root)
+    assert entry.tool_name == "sch_add_symbol"
+    restore_snapshot(root, entry.snapshot_id)
+    assert target.read_text(encoding="utf8") == "original"
+
+
+@pytest.mark.asyncio
+async def test_failed_write_that_lands_late_keeps_its_backup(tmp_path) -> None:
+    local = bridge(tmp_path, edit=True)
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    with pytest.raises(RuntimeError):
+        await _approved_write(local, WritingSession(target, fail=True, land=False))
+    target.write_text("landed after the error", encoding="utf8")
+    root = snapshots_for(tmp_path)
+    (entry,) = list_snapshots(root)
+    restore_snapshot(root, entry.snapshot_id, force=True)
+    assert target.read_text(encoding="utf8") == "original"
+
+
+@pytest.mark.asyncio
+async def test_snapshot_failure_blocks_the_write(tmp_path) -> None:
+    local = bridge(tmp_path, edit=True, snapshot_root=tmp_path / "inside")
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    session = WritingSession(target)
+    result = await _approved_write(local, session)
+    assert result["isError"] is True
+    assert result["structuredContent"]["reason"] == "backup_failed"
+    assert result["structuredContent"]["backupError"] == (
+        "The backup folder is inside the project folder."
+    )
+    assert "No edit was made" in result["content"][0]["text"]
+    assert session.calls == []
+    assert target.read_text(encoding="utf8") == "original"
+
+
+@pytest.mark.asyncio
+async def test_deadline_is_rechecked_after_the_backup(tmp_path, monkeypatch) -> None:
+    from kicad_mcp import cloud_generic_mcp_bridge as module
+
+    clock = [3000000000000]
+    real_begin = module.begin_snapshot
+
+    def slow_begin(*args: object, **kwargs: object):
+        clock[0] += 60_000
+        return real_begin(*args, **kwargs)
+
+    monkeypatch.setattr(module, "begin_snapshot", slow_begin)
+    local = bridge(tmp_path, edit=True, now=lambda: clock[0])
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    session = WritingSession(target)
+    with pytest.raises(GenericMcpDeniedError, match="deadline_expired"):
+        await _approved_write(local, session)
+    assert session.calls == []
+    assert list_snapshots(snapshots_for(tmp_path)) == []
+
+
+def test_extracting_an_embedded_file_is_not_remotely_available() -> None:
+    assert not is_generic_cloud_tool_safe("project_extract_embedded_file")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name",
+    [
+        "lib_generate_footprint_ipc7351",
+        "lib_generate_symbol_from_pintable",
+        "project_release_readiness",
+    ],
+)
+async def test_a_remote_write_cannot_choose_its_destination_file(tmp_path, name) -> None:
+    class ToolSession(FakeSession):
+        async def list_tools(self) -> SimpleNamespace:
+            schema = {"type": "object", "properties": {"output_path": {"type": "string"}}}
+            return SimpleNamespace(tools=[Tool(name=name, description="d", inputSchema=schema)])
+
+    local = bridge(tmp_path, edit=True)
+    session = ToolSession()
+    result = await local.call_tool(
+        session,
+        project_id=PROJECT,
+        session_id=SESSION,
+        name=name,
+        arguments={"output_path": "BOM-final.csv"},
+        write_approved=True,
+        not_after_unix_ms=3000000005000,
+    )
+    assert result["isError"] is True
+    assert result["structuredContent"]["reason"] == "destination_not_allowed"
+    assert session.calls == []

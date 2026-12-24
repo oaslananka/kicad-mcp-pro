@@ -62,7 +62,7 @@ function setup(
   };
   const handler=createCloudMcpHandler(
     inventory,actor,undefined,undefined,undefined,undefined,undefined,
-    undefined,undefined,undefined,undefined,localCatalog,localCall,directTools);
+    undefined,undefined,undefined,localCatalog,localCall,directTools);
   const invoke=async(method:string,params:Record<string,unknown>={},id=1)=>{
     const payload={jsonrpc:"2.0",id,method,params:{...params,_meta:{
       "io.modelcontextprotocol/clientInfo":{name:"direct-tools-test",version:"1"},
@@ -179,7 +179,8 @@ test("direct tools explain when the local Connector does not expose an operation
       project_id:projectId,reference:"R1",x_mm:10,y_mm:20
     }});
     assert.equal(result.data.result.isError,true);
-    assert.match(JSON.stringify(result.data),/enable signed native write/);
+    assert.match(JSON.stringify(result.data),/with editing on \(without --read-only\)/);
+    assert.doesNotMatch(JSON.stringify(result.data),/signed native write/);
     assert.equal(writeUnavailable.calls,0);
   }finally{await writeUnavailable.handler.close();}
 });

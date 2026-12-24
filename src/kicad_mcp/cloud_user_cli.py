@@ -34,7 +34,7 @@ from kicad_mcp.cloud_windows_single_instance import (
 )
 
 if TYPE_CHECKING:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from kicad_mcp.cloud_write_snapshots import Snapshot
 
 DEFAULT_CLOUD_ORIGIN = "https://kicad-mcp-pro.oaslananka.dev"
 _DEFAULT_DEVICE_ALIAS = "My computer"
@@ -52,31 +52,24 @@ cloud_app = typer.Typer(
 )
 
 
-_CLOUD_MANAGED_EDIT: ContextVar[bool] = ContextVar("cloud_managed_edit", default=False)
+_CLOUD_READ_ONLY: ContextVar[bool] = ContextVar("cloud_read_only", default=False)
 
 
 @cloud_app.callback(invoke_without_command=True)
 def cloud_entry(
     ctx: typer.Context,
-    managed_edit: Annotated[
+    read_only: Annotated[
         bool,
-        typer.Option(
-            "--managed-edit",
-            help="Owner-started official Cloud session; project Edit grants control signed edits.",
-        ),
+        typer.Option("--read-only", help="Connect without letting apps change files."),
     ] = False,
 ) -> None:
     """Start the foreground Cloud Connector without another command."""
     if ctx.invoked_subcommand is not None:
-        if managed_edit:
+        if read_only:
             raise typer.BadParameter(
-                "Managed editing applies only to the foreground Cloud session."
+                "Put --read-only after the command, for example: cloud remote --read-only."
             )
         return
-    if managed_edit and (not _is_windows() or not _owner_terminal()):
-        raise typer.BadParameter(
-            "Cloud-managed editing requires an interactive Windows owner terminal."
-        )
     if not _is_windows():
         if not _owner_terminal():
             raise typer.BadParameter("Cloud foreground requires an interactive owner terminal.")
@@ -84,18 +77,13 @@ def cloud_entry(
             alias=_DEFAULT_DEVICE_ALIAS,
             cloud_origin=DEFAULT_CLOUD_ORIGIN,
             new_device=False,
-            enable_native_write=False,
+            read_only=read_only,
             project_dir=None,
             no_browser=False,
         )
         return
-    token = _CLOUD_MANAGED_EDIT.set(managed_edit)
+    token = _CLOUD_READ_ONLY.set(read_only)
     try:
-        if managed_edit:
-            typer.echo(
-                "Cloud manages editing: only apps with your project Edit grant and signed "
-                "write permission can edit. Stop this Connector to end the session."
-            )
         try:
             _run_windows_cloud_session()
         except typer.Exit as exc:
@@ -104,7 +92,7 @@ def cloud_entry(
             # A single owner-approved replacement, never a re-pairing loop.
             _run_windows_cloud_session()
     finally:
-        _CLOUD_MANAGED_EDIT.reset(token)
+        _CLOUD_READ_ONLY.reset(token)
 
 
 @cloud_app.command("_update-control", hidden=True)
@@ -243,7 +231,7 @@ def _run_windows_cloud_session() -> None:
         project_dir=None,
         no_browser=False,
         new_device=False,
-        allow_native_write=False,
+        read_only=_CLOUD_READ_ONLY.get(),
     )
 
 
@@ -337,6 +325,7 @@ def _connect_unbound_windows_device(origin: str, alias: str) -> bool:
         typer.echo(
             "Cloud denied this device session (policy 1008). "
             f"Check {origin}/devices. The setup command can restore a missing device. "
+            "If it cannot, run kicad-mcp-pro cloud reset-pairing and set up again. "
             "No projects or saved credentials were changed.",
             err=True,
         )
@@ -706,7 +695,6 @@ def _verify_remote_foreground_options(
     project_dir: Path | None,
     repair_device: bool,
     allow_native_drc: bool,
-    allow_native_write: bool = False,
 ) -> bool:
     """Allow headless resume only of an already approved, locally enabled device.
 
@@ -723,7 +711,7 @@ def _verify_remote_foreground_options(
         raise typer.BadParameter("Use --browse or --project-dir, not both.")
     if _owner_terminal():
         return True
-    if browse or project_dir is not None or repair_device or allow_native_drc or allow_native_write:
+    if browse or project_dir is not None or repair_device or allow_native_drc:
         raise typer.BadParameter(
             "Device pairing, repair, folder changes and native KiCad operations require "
             "an interactive owner terminal."
@@ -826,67 +814,20 @@ def _display_cloud_status(value: str, origin: str) -> None:
         typer.echo(f"             Manage projects: {origin}/devices")
 
 
-def _owner_native_write_enabled(
-    existing: WindowsRegisteredProject, *, interactive: bool, requested: bool
-) -> bool:
-    """Reuse only an exact paired owner's saved choice in an interactive session."""
-    if (
-        not interactive
-        or requested
-        or not (hasattr(existing, "record_id") and hasattr(existing, "project_id"))
-    ):
-        return requested
-
-    from kicad_mcp.cloud_windows_write_preference import owner_native_write_remembered
-
-    try:
-        return owner_native_write_remembered(existing.record_id, existing.project_id)
-    except Exception:
-        raise typer.BadParameter(
-            "Saved local editing permission could not be verified. "
-            "No native write session was started."
-        ) from None
-
-
-def _trusted_owner_write_issuer(
-    existing: WindowsRegisteredProject, *, enabled: bool, remember: bool
-) -> Ed25519PublicKey | None:
-    """Verify local trust and replay protection before saving any owner preference."""
-    if not enabled:
-        return None
-
-    from kicad_mcp.cloud_windows_write_issuer import load_pinned_windows_write_issuer_key
+def _prepare_edit_replay_storage() -> None:
+    """Without single-use request records no edit may run, so fail before any change."""
     from kicad_mcp.cloud_windows_write_marker import (
         prepare_owner_windows_write_marker_directory,
     )
     from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
 
     try:
-        issuer = load_pinned_windows_write_issuer_key(existing.record_id)
-    except LocalWriteDeniedError:
-        raise typer.BadParameter(
-            "Native edits require an owner-pinned Cloud write issuer. "
-            "First run cloud trust-write-issuer with a verified public key."
-        ) from None
-
-    try:
         prepare_owner_windows_write_marker_directory()
     except LocalWriteDeniedError:
         raise typer.BadParameter(
-            "Protected replay storage is unavailable. No native edits were enabled."
+            "Protected replay storage is unavailable, so editing cannot start. "
+            "No Connector was started. Add --read-only to connect without editing."
         ) from None
-
-    if remember:
-        from kicad_mcp.cloud_windows_write_preference import remember_owner_native_write
-
-        try:
-            remember_owner_native_write(existing.record_id, existing.project_id)
-        except Exception:
-            raise typer.BadParameter(
-                "Could not save the owner-only local editing preference. "
-                "No native write session was started."
-            ) from None
-    return issuer
 
 
 def _restore_previously_enabled_background_connector(
@@ -937,7 +878,6 @@ def _show_remote_session_banner(
     project_name: str,
     *,
     enable_write: bool,
-    remember_native_write: bool,
     allow_native_drc: bool,
 ) -> None:
     """Describe actual session mode without asserting unverified Cloud access."""
@@ -955,15 +895,12 @@ def _show_remote_session_banner(
     typer.secho("  " + _cloud_console_glyph("\u2500" * 48, "-" * 48), fg=typer.colors.BRIGHT_BLACK)
     if enable_write:
         typer.echo(
-            "Signed native PCB editing requested for this foreground session"
-            + (
-                " (remembered for this paired project)."
-                if remember_native_write
-                else " (owner-approved local preference)."
-            )
-            + " Not active until the signed Connector connects. "
-            + "Cloud still requires separate client and project edit permission."
+            "Editing is on: apps with your project Edit grant can change files. "
+            "Not active until the Connector connects."
         )
+        typer.echo("Undo a remote edit with cloud undo; connect without editing with --read-only.")
+    else:
+        typer.echo("Editing is off for this session; apps can only read.")
     if allow_native_drc:
         typer.echo(
             "Read-only native DRC allowed for this foreground session only. "
@@ -1009,33 +946,15 @@ def _repair_remote_device(origin: str, alias: str | None, no_browser: bool) -> N
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Device repair could not be completed safely. Review Cloud Devices before retrying."
+            "Device repair could not be completed safely. Review Cloud Devices, or run "
+            "kicad-mcp-pro cloud reset-pairing to pair this computer again."
         ) from exc
     typer.echo(
         "Device paired. No project was added. Start cloud again, then use Add Project in Devices."
     )
 
 
-def _trust_managed_edit(existing: WindowsRegisteredProject, origin: str, interactive: bool) -> None:
-    if not interactive or origin != DEFAULT_CLOUD_ORIGIN:
-        raise typer.BadParameter(
-            "Cloud-managed editing requires the official Cloud and owner terminal."
-        )
-    from kicad_mcp.cloud_windows_write_issuer import trust_bundled_owner_cloud_issuer
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    try:
-        trust_bundled_owner_cloud_issuer(existing.record_id, origin=origin)
-    except LocalWriteDeniedError:
-        raise typer.BadParameter(
-            "Cloud editing cannot start: the official issuer identity could not be verified. "
-            "Existing trust was not replaced. Retry setup after the issue is resolved."
-        ) from None
-
-
-def _run_remote_connector(
-    origin: str, enable_write: bool, trusted_issuer: Ed25519PublicKey | None, allow_native_drc: bool
-) -> None:
+def _run_remote_connector(origin: str, enable_write: bool, allow_native_drc: bool) -> None:
     from kicad_mcp.cloud_windows_connector import CloudOwnerReapprovalRequiredError, run_connector
 
     def show_status(value: str) -> None:
@@ -1044,24 +963,13 @@ def _run_remote_connector(
     import asyncio
 
     try:
-        if enable_write:
-            run = partial(
-                run_connector,
-                stop=asyncio.Event(),
-                status_callback=show_status,
-                allow_native_write=True,
-                issuer_key=trusted_issuer,
-                allow_native_drc=allow_native_drc,
-            )
-        elif allow_native_drc:
-            run = partial(
-                run_connector,
-                stop=asyncio.Event(),
-                status_callback=show_status,
-                allow_native_drc=True,
-            )
-        else:
-            run = partial(run_connector, stop=asyncio.Event(), status_callback=show_status)
+        run = partial(
+            run_connector,
+            stop=asyncio.Event(),
+            status_callback=show_status,
+            allow_native_write=enable_write,
+            allow_native_drc=allow_native_drc,
+        )
         asyncio.run(_windows_update_session(origin, run))
     except CloudOwnerReapprovalRequiredError:
         raise typer.Exit(code=3) from None
@@ -1093,25 +1001,9 @@ def remote(
             help="Opt in to read-only native DRC counts for this foreground session only.",
         ),
     ] = False,
-    allow_native_write: Annotated[
+    read_only: Annotated[
         bool,
-        typer.Option(
-            "--enable-native-write",
-            help=(
-                "Owner opt-in to signed PCB edits in this foreground session only. "
-                "Requires a trusted issuer plus separate Cloud OAuth/project grants."
-            ),
-        ),
-    ] = False,
-    remember_native_write: Annotated[
-        bool,
-        typer.Option(
-            "--remember-native-write",
-            help=(
-                "Remember this paired project's local editing opt-in for future "
-                "interactive foreground sessions. Revoke with cloud forget-native-write."
-            ),
-        ),
+        typer.Option("--read-only", help="Connect without letting apps change files."),
     ] = False,
     repair_device: Annotated[
         bool,
@@ -1134,21 +1026,14 @@ def remote(
         project_dir,
         repair_device,
         allow_native_drc,
-        allow_native_write or remember_native_write,
     )
     origin = _verified_origin(cloud_origin)
     from kicad_mcp.cloud_windows_local_selection import inspect_owner_selected_project
 
     if repair_device:
-        if (
-            browse
-            or project_dir is not None
-            or allow_native_drc
-            or allow_native_write
-            or remember_native_write
-        ):
+        if browse or project_dir is not None or allow_native_drc:
             raise typer.BadParameter(
-                "Device repair cannot be combined with project or native edit options."
+                "Device repair cannot be combined with project or native options."
             )
         _repair_remote_device(origin, alias, no_browser)
         return
@@ -1158,18 +1043,10 @@ def remote(
     if existing.origin != origin:
         raise typer.BadParameter("This device is paired with a different Cloud site.")
 
-    managed_edit = _CLOUD_MANAGED_EDIT.get()
-    if managed_edit:
-        _trust_managed_edit(existing, origin, interactive)
-
-    enable_write = _owner_native_write_enabled(
-        existing,
-        interactive=interactive,
-        requested=managed_edit or allow_native_write or remember_native_write,
-    )
-    trusted_issuer = _trusted_owner_write_issuer(
-        existing, enabled=enable_write, remember=remember_native_write
-    )
+    # The official Cloud only: another origin never gets automatic editing.
+    enable_write = interactive and not read_only and origin == DEFAULT_CLOUD_ORIGIN
+    if enable_write:
+        _prepare_edit_replay_storage()
 
     _prepare_remote_connector(existing, interactive)
     selected = inspect_owner_selected_project(existing)
@@ -1177,37 +1054,122 @@ def remote(
         origin,
         selected.filename_stem,
         enable_write=enable_write,
-        remember_native_write=remember_native_write,
         allow_native_drc=allow_native_drc,
     )
 
-    _run_remote_connector(origin, enable_write, trusted_issuer, allow_native_drc)
+    _run_remote_connector(origin, enable_write, allow_native_drc)
 
 
-@cloud_app.command("forget-native-write")
-def forget_native_write() -> None:
-    """Revoke this user's remembered native-write choice for the paired project."""
-    if not _is_windows() or not _owner_terminal():
+@cloud_app.command("reset-pairing")
+def reset_pairing() -> None:
+    """Forget this computer's saved Cloud pairing so it can be set up again."""
+    if not _owner_terminal() or not _is_windows():
         raise typer.BadParameter(
-            "Only the interactive Windows device owner can change local editing preferences."
+            "Resetting the pairing requires an interactive Windows owner terminal."
         )
-    from kicad_mcp.cloud_windows_connector import selected_project
-    from kicad_mcp.cloud_windows_write_preference import forget_owner_native_write
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
+    from kicad_mcp.cloud_local_registry import default_registry_root
+    from kicad_mcp.cloud_windows_device_bootstrap import forget_saved_pairing
+    from kicad_mcp.cloud_windows_task_scheduler import stop_and_remove_owner_task
 
-    existing = selected_project()
-    if existing is None:
-        raise typer.BadParameter("No locally paired computer and project were found.")
+    backup_dir = default_registry_root() / "pairing-backups"
+
+    def confirm() -> bool:
+        typer.echo("This removes the saved Cloud device and project selection on this computer.")
+        typer.echo("Device keys and KiCad project files stay. The selection is backed up first.")
+        typer.confirm("Reset the pairing?", abort=True)
+        if not stop_and_remove_owner_task():
+            raise typer.BadParameter(
+                "The background Connector could not be stopped. Nothing was changed."
+            )
+        return True
+
     try:
-        forget_owner_native_write(existing.record_id, existing.project_id)
-    except LocalWriteDeniedError:
+        with owner_connector_instance():
+            removed = forget_saved_pairing(backup_dir=backup_dir, confirm=confirm)
+    except typer.Abort:
+        raise
+    except CloudConnectorAlreadyRunningError:
         raise typer.BadParameter(
-            "Saved editing preference could not be verified. No permission was changed."
+            "Stop the running Cloud Connector with Ctrl+C, then run this again."
         ) from None
-    typer.echo(
-        "Saved native editing is off for the next Connector session. "
-        "Stop any currently running editing Connector to end its current write access."
-    )
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise typer.BadParameter("The pairing could not be reset. Run this again.") from exc
+    if not removed:
+        typer.echo("There is no saved pairing on this computer.")
+        return
+    typer.echo("Removed: " + ", ".join(removed))
+    typer.echo(f"Backup: {backup_dir}")
+    typer.echo("Pair again with: kicad-mcp-pro cloud")
+    typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
+
+
+def _echo_snapshots(entries: list[Snapshot]) -> None:
+    from datetime import datetime
+
+    if not entries:
+        typer.echo("There is nothing to undo.")
+    for entry in entries:
+        when = datetime.fromtimestamp(entry.created_unix_ms / 1000).strftime("%Y-%m-%d %H:%M")
+        state = "" if entry.complete else "  (interrupted)"
+        typer.echo(f"{entry.snapshot_id}  {when}  {entry.tool_name}{state}")
+        typer.echo(f"    {entry.project_dir}: {', '.join(entry.changed) or 'no changes yet'}")
+
+
+def _chosen_snapshot(entries: list[Snapshot], snapshot_id: str | None) -> Snapshot:
+    """Return the named snapshot, or the latest complete edit; exit when there is none."""
+    if snapshot_id is None:
+        chosen = next((entry for entry in entries if entry.complete), None)
+        missing = "There is nothing to undo. Use --list to see interrupted edits."
+    else:
+        chosen = next((entry for entry in entries if entry.snapshot_id == snapshot_id), None)
+        missing = "No snapshot has that id. Use --list to see them."
+    if chosen is None:
+        typer.echo(missing)
+        raise typer.Exit(1)
+    return chosen
+
+
+@cloud_app.command("undo")
+def undo_remote_edit(
+    snapshot_id: Annotated[
+        str | None, typer.Argument(help="Snapshot to restore; the latest edit when omitted.")
+    ] = None,
+    show: Annotated[
+        bool, typer.Option("--list", help="List the edits that can be undone.")
+    ] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Restore even if files changed again afterwards.")
+    ] = False,
+) -> None:
+    """Undo a remote edit by restoring the backup taken before it."""
+    if not _owner_terminal():
+        raise typer.BadParameter("Undo requires an interactive owner terminal.")
+    from kicad_mcp import cloud_write_snapshots as snapshots
+
+    root = snapshots.default_snapshot_root()
+    entries = snapshots.list_snapshots(root)
+    if show:
+        _echo_snapshots(entries)
+        return
+    chosen = _chosen_snapshot(entries, snapshot_id)
+    typer.echo(f"Edit by {chosen.tool_name} in {chosen.project_dir}")
+    for name in chosen.changed:
+        note = "  (will be deleted)" if name in chosen.removed else ""
+        typer.echo(f"  {name}{note}")
+    typer.echo("Close KiCad first, so it does not overwrite the restored files.")
+    typer.confirm("Restore these files?", abort=True)
+    try:
+        restored = snapshots.restore_snapshot(root, chosen.snapshot_id, force=force)
+    except snapshots.SnapshotConflictError as exc:
+        typer.echo("These files changed again after the edit:")
+        for name in exc.files:
+            typer.echo(f"  {name}")
+        typer.echo("Nothing was restored. Add --force to overwrite them with the backup.")
+        raise typer.Exit(1) from None
+    except snapshots.SnapshotError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(1) from None
+    typer.echo(f"Restored {len(restored)} file(s).")
 
 
 @cloud_app.command()
@@ -1254,14 +1216,9 @@ def _connect_windows_foreground(
     project_dir: Path | None,
     no_browser: bool,
     new_device: bool,
-    allow_native_write: bool = False,
+    read_only: bool = False,
 ) -> None:
     """Pair only when requested, then use one visible owner-controlled session."""
-    if new_device and allow_native_write:
-        raise typer.BadParameter(
-            "Pair a new computer with read-only access first; "
-            "native edits require a separate opt-in."
-        )
     if new_device:
         from kicad_mcp.cloud_windows_user_cli import setup_windows
 
@@ -1286,16 +1243,14 @@ def _connect_windows_foreground(
         cloud_origin=origin,
         no_browser=no_browser,
         allow_native_drc=False,
-        allow_native_write=allow_native_write,
+        read_only=read_only,
         repair_device=False,
         alias=None if alias == _DEFAULT_DEVICE_ALIAS else alias,
     )
 
 
-def _validate_posix_connect_options(enable_native_write: bool, project_dir: Path | None) -> None:
+def _validate_posix_connect_options(project_dir: Path | None) -> None:
     """Reject unsupported options before inspecting or changing local registration."""
-    if enable_native_write:
-        raise typer.BadParameter("Native Cloud editing is currently supported only on Windows.")
     if project_dir is not None:
         raise typer.BadParameter("Use cloud setup --project-dir to register a local KiCad project.")
 
@@ -1443,10 +1398,8 @@ def connect(
         "--new-device",
         help="Pair a distinct new device after browser approval, preserving existing local keys.",
     ),
-    enable_native_write: bool = typer.Option(
-        False,
-        "--enable-native-write",
-        help="Use owner-pinned issuer for signed native edits in this terminal only.",
+    read_only: bool = typer.Option(
+        False, "--read-only", help="Connect without letting apps change files."
     ),
     project_dir: Annotated[
         Path | None,
@@ -1464,11 +1417,18 @@ def connect(
         raise typer.BadParameter("Device name must be 1 to 80 printable characters.")
     origin = _verified_origin(cloud_origin)
     if _is_windows():
-        _connect_windows_foreground(
-            origin, alias, project_dir, no_browser, new_device, enable_native_write
-        )
+        _connect_windows_foreground(origin, alias, project_dir, no_browser, new_device, read_only)
         return
-    _validate_posix_connect_options(enable_native_write, project_dir)
+    _validate_posix_connect_options(project_dir)
+    token = _CLOUD_READ_ONLY.set(read_only)
+    try:
+        _connect_posix(origin, alias, new_device, no_browser)
+    finally:
+        _CLOUD_READ_ONLY.reset(token)
+
+
+def _connect_posix(origin: str, alias: str, new_device: bool, no_browser: bool) -> None:
+    """Resume a saved registration or pair this computer, then serve in this terminal."""
     _require_local_pairing_storage()
     from kicad_mcp.cloud_local_registry import default_registry_root
 
@@ -1497,59 +1457,6 @@ def connect(
         return
 
     _pair_explicit_device(origin, alias, no_browser)
-
-
-@cloud_app.command("trust-write-issuer")
-def trust_write_issuer(
-    public_key_file: Annotated[
-        Path,
-        typer.Option(
-            "--public-key-file",
-            help="Owner-obtained, independently verified Ed25519 issuer PUBLIC key PEM file.",
-        ),
-    ],
-    sha256: Annotated[
-        str,
-        typer.Option(
-            "--sha256",
-            help="Independently verified SHA-256 fingerprint of Ed25519 SPKI (64 hex chars).",
-        ),
-    ],
-    cloud_origin: Annotated[
-        str, typer.Option("--cloud-origin", help="Trusted HTTPS Cloud origin.")
-    ] = DEFAULT_CLOUD_ORIGIN,
-) -> None:
-    """Trust an owner-approved write issuer; never enable a project grant by itself."""
-    if not _is_windows() or not _owner_terminal():
-        raise typer.BadParameter(
-            "Write issuer trust requires an interactive Windows owner terminal."
-        )
-    from kicad_mcp.cloud_windows_connector import selected_project
-    from kicad_mcp.cloud_windows_write_issuer import trust_owner_windows_write_issuer
-    from kicad_mcp.cloud_windows_write_marker import prepare_owner_windows_write_marker_directory
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    existing = selected_project()
-    if existing is None or existing.origin != _verified_origin(cloud_origin):
-        raise typer.BadParameter("First pair this computer with the trusted Cloud site.")
-    try:
-        if public_key_file.is_symlink() or not public_key_file.is_file():
-            raise OSError("issuer file is not an ordinary file")
-        if not 80 <= public_key_file.stat().st_size <= 512:
-            raise OSError("issuer file size is invalid")
-        pem = public_key_file.read_bytes()
-        prepare_owner_windows_write_marker_directory()
-        trust_owner_windows_write_issuer(existing.record_id, pem, expected_spki_sha256=sha256)
-    except (OSError, LocalWriteDeniedError):
-        raise typer.BadParameter(
-            "Issuer public key or independently verified fingerprint is invalid, "
-            "or a different issuer is already trusted. Nothing was enabled."
-        ) from None
-    typer.echo(
-        "Issuer public key pinned to this Windows owner identity. "
-        "To opt in locally, run cloud connect --enable-native-write. "
-        "Cloud also requires explicit OAuth and per-project edit permission."
-    )
 
 
 def _resolve_device_alias(alias: str | None) -> str:
@@ -1609,13 +1516,20 @@ def _recover_posix_setup(
 def _run_posix_foreground(record: dict[str, str]) -> None:
     from kicad_mcp.cloud_managed_connector import run_foreground
 
-    if record["cloudOrigin"] == DEFAULT_CLOUD_ORIGIN:
+    allow_edit = (
+        record["cloudOrigin"] == DEFAULT_CLOUD_ORIGIN
+        and _owner_terminal()
+        and not _CLOUD_READ_ONLY.get()
+    )
+    if allow_edit:
         typer.echo("Starting Cloud Connector; keep this terminal open.")
-        typer.echo("Cloud project Edit grants control signed editing in supported sessions.")
+        typer.echo("Editing is on: apps with your project Edit grant can change files.")
+        typer.echo("Undo a remote edit with cloud undo; connect without editing with --read-only.")
     else:
         typer.echo("Starting read-only Cloud Connector; keep this terminal open.")
+        typer.echo("Editing is off for this session; apps can only read.")
     typer.echo("Press Ctrl+C to disconnect. Cloud owner grants still apply.")
-    result = run_foreground(record)
+    result = run_foreground(record, allow_edit=allow_edit)
     if result:
         raise typer.Exit(result)
 

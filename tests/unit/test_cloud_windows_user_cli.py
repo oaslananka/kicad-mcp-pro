@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from typer.testing import CliRunner
 
-from kicad_mcp import cloud_user_cli, cloud_windows_user_cli, cloud_windows_write_preference
+from kicad_mcp import cloud_user_cli, cloud_windows_user_cli
 from kicad_mcp.cloud_windows_enrollment import (
     WindowsEnrolledDevice,
     WindowsEnrollmentError,
@@ -123,16 +123,16 @@ def windows_cli(
         assert owner_confirm(the_project)
         state["connector"] = "Scheduled (connection unverified)"
 
+    # Editing is on by default; never provision replay storage in a real profile.
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_windows_write_marker.prepare_owner_windows_write_marker_directory",
+        lambda: None,
+    )
     monkeypatch.setattr(cloud_windows_user_cli, "enroll_windows_device", enroll)
     monkeypatch.setattr(cloud_windows_user_cli, "register_windows_project", register)
     monkeypatch.setattr(cloud_windows_user_cli, "bind_owner_selected_project", bind)
     monkeypatch.setattr(cloud_windows_user_cli, "remember_selected_project", remember)
     monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: state["selected"])
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        lambda _record, _project: False,
-    )
     monkeypatch.setattr(
         cloud_windows_user_cli, "inspect_owner_selected_project", lambda _project: selected
     )
@@ -531,7 +531,7 @@ def test_windows_cloud_connect_pairs_then_runs_visible_foreground_without_task(
         events.append("activate_foreground")
         assert owner_confirm(_project)
 
-    async def foreground(*, stop, status_callback) -> None:
+    async def foreground(*, stop, status_callback, **_options: object) -> None:
         events.append("foreground_session")
         status_callback("Connected")
 
@@ -963,7 +963,7 @@ def test_headless_remote_resumes_existing_enabled_device_without_task_modificati
         lambda: pytest.fail("A headless resume must never remove a scheduler task"),
     )
 
-    async def connected(*, stop, status_callback) -> None:
+    async def connected(*, stop, status_callback, **_options: object) -> None:
         events.append("signed-session")
         status_callback("Connected")
 
@@ -1061,54 +1061,6 @@ def test_remote_exposes_explicit_repair_command_without_running_pairing() -> Non
     assert "--allow-native-drc" in option_names
 
 
-@pytest.mark.parametrize("remembered", [True, False])
-def test_windows_status_native_write_preference_is_not_session_authorization(
-    windows_cli, monkeypatch: pytest.MonkeyPatch, remembered: bool
-) -> None:
-    _folder, _events, project, _selected = windows_cli
-    monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: project)
-
-    def read_preference(record: str, project_id: str) -> bool:
-        assert record == project.record_id
-        assert project_id == project.project_id
-        return remembered
-
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        read_preference,
-    )
-    result = CliRunner().invoke(app, ["cloud", "status"])
-    assert result.exit_code == 0, result.output
-    assert "Saved native editing preference: " + ("ON" if remembered else "OFF") in result.output
-    assert "not proof of the active session's write authority" in result.output
-    if not remembered:
-        assert "cloud remote --enable-native-write" in result.output
-
-
-def test_windows_status_write_preference_unverified_does_not_claim_authority(
-    windows_cli, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _folder, _events, project, _selected = windows_cli
-    monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: project)
-
-    def fail_to_read(*_args: object) -> bool:
-        from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-        raise LocalWriteDeniedError("secret")
-
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        fail_to_read,
-    )
-    result = CliRunner().invoke(app, ["cloud", "status"])
-    assert result.exit_code == 0, result.output
-    assert "Saved native editing preference: UNVERIFIED" in result.output
-    assert "secret" not in result.output
-    assert "editing enabled" not in result.output.lower()
-
-
 @pytest.mark.parametrize(
     ("connection", "expected"),
     [
@@ -1154,17 +1106,10 @@ def test_windows_status_reports_verified_signed_cloud_session(
     if connection is True:
         assert "For automatic connection, run" not in response.output
         assert "To start a signed foreground connection" not in response.output
-        assert (
-            "First stop the existing Connector in its foreground terminal with Ctrl+C"
-            in response.output
-        )
-        assert "Then start a NEW signed editing session" in response.output
     else:
         assert "For automatic connection, run" in response.output
         assert "To start a signed foreground connection" in response.output
-        assert "First stop the existing Connector" not in response.output
-        if connection is not False:
-            assert "Check whether another owner Connector is already running" in response.output
+    assert "Editing: on in terminal sessions" in response.output
     assert queries == ["/api/owner/v1/devices"]
 
 
@@ -1206,7 +1151,7 @@ def test_windows_status_does_not_claim_online_for_disabled_access(
     assert "Cloud signed device session: UNVERIFIED" in response.output
 
 
-def test_windows_status_online_scheduled_connector_shows_task_aware_handoff(
+def test_windows_status_online_scheduled_connector_says_the_task_is_read_only(
     windows_cli, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from kicad_mcp import cloud_owner_management
@@ -1237,11 +1182,7 @@ def test_windows_status_online_scheduled_connector_shows_task_aware_handoff(
     result = CliRunner().invoke(app, ["cloud", "status"])
     assert result.exit_code == 0, result.output
     assert "Cloud signed device session: ONLINE" in result.output
-    assert "If it is a scheduled task" in result.output
-    assert "kicad-mcp-pro cloud disconnect" in result.output
-    assert "If it runs in an owner terminal" in result.output
-    assert "Ctrl+C" in result.output
-    assert "Then start a NEW signed editing session" in result.output
+    assert "The background Connector is read-only" in result.output
 
 
 @pytest.mark.parametrize(
@@ -1347,3 +1288,15 @@ def test_windows_status_ready_task_explains_reconnect(
     assert "task is not running" in result.output.lower()
     assert "kicad-mcp-pro cloud reconnect" in result.output
     assert not events
+
+
+def test_windows_status_says_when_editing_is_possible(
+    windows_cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _folder, _events, project, _selected = windows_cli
+    monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: project)
+    result = CliRunner().invoke(app, ["cloud", "status"])
+    assert result.exit_code == 0, result.output
+    assert "Editing: on in terminal sessions" in result.output
+    assert "cloud remote --read-only" in result.output
+    assert "background Connector is read-only" in result.output

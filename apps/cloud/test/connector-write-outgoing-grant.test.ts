@@ -31,7 +31,7 @@ function send(ws:WebSocket,frame:object):Promise<Record<string,unknown>>{
   return reply;
 }
 
-test("revoked OAuth/client/project grant is rechecked at the final signed native WSS send",
+test("revoked OAuth/client/project grant is rechecked at the final WRITE send",
   {timeout:15_000},async()=>{
   let grantCurrent=false;
   let delayedGate:Promise<boolean>|undefined;
@@ -87,81 +87,48 @@ test("revoked OAuth/client/project grant is rechecked at the final signed native
 
     const oauth={ownerSub:owner,clientId:"approved-client",
       accessTokenIssuedAtSeconds:Math.floor(Date.now()/1000)};
-    const deniedId=randomUUID();
-    const deniedPayload=Buffer.from(JSON.stringify({requestId:deniedId}))
-      .toString("base64url");
+    const call=(requestId:string)=>({requestId,method:"call" as const,
+      toolName:"pcb_save",argumentsJson:"{}",proof:{kind:"test-only"}});
     const rejected=await Promise.race([
-      attached.requestWrite(oauth,deviceId,projectId,{payload:deniedPayload},true)
+      attached.requestMcp(oauth,deviceId,projectId,call(randomUUID()))
         .then(result=>({settled:true,result})),
       new Promise<{settled:false}>(resolve=>setTimeout(()=>resolve({settled:false}),240))
     ]);
     assert.deepEqual(rejected,{settled:true,result:null},
-      "revoked project must fail before reserving or transmitting a signed write");
+      "a live Read grant is not permission to send a ticket-bearing WRITE");
     assert.deepEqual(inspected,[{client:"approved-client",project:projectId}]);
 
     // A fresh owner grant permits a distinct write and preserves the initial
-    // sequence, proving the denied request consumed no signed write slot.
+    // sequence, proving the denied request consumed no session slot.
     grantCurrent=true;
     const requestId=randomUUID();
-    const payload=Buffer.from(JSON.stringify({requestId})).toString("base64url");
     const outgoing=nextMessage(ws);
-    const pending=attached.requestWrite(oauth,deviceId,projectId,{payload},true);
+    const pending=attached.requestMcp(oauth,deviceId,projectId,call(requestId));
     const frame=await outgoing;
-    assert.equal(frame.kind,"connector.authorized_write");
+    assert.equal(frame.kind,"connector.mcp_request");
     assert.equal(frame.sequence,1);
-    assert.equal(frame.projectId,projectId);
+    assert.equal((frame.request as {projectId:string}).projectId,projectId);
     const ack=nextMessage(ws);
-    const result={requestId,projectId,operation:"pcb_move_footprint",
-      nativeCommitted:true,savedToDisk:true,diskBoardSha256:"f".repeat(64)};
-    ws.send(JSON.stringify({kind:"connector.write_result",
-      version:1,sequence:frame.sequence,result}));
-    assert.deepEqual(await pending,result);
-    assert.equal((await ack).kind,"connector.write_ack");
-
-    // Even with the grant back, a mismatched OAuth client cannot re-use it.
-    assert.equal(await attached.requestWrite({...oauth,clientId:"wrong-client"},
-      deviceId,projectId,{payload},true),null);
-    assert.deepEqual(inspected.at(-1),{client:"wrong-client",project:projectId});
-
-    // Generic catalog READ can remain authorized while signed WRITE is
-    // downgraded. The same outgoing Edit gate must fence proof-bearing calls.
-    grantCurrent=false;
-    const genericId=randomUUID();
-    const signedCall={
-      requestId:genericId,method:"call" as const,
-      toolName:"pcb_save",argumentsJson:"{}",proof:{kind:"test-only"}
-    };
-    const genericDenied=await Promise.race([
-      attached.requestMcp(oauth,deviceId,projectId,signedCall)
-        .then(result=>({settled:true,result})),
-      new Promise<{settled:false}>(resolve=>setTimeout(()=>resolve({settled:false}),240))
-    ]);
-    assert.deepEqual(genericDenied,{settled:true,result:null},
-      "a live Read grant is not permission to send signed generic MCP WRITE");
-
-    grantCurrent=true;
-    const genericOutbound=nextMessage(ws);
-    const genericPending=attached.requestMcp(oauth,deviceId,projectId,signedCall);
-    const genericFrame=await genericOutbound;
-    assert.equal(genericFrame.kind,"connector.mcp_request");
-    assert.equal(genericFrame.sequence,2);
-    assert.equal((genericFrame.request as {method:string}).method,"call");
-    const genericAck=nextMessage(ws);
     ws.send(JSON.stringify({
-      kind:"connector.mcp_result",version:1,sequence:genericFrame.sequence,
+      kind:"connector.mcp_result",version:1,sequence:frame.sequence,
       result:{kind:"connector.mcp_result",version:1,
-        requestId:genericId,projectId,method:"call",ok:true,
+        requestId,projectId,method:"call",ok:true,
         result:{isError:false,content:[{type:"text",text:"test only"}]}}
     }));
-    assert.equal((await genericPending)?.ok,true);
-    assert.equal((await genericAck).kind,"connector.mcp_ack");
+    assert.equal((await pending)?.ok,true);
+    assert.equal((await ack).kind,"connector.mcp_ack");
+
+    // Even with the grant back, a mismatched OAuth client cannot re-use it.
+    assert.equal(await attached.requestMcp({...oauth,clientId:"wrong-client"},
+      deviceId,projectId,call(randomUUID())),null);
+    assert.deepEqual(inspected.at(-1),{client:"wrong-client",project:projectId});
 
     // If the final DB check is pending when the owner disconnects, its
     // previously successful result cannot authorize a send on that socket.
     let releaseGate!:(allowed:boolean)=>void;
     delayedGate=new Promise<boolean>(resolve=>{releaseGate=resolve;});
     const entered=new Promise<void>(resolve=>{gateEntered=resolve;});
-    const late=attached.requestWrite(oauth,deviceId,projectId,{payload},true);
+    const late=attached.requestMcp(oauth,deviceId,projectId,call(randomUUID()));
     await entered;
     const closed=new Promise<void>(resolve=>ws!.once("close",()=>resolve()));
     ws.close(1000,"fixture_disconnect");

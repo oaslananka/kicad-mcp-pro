@@ -34,6 +34,7 @@ import type {PreparedOwnerSummary,SummaryReadResult,PreparedOwnerDrc,DrcReadResu
   PreparedOwnerSchematicCounts,SchematicCountsReadResult} from "./connector-ws.js";
 import {OwnerSummaryHttpPreparations} from "./owner-summary-http-preparations.js";
 import type {ConnectorCapabilityClaim} from "./connector-capability-claim.js";
+import {createGenericMcpWriteTicket} from "./connector-generic-mcp-proof.js";
 
 type SummaryRelay={
   localFolders?:import("./connector-ws.js").LocalFolderPort;
@@ -59,10 +60,6 @@ type SummaryRelay={
     projectId:string)=>PreparedOwnerSchematicCounts|null;
   requestSchematicCounts?:(oauth:TrustedOAuthReadIdentity,deviceId:string,
     projectId:string,prepared:PreparedOwnerSchematicCounts)=>Promise<SchematicCountsReadResult|null>;
-  prepareWriteRevisions?:(ownerSub:string,deviceId:string,
-    projectId:string)=>Promise<import("./connector-ws.js").PreparedWriteRevisions|null>;
-  requestWrite?:(oauth:TrustedOAuthReadIdentity,deviceId:string,
-    projectId:string,proof:object,persistToDisk:boolean)=>Promise<import("./connector-ws.js").WriteOperationResult|null>;
   getTrustedContext?:(ownerSub:string,
     deviceId:string)=>import("./connector-read-gate.js").TrustedConnectorContext|null;
   requestMcp?:(oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
@@ -124,11 +121,11 @@ function validOrigin(req: IncomingMessage, config: Config): boolean {
 }
 
 // Fixed stage labels are safe for server-side diagnostics. Never include
-// client identifiers, OAuth credentials, signed proofs or PCB contents.
+// client identifiers, OAuth credentials, write tickets or PCB contents.
 export type CloudWriteBlockStage=
-  "connector_not_ready"|"policy_denied"|"revisions_unavailable"|
-  "reservation_denied"|"signing_failed"|"transport_no_result"|
-  "response_mismatch"|"postgrant_revoked";
+  "connector_not_ready"|"policy_denied"|"reservation_denied"|
+  "ticket_refused"|"transport_no_result"|"response_mismatch"|
+  "local_refused"|"postgrant_revoked";
 export type CloudHttpServices={
   grants?:GrantManagement;
   identity?:Pick<Identity,"handler"> & Partial<Pick<Identity,"api">>;
@@ -162,43 +159,20 @@ export type CloudHttpServices={
   /** Reviewed independent MCP tool pilot, off unless Cloud operator enables it. */
   mcpDirectToolPilotEnabled?:boolean;
   writePreflight?:import("./connector-write-preflight.js").PgConnectorWritePreflight;
-  writeIssuer?:import("./connector-write-issuer.js").OfflineWriteProofIssuer;
-  /** Observation only: failures must never affect signed-write decisions. */
+  /** Observation only: failures must never affect write decisions. */
   onWriteBlocked?:(stage:CloudWriteBlockStage)=>void;
   // Trusted Cloud-to-owner HTTPS delivery only. If absent, /prepare
   // cannot claim success; a bearer client must never self-register scope.
   ownerIntentDelivery?:(scope:PreparedOwnerSummary)=>Promise<string|null>;
 };
 
-/** A native reply is not a successful edit until the requested outcome is evidenced.
- * Keep both native and disk flags in failure responses: a failed save can still
- * leave an unsaved edit in the live KiCad editor.
- */
-function writeOutcomeIssue(
-  result: import("./connector-ws.js").WriteOperationResult,
-  saveRequested: boolean
-):string|undefined {
-  if(!result.nativeCommitted)return "native_commit_not_confirmed";
-  if(saveRequested){
-    if(!result.savedToDisk)return "disk_save_not_confirmed";
-    if(!result.diskBoardSha256)return "disk_hash_not_confirmed";
-  }else if(result.savedToDisk){
-    return "unexpected_disk_save";
-  }
-  return undefined;
-}
-
-/** Never advertise native writes before signed proof + DB authorization
- * path is fully configured. Discovery alone does not grant OAuth permissions.
+/** Never advertise or send remote edits unless the operator switch, the
+ * database authorization policy and the Connector relay are all present.
+ * Discovery alone does not grant OAuth permissions.
  */
 function nativeWriteReady(services:CloudHttpServices):boolean{
-  if(services.mcpProjectWriteEnabled!==true||
-     typeof services.writeIssuer!=="function"||!services.writePreflight)
-    return false;
-  const relay=services.summaryRelay?.();
-  return typeof relay?.prepareWriteRevisions==="function"&&
-    typeof relay.requestWrite==="function"&&
-    typeof relay.getTrustedContext==="function";
+  return services.mcpProjectWriteEnabled===true&&Boolean(services.writePreflight)&&
+    typeof services.summaryRelay?.()?.requestMcp==="function";
 }
 
 /** Named optional services prevent misleading positional dependency wiring. */
@@ -322,7 +296,12 @@ async function handleRequest(
         });
         let answer: Response | null;
         if (path==="/consent") {
-          answer=await consentResponse(browserRequest,identity,config.publicOrigin,config.managementClientId);
+          const access=devices?.listProjects&&grants?.listBrowserGrants&&grants.setBrowserGrant?{
+            listProjects:devices.listProjects.bind(devices),
+            listBrowserGrants:grants.listBrowserGrants.bind(grants),
+            setBrowserGrant:grants.setBrowserGrant.bind(grants)}:undefined;
+          answer=await consentResponse(browserRequest,identity,config.publicOrigin,
+            config.managementClientId,access);
         } else if (path==="/connections" || path==="/connections/revoke") {
           answer=await connectionsResponse(browserRequest,identity,config.publicOrigin,grants,
             nativeWriteReady(services));
@@ -831,110 +810,9 @@ async function handleRequest(
          // Diagnostics cannot alter authorization or native-write outcomes.
          try{services.onWriteBlocked?.(stage);}catch{/* observation only */}
        };
-       const writer = nativeWriteReady(services) && summaryRelay?.()
-        ? async (
-            deviceId: string,
-            projectId: string,
-            command: {
-              reference: string;
-              xMm: number;
-              yMm: number;
-              rotationDeg?: number | null;
-              saveToDisk?: boolean;
-            }
-          ): Promise<import("./mcp.js").ProjectWriteResult | null> => {
-            if (!actor.scopes.has("projects:read") || !actor.scopes.has("projects:write")) return null;
-            const project = await inventory.getProject(actor.sub, actor.clientId, projectId);
-            if (!project || project.deviceId !== deviceId) return null;
-            if (!await inventory.isAccessTokenAllowed(actor.sub, actor.clientId, actor.issuedAt)) return null;
-            try { await verify(matched[1]); } catch { return null; }
-            const relay = summaryRelay();
-            if (!relay?.prepareWriteRevisions || !relay.requestWrite || !relay.getTrustedContext) return null;
-            const connection = relay.getTrustedContext(actor.sub, deviceId);
-            if (!connection) {writeBlocked("connector_not_ready");return null;}
-            if (services.writePreflight) {
-              const policyAllowed = await services.writePreflight.checkCurrentPolicy(actor, connection, projectId);
-              if (!policyAllowed) {writeBlocked("policy_denied");return null;}
-            }
-            const revisions = await relay.prepareWriteRevisions(actor.sub, deviceId, projectId);
-            if (!revisions) {writeBlocked("revisions_unavailable");return null;}
-            const requestId = randomUUID();
-            const nowMs = Date.now();
-            const deadlineUnixMs = nowMs + 8_000;
-            if (services.writePreflight) {
-              const reserved = await services.writePreflight.reserveAuthorizedWrite(actor, connection, projectId, requestId, deadlineUnixMs);
-              if (!reserved) {writeBlocked("reservation_denied");return null;}
-            }
-            const candidate = {
-              kind: "connector.write_request",
-              version: revisions.expectedLiveBoardSha256 ? 2 : 1,
-              requestId,
-              deviceId,
-              projectId,
-              sessionId: connection.sessionId,
-              deadlineUnixMs,
-              command: {
-                operation: "pcb_move_footprint",
-                reference: command.reference,
-                xMm: command.xMm,
-                yMm: command.yMm,
-                rotationDeg: command.rotationDeg ?? null,
-                expectedBoardSha256: revisions.expectedBoardSha256,
-                ...(revisions.expectedLiveBoardSha256 ? { expectedLiveBoardSha256: revisions.expectedLiveBoardSha256 } : {})
-              }
-            };
-            const binding = {
-              deviceId,
-              projectId,
-              sessionId: connection.sessionId,
-              sessionExpiresUnixMs: nowMs + 60_000,
-              allowedOperations: ["pcb_move_footprint"] as const
-            };
-            if (!services.writeIssuer) {writeBlocked("signing_failed");return null;}
-            const proofBuf = services.writeIssuer(candidate, binding, nowMs);
-            if (!proofBuf) {writeBlocked("signing_failed");return null;}
-            const proposalObj: object = JSON.parse(proofBuf.toString("utf8"));
-            const oauth = {
-              ownerSub: actor.sub,
-              clientId: actor.clientId,
-              accessTokenIssuedAtSeconds: actor.issuedAt
-            };
-            const result = await relay.requestWrite(
-              oauth,
-              deviceId,
-              projectId,
-              proposalObj,
-              command.saveToDisk ?? true
-            );
-            if (!result) {writeBlocked("transport_no_result");return null;}
-            if (result.requestId !== requestId || result.projectId !== projectId) {
-              writeBlocked("response_mismatch");return null;
-            }
-            if (!await inventory.isAccessTokenAllowed(actor.sub, actor.clientId, actor.issuedAt)) {
-              writeBlocked("postgrant_revoked");return null;
-            }
-            // The owner may revoke a client/project grant while an already
-            // dispatched signed write is executing. Never issue a *success*
-            // result under a stale grant. This is a delivery fence, NOT a
-            // claim that native KiCad state was rolled back or unmodified.
-            if (!services.writePreflight || !await services.writePreflight.checkCurrentPolicy(
-              actor, connection, projectId)) {
-              writeBlocked("postgrant_revoked");return null;
-            }
-            const issue=writeOutcomeIssue(result,command.saveToDisk??true);
-            return {
-              success: issue===undefined,
-              operation: "pcb_move_footprint",
-              nativeCommitted: result.nativeCommitted,
-              savedToDisk: result.savedToDisk,
-              ...(result.diskBoardSha256 ? { diskBoardSha256: result.diskBoardSha256 } : {}),
-              ...(issue ? {message:issue} : {})
-            };
-          }
-        : undefined;
       // One generic transport for the installed local MCP catalog. Neither
       // client-supplied tool names nor parameters influence local project paths,
-      // trusted device identity or the pinned Cloud signing key.
+      // trusted device identity.
       const genericEnabled=services.mcpGenericBridgeEnabled===true&&
         typeof summaryRelay?.()?.requestMcp==="function";
       const genericCatalog:import("./mcp.js").GenericMcpCatalogReader|undefined =
@@ -983,33 +861,42 @@ async function handleRequest(
           let proof:object|undefined;
           let connection:ReturnType<NonNullable<SummaryRelay["getTrustedContext"]>>=null;
           if(requiresWrite){
-            if(!services.writePreflight||!services.writeIssuer||!relay.getTrustedContext)
-              return null;
+            if(!nativeWriteReady(services)||!services.writePreflight||
+               !relay.getTrustedContext)return null;
             connection=relay.getTrustedContext(actor.sub,deviceId);
-            if(!connection||!await services.writePreflight.checkCurrentPolicy(
-              actor,connection,projectId))return null;
+            if(!connection){writeBlocked("connector_not_ready");return null;}
+            if(!await services.writePreflight.checkCurrentPolicy(actor,connection,projectId)){
+              writeBlocked("policy_denied");return null;
+            }
             const nowMs=Date.now();
             const deadlineUnixMs=nowMs+8_000;
             if(!await services.writePreflight.reserveAuthorizedWrite(
-              actor,connection,projectId,requestId,deadlineUnixMs))return null;
-            const candidate={kind:"connector.mcp_tool_write",version:1,
-              requestId,deviceId,projectId,sessionId:connection.sessionId,
-              deadlineUnixMs,toolName:name,argumentsJson};
-            const binding={deviceId,projectId,sessionId:connection.sessionId,
-              sessionExpiresUnixMs:nowMs+60_000,
-              allowedOperations:["mcp_bridge"]};
-            const signed=services.writeIssuer(candidate,binding,nowMs);
-            if(!signed)return null;
-            proof=JSON.parse(signed.toString("utf8")) as object;
+              actor,connection,projectId,requestId,deadlineUnixMs)){
+              writeBlocked("reservation_denied");return null;
+            }
+            const ticket=createGenericMcpWriteTicket(
+              {kind:"connector.mcp_tool_write",version:2,requestId,deviceId,projectId,
+                sessionId:connection.sessionId,deadlineUnixMs,toolName:name,argumentsJson},
+              {deviceId,projectId,sessionId:connection.sessionId,
+                sessionExpiresUnixMs:nowMs+60_000,allowedOperations:["mcp_bridge"]},
+              nowMs);
+            if(!ticket){writeBlocked("ticket_refused");return null;}
+            proof=JSON.parse(ticket.toString("utf8")) as object;
           }
           const reply=await relay.requestMcp(oauth,deviceId,projectId,{
             requestId,method:"call",toolName:name,argumentsJson,...(proof?{proof}:{})
           });
-          // The signed local result is valid only for the exact request and
+          // The local result is valid only for the exact request and
           // owner-granted project that dispatched it. Treat any mismatch as
           // unknown write outcome, never as authorization to retry.
           if(!reply?.ok||reply.method!=="call"||
-             reply.requestId!==requestId||reply.projectId!==projectId)return null;
+             reply.requestId!==requestId||reply.projectId!==projectId){
+            const unusable=reply?.ok?"response_mismatch":"local_refused";
+            if(requiresWrite)writeBlocked(reply?unusable:"transport_no_result");
+            return null;
+          }
+          // A revoke while the edit was running never yields a success reply.
+          // This fences delivery; it does not claim the edit was rolled back.
           if(!await inventory.isAccessTokenAllowed(actor.sub,actor.clientId,actor.issuedAt))
             return null;
           const live=await inventory.getProject(actor.sub,actor.clientId,projectId);
@@ -1017,15 +904,16 @@ async function handleRequest(
              (requiresWrite&&live.maxMode!=="write"))return null;
           try{await verify(matched[1]);}catch{return null;}
           if(requiresWrite&&(!connection||!services.writePreflight||
-              !await services.writePreflight.checkCurrentPolicy(actor,connection,projectId)))
-            return null;
+              !await services.writePreflight.checkCurrentPolicy(actor,connection,projectId))){
+            writeBlocked("postgrant_revoked");return null;
+          }
           return reply.result??null;
         }:undefined;
       const signedRelay=summaryRelay?.();
       const handler=createCloudMcpHandler(
         inventory,actor,presenceReader,drcReader,inspectionReader,boardReader,schematicReader,
         signedRelay?.isDeviceConnected,signedRelay?.getDeviceCapabilityClaim,
-        writer,config.publicOrigin+"/.well-known/oauth-protected-resource",
+        config.publicOrigin+"/.well-known/oauth-protected-resource",
         genericCatalog,genericCall,services.mcpDirectToolPilotEnabled===true);
       let output: Response;
       try {

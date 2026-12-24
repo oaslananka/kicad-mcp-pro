@@ -137,9 +137,9 @@ def migrate_legacy(
 ) -> int:
     """Import old selections only in the official owner foreground session."""
     from kicad_mcp.cloud_legacy_project_migration import migrate
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
-    if record["cloudOrigin"] != _KICAD_CLOUD_ORIGIN:
+    if record["cloudOrigin"] != KICAD_CLOUD_ORIGIN:
         return 0
     directory = _folder(root, record) / "legacy-migration"
 

@@ -100,8 +100,7 @@ test("new VPS accepts exact 32-character auth secret and HTTPS allowlist",()=>{
 });
 test("remote editing deploys only when sign-in is limited to listed owners",()=>{
   const editing={CONNECTOR_WS_ENABLED:"true",PAIRING_DEVICE_API_ENABLED:"true",
-    CONNECTOR_MANAGED_READ_ENABLED:"true",CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true",
-    OFFLINE_WRITE_ISSUER_PUBKEY_SHA256:"a".repeat(64)};
+    CONNECTOR_MANAGED_READ_ENABLED:"true",CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"};
   const open=cli("runtime-fingerprint",editing);
   assert.notEqual(open.status,0);
   assert.match(open.stderr,/NATIVE_WRITE_REQUIRES_OWNER_ALLOWLIST/);
@@ -112,8 +111,7 @@ test("editing settings change the deployment fingerprint",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com"};
   const print=delta=>cli("runtime-fingerprint",{...owner,...delta}).stdout.trim();
   const prints=[{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},
-    {CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"},
-    {OFFLINE_WRITE_ISSUER_PUBKEY_SHA256:"b".repeat(64)}].map(print);
+    {CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"}].map(print);
   assert.ok(prints.every(value=>/^[a-f0-9]{64}$/.test(value)));
   assert.equal(new Set(prints).size,prints.length);
 });

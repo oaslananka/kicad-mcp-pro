@@ -157,7 +157,6 @@ async def test_owner_folder_only_handshake_has_no_project_dispatcher(
         assert options.owner_managed_read is False
         assert options.dispatcher_factory is None
         assert options.mcp_service_factory is None
-        assert options.managed_native_write is False
         assert options.folder_service_factory is not None
         return HandshakeReceipt(DEVICE, SESSION)
 

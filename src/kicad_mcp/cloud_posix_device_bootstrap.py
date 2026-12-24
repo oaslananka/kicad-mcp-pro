@@ -40,17 +40,17 @@ def ensure_device(
     """Caller owns the session lock. Never create a project here."""
     if cloud_posix_recovery._private_names(root / "projects"):
         raise LocalApprovalDeniedError(_DENIED)
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
     from kicad_mcp.cloud_posix_initial_enrollment import JOURNAL, enroll_initial
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
     if os.path.lexists(root / JOURNAL):
-        if origin != _KICAD_CLOUD_ORIGIN:
+        if origin != KICAD_CLOUD_ORIGIN:
             raise LocalApprovalDeniedError(_DENIED)
         return enroll_initial(root, origin, alias, approval)
     existing = cloud_posix_recovery.inspect_unbound_device(root, origin)
     if existing is not None:
         return existing
-    if origin == _KICAD_CLOUD_ORIGIN:
+    if origin == KICAD_CLOUD_ORIGIN:
         return enroll_initial(root, origin, alias, approval)
     keys = root / "keys"
     keys.mkdir(mode=0o700, exist_ok=True)
@@ -313,10 +313,10 @@ def connect_device_only(
     with _connector_session_lock(root):
         identity = ensure_device(root, origin, alias, approval)
         from kicad_mcp.cloud_legacy_project_migration import legacy_candidates
+        from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
         from kicad_mcp.cloud_posix_project_bindings import migrate_legacy
-        from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
-        if origin == _KICAD_CLOUD_ORIGIN and legacy_candidates():
+        if origin == KICAD_CLOUD_ORIGIN and legacy_candidates():
             keyfile, binding = identity
             selectors = {
                 "ownerSub": binding["ownerSub"],

@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import json
 import os
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
+from kicad_mcp.cloud_readonly_boundary import OperatorProject
 from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-from kicad_mcp.cloud_write_marker import LocalWriteMarker
-from kicad_mcp.cloud_write_proof import verify_offline_signed_write_proof
 from kicad_mcp.cloud_write_transaction_guard import (
     NativeWriteRecoveryError,
     run_offline_guarded_native_write,
@@ -270,61 +265,6 @@ def test_active_other_process_lock_prevents_native_mutation(tmp_path: Path) -> N
     native = StubNative()
     run(policy, sha, native)
     assert native.calls == ["begin", "stage", "commit"]
-
-
-@POSIX
-def test_signed_one_use_proof_precedes_locked_native_stage(tmp_path: Path) -> None:
-    """Join existing offline proof, replay, SHA and transaction primitives."""
-    policy, board, digest = approved(tmp_path)
-    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "cloud_write_contract_v1.json"
-    command = json.loads(fixture.read_bytes())
-    command["command"]["expectedBoardSha256"] = digest
-    payload = json.dumps(command, separators=(",", ":")).encode("utf-8")
-    key = Ed25519PrivateKey.generate()
-
-    def encode(value: bytes) -> str:
-        return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-    proof = json.dumps(
-        {
-            "kind": "connector.signed_write_proposal",
-            "version": 1,
-            "payload": encode(payload),
-            "signature": encode(key.sign(b"kicad-cloud-signed-write-proposal-v1\x00" + payload)),
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
-    binding = VerifiedLocalBinding(
-        device_id=DEVICE,
-        project_id=PROJECT,
-        operations=frozenset({"pcb_move_footprint"}),
-        session_id="33333333-3333-4333-8333-333333333333",
-        session_expires_unix_ms=1_800_000_020_000,
-    )
-    marker_root = tmp_path / "one-use-markers"
-    marker_root.mkdir(mode=0o700)
-    markers = LocalWriteMarker(marker_root)
-
-    def verify() -> dict[str, object]:
-        return verify_offline_signed_write_proof(
-            proof,
-            trusted_issuer_key=key.public_key(),
-            verified=binding,
-            operator_project=policy,
-            now_unix_ms=1_800_000_000_000,
-            consume_once=markers.consume_once,
-        )
-
-    checked = verify()
-    assert checked["command"] == command["command"]
-    native = StubNative()
-    run(policy, digest, native)
-    assert native.calls == ["begin", "stage", "commit"]
-    assert board.read_bytes() == ORIGINAL
-
-    denied_native = StubNative()
-    deny(lambda: verify())
-    assert denied_native.calls == []
 
 
 @POSIX

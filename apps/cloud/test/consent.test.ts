@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {makeSignature} from "better-auth/crypto";
-import {consentResponse} from "../src/consent.js";
+import {consentResponse,type ConsentAccess} from "../src/consent.js";
 import type {BrowserIdentity} from "../src/browser.js";
 
 const origin="http://127.0.0.1:8787";
@@ -129,4 +129,130 @@ test("explicit approval and denial call official provider, never issue credentia
   }
   const bad=await consentResponse(post(query,csrf,cookie,"approve"),identity({badRedirect:true}),origin);
   assert.equal(bad?.status,502);
+});
+
+const alpha="11111111-1111-4111-8111-111111111111";
+const beta="22222222-2222-4222-8222-222222222222";
+const editScopes="openid projects:read projects:write";
+type Listed={id:string;alias:string;enabled:boolean};
+function project(id:string,alias="Amplifier",enabled=true):Listed{return {id,alias,enabled};}
+function access(projects:Listed[],options:{
+  grants?:Array<{projectId:string;clientId:string;maxMode:"readonly"|"write"}>;
+  save?:"refused"|"error";
+}={}):ConsentAccess{
+  return {
+    listProjects:async owner=>owner===user.id?projects:[],
+    listBrowserGrants:async()=>options.grants??[],
+    setBrowserGrant:async(...args)=>{
+      calls.push({path:"setBrowserGrant",body:args});
+      if(options.save==="error")throw new Error("database unavailable");
+      return options.save!=="refused";
+    }
+  };
+}
+function radios(body:string,id:string):string[]{
+  return (body.match(/<input[^>]*>/g)??[]).filter(tag=>tag.includes(`name="project:${id}"`));
+}
+function selected(body:string,id:string):string|undefined{
+  const tag=radios(body,id).find(candidate=>candidate.includes("checked"));
+  return tag?.split('value="')[1]?.split('"')[0];
+}
+async function view(scopes:string,port:ConsentAccess){
+  const query=await signed(scopes,"chatgpt-mcp",false,"https://chatgpt.com/connector/oauth/done");
+  const reply=await consentResponse(get(query),identity(),origin,"",port);
+  assert.equal(reply?.status,200);
+  const body=await reply!.text();
+  return {query,body,csrf:tokenFrom(body),cookie:(reply!.headers.get("set-cookie")??"").split(";")[0]};
+}
+async function submit(scopes:string,port:ConsentAccess,fields:Array<[string,string]>,decision="approve"){
+  const form=await view(scopes,port);
+  calls.length=0;
+  const request=new Request(origin+"/consent",{method:"POST",
+    headers:{"Content-Type":"application/x-www-form-urlencoded","Origin":origin,"Cookie":form.cookie},
+    body:new URLSearchParams([["oauth_query",form.query],["csrf",form.csrf],["decision",decision],...fields])});
+  return consentResponse(request,identity(),origin,"",port);
+}
+const saves=()=>calls.filter(call=>call.path==="setBrowserGrant").map(call=>call.body);
+
+test("the only project is preselected for editing when the app asked to edit",async()=>{
+  const {body}=await view(editScopes,access([project(alpha)]));
+  assert.match(body,/Amplifier/);
+  assert.equal(selected(body,alpha),"write");
+});
+test("several projects start off so nothing is shared by accident",async()=>{
+  const {body}=await view(editScopes,access([project(alpha),project(beta,"Sensor")]));
+  assert.equal(selected(body,alpha),"off");
+  assert.equal(selected(body,beta),"off");
+});
+test("editing cannot be chosen when the app asked only to read",async()=>{
+  const {body}=await view("openid projects:read",access([project(alpha)]));
+  assert.equal(selected(body,alpha),"readonly");
+  const edit=radios(body,alpha).find(tag=>tag.includes('value="write"'));
+  assert.match(edit??"",/disabled/);
+  assert.match(body,/asked only to read/);
+});
+test("a saved choice wins over the default",async()=>{
+  const grants=[{projectId:alpha,clientId:"chatgpt-mcp",maxMode:"readonly" as const}];
+  const {body}=await view(editScopes,access([project(alpha)],{grants}));
+  assert.equal(selected(body,alpha),"readonly");
+  const other=[{projectId:alpha,clientId:"another-app",maxMode:"readonly" as const}];
+  assert.equal(selected((await view(editScopes,access([project(alpha)],{grants:other}))).body,alpha),"write");
+});
+test("no project yet points to Devices, and a turned-off project offers no choice",async()=>{
+  assert.match((await view(editScopes,access([]))).body,/href="\/devices"/);
+  const {body}=await view(editScopes,access([project(alpha,"Old board",false),project(beta,"Sensor")]));
+  assert.equal(radios(body,alpha).length,0);
+  assert.equal(selected(body,beta),"write");
+});
+test("apps that do not ask for projects get no project choice",async()=>{
+  const port=access([project(alpha)]);
+  const {body}=await view("openid profile",port);
+  assert.equal(radios(body,alpha).length,0);
+  assert.equal((await submit("openid profile",port,[[`project:${alpha}`,"readonly"]]))?.status,400);
+  assert.deepEqual(calls,[]);
+});
+test("approval records consent first, then saves the chosen project access",async()=>{
+  const reply=await submit(editScopes,access([project(alpha),project(beta,"Sensor")]),
+    [[`project:${alpha}`,"write"],[`project:${beta}`,"off"]]);
+  assert.equal(reply?.status,303);
+  assert.equal(reply?.headers.get("location"),"https://chatgpt.com/connector/oauth/done");
+  assert.deepEqual(calls.filter(call=>!call.path.includes("public-client")).map(call=>call.path),
+    ["/api/auth/oauth2/consent","setBrowserGrant"]);
+  assert.deepEqual(saves(),[[user.id,alpha,"chatgpt-mcp",true,"write"]]);
+});
+test("off removes only an access that was saved before",async()=>{
+  const grants=[{projectId:alpha,clientId:"chatgpt-mcp",maxMode:"write" as const}];
+  await submit(editScopes,access([project(alpha),project(beta,"Sensor")],{grants}),
+    [[`project:${alpha}`,"off"],[`project:${beta}`,"off"]]);
+  assert.deepEqual(saves(),[[user.id,alpha,"chatgpt-mcp",false,"readonly"]]);
+});
+test("denying saves no project access",async()=>{
+  const reply=await submit(editScopes,access([project(alpha)]),[[`project:${alpha}`,"write"]],"deny");
+  assert.equal(reply?.status,303);
+  assert.deepEqual(saves(),[]);
+});
+test("malformed or excessive project choices are rejected before consent",async()=>{
+  const port=access([project(alpha)]);
+  const rejected:Array<[string,Array<[string,string]>]>=[
+    ["openid projects:read",[[`project:${alpha}`,"write"]]],
+    [editScopes,[["project:not-a-uuid","readonly"]]],
+    [editScopes,[["remember","1"]]],
+    [editScopes,[[`project:${alpha}`,"manage"]]],
+    [editScopes,[[`project:${alpha}`,"off"],[`project:${alpha}`,"write"]]]
+  ];
+  for(const [scopes,fields] of rejected){
+    assert.equal((await submit(scopes,port,fields))?.status,400,JSON.stringify(fields));
+    assert.deepEqual(calls.filter(call=>!call.path.includes("public-client")),[]);
+  }
+});
+test("a permission that cannot be saved is reported, with a way back to the app",async()=>{
+  for(const save of ["refused","error"] as const){
+    const reply=await submit(editScopes,access([project(alpha)],{save}),[[`project:${alpha}`,"write"]]);
+    assert.equal(reply?.status,200);
+    const body=await reply!.text();
+    assert.match(body,/permissions could not be saved/);
+    assert.match(body,/href="https:\/\/chatgpt\.com\/connector\/oauth\/done"/);
+    assert.match(body,/href="\/connections"/);
+    assert.match(reply!.headers.getSetCookie().join(";"),/provider-state=verified/);
+  }
 });

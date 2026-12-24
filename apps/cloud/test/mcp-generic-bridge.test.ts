@@ -1,10 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {generateKeyPairSync} from "node:crypto";
 import {request as httpRequest} from "node:http";
 import type {AddressInfo} from "node:net";
 import {createHttpServer} from "../src/http.js";
-import {createSignedGenericMcpProposal} from "../src/connector-generic-mcp-proof.js";
 import {CLOUD_DIRECT_TOOLS} from "../src/cloud-direct-tool-contracts.generated.js";
 import type {Config} from "../src/config.js";
 import type {Inventory,Project} from "../src/store.js";
@@ -21,7 +19,6 @@ const deviceId="11111111-1111-4111-8111-111111111111";
 const projectId="22222222-2222-4222-8222-222222222222";
 const sessionId="33333333-3333-4333-8333-333333333333";
 const connectionBinding="A".repeat(43);
-const key=generateKeyPairSync("ed25519");
 const tokenActors:Record<string,Actor>={
   "token-read":{sub:"user",clientId:"client",scopes:new Set(["projects:read"]),
     issuedAt:Math.floor(Date.now()/1000)},
@@ -112,8 +109,10 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
       if(request.toolName==="sch_move_symbol"){
         localWrites++;
         assert.ok(request.proof);
-        const payload=JSON.parse(Buffer.from((request.proof as {payload:string}).payload,"base64url").toString());
-        assert.equal(payload.toolName,"sch_move_symbol");
+        const ticket=request.proof as Record<string,unknown>;
+        assert.equal(ticket.version,2);
+        assert.equal(ticket.toolName,"sch_move_symbol");
+        assert.equal(ticket.signature,undefined);
       }else{
         assert.equal(request.proof,undefined);
       }
@@ -133,8 +132,6 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
       }
     }
   };
-  const issuer=(candidate:unknown,binding:any,nowMs:number)=>
-    createSignedGenericMcpProposal(candidate,binding,nowMs,key.privateKey);
   const preflight={
     checkCurrentPolicy:async()=>writePolicy,
     reserveAuthorizedWrite:async()=>writePolicy
@@ -143,11 +140,11 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
   const enabled=createHttpServer(config,inventory,verify,{
     summaryRelay:()=>relay as never,mcpGenericBridgeEnabled:true,
     mcpProjectPresenceEnabled:true,
-    writeIssuer:issuer,writePreflight:preflight as never
+    mcpProjectWriteEnabled:true,writePreflight:preflight as never
   });
   const direct=createHttpServer(config,inventory,verify,{
     summaryRelay:()=>relay as never,mcpGenericBridgeEnabled:true,
-    mcpDirectToolPilotEnabled:true,writeIssuer:issuer,writePreflight:preflight as never
+    mcpDirectToolPilotEnabled:true,mcpProjectWriteEnabled:true,writePreflight:preflight as never
   });
   const invoke=async(server:typeof enabled,token:string,method:string,
     params:Record<string,unknown>={},id=1,name?:string)=>{

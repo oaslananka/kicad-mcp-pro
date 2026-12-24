@@ -66,26 +66,6 @@ export type ProjectSchematicCounts=Readonly<{
 }>;
 export type ProjectSchematicCountsReader=
   (deviceId:string,projectId:string)=>Promise<ProjectSchematicCounts|null>;
-export type ProjectWriteResult = Readonly<{
-  success: boolean;
-  operation: "pcb_move_footprint";
-  nativeCommitted: boolean;
-  savedToDisk: boolean;
-  diskBoardSha256?: string;
-  message?: string;
-}>;
-export type ProjectWriteExecutor = (
-  deviceId: string,
-  projectId: string,
-  command: {
-    reference: string;
-    xMm: number;
-    yMm: number;
-    rotationDeg?: number | null;
-    saveToDisk?: boolean;
-  }
-) => Promise<ProjectWriteResult | null>;
-
 export type GenericMcpTool=Readonly<{
   name:string;description:string;inputSchema:Record<string,unknown>;
   accessMode:"readonly"|"write";
@@ -129,7 +109,6 @@ export function createCloudMcpHandler(
   schematicCounts?:ProjectSchematicCountsReader,
   isDeviceConnected?:(ownerSub:string,deviceId:string)=>boolean,
   getDeviceCapabilityClaim?:(ownerSub:string,deviceId:string)=>ConnectorCapabilityClaim|null,
-  projectWrite?:ProjectWriteExecutor,
   protectedResourceMetadataUrl?:string,
   genericMcpCatalog?:GenericMcpCatalogReader,
   genericMcpCall?:GenericMcpCaller,
@@ -189,8 +168,8 @@ export function createCloudMcpHandler(
         !bridgeAdvertised?"connector_mcp_unavailable":
         !actor.scopes.has("projects:read")?"read_scope_required":
         "signed_session_connected";
-      // The same Connector mode controls its signed footprint-write offer
-      // and its generic MCP write worker. Legacy clients have no claim.
+      // The Connector adds "move_footprint" when its session allows editing (the
+      // name predates the generic bridge). Legacy clients have no claim.
       const sessionNativeWriteMode=!connectorConnected||claim===null
         ?"unverified" as const
         :claim.operations.includes("move_footprint")
@@ -224,12 +203,12 @@ export function createCloudMcpHandler(
         boardCounts||schematicCounts ? "local_project_read_pilot" :
         projectDrc ? "local_native_drc_pilot" :
         projectPresence ? "local_presence_pilot" : "foundation_only",
-      remoteKiCadExecution: nativeReadEnabled || Boolean(projectWrite) ||
+      remoteKiCadExecution: nativeReadEnabled ||
         (directToolsEnabled && Boolean(genericMcpCall)),
       devicePairing: localReadEnabled,
-      projectManagementWrites: Boolean(projectWrite),
+      projectManagementWrites: false,
       message: directToolsEnabled
-        ? "Published pilot tools are reviewable independently of device state. Each read needs a live project grant; edits additionally require OAuth projects:write, project Edit, signed native owner approval and compatible local tool contracts."
+        ? "Published pilot tools are reviewable independently of device state. Each read needs a live project grant; edits additionally require OAuth projects:write, project Edit and compatible local tool contracts."
         : localReadEnabled
         ? "Only enabled, project-granted owner-foreground read operations are available. Device connection is not proof of KiCad GUI, project contents or permission to execute."
         : "Cloud inventory is read-only. No owner-operated remote reads are enabled."
@@ -644,7 +623,7 @@ export function createCloudMcpHandler(
             const local=catalog?.tools.find(t=>t.name===tool.name);
             if(!local)return {...text({success:false,reason:"local_tool_unavailable",
               guidance:needsWrite
-                ?"Connect or update the owner's Connector and enable signed native write for this project."
+                ?"Start the owner's Connector with editing on (without --read-only), updating it if needed."
                 :"Connect the owner device and open the selected project in KiCad; update the Connector if the tool remains unavailable."}),isError:true};
             if(local.accessMode!==tool.accessMode||
                 stableJson(local.inputSchema)!==stableJson(tool.inputSchema))
@@ -675,74 +654,6 @@ export function createCloudMcpHandler(
       });
     }
 
-    if(legacyOnly){
-    if(projectWrite){
-      mcp.registerTool("pcb_move_footprint",{
-        description:"Move an owner-approved PCB footprint by reference designator with atomic local locking and optional disk persistence. Requires projects:write OAuth scope and active owner-connected device session.",
-        inputSchema:z.object({
-          project_id:z.string().uuid().optional(),
-          reference:z.string().regex(/^[A-Z]{1,3}[1-9][0-9]{0,5}$/),
-          x_mm:z.number().finite().min(-1000).max(1000),
-          y_mm:z.number().finite().min(-1000).max(1000),
-          rotation_deg:z.number().finite().min(-360).max(360).nullable().optional(),
-          save_to_disk:z.boolean().optional()
-        }),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false},
-        _meta:{securitySchemes:[{type:"oauth2",scopes:["projects:read","projects:write"]}]}
-      },async ({project_id,reference,x_mm,y_mm,rotation_deg,save_to_disk})=>{
-        if(!actor.scopes.has("projects:write")){
-          const denied=text({success:false,reason:"insufficient_scope_write_required",
-            guidance:"Reconnect this AI app and approve project editing, then choose Edit for this project in Cloud."});
-          if(!protectedResourceMetadataUrl)return {...denied,isError:true};
-          return {...denied,isError:true,_meta:{"mcp/www_authenticate":[
-            'Bearer resource_metadata="'+protectedResourceMetadataUrl+'", '+
-            'error="insufficient_scope", scope="projects:read projects:write", '+
-            'error_description="Reconnect to allow KiCad project editing"'
-          ]}};
-        }
-        const {project,selectionRequired}=await resolveScopedProject(inventory,actor,project_id);
-        if(!project)return {...text({success:false,selectionRequired}),isError:true};
-        // The OAuth write scope alone is not the owner's per-project Edit grant.
-        // A known Read-only grant must fail before signing/dispatch, not as an
-        // ambiguous native write result requiring the owner to inspect the board.
-        if(project.maxMode==="readonly")return {...text({
-          success:false,reason:"project_edit_permission_required",
-          guidance:"Choose Edit for this AI app in the project's Cloud access settings."
-        }),isError:true};
-        let result:ProjectWriteResult|null=null;
-        try{
-          result=await projectWrite(project.deviceId,project.id,{
-            reference,
-            xMm:x_mm,
-            yMm:y_mm,
-            rotationDeg:rotation_deg??null,
-            saveToDisk:save_to_disk??true
-          });
-        }catch{
-          result=null;
-        }
-        // A relay failure or authorization change after dispatch cannot prove
-        // whether KiCad already committed. Preserve the existing error code,
-        // but explicitly prohibit blind retries until the board is inspected.
-        const outcome=result?.success===false?{
-          ...result,
-          outcomeUnknown:true,
-          retrySafe:false,
-          guidance:"The local edit or save was not fully confirmed. "+
-            "Inspect the KiCad board before retrying; it may already have changed."
-        }:result?{...result}:{
-          success:false,
-          reason:"write_execution_failed",
-          outcomeUnknown:true,
-          retrySafe:false,
-          guidance:"Write outcome is unconfirmed. Check the local board before retrying."
-        };
-        // The MCP envelope must agree with the native result. A false
-        // structuredContent.success without isError can otherwise mislead an
-        // AI client into treating an unconfirmed KiCad edit as a completed tool.
-        return {...text(outcome),...(outcome.success===true?{}:{isError:true})};
-      });
-    }
-    }
     return mcp;
   });
 }

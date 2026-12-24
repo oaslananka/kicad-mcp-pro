@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from kicad_mcp import cloud_pair
+from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 from kicad_mcp.cloud_pair_keys import _unique
 from kicad_mcp.cloud_windows_credentials import (
     create_credential,
@@ -40,7 +41,6 @@ from kicad_mcp.cloud_windows_enrollment import (
     _same_key,
     _validate_windows_device_name,
 )
-from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
 
 _DENIED = "Saved initial device enrollment cannot be verified. Existing credentials were kept."
 _POINTER = "initial_pending"
@@ -251,7 +251,7 @@ def ensure_device(
 ) -> WindowsEnrolledDevice:
     """Caller holds owner connector mutex through selection and cleanup."""
     _validate_windows_device_name(alias)
-    if origin != _KICAD_CLOUD_ORIGIN:
+    if origin != KICAD_CLOUD_ORIGIN:
         raise WindowsEnrollmentError(_DENIED)
     try:
         selected = selected_device()

@@ -1,10 +1,22 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { makeSignature } from "better-auth/crypto";
-import { renderConsentPage, type ConsentView } from "./consent-ui.js";
+import { renderConsentPage, type ConsentProject, type ConsentView } from "./consent-ui.js";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { BrowserIdentity } from "./browser.js";
+import type { BrowserGrantSummary } from "./grants.js";
+
+/** Owner-scoped project grants that the consent screen can show and save. */
+export type ConsentAccess=Readonly<{
+  listProjects(owner:string):Promise<Array<{id:string;alias:string;enabled:boolean}>>;
+  listBrowserGrants(owner:string):Promise<BrowserGrantSummary[]>;
+  setBrowserGrant(owner:string,projectId:string,clientId:string,enabled:boolean,
+    mode:"readonly"|"write"):Promise<boolean>;
+}>;
+type Choice=Readonly<{projectId:string;mode:"off"|"readonly"|"write"}>;
 
 const TTL_MS = 300_000;
+const DECISION_FIELDS = ["oauth_query","csrf","decision"];
+const PROJECT_FIELD = /^project:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/i;
 const HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
@@ -117,7 +129,61 @@ function redirectResponse(response:Response,origin:string):Promise<Response> {
     return new Response(null,{status:303,headers});
   })();
 }
-async function consentGet(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string):Promise<Response> {
+function scopeList(query:string):string[] {
+  return (new URLSearchParams(query).get("scope")??"").split(/\s+/).filter(Boolean);
+}
+async function savedModes(access:ConsentAccess,owner:string,clientId:string):Promise<Map<string,string>> {
+  const grants=await access.listBrowserGrants(owner);
+  return new Map(grants.filter(grant=>grant.clientId===clientId).map(grant=>[grant.projectId,grant.maxMode]));
+}
+/** A saved choice wins; the only project is offered preselected; several start off. */
+async function projectChoices(access:ConsentAccess,owner:string,clientId:string,canEdit:boolean):Promise<ConsentProject[]> {
+  const [projects,saved]=await Promise.all([access.listProjects(owner),savedModes(access,owner,clientId)]);
+  const only=projects.filter(project=>project.enabled).length===1;
+  return projects.map(project=>{
+    const fallback=only&&project.enabled?"write":"off";
+    const wanted=saved.get(project.id)??fallback;
+    let selected:Choice["mode"]="off";
+    if(wanted==="write")selected=canEdit?"write":"readonly";
+    else if(wanted!=="off")selected="readonly";
+    return {id:project.id,alias:project.alias,enabled:project.enabled,selected};
+  });
+}
+/** Null means the form carried something this request may not ask for. */
+function submittedChoices(fields:URLSearchParams,scopes:string[]):Choice[]|null {
+  const choices:Choice[]=[];
+  for(const [key,value] of fields){
+    if(DECISION_FIELDS.includes(key))continue;
+    const projectId=PROJECT_FIELD.exec(key)?.[1];
+    if(!projectId||fields.getAll(key).length!==1||!scopes.includes("projects:read"))return null;
+    if(value!=="off"&&value!=="readonly"&&value!=="write")return null;
+    if(value==="write"&&!scopes.includes("projects:write"))return null;
+    choices.push({projectId,mode:value});
+  }
+  return choices.length>100?null:choices;
+}
+/** The grant store checks ownership and OAuth consent; false means something was not saved. */
+async function saveChoices(access:ConsentAccess,owner:string,clientId:string,choices:Choice[]):Promise<boolean> {
+  let complete=true;
+  try{
+    const saved=await savedModes(access,owner,clientId);
+    for(const {projectId,mode} of choices){
+      if(mode==="off"&&!saved.has(projectId))continue;
+      const stored=await access.setBrowserGrant(owner,projectId,clientId,mode!=="off",
+        mode==="write"?"write":"readonly");
+      complete=complete&&stored;
+    }
+  }catch{
+    return false;
+  }
+  return complete;
+}
+function unsavedResponse(redirect:Response):Response {
+  const response=renderConsentResponse({kind:"unsaved",returnTo:redirect.headers.get("location")??"/"});
+  for(const cookie of redirect.headers.getSetCookie())response.headers.append("Set-Cookie",cookie);
+  return response;
+}
+async function consentGet(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string,access?:ConsentAccess):Promise<Response> {
   const query=new URL(request.url).search.slice(1);
   if(!(await verifyQuery(identity,query)) || !accessAllowed(query,managementClientId)) return error(403);
   const session=await sessionFor(identity,request);
@@ -131,23 +197,28 @@ async function consentGet(request:Request,identity:BrowserIdentity,origin:string
   const now=Date.now();
   const nonce=randomBytes(16).toString("base64url");
   const token=[now,nonce,await consentSignature(secret,session.user.id,query,nonce,now)].join(".");
-  const scopes=(params.get("scope")??"").split(/\s+/).filter(Boolean);
+  const scopes=scopeList(query);
   const claims=params.get("claims");
+  const canEdit=scopes.includes("projects:write");
+  const projects=access&&scopes.includes("projects:read")?
+    await projectChoices(access,session.user.id,clientId,canEdit):undefined;
   return renderConsentResponse({
     kind:"approve",clientName:name,scopes,claims:claims??undefined,query,csrf:token,
-    returnTo:callbackOrigin(query)??undefined
+    returnTo:callbackOrigin(query)??undefined,projects,canEdit
   },200,csrfCookie(token,origin,300));
 }
-async function consentPost(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string):Promise<Response> {
+async function consentPost(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string,access?:ConsentAccess):Promise<Response> {
   if(request.headers.get("origin")!==origin) return error(403);
   if(request.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded") return error(415);
   const raw=await request.text();
-  if(raw.length>12_000) return error(413);
+  if(raw.length>24_000) return error(413);
   const fields=new URLSearchParams(raw);
-  if(Array.from(fields.keys()).length!==3 || ["oauth_query","csrf","decision"].some(key=>fields.getAll(key).length!==1)) return error();
+  if(DECISION_FIELDS.some(key=>fields.getAll(key).length!==1)) return error();
   const query=fields.get("oauth_query")??"";
   const decision=fields.get("decision");
   if(!["approve","deny"].includes(decision??"")) return error();
+  const choices=submittedChoices(fields,scopeList(query));
+  if(!choices || (choices.length>0 && !access)) return error();
   if(!(await verifyQuery(identity,query)) || !accessAllowed(query,managementClientId)) return error(403);
   const session=await sessionFor(identity,request);
   if(!session?.user?.id) return error(401);
@@ -161,12 +232,15 @@ async function consentPost(request:Request,identity:BrowserIdentity,origin:strin
     headers:{"Content-Type":"application/json","Origin":origin,"Cookie":request.headers.get("cookie")??""},
     body:JSON.stringify({accept:decision==="approve",oauth_query:query})
   }));
-  return redirectResponse(reply,origin);
+  // Project access is saved after the OAuth consent it depends on.
+  const redirect=await redirectResponse(reply,origin);
+  if(redirect.status!==303 || decision!=="approve" || !access || choices.length===0) return redirect;
+  return await saveChoices(access,session.user.id,clientId,choices)?redirect:unsavedResponse(redirect);
 }
-export async function consentResponse(request:Request,identity:BrowserIdentity,origin:string,managementClientId=""):Promise<Response|null> {
+export async function consentResponse(request:Request,identity:BrowserIdentity,origin:string,managementClientId="",access?:ConsentAccess):Promise<Response|null> {
   const url=new URL(request.url);
   if(url.pathname!=="/consent") return null;
-  if(request.method==="GET") return consentGet(request,identity,origin,managementClientId);
-  if(request.method==="POST") return consentPost(request,identity,origin,managementClientId);
+  if(request.method==="GET") return consentGet(request,identity,origin,managementClientId,access);
+  if(request.method==="POST") return consentPost(request,identity,origin,managementClientId,access);
   return error(405);
 }

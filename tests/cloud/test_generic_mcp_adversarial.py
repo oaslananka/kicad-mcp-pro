@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import time
@@ -10,7 +9,6 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp.types import Tool
 
 from kicad_mcp.cloud_generic_mcp_bridge import (
@@ -21,7 +19,7 @@ from kicad_mcp.cloud_generic_mcp_bridge import (
 )
 from kicad_mcp.cloud_generic_mcp_proof import (
     GenericMcpProofDeniedError,
-    verify_generic_mcp_write_proof,
+    verify_generic_mcp_write_ticket,
 )
 from kicad_mcp.cloud_generic_mcp_transport import (
     GenericMcpTransportError,
@@ -37,11 +35,9 @@ PROJECT = "22222222-2222-4222-8222-222222222222"
 SESSION = "33333333-3333-4333-8333-333333333333"
 REQ = "44444444-4444-4444-8444-444444444444"
 OTHER_REQ = "55555555-5555-4555-8555-555555555555"
-DOMAIN = b"kicad-cloud-signed-mcp-tool-v1\x00"
 
 
 def signed_proof(
-    key: Ed25519PrivateKey,
     args: str,
     *,
     name: str = "sch_add_symbol",
@@ -52,7 +48,7 @@ def signed_proof(
     now = time.time_ns() // 1_000_000
     payload: dict[str, object] = {
         "kind": "connector.mcp_tool_write",
-        "version": 1,
+        "version": 2,
         "requestId": request_id,
         "deviceId": DEVICE,
         "projectId": PROJECT,
@@ -62,17 +58,7 @@ def signed_proof(
         "argumentsSha256": hashlib.sha256(args.encode("utf8")).hexdigest(),
     }
     payload.update(changes or {})
-    encoded = json.dumps(payload, separators=(",", ":")).encode()
-    sig = key.sign(DOMAIN + encoded)
-    return json.dumps(
-        {
-            "kind": "connector.signed_mcp_tool",
-            "version": 1,
-            "payload": base64.urlsafe_b64encode(encoded).decode().rstrip("="),
-            "signature": base64.urlsafe_b64encode(sig).decode().rstrip("="),
-        },
-        separators=(",", ":"),
-    ).encode()
+    return json.dumps(payload, separators=(",", ":")).encode()
 
 
 def frame(
@@ -112,7 +98,6 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
     tmp_path, monkeypatch
 ) -> None:
     project = project_fixture(tmp_path)
-    key = Ed25519PrivateKey.generate()
     seen: set[tuple[str, str]] = set()
     invoked: list[tuple[str, dict[str, object]]] = []
     states = {"authorized": True}
@@ -167,11 +152,10 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
         local_project=lambda id: project if id == PROJECT else None,
         current_authorization=lambda: states["authorized"],
         allow_native_write=True,
-        trusted_issuer_key=key.public_key(),
         consume_once=consume,
     )
     args = '{"reference":"R9"}'
-    valid = frame("call", args=args, proof=signed_proof(key, args))
+    valid = frame("call", args=args, proof=signed_proof(args))
     result = await service.dispatch(valid)
     assert result["ok"] is True
     assert result["result"]["content"][0]["text"] == "saved"
@@ -188,7 +172,7 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
         "call",
         args='{"reference":"R8"}',
         request_id=OTHER_REQ,
-        proof=signed_proof(key, args, request_id=OTHER_REQ),
+        proof=signed_proof(args, request_id=OTHER_REQ),
     )
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(_prevalidated_186_arg0)
@@ -208,7 +192,7 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(_prevalidated_205_arg0)
     _prevalidated_207_arg0 = frame(
-        "call", name="kicad_get_version", args="{}", proof=signed_proof(key, "{}")
+        "call", name="kicad_get_version", args="{}", proof=signed_proof("{}")
     )
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(_prevalidated_207_arg0)
@@ -228,7 +212,7 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
         name="pcb_move_footprint",
         args=pcb_args,
         request_id=OTHER_REQ,
-        proof=signed_proof(key, pcb_args, name="pcb_move_footprint", request_id=OTHER_REQ),
+        proof=signed_proof(pcb_args, name="pcb_move_footprint", request_id=OTHER_REQ),
     )
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(_prevalidated_222_arg0)
@@ -331,7 +315,6 @@ def test_strict_safe_names_and_redaction_budgets() -> None:
     ],
 )
 def test_signed_proof_rejects_duplicate_keys_nonfinite_and_wrong_frame(tmp_path, invalid) -> None:
-    key = Ed25519PrivateKey.generate()
     project = project_fixture(tmp_path)
     now = time.time_ns() // 1_000_000
     verified = VerifiedLocalBinding(
@@ -341,12 +324,10 @@ def test_signed_proof_rejects_duplicate_keys_nonfinite_and_wrong_frame(tmp_path,
         operations=frozenset({"mcp_bridge"}),
         session_expires_unix_ms=now + 90_000,
     )
-    _prevalidated_341_trusted_issuer_key = key.public_key()
     with pytest.raises(GenericMcpProofDeniedError):
-        verify_generic_mcp_write_proof(
+        verify_generic_mcp_write_ticket(
             invalid,
             arguments_json="{}",
-            trusted_issuer_key=_prevalidated_341_trusted_issuer_key,
             verified=verified,
             operator_project=project,
             now_unix_ms=now,
@@ -356,7 +337,6 @@ def test_signed_proof_rejects_duplicate_keys_nonfinite_and_wrong_frame(tmp_path,
 
 def test_signed_proof_expiry_and_failing_replay_storage_are_denied(tmp_path) -> None:
     project = project_fixture(tmp_path)
-    key = Ed25519PrivateKey.generate()
     now = time.time_ns() // 1_000_000
     bound = VerifiedLocalBinding(
         device_id=DEVICE,
@@ -368,30 +348,29 @@ def test_signed_proof_expiry_and_failing_replay_storage_are_denied(tmp_path) -> 
     args = '{"reference":"R9"}'
 
     def verify(proof, consume):
-        return verify_generic_mcp_write_proof(
+        return verify_generic_mcp_write_ticket(
             proof,
             arguments_json=args,
-            trusted_issuer_key=key.public_key(),
             verified=bound,
             operator_project=project,
             now_unix_ms=now,
             consume_once=consume,
         )
 
-    _prevalidated_377_arg0 = signed_proof(key, args, deadline=now - 1)
+    _prevalidated_377_arg0 = signed_proof(args, deadline=now - 1)
     with pytest.raises(GenericMcpProofDeniedError):
         verify(_prevalidated_377_arg0, lambda *_: True)
-    _prevalidated_379_arg0 = signed_proof(key, args)
+    _prevalidated_379_arg0 = signed_proof(args)
     with pytest.raises(GenericMcpProofDeniedError):
         verify(_prevalidated_379_arg0, lambda *_: False)
 
     def crashed(*_: object) -> bool:
         raise OSError("replay ledger unavailable")
 
-    _prevalidated_385_arg0 = signed_proof(key, args)
+    _prevalidated_385_arg0 = signed_proof(args)
     with pytest.raises(GenericMcpProofDeniedError):
         verify(_prevalidated_385_arg0, crashed)
-    _prevalidated_387_arg0 = signed_proof(key, args, changes={"extra": 42})
+    _prevalidated_387_arg0 = signed_proof(args, changes={"extra": 42})
     with pytest.raises(GenericMcpProofDeniedError):
         verify(_prevalidated_387_arg0, lambda *_: True)
 
@@ -584,7 +563,6 @@ async def test_owner_transport_denies_invalid_native_session_transitions(
 ) -> None:
     """Native worker startup, activation and response are independent authorization gates."""
     project = project_fixture(tmp_path)
-    key = Ed25519PrivateKey.generate()
     state = {"allowed": True}
 
     class Worker:
@@ -636,14 +614,12 @@ async def test_owner_transport_denies_invalid_native_session_transitions(
         request = frame("call", name="kicad_get_version", args="{")
     elif scenario == "missing_proof_consumer":
         _prevalidated_555_receipt = HandshakeReceipt(device_id=DEVICE, session_id=SESSION)
-        _prevalidated_555_trusted_issuer_key = key.public_key()
         with pytest.raises(GenericMcpTransportError):
             GenericProjectMcpService(
                 receipt=_prevalidated_555_receipt,
                 local_project=lambda _: project,
                 current_authorization=lambda: True,
                 allow_native_write=True,
-                trusted_issuer_key=_prevalidated_555_trusted_issuer_key,
                 consume_once=None,
             )
         return
@@ -877,7 +853,6 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
     state = tmp_path / "state"
     state.mkdir(mode=0o700)
     fence = PcbGroupRecoveryFence(state)
-    key = Ed25519PrivateKey.generate()
     seen: set[tuple[str, str]] = set()
     opened: list[str] = []
     outcome_unknown = False
@@ -973,7 +948,6 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         local_project=lambda project_id: project if project_id == PROJECT else None,
         current_authorization=lambda: True,
         allow_native_write=True,
-        trusted_issuer_key=key.public_key(),
         consume_once=consume,
         recovery_fence=fence,
     )
@@ -981,7 +955,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         assert not is_generic_cloud_tool_safe(name)
         with pytest.raises(GenericMcpTransportError):
             await service.dispatch(
-                frame("call", name=name, args="{}", proof=signed_proof(key, "{}", name=name))
+                frame("call", name=name, args="{}", proof=signed_proof("{}", name=name))
             )
     assert opened == []
     catalog = await service.dispatch(frame("catalog"))
@@ -996,7 +970,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         "disposition": "commit",
     }
     args = json.dumps(plan)
-    proof = signed_proof(key, args, name="pcb_apply_edit_group", request_id=OTHER_REQ)
+    proof = signed_proof(args, name="pcb_apply_edit_group", request_id=OTHER_REQ)
     bad = json.dumps({**plan, "disposition": "drop"})
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(
@@ -1011,7 +985,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
                 name="pcb_apply_edit_group",
                 args=args,
                 request_id=wrong_id,
-                proof=signed_proof(key, args, name="pcb_apply_edit_group", request_id=wrong_id),
+                proof=signed_proof(args, name="pcb_apply_edit_group", request_id=wrong_id),
             )
         )
     assert invoked[-1][0] == "kicad_get_project_info"
@@ -1042,7 +1016,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
                 name="pcb_apply_edit_group",
                 args=args,
                 request_id=failed_id,
-                proof=signed_proof(key, args, name="pcb_apply_edit_group", request_id=failed_id),
+                proof=signed_proof(args, name="pcb_apply_edit_group", request_id=failed_id),
             )
         )
     assert fence.pending(project)
@@ -1051,7 +1025,6 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         local_project=lambda project_id: project if project_id == PROJECT else None,
         current_authorization=lambda: True,
         allow_native_write=True,
-        trusted_issuer_key=key.public_key(),
         consume_once=consume,
         recovery_fence=PcbGroupRecoveryFence(state),
     )
@@ -1071,7 +1044,6 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
             args=next_args,
             request_id=next_id,
             proof=signed_proof(
-                key,
                 next_args,
                 name="pcb_move_footprint",
                 request_id=next_id,

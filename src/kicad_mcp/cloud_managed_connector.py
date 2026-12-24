@@ -20,6 +20,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -50,8 +51,6 @@ from kicad_mcp.cloud_reconnect_policy import reconnect_delay_seconds
 from kicad_mcp.cloud_registered_pilot import _single_registered_identity
 
 if TYPE_CHECKING:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
     from kicad_mcp.cloud_folder_browse_receiver import LocalFolderBrowseService
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
     from kicad_mcp.cloud_write_marker import LocalWriteMarker
@@ -61,6 +60,8 @@ _SERVICE_NAME = "kicad-mcp-cloud-connector.service"
 _ENABLED_FILE = "connector-enabled.json"
 _APPLICATION_FILE = "connector-application.json"
 _FOREGROUND_FILE = "connector-foreground.json"
+# Only an owner-started terminal session may turn this on; the service never does.
+_EDIT_ALLOWED: ContextVar[bool] = ContextVar("cloud_edit_allowed", default=False)
 _STATUS_FILE = "connector-status.json"
 _SESSION_LOCK_FILE = "connector-session.lock"
 _ENABLED_FIELDS = frozenset({"enabled", "ownerSub", "cloudOrigin", "deviceId", "projectId"})
@@ -558,79 +559,6 @@ def _private_write_replay(root: Path) -> LocalWriteMarker:
     return LocalWriteMarker(directory)
 
 
-def _posix_native_mcp_settings(
-    record: dict[str, str],
-    issuer: Ed25519PublicKey,
-    replay: LocalWriteMarker,
-    recovery_fence: PcbGroupRecoveryFence,
-    factory: Callable[[HandshakeReceipt], GenericProjectMcpService],
-    resolve: Callable[[str], OperatorProject | None],
-    authorized: Callable[[], bool],
-) -> dict[str, Any]:
-    from kicad_mcp.cloud_native_write_dispatch import (
-        execute_verified_signed_pcb_move,
-        prepare_native_write_revisions,
-    )
-    from kicad_mcp.cloud_outbound_handshake import ManagedNativeWriteConfig
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    receipts: list[HandshakeReceipt] = []
-
-    def with_receipt(receipt: HandshakeReceipt) -> GenericProjectMcpService:
-        service = factory(receipt)
-        receipts[:] = [receipt]
-        return service
-
-    def target(project_id: str) -> OperatorProject:
-        resolved = resolve(project_id)
-        if resolved is None:
-            raise LocalWriteDeniedError(_DENIED)
-        return resolved
-
-    def prepare(project_id: str) -> dict[str, str]:
-        selected = target(project_id)
-
-        def current() -> bool:
-            return authorized() and resolve(project_id) == selected
-
-        return prepare_native_write_revisions(
-            selected, authorized=current, cancelled=lambda: not current()
-        )
-
-    def execute(project_id: str, proof: bytes, persist: bool) -> dict[str, object]:
-        if not receipts:
-            raise LocalWriteDeniedError(_DENIED)
-        selected = target(project_id)
-
-        def current() -> bool:
-            return authorized() and resolve(project_id) == selected
-
-        with recovery_fence.hold(selected):
-            return execute_verified_signed_pcb_move(
-                proof,
-                issuer_key=issuer,
-                verified=VerifiedLocalBinding(
-                    device_id=record["deviceId"],
-                    project_id=project_id,
-                    operations=frozenset({"pcb_move_footprint"}),
-                    session_id=receipts[0].session_id,
-                    session_expires_unix_ms=time.time_ns() // 1_000_000 + _SESSION_LIFETIME_MS,
-                ),
-                operator_project=selected,
-                consume_once=replay.consume_once,
-                authorized=current,
-                cancelled=lambda: not current(),
-                persist_to_disk=persist,
-            )
-
-    return {
-        "mcp_bridge_factory": with_receipt,
-        "native_write": ManagedNativeWriteConfig(
-            revisions_preparer=prepare, write_executor=execute
-        ),
-    }
-
-
 def _posix_mcp_settings(
     root: Path,
     record: dict[str, str],
@@ -641,23 +569,17 @@ def _posix_mcp_settings(
     if marker != _FOREGROUND_FILE:
         return {}
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
-    from kicad_mcp.cloud_windows_write_issuer import (
-        _KICAD_CLOUD_ORIGIN,
-        load_bundled_cloud_issuer,
-    )
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     def authorized() -> bool:
         return _is_enabled(root, record, marker)
 
     if not authorized():
         raise LocalApprovalDeniedError(_DENIED)
-    official = record["cloudOrigin"] == _KICAD_CLOUD_ORIGIN
-    issuer = load_bundled_cloud_issuer(record["cloudOrigin"]) if official else None
-    replay = None
-    recovery_fence = None
-    if issuer is not None:
-        replay = _private_write_replay(root)
-        recovery_fence = PcbGroupRecoveryFence(root / "write-markers")
+    # The official Cloud only: another origin never gets automatic editing.
+    edit = _EDIT_ALLOWED.get() and record["cloudOrigin"] == KICAD_CLOUD_ORIGIN
+    replay = _private_write_replay(root) if edit else None
+    recovery_fence = PcbGroupRecoveryFence(root / "write-markers") if edit else None
 
     def resolve(project_id: str) -> OperatorProject | None:
         if not authorized():
@@ -677,22 +599,13 @@ def _posix_mcp_settings(
             receipt=receipt,
             local_project=resolve,
             current_authorization=authorized,
-            allow_native_write=issuer is not None,
-            trusted_issuer_key=issuer,
+            allow_native_write=edit,
             consume_once=replay.consume_once if replay is not None else None,
             recovery_fence=recovery_fence,
         )
 
-    # The legacy native offer and generic write worker share the same pin,
-    # project, replay fence and live local authorization.
-    options: dict[str, Any] = {"mcp_bridge_factory": factory}
-    if issuer is not None and replay is not None and recovery_fence is not None:
-        options.update(
-            _posix_native_mcp_settings(
-                record, issuer, replay, recovery_fence, factory, resolve, authorized
-            )
-        )
-    return options
+    factory.advertises_edit = edit  # type: ignore[attr-defined]
+    return {"mcp_bridge_factory": factory}
 
 
 async def _wait_for_local_stop(
@@ -809,9 +722,9 @@ async def _verify_registered_inventory(
     if marker != _FOREGROUND_FILE or session_runner is not execute_owner_managed_read_session:
         return True
     from kicad_mcp.cloud_device_inventory_status import inspect_inventory
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
-    if record["cloudOrigin"] != _KICAD_CLOUD_ORIGIN:
+    if record["cloudOrigin"] != KICAD_CLOUD_ORIGIN:
         return True
 
     def current() -> bool:
@@ -1045,8 +958,9 @@ async def _run_service(
             loop.remove_signal_handler(sig)
 
 
-def run_foreground(expected_identity: dict[str, str]) -> int:
+def run_foreground(expected_identity: dict[str, str], *, allow_edit: bool = True) -> int:
     """Run the owner-approved terminal connection, not the managed service."""
+    token = _EDIT_ALLOWED.set(allow_edit)
     try:
         return asyncio.run(_run_service(foreground=True, expected_identity=expected_identity))
     except ConnectorAlreadyRunningError as exc:
@@ -1055,6 +969,8 @@ def run_foreground(expected_identity: dict[str, str]) -> int:
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         print(_DENIED, file=sys.stderr)
         return 1
+    finally:
+        _EDIT_ALLOWED.reset(token)
 
 
 def main(argv: list[str] | None = None) -> int:

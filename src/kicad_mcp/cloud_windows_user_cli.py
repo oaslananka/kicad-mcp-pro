@@ -382,54 +382,6 @@ def _cloud_project_state(
     return "registered", connected if type(connected) is bool else None
 
 
-def _show_saved_native_write_preference(
-    project: WindowsRegisteredProject, *, signed_connected: bool | None, scheduled_task: bool
-) -> None:
-    """Describe saved consent and an unambiguous owner-controlled session handoff."""
-    from kicad_mcp.cloud_windows_write_preference import owner_native_write_remembered
-
-    try:
-        remembered = owner_native_write_remembered(project.record_id, project.project_id)
-    except (OSError, ValueError):
-        typer.echo("Saved native editing preference: UNVERIFIED (no authority inferred).")
-        return
-    state = "ON" if remembered else "OFF"
-    typer.echo(
-        f"Saved native editing preference: {state} "
-        "(not proof of the active session's write authority)."
-    )
-    if not remembered:
-        if signed_connected is True:
-            if scheduled_task:
-                typer.echo(
-                    "First stop the existing Connector. If it is a scheduled task, "
-                    "run kicad-mcp-pro cloud disconnect. "
-                    "If it runs in an owner terminal, press Ctrl+C."
-                )
-            else:
-                typer.echo(
-                    "First stop the existing Connector in its foreground terminal with Ctrl+C."
-                )
-            typer.echo(
-                "Then start a NEW signed editing session in an interactive owner terminal: "
-                "kicad-mcp-pro cloud remote --enable-native-write"
-            )
-            typer.echo(
-                "A new signed connection and separate Cloud Edit/OAuth permissions "
-                "are still required; no successful write is implied."
-            )
-        else:
-            if signed_connected is None:
-                typer.echo(
-                    "Check whether another owner Connector is already running "
-                    "before starting a new session; Cloud presence is unverified."
-                )
-            typer.echo(
-                "For editing, explicitly start in an interactive owner terminal: "
-                "kicad-mcp-pro cloud remote --enable-native-write"
-            )
-
-
 def _show_reconnect_guidance() -> None:
     typer.echo(
         "For automatic connection, run: kicad-mcp-pro cloud reconnect "
@@ -489,11 +441,11 @@ def show_status() -> None:
         typer.echo(f"Project: {selected.filename_stem} ({project.project_id})")
         typer.echo(f"Directory: {selected.directory}")
         cloud_state, signed_connected = _cloud_project_state(project)
-        _show_saved_native_write_preference(
-            project,
-            signed_connected=signed_connected,
-            scheduled_task=state == _TASK_SCHEDULED,
+        typer.echo(
+            "Editing: on in terminal sessions (cloud or cloud remote); use "
+            "cloud remote --read-only to connect without it."
         )
+        typer.echo("The background Connector is read-only.")
         _show_cloud_registration(cloud_state, signed_connected)
         typer.echo("Cloud owner grants/revocation are managed in the Devices page.")
         if (

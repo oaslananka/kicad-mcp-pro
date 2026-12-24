@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
@@ -533,3 +535,84 @@ async def test_cloud_oversized_drc_result_survives_signed_ack(tmp_path, monkeypa
     assert len(result["result"]["structuredContent"]["findings"]) == 24
     assert len(json.dumps(socket.sent[0], ensure_ascii=False).encode("utf8")) < 65_536
     assert socket.sent[0]["result"]["result"]["content"][0]["text"].startswith("DRC summary")
+
+
+@pytest.mark.asyncio
+async def test_write_ticket_runs_the_tool_once(tmp_path, monkeypatch) -> None:
+    class Worker(FakeWorker):
+        calls = []
+
+        async def call_tool(self, name, arguments, **_: object):
+            self.calls.append(name)
+            return SimpleNamespace(
+                model_dump=lambda **_: {
+                    "content": [{"type": "text", "text": "ok"}],
+                    "isError": False,
+                },
+                isError=False,
+                content=[SimpleNamespace(type="text", text="ok")],
+            )
+
+    @asynccontextmanager
+    async def entered(folder, *, profile, operating_mode):
+        assert operating_mode == "write"
+        yield Worker()
+
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", entered)
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=tmp_path, filename_stem="temp"
+    )
+    (tmp_path / "temp.kicad_pro").write_text("{}", encoding="utf8")
+    (tmp_path / "temp.kicad_sch").write_text("(kicad_sch)", encoding="utf8")
+    seen: set[tuple[str, str]] = set()
+
+    def once(session, request):
+        fresh = (session, request) not in seen
+        seen.add((session, request))
+        return fresh
+
+    service = GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+        local_project=lambda _: project,
+        current_authorization=lambda: True,
+        allow_native_write=True,
+        consume_once=once,
+    )
+    arguments = '{"reference":"R1"}'
+    ticket = {
+        "kind": "connector.mcp_tool_write",
+        "version": 2,
+        "requestId": REQ,
+        "deviceId": DEVICE,
+        "projectId": PROJECT,
+        "sessionId": SESSION,
+        "deadlineUnixMs": time.time_ns() // 1_000_000 + 8_000,
+        "toolName": "sch_add_symbol",
+        "argumentsSha256": hashlib.sha256(arguments.encode()).hexdigest(),
+    }
+    request = {
+        "kind": "connector.mcp_request",
+        "version": 1,
+        "requestId": REQ,
+        "projectId": PROJECT,
+        "method": "call",
+        "toolName": "sch_add_symbol",
+        "argumentsJson": arguments,
+        "proof": ticket,
+    }
+    reply = await service.dispatch(request)
+    assert reply["ok"] is True
+    assert Worker.calls.count("sch_add_symbol") == 1
+    with pytest.raises(GenericMcpTransportError):
+        await service.dispatch(request)
+    assert Worker.calls.count("sch_add_symbol") == 1
+
+
+def test_write_opt_in_needs_a_replay_record() -> None:
+    with pytest.raises(GenericMcpTransportError):
+        GenericProjectMcpService(
+            receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+            local_project=lambda _: None,
+            current_authorization=lambda: True,
+            allow_native_write=True,
+        )

@@ -51,18 +51,9 @@ services:
       CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED: ${CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED:-false}
       CONNECTOR_INGRESS_MODE: ${CONNECTOR_INGRESS_MODE:-cloudflare}
       TRUSTED_CLOUDFLARED_PEERS: ${TRUSTED_CLOUDFLARED_PEERS:-}
-      # Remote editing stays OFF until the owner enables it and provisions the
-      # issuer key in the volume below. See PRODUCTION-DEPLOY.md.
+      # Remote editing stays OFF until the owner enables it. See PRODUCTION-DEPLOY.md.
       CONNECTOR_MANAGED_READ_ENABLED: ${CONNECTOR_MANAGED_READ_ENABLED:-false}
       CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED: ${CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:-false}
-      OFFLINE_WRITE_ISSUER_KEY_PATH: /run/write-issuer/issuer.pem
-      OFFLINE_WRITE_ISSUER_PUBKEY_SHA256: ${OFFLINE_WRITE_ISSUER_PUBKEY_SHA256:-}
-    volumes:
-      # Only the owner writes to this volume; Compose and the app never do.
-      - type: volume
-        source: write_issuer
-        target: /run/write-issuer
-        read_only: true
     networks:
       database: {}
       tunnel:
@@ -82,8 +73,6 @@ services:
       start_period: 15s
 volumes:
   production_database:
-  write_issuer:
-    name: kicad-cloud-write-issuer
 networks:
   database:
     internal: true

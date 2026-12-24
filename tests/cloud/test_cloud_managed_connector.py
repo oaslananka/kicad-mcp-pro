@@ -1393,11 +1393,11 @@ async def test_policy_close_routes_only_foreground_to_recovery(
 async def test_official_foreground_checks_deleted_primary_before_socket(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     root, project = _root(tmp_path)
     record = connector._single_registered_identity(root)
-    record["cloudOrigin"] = _KICAD_CLOUD_ORIGIN
+    record["cloudOrigin"] = KICAD_CLOUD_ORIGIN
     connector._write_private_json(root / "projects", PROJECT + ".json", record)
     stop = asyncio.Event()
     calls = []
@@ -1463,11 +1463,11 @@ async def test_installer_request_drains_real_foreground_loop(
     tmp_path, monkeypatch, policy_close
 ) -> None:
     from kicad_mcp import cloud_posix_update_control as control
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     root, _ = _root(tmp_path)
     record = connector._single_registered_identity(root)
-    record["cloudOrigin"] = _KICAD_CLOUD_ORIGIN
+    record["cloudOrigin"] = KICAD_CLOUD_ORIGIN
     connector._write_private_json(root / "projects", PROJECT + ".json", record)
     generation = uuid4().hex
     monkeypatch.setenv("KICAD_CLOUD_UPDATE_GENERATION", generation)

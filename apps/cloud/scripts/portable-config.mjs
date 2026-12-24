@@ -140,8 +140,7 @@ else if(kind==="target"){
       ["KICAD_CLOUDFLARE_TUNNEL_TOKEN",process.env.KICAD_CLOUDFLARE_TUNNEL_TOKEN??null],
       ...deviceFlags,
       ["CONNECTOR_INGRESS_MODE",process.env.CONNECTOR_INGRESS_MODE??null],
-      ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null],
-      ["OFFLINE_WRITE_ISSUER_PUBKEY_SHA256",process.env.OFFLINE_WRITE_ISSUER_PUBKEY_SHA256??null]
+      ["TRUSTED_CLOUDFLARED_PEERS",process.env.TRUSTED_CLOUDFLARED_PEERS??null]
     ];
     const digest=scryptSync(
       JSON.stringify(values),process.env.BETTER_AUTH_SECRET,32

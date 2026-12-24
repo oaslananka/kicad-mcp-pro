@@ -777,10 +777,10 @@ async def test_official_device_only_migrates_scoped_legacy_selection_before_sock
 
     from kicad_mcp import cloud_windows_connector as connector
     from kicad_mcp import cloud_windows_scoped_projects as scoped
-    from kicad_mcp.cloud_windows_write_issuer import _KICAD_CLOUD_ORIGIN
+    from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
     device, _ = saved_device
-    device = replace(device, origin=_KICAD_CLOUD_ORIGIN)
+    device = replace(device, origin=KICAD_CLOUD_ORIGIN)
     monkeypatch.setattr(boot, "owner_connector_instance", lambda **_: nullcontext())
     monkeypatch.setattr(boot, "selected_device", lambda: device)
     monkeypatch.setattr(connector, "selected_project", lambda: None)
