@@ -23,7 +23,7 @@ export function createGenericMcpWriteTicket(
      !candidate||typeof candidate!=="object"||Array.isArray(candidate))return null;
   const cmd=candidate as Record<string,unknown>;
   const {requestId,deviceId,projectId,sessionId,deadlineUnixMs,toolName,argumentsJson}=cmd;
-  if(Object.keys(cmd).sort().join(",")!==CANDIDATE_KEYS||
+  if(Object.keys(cmd).sort((a,b)=>a.localeCompare(b,"en")).join(",")!==CANDIDATE_KEYS||
      cmd.kind!=="connector.mcp_tool_write"||cmd.version!==2||
      [requestId,deviceId,projectId,sessionId].some(
        value=>typeof value!=="string"||!UUID.test(value))||
