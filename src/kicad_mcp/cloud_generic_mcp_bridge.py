@@ -63,6 +63,22 @@ _CHOOSES_DESTINATION = frozenset(
 )
 
 
+# A runaway or hostile caller must not rewrite a project faster than its owner
+# can notice. Per project and for the whole process, so reconnecting keeps it.
+MAX_WRITES_PER_MINUTE = 60
+_WRITE_TIMES: dict[str, list[int]] = {}
+
+
+def _admit_write(project: str, now_unix_ms: int) -> bool:
+    # A time in the future means the clock was set back; it no longer counts.
+    recent = [t for t in _WRITE_TIMES.get(project, []) if 0 <= now_unix_ms - t < 60_000]
+    admitted = len(recent) < MAX_WRITES_PER_MINUTE
+    if admitted:
+        recent.append(now_unix_ms)
+    _WRITE_TIMES[project] = recent
+    return admitted
+
+
 class _BackupFailedError(Exception):
     """The write was not started because no backup could be taken."""
 
@@ -601,6 +617,11 @@ class GenericProjectMcpBridge:
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "
                 "leave output_path empty.",
+            )
+        elif mode == "write" and not _admit_write(str(self._project.directory), self._now()):
+            raw_data = _refusal(
+                "too_many_changes",
+                "No edit was made. Too many changes in one minute; wait a minute and try again.",
             )
         elif mode == "write":
             try:
