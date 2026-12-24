@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {captureOAuthProviderError,oauthProviderResponse} from "../src/oauth-error.js";
+import {browserAuthorizationError,captureOAuthProviderError,oauthProviderResponse} from "../src/oauth-error.js";
 
 const origin="http://127.0.0.1:8787";
 function request(type="refresh_token"):Request {
@@ -64,3 +64,32 @@ test("overlapping OAuth requests never share an SQL fence decision",async()=>{
   assert.equal(other.status,500);
   assert.equal((await mapped).status,400);
 });
+
+const authorize=origin+"/api/auth/oauth2/authorize?client_id=x";
+const failure=()=>new Response(JSON.stringify({error:"invalid_client_metadata",
+  error_description:"<script>bad()</script> untrusted"}),{status:400,
+  headers:{"Content-Type":"application/json"}});
+const browser=new Request(authorize,{headers:{Accept:"text/html,application/xhtml+xml"}});
+
+test("a failed app connection shows a readable page in a browser",async()=>{
+  const page=await browserAuthorizationError(browser,failure());
+  assert.equal(page.status,400);
+  assert.match(page.headers.get("content-type")??"",/^text\/html/);
+  assert.equal(page.headers.get("cache-control"),"no-store");
+  const html=await page.text();
+  assert.match(html,/This app could not be connected/);
+  assert.match(html,/invalid_client_metadata/);
+  assert.doesNotMatch(html,/<script>bad/);
+  assert.match(html,/&lt;script&gt;bad/);
+});
+test("API clients, other endpoints and successful authorization are untouched",async()=>{
+  for(const [request,reply] of [
+    [new Request(authorize,{headers:{Accept:"application/json"}}),failure()],
+    [new Request(origin+"/api/auth/oauth2/token",{headers:{Accept:"text/html"}}),failure()],
+    [browser,new Response(null,{status:302,headers:{Location:"/sign-in"}})],
+    [browser,new Response("plain",{status:500,headers:{"Content-Type":"text/plain"}})]
+  ] as const){
+    assert.equal(await browserAuthorizationError(request,reply),reply);
+  }
+});
+

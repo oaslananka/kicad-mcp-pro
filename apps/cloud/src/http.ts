@@ -15,7 +15,7 @@ import type {PairingReviewPort} from "./pairing-review.js";
 import {handlePairingDeviceRequest} from "./pairing-device-http.js";
 import type {PairingDevicePort} from "./pairing-device-api.js";
 import type {RequestSourceResolver} from "./trusted-ingress.js";
-import { oauthProviderResponse } from "./oauth-error.js";
+import { browserAuthorizationError, oauthProviderResponse } from "./oauth-error.js";
 import { renderLanding } from "./browser-ui.js";
 import { uiCss } from "./ui-styles.js";
 import {adminNavContext,appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
@@ -406,7 +406,8 @@ async function handleRequest(
         const forwarded=new Request(config.publicOrigin + (req.url ?? "/"),{
           method,headers,body:payload?.toString("utf8")
         });
-        const reply=await oauthProviderResponse(forwarded,request=>identity.handler(request));
+        const reply=await browserAuthorizationError(forwarded,
+          await oauthProviderResponse(forwarded,request=>identity.handler(request)));
         const outgoing=Object.fromEntries(reply.headers);
         delete outgoing["set-cookie"];
         delete outgoing["content-length"];
