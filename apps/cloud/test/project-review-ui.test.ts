@@ -31,23 +31,21 @@ test("portable MCP App presents an accessible, host-adaptive project review",()=
   assert.doesNotMatch(template,/color-border-default/,"use spec variable names");
   assert.match(script,/\.textContent\s*=/);
   assert.match(script,/readAttemptReady===true/);
-  assert.match(script,/MCP read tools can be requested/);
   assert.match(script,/sessionNativeWriteMode==="not_advertised"/);
   assert.match(script,/sessionNativeWriteMode==="advertised"/);
-  assert.match(script,/Editing is not enabled in this Connector session/);
-  assert.match(script,/Review your project Edit access/);
-  assert.match(script,/advertises native editing but does not prove authorization/);
+  assert.match(script,/Editing is off for this session/);
+  assert.match(script,/choose Edit under Devices/);
   assert.match(script,/name:"get_project_editor_status"/);
   assert.doesNotMatch(script,/name:"local_mcp_read"/);
   assert.doesNotMatch(script,/name:"local_mcp_catalog"/);
   assert.doesNotMatch(script,/name:"local_mcp_write"/);
   assert.doesNotMatch(script,/pcb_move_footprint/);
-  assert.match(template,/>Check PCB Editor<\/button>/);
+  assert.match(template,/>Check KiCad<\/button>/);
   assert.match(template,/KiCad MCP Cloud/);
   assert.doesNotMatch(template,/KiCad MCP \? Cloud/);
-  assert.match(script,/does not authorize editing/);
-  assert.match(script,/reported capabilities do not include the MCP bridge/);
-  assert.match(script,/does not confirm native editing or KiCad readiness/);
+  assert.match(script,/Update the Connector/);
+  assert.doesNotMatch(template,/No PCB content or editing/,"editing exists now");
+  assert.doesNotMatch(template,/background-size/,"no decorative grid behind the text");
   assert.doesNotMatch(script,/innerHTML\s*=/);
 });
 
@@ -57,15 +55,19 @@ type StubNode={
   disabled:boolean;hidden:boolean;textContent:string;className:string;
   click?:()=>Promise<void>;
   addEventListener:(name:string,fn:()=>Promise<void>)=>void;
+  children:StubNode[];replaceChildren:(...next:StubNode[])=>void;
+  setAttribute:(key:string,value:string)=>void;attributes:Record<string,string>;
 };
 
 function createReviewHarness(){
   const ids=["status","details","refresh","check-editor","editor-status",
-    "project-name","project-connection","project-id"];
+    "project-name","project-connection","project-access","projects"];
   const nodes=Object.fromEntries(ids.map(id=>{
     const node:StubNode={
       disabled:true,hidden:true,textContent:"",className:"",
-      addEventListener(name,fn){if(name==="click")node.click=fn;}
+      addEventListener(name,fn){if(name==="click")node.click=fn;},
+      children:[],replaceChildren(...next){node.children=next;},
+      setAttribute(key,value){node.attributes[key]=value;},attributes:{}
     };
     return [id,node];
   })) as Record<string,StubNode>;
@@ -90,7 +92,13 @@ function createReviewHarness(){
       if(id==="@modelcontextprotocol/ext-apps")return {App:CaptureApp,applyDocumentTheme(){},applyHostStyleVariables(){},applyHostFonts(){}};
       throw new Error("unexpected import");
     },
-    document:{getElementById:(id:string)=>nodes[id]}
+    document:{getElementById:(id:string)=>nodes[id],createElement:()=>{
+      const node:StubNode={disabled:false,hidden:false,textContent:"",className:"",
+        addEventListener(name,fn){if(name==="click")node.click=fn;},
+        children:[],replaceChildren(){},
+        setAttribute(key,value){node.attributes[key]=value;},attributes:{}};
+      return node;
+    }}
   });
   assert.ok(instance);
   const app=instance as AppStub;
@@ -118,7 +126,7 @@ test("PCB editor check is available without native write and checks real read-on
   assert.equal(h.calls[0]?.name,"get_project_editor_status");
   assert.equal(h.calls[0]?.arguments.tool_name,undefined);
   assert.equal(h.calls[0]?.arguments.project_id,"22222222-2222-4222-8222-222222222222");
-  assert.match(h.nodes["editor-status"].textContent,/PCB Editor IPC is unavailable/);
+  assert.match(h.nodes["editor-status"].textContent,/Open this project's board in KiCad/);
   assert.equal(h.nodes["check-editor"].disabled,false);
   assert.equal(h.calls.some(call=>call.name==="local_mcp_catalog"),false);
 });
@@ -132,16 +140,16 @@ test("PCB Editor status uses only a scoped widget READ without cataloguing WRITE
   await h.nodes["check-editor"].click?.();
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0]?.name,"get_project_editor_status");
-  assert.match(h.nodes["editor-status"].textContent,/does not authorize editing/);
+  assert.match(h.nodes["editor-status"].textContent,/KiCad has this board open/);
   assert.equal(h.calls.some(call=>call.name==="local_mcp_catalog"||call.name==="local_mcp_write"),false);
 
   h.app.ontoolresult?.(h.project("not_advertised"));
   await h.nodes["check-editor"].click?.();
-  assert.match(h.nodes["editor-status"].textContent,/native editing is not enabled/);
+  assert.match(h.nodes["editor-status"].textContent,/Editing is off for this session/);
   assert.equal(h.calls.every(call=>call.name==="get_project_editor_status"),true);
   h.setRequest(async()=>{throw Error("secret/private-path");});
   await h.nodes["check-editor"].click?.();
-  assert.match(h.nodes["editor-status"].textContent,/Could not verify PCB Editor/);
+  assert.match(h.nodes["editor-status"].textContent,/Could not check KiCad/);
   assert.doesNotMatch(h.nodes["editor-status"].textContent,/secret/);
 });
 
@@ -158,7 +166,7 @@ test("a refused or malformed local engine reply does not claim KiCad readiness",
   ]){
     h.setRequest(async()=>result);
     await h.nodes["check-editor"].click?.();
-    assert.match(h.nodes["editor-status"].textContent,/Could not verify PCB Editor/);
+    assert.match(h.nodes["editor-status"].textContent,/Could not check KiCad/);
   }
   assert.equal(h.calls.every(call=>call.name==="get_project_editor_status"),true);
   h.setRequest(async()=>({structuredContent:{
@@ -168,8 +176,8 @@ test("a refused or malformed local engine reply does not claim KiCad readiness",
     }}
   }}));
   await h.nodes["check-editor"].click?.();
-  assert.match(h.nodes["editor-status"].textContent,/KiCad status check timed out/);
-  assert.match(h.nodes["editor-status"].textContent,/retry/);
+  assert.match(h.nodes["editor-status"].textContent,/KiCad did not answer in time/);
+  assert.match(h.nodes["editor-status"].textContent,/Try again/);
   assert.doesNotMatch(h.nodes["editor-status"].textContent,/PRIVATE_PATH|re-pair your device/);
 });
 
@@ -187,6 +195,37 @@ test("a revoked project invalidates in-flight PCB editor tool discovery",async()
   assert.equal(h.nodes["editor-status"].hidden,true);
   assert.equal(h.nodes["check-editor"].disabled,true);
   assert.match(h.nodes["status"].textContent,/Project unavailable/);
+});
+
+test("several shared projects are listed and can be switched",async()=>{
+  const h=createReviewHarness();
+  const entry=(id:string,alias:string,online:boolean,access:"read"|"edit")=>({
+    id,alias,connectorConnected:online,access,
+    localMcp:{readAttemptReady:online,sessionNativeWriteMode:online?"advertised":"unverified"}});
+  h.app.ontoolresult?.({structuredContent:{projects:[
+    entry("11111111-1111-4111-8111-111111111111","Offline board",false,"read"),
+    entry("22222222-2222-4222-8222-222222222222","Online board",true,"edit")
+  ]}});
+  assert.doesNotMatch(h.nodes["status"].textContent,/unavailable/i);
+  assert.equal(h.nodes["project-name"].textContent,"Online board","an online project first");
+  assert.equal(h.nodes["project-access"].textContent,"Read and edit");
+  const choices=h.nodes["projects"].children;
+  assert.deepEqual(choices.map(choice=>choice.textContent),["Offline board","Online board"]);
+  assert.equal(h.nodes["projects"].hidden,false);
+  assert.equal(choices[1]?.attributes["aria-pressed"],"true");
+  await choices[0]?.click?.();
+  assert.equal(h.nodes["project-name"].textContent,"Offline board");
+  assert.equal(h.nodes["project-access"].textContent,"Read only");
+  assert.equal(h.nodes["check-editor"].disabled,true);
+  assert.match(h.nodes["status"].textContent,/offline/i);
+});
+
+test("no shared project explains how to share one",()=>{
+  const h=createReviewHarness();
+  h.app.ontoolresult?.({structuredContent:{projects:[]}});
+  assert.match(h.nodes["status"].textContent,/No project is shared with this app/);
+  assert.equal(h.nodes["details"].hidden,true);
+  assert.equal(h.nodes["projects"].hidden,true);
 });
 
 test("generated project review HTML contains valid inline JavaScript",()=>{

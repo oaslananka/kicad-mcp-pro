@@ -149,6 +149,12 @@ test("remote editing sends one ticket per granted write and fails closed",async(
       argumentsSha256:createHash("sha256").update(sent[0]!.argumentsJson!).digest("hex")});
 
     // None of these may reach the local Connector.
+    // The review card shows the access this app really has, not the saved mode alone.
+    for(const [token,access] of [["token-write","edit"],["token-read","read"]] as const){
+      const listed=await invoke({token,server:servers.enabled,method:"tools/call",
+        params:{name:"list_projects",arguments:{}},name:"list_projects"});
+      assert.equal(listed.data.result.structuredContent.projects[0].access,access,token);
+    }
     const readToken=await write(servers.enabled,"token-read");
     assert.equal(readToken.data.result.structuredContent.reason,
       "insufficient_scope_write_required");

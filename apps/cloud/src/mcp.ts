@@ -179,6 +179,8 @@ export function createCloudMcpHandler(
         reason:!localReadEnabled?"cloud_read_not_enabled":
           !connectorConnected?"device_not_connected":"owner_operation_required",
         connectorConnected,
+        // What this app may actually do: the saved mode narrowed by its scopes.
+        access:actor.scopes.has("projects:write")&&project.maxMode==="write"?"edit":"read",
         // A live signed MCP bridge is distinct from the optional legacy
         // presence reader; neither state proves an open KiCad GUI or WRITE.
         ...(readAttemptReady?{guidance:
