@@ -10,6 +10,20 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.38.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.37.1...mcp-server-v4.38.0) (2026-12-24)
+
+
+### Features
+
+* **cloud:** let a connected agent edit the local project, with backups and undo ([#2278](https://github.com/oaslananka/kicad-mcp-pro/issues/2278)) ([6072576](https://github.com/oaslananka/kicad-mcp-pro/commit/6072576baa010515422e6c70411c8b6bc4a62bdd))
+* **cloud:** redesign the project review card ([#2280](https://github.com/oaslananka/kicad-mcp-pro/issues/2280)) ([a17d712](https://github.com/oaslananka/kicad-mcp-pro/commit/a17d712e2976a5331985b73a8a15f63a14c4ac00))
+
+
+### Bug Fixes
+
+* **cloud:** ask for the edit scope when remote editing is available ([#2279](https://github.com/oaslananka/kicad-mcp-pro/issues/2279)) ([ba5ad5b](https://github.com/oaslananka/kicad-mcp-pro/commit/ba5ad5b33307a35a68b96868ba78f7d0e50b4fd9))
+* **cloud:** restore owner remote-editing settings in production deployment ([#2274](https://github.com/oaslananka/kicad-mcp-pro/issues/2274)) ([9da20dc](https://github.com/oaslananka/kicad-mcp-pro/commit/9da20dc0e8d8a3d11d2804aee4bed37f80490ff2))
+
 ## [4.37.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.37.0...mcp-server-v4.37.1) (2026-12-23)
 
 
