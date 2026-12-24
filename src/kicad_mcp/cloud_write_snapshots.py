@@ -89,6 +89,10 @@ def _entered(folder_name: str) -> bool:
     return folder_name != ".git" and not folder_name.endswith("-backups")
 
 
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
 def _walk(directory: Path, *, strict: bool, state: bool = False) -> Iterator[Path]:
     """Yield tracked files without following links or entering backup folders.
 
@@ -98,7 +102,7 @@ def _walk(directory: Path, *, strict: bool, state: bool = False) -> Iterator[Pat
     for child in sorted(directory.iterdir()):
         in_state = state or child.name == _STATE_DIR
         tracked = in_state or _tracked(child.name)
-        if child.is_symlink() or child.is_junction():
+        if _is_link(child):
             if tracked and strict:
                 # A tool could write through this link; it cannot be backed up safely.
                 raise SnapshotError("A project file is a link and cannot be backed up.")
