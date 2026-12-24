@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -244,25 +245,45 @@ async def test_invalid_catalog_frame_never_starts_native_worker(tmp_path, mutate
         await service.dispatch(request)
 
 
-def test_owner_project_requires_unique_matching_design_files(tmp_path) -> None:
+def test_owner_project_selects_its_own_design_files(tmp_path) -> None:
     project = project_fixture(tmp_path)
-    assert _owner_project_files(project) == {
-        "project_dir": str(tmp_path.resolve()),
-        "pcb_file": "board.kicad_pcb",
-    }
-    schematic = tmp_path / "board.kicad_sch"
-    schematic.write_text("(kicad_sch)", encoding="utf8")
-    assert _owner_project_files(project)["sch_file"] == "board.kicad_sch"
-    unrelated = tmp_path / "wrong.kicad_sch"
-    unrelated.write_text("(kicad_sch)", encoding="utf8")
+    selection = {"project_dir": str(tmp_path.resolve()), "pcb_file": "board.kicad_pcb"}
+    assert _owner_project_files(project) == selection
+    (tmp_path / "board.kicad_sch").write_text("(kicad_sch)", encoding="utf8")
+    selection["sch_file"] = "board.kicad_sch"
+    assert _owner_project_files(project) == selection
+    # A hierarchical design keeps sub-sheets beside the root, and KiCad leaves
+    # autosave copies there; neither changes which files are the project's.
+    for name in ("power.kicad_sch", "_autosave-board.kicad_sch", "_autosave-board.kicad_pcb"):
+        (tmp_path / name).write_text("(sibling)", encoding="utf8")
+    assert _owner_project_files(project) == selection
+
+
+@pytest.mark.parametrize("own", ["board.kicad_sch", "board.kicad_pcb"])
+def test_owner_project_never_adopts_another_design_file(tmp_path, own) -> None:
+    project = project_fixture(tmp_path)
+    (tmp_path / "board.kicad_sch").write_text("(kicad_sch)", encoding="utf8")
+    (tmp_path / own).rename(tmp_path / ("other" + Path(own).suffix))
     with pytest.raises(GenericMcpTransportError):
         _owner_project_files(project)
-    unrelated.unlink()
-    extra_pcb = tmp_path / "another.kicad_pcb"
-    extra_pcb.write_text("(kicad_pcb)", encoding="utf8")
+
+
+@pytest.mark.parametrize("name", ["power.kicad_sch", "copy.kicad_pcb"])
+def test_owner_project_rejects_a_linked_sibling(tmp_path, name) -> None:
+    project = project_fixture(tmp_path)
+    (tmp_path / "board.kicad_sch").write_text("(kicad_sch)", encoding="utf8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("private", encoding="utf8")
+    try:
+        (tmp_path / name).symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not available on this system")
     with pytest.raises(GenericMcpTransportError):
         _owner_project_files(project)
-    extra_pcb.unlink()
+
+
+def test_owner_project_requires_its_single_project_file(tmp_path) -> None:
+    project = project_fixture(tmp_path)
     (tmp_path / "board.kicad_pro").rename(tmp_path / "wrong.kicad_pro")
     with pytest.raises(GenericMcpTransportError):
         _owner_project_files(project)

@@ -183,12 +183,21 @@ def _validated_owner_stem(value: object) -> str:
     return value
 
 
-def _unique_owner_file(root: Path, stem: str, suffix: str, resolved: Path) -> Path | None:
+def _owner_file(root: Path, stem: str, suffix: str, resolved: Path) -> Path | None:
+    """Return the project's own file; siblings are never selected.
+
+    Sub-sheets and KiCad autosaves may sit beside a schematic or board, but a
+    second project file makes the folder ambiguous.
+    """
     files = list(root.glob("*" + suffix))
     if not files:
         return None
     selected = root / (stem + suffix)
-    if len(files) != 1 or files[0] != selected or selected.is_symlink():
+    if (
+        selected not in files
+        or (suffix == _PROJECT_SUFFIX and len(files) != 1)
+        or any(path.is_symlink() for path in files)
+    ):
         raise GenericMcpTransportError(_DENIED)
     if selected.resolve(strict=True).parent != resolved:
         raise GenericMcpTransportError(_DENIED)
@@ -210,11 +219,11 @@ def _owner_project_files(project: OperatorProject) -> dict[str, str]:
         resolved = root.resolve(strict=True)
         if not root.is_dir() or root.is_symlink():
             raise GenericMcpTransportError(_DENIED)
-        if _unique_owner_file(root, stem, _PROJECT_SUFFIX, resolved) is None:
+        if _owner_file(root, stem, _PROJECT_SUFFIX, resolved) is None:
             raise GenericMcpTransportError(_DENIED)
         selected = {"project_dir": str(resolved)}
         for suffix, field in ((".kicad_pcb", "pcb_file"), (".kicad_sch", "sch_file")):
-            chosen = _unique_owner_file(root, stem, suffix, resolved)
+            chosen = _owner_file(root, stem, suffix, resolved)
             if chosen is not None:
                 selected[field] = chosen.name
         if len(selected) == 1:
