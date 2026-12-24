@@ -93,6 +93,8 @@ test("remote editing sends one ticket per granted write and fails closed",async(
   const origin=(server:Server)=>"http://127.0.0.1:"+(server.address() as AddressInfo).port;
   const invoke=async({server,token,method,params={},name}:{server:Server;token:string;
     method:string;params?:Record<string,unknown>;name?:string})=>{
+    // Not user input: this calls the loopback server that the test itself started.
+    // nosemgrep: rules_lgpl_javascript_ssrf_rule-node-ssrf, Semgrep_rules_lgpl_javascript_ssrf_rule-node-ssrf
     const response=await fetch(origin(server)+"/mcp",{method:"POST",headers:{
       Authorization:"Bearer "+token,"Content-Type":"application/json",
       Accept:"application/json, text/event-stream",
