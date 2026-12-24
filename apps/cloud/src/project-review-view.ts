@@ -12,8 +12,9 @@ type Control=HTMLButtonElement;
 
 const CHECK_FAILED="Could not check KiCad. Make sure the Connector is running.";
 
+// Own properties only, so a tool result can never answer through a prototype.
 function field(value:unknown,key:string):unknown{
-  return value&&typeof value==="object"?(value as Record<string,unknown>)[key]:undefined;
+  return value&&typeof value==="object"?Object.getOwnPropertyDescriptor(value,key)?.value:undefined;
 }
 function isProject(value:unknown):value is SharedProject{
   const id=field(value,"id");
