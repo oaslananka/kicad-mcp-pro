@@ -546,6 +546,7 @@ export function renderDevicesPage(devices:ReadonlyArray<Device>,notice?:string,e
       <AdvancedIdentity context={context}/>
       {sandboxMode||browseEnabled||projects.some(project=>project.grantCsrf&&
         (clients.length>0||savedGrants.some(grant=>grant.projectId===project.id)))?<script src="/assets/device-projects.js" defer={true}/>:null}
+      <script src="/assets/pairing-login-continuation.js" defer={true}/>
       {enrollmentAvailable&&!sandboxMode?<script src="/assets/copy-value.js" defer={true}/>:null}
     </div>});
 }

@@ -44,7 +44,8 @@ export const pairingLoginContinuationClient=String.raw`"use strict";
     return;
   }
 
-  if(window.location.pathname==="/account"||window.location.pathname==="/projects"){
+  // Social sign-in returns to /devices; account and project pages are other landings.
+  if(["/devices","/account","/projects"].includes(window.location.pathname)){
     let pending;
     try{
       const raw=window.sessionStorage.getItem(key);
