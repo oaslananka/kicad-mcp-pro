@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from kicad_mcp.cloud_write_snapshots import (
+    MAX_SNAPSHOTS,
     SnapshotConflictError,
     SnapshotError,
     begin_snapshot,
@@ -129,8 +130,41 @@ def test_oversized_project_refuses_the_snapshot(tmp_path, monkeypatch) -> None:
 def test_only_the_newest_snapshots_are_kept(tmp_path, monkeypatch) -> None:
     project, root = _project(tmp_path)
     monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.MAX_SNAPSHOTS", 2)
-    ids = [_write(root, project, f"v{n}", n) for n in (2, 3, 4)]
-    assert [item.snapshot_id for item in list_snapshots(root)] == [ids[2], ids[1]]
+    ids = [_write(root, project, f"v{n}", n) for n in (2, 3, 4, 5)]
+    # The two newest, plus the first of the day.
+    assert [item.snapshot_id for item in list_snapshots(root)] == [ids[3], ids[2], ids[0]]
+
+
+def test_the_first_backup_of_a_day_survives_many_small_writes(tmp_path) -> None:
+    project, root = _project(tmp_path)
+    ids = [_write(root, project, f"v{n}", n) for n in range(2, 62)]
+    kept = [item.snapshot_id for item in list_snapshots(root)]
+    assert len(kept) == MAX_SNAPSHOTS + 1
+    assert kept[-1] == ids[0]
+    restore_snapshot(root, ids[0], force=True)
+    assert (project / "board.kicad_sch").read_text(encoding="utf8") == "v1"
+
+
+def test_each_project_keeps_its_own_first_backup_of_the_day(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.MAX_SNAPSHOTS", 1)
+    project, root = _project(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "board.kicad_sch").write_text("v1", encoding="utf8")
+    first = _write(root, project, "v2", 1)
+    others = _write(root, other, "v2", 2)
+    last = _write(root, project, "v3", 3)
+    assert [item.snapshot_id for item in list_snapshots(root)] == [last, others, first]
+
+
+def test_protected_backups_expire_after_thirty_days(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("kicad_mcp.cloud_write_snapshots.MAX_SNAPSHOTS", 1)
+    project, root = _project(tmp_path)
+    day = 86_400_000
+    _write(root, project, "v2", 1)
+    recent = _write(root, project, "v3", 5 * day)
+    newest = _write(root, project, "v4", 31 * day + 2)
+    assert [item.snapshot_id for item in list_snapshots(root)] == [newest, recent]
 
 
 @pytest.mark.parametrize("snapshot_id", ["", "..", "../x", "a" * 31, "g" * 32])
