@@ -10,6 +10,16 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.38.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.0...mcp-server-v4.38.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cloud:** accept Gemini's client metadata signing keys ([#2282](https://github.com/oaslananka/kicad-mcp-pro/issues/2282)) ([aeeb9ea](https://github.com/oaslananka/kicad-mcp-pro/commit/aeeb9ea97b76d7021a10c75c1acd0d50c51a887b))
+* **cloud:** protect remote edits against runaway and hostile writes ([#2284](https://github.com/oaslananka/kicad-mcp-pro/issues/2284)) ([4c194e1](https://github.com/oaslananka/kicad-mcp-pro/commit/4c194e160c70f6ac50559ec152f02c5c47c3c04d))
+* **cloud:** serve hierarchical projects instead of refusing every request ([#2285](https://github.com/oaslananka/kicad-mcp-pro/issues/2285)) ([8227794](https://github.com/oaslananka/kicad-mcp-pro/commit/8227794f341b3330a9d1b36ff31ded9a2dfd45d2))
+* **cloud:** unblock first-time pairing, authorization errors and lost project folders ([#2283](https://github.com/oaslananka/kicad-mcp-pro/issues/2283)) ([8e59255](https://github.com/oaslananka/kicad-mcp-pro/commit/8e592554099f5792756254a3bac7b377dfc3ed62))
+
 ## [4.38.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.37.1...mcp-server-v4.38.0) (2026-12-24)
 
 
