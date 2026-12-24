@@ -155,7 +155,7 @@ function radios(body:string,id:string):string[]{
 }
 function selected(body:string,id:string):string|undefined{
   const tag=radios(body,id).find(candidate=>candidate.includes("checked"));
-  return tag?/value="([^"]+)"/.exec(tag)?.[1]:undefined;
+  return tag?.split('value="')[1]?.split('"')[0];
 }
 async function view(scopes:string,port:ConsentAccess){
   const query=await signed(scopes,"chatgpt-mcp",false,"https://chatgpt.com/connector/oauth/done");

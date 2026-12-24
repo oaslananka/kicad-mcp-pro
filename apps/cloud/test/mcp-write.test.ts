@@ -92,7 +92,8 @@ test("remote editing sends one ticket per granted write and fails closed",async(
   };
   const url=(server:Server,path:string)=>
     "http://127.0.0.1:"+(server.address() as AddressInfo).port+path;
-  const invoke=async(server:Server,token:string,method:string,
+  // One client per server, so only the fixed loopback address reaches the URL.
+  const client=(server:Server)=>async(token:string,method:string,
     params:Record<string,unknown>={},name?:string)=>{
     const response=await fetch(url(server,"/mcp"),{method:"POST",headers:{
       Authorization:"Bearer "+token,"Content-Type":"application/json",
@@ -111,7 +112,7 @@ test("remote editing sends one ticket per granted write and fails closed",async(
   const move={project_id:projectId,tool_name:"pcb_move_footprint",
     arguments:{reference:"R1",x_mm:10,y_mm:20}};
   const write=(server:Server=servers.enabled,token="token-write")=>
-    invoke(server,token,"tools/call",{name:"local_mcp_write",arguments:move},
+    client(server)(token,"tools/call",{name:"local_mcp_write",arguments:move},
       "local_mcp_write");
 
   try{
@@ -133,7 +134,7 @@ test("remote editing sends one ticket per granted write and fails closed",async(
     }
     // The single-purpose footprint tool is gone; edits use the local catalog.
     for(const server of [servers.enabled,servers.withoutGateway]){
-      const listed=await invoke(server,"token-write","tools/list");
+      const listed=await client(server)("token-write","tools/list");
       assert.ok(!listed.data.result.tools.some((tool:{name:string})=>
         tool.name==="pcb_move_footprint"));
     }

@@ -182,6 +182,11 @@ type Entry={
   awaiting?:PendingRead; validating?:PendingRead; folderPending?:FolderPending;
   mcpBridgeSupported?:boolean; mcpPending?:McpPending;
 };
+/** Another exchange owns the socket. Checked through a call because the answer
+ * can change across an await, which type narrowing does not model. */
+function exchangeInFlight(entry:Entry):boolean{
+  return Boolean(entry.awaiting||entry.validating||entry.folderPending||entry.mcpPending);
+}
 const hello=z.strictObject({
   kind:z.literal("device.hello"),version:z.literal(1),
   ownerSub:z.string().min(1).max(256),deviceId:z.uuid(),
@@ -1085,9 +1090,7 @@ export function attachConnectorWebSocket(
        current.socket.readyState!==WebSocket.OPEN||
        current.entry.mcpBridgeSupported!==true||
        current.entry.catalogClaim?.operations.includes("mcp_bridge")!==true||
-       current.entry.awaiting||current.entry.validating||
-       current.entry.folderPending||
-       current.entry.mcpPending||
+       exchangeInFlight(current.entry)||
        (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
     // Ticket-bearing MCP calls are potentially mutating. A live Read grant
     // must not survive as permission to dispatch WRITE after an Edit downgrade.
@@ -1097,9 +1100,7 @@ export function attachConnectorWebSocket(
     if(!admitted||stopped||
        readyDevices.get(socketKey(oauth.ownerSub,deviceId))!==current||
        current.entry.phase!=="ready"||current.socket.readyState!==WebSocket.OPEN||
-       current.entry.awaiting||current.entry.validating||
-       current.entry.folderPending||
-       current.entry.mcpPending||
+       exchangeInFlight(current.entry)||
        (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
     if(request.method==="catalog"){
       if(!Number.isSafeInteger(request.offset)||request.offset!<0||
