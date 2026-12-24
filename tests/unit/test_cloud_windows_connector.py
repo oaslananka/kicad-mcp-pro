@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -1093,96 +1092,6 @@ async def test_foreground_signed_connector_passes_tool_activity_to_terminal(
     assert history == ["Connected", "Tool call 1: project_summary completed"]
 
 
-@pytest.mark.asyncio
-async def test_windows_connector_native_write_runner_wires_revisions_and_executor(
-    local_user_connector, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
-    from kicad_mcp.cloud_readonly_boundary import OperatorProject
-
-    project, _store, directory = local_user_connector
-    markers = directory.parent / "write-markers"
-    markers.mkdir(mode=0o700)
-    monkeypatch.setattr(
-        "kicad_mcp.cloud_windows_write_marker.default_windows_write_marker_directory",
-        lambda: markers,
-    )
-    pcb_content = "(kicad_pcb (version 20240108))"
-    (directory / "demo.kicad_pcb").write_text(pcb_content, encoding="utf-8")
-
-    class FakeProject:
-        path = str(directory)
-
-    class FakeBoard:
-        name = "demo.kicad_pcb"
-
-        def get_project(self) -> object:
-            return FakeProject()
-
-        def get_as_string(self) -> str:
-            return pcb_content
-
-    monkeypatch.setattr("kicad_mcp.connection.get_board", lambda: FakeBoard())
-    if os.name != "nt":
-        monkeypatch.setattr(
-            "kicad_mcp.cloud_native_write_dispatch.read_operator_board_revision",
-            lambda *_: "0" * 64,
-        )
-    monkeypatch.setattr(
-        "kicad_mcp.cloud_native_write_dispatch.execute_verified_signed_pcb_move",
-        lambda proof, issuer_key, verified, operator_project, consume_once, **kwargs: {
-            "requestId": "test-req",
-            "operation": "pcb_move_footprint",
-            "nativeCommitted": True,
-            "session_id": verified.session_id,
-            "project_id": verified.project_id,
-        },
-    )
-    connector.activate(project, owner_confirm=lambda _: True)
-    stop = asyncio.Event()
-    received_kwargs: dict[str, object] = {}
-    issuer_private = Ed25519PrivateKey.generate()
-    issuer_public = issuer_private.public_key()
-    receipt = HandshakeReceipt(project.device_id, "33333333-3333-4333-8333-333333333333")
-
-    async def fake_session(**kwargs: object) -> HandshakeReceipt:
-        received_kwargs.update(kwargs)
-        # Exercise dispatcher_factory
-        dispatcher_factory = kwargs["dispatcher_factory"]
-        assert callable(dispatcher_factory)
-        dispatch = dispatcher_factory(receipt)
-        dispatch.close()
-        stop.set()
-        return receipt
-
-    await asyncio.wait_for(
-        connector.run_connector(
-            stop=stop,
-            session_runner=fake_session,
-            allow_native_write=True,
-            issuer_key=issuer_public,
-        ),
-        3,
-    )
-    native_write = received_kwargs["native_write"]
-    assert callable(native_write.revisions_preparer)
-    revisions = native_write.revisions_preparer(project.project_id)
-    assert "expectedBoardSha256" in revisions
-    assert callable(native_write.write_executor)
-
-    res = native_write.write_executor(project.project_id, b'{"proof": true}', True)
-    assert res["nativeCommitted"] is True
-    assert res["session_id"] == receipt.session_id
-    assert res["project_id"] == project.project_id
-    target = OperatorProject(
-        project.device_id, project.project_id, directory, project.filename_stem
-    )
-    with PcbGroupRecoveryFence(markers).hold(target) as held:
-        held.start_group()
-    with pytest.raises(PcbGroupRecoveryError):
-        native_write.write_executor(project.project_id, b'{"proof": true}', True)
-
-
 def test_background_task_duplicate_connector_reports_actionable_reason(
     local_user_connector, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1247,6 +1156,7 @@ async def test_foreground_generic_mcp_factory_uses_owner_selection_and_revocatio
     seen: list[GenericProjectMcpService] = []
 
     async def signed_runner(**kwargs: object) -> HandshakeReceipt:
+        assert "native_write" not in kwargs
         factory = kwargs["mcp_bridge_factory"]
         assert callable(factory)
         service = factory(receipt)
@@ -1274,13 +1184,11 @@ async def test_foreground_generic_mcp_factory_uses_owner_selection_and_revocatio
             key,
             signed_runner,
             allow_native_write=True,
-            issuer_key=key.public_key(),
         )
         == receipt
     )
     assert len(seen) == 2
     assert seen[1].allow_write is True
-    assert seen[1].issuer is key.public_key() or seen[1].issuer is not None
     assert seen[1].consume_once is not None
     assert seen[1].consume_once(receipt.session_id, "44444444-4444-4444-8444-444444444444")
     assert marker_calls == [(receipt.session_id, "44444444-4444-4444-8444-444444444444")]

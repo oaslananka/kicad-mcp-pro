@@ -23,7 +23,7 @@ PROJECT = "22222222-2222-4222-8222-222222222222"
 SESSION = "33333333-3333-4333-8333-333333333333"
 
 
-def snapshots_for(project):
+def snapshots_for(project) -> Path:
     return project.parent / (project.name + "-snapshots")
 
 
@@ -391,7 +391,7 @@ class WritingSession(FakeSession):
         super().__init__()
         self.target, self.fail, self.land = target, fail, land
 
-    async def call_tool(self, name, arguments=None, **_):
+    async def call_tool(self, name, arguments=None, **_: object) -> object:
         self.calls.append((name, arguments))
         if self.land:
             self.target.write_text("changed", encoding="utf8")
@@ -464,7 +464,7 @@ async def test_deadline_is_rechecked_after_the_backup(tmp_path, monkeypatch) -> 
     clock = [3000000000000]
     real_begin = module.begin_snapshot
 
-    def slow_begin(*args, **kwargs):
+    def slow_begin(*args: object, **kwargs: object):
         clock[0] += 60_000
         return real_begin(*args, **kwargs)
 

@@ -362,8 +362,8 @@ def test_one_command_cli_passes_real_interactive_owner_migration_flag(
         "_connect_windows_foreground",
         lambda *args, **kwargs: calls.append(("connect", args, kwargs)),
     )
-    cloud_user_cli.cloud_entry(SimpleNamespace(invoked_subcommand=None))
+    cloud_user_cli.cloud_entry(SimpleNamespace(invoked_subcommand=None), read_only=False)
     assert calls[0] == ("migrate", replacement, {"allow_repair_migration": True})
     assert calls[1][0] == "connect"
-    assert calls[1][2]["allow_native_write"] is False
+    assert calls[1][2]["read_only"] is False
     assert all(event[0] != "issuer" for event in calls)

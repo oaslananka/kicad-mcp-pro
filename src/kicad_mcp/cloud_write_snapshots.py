@@ -282,9 +282,7 @@ def restore_snapshot(root: Path, snapshot_id: str, *, force: bool = False) -> li
     if after is None:
         conflicts = changed
     else:
-        conflicts = tuple(
-            n for n in changed if current.get(n) not in (after.get(n), before.get(n))
-        )
+        conflicts = tuple(n for n in changed if current.get(n) not in (after.get(n), before.get(n)))
     if conflicts and not force:
         raise SnapshotConflictError(conflicts)
     saved = root / snapshot_id / "before"

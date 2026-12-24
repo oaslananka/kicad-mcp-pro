@@ -136,7 +136,6 @@ def test_cloud_connect_does_not_pair_an_already_registered_project(monkeypatch, 
 @pytest.mark.parametrize(
     ("options", "guidance"),
     [
-        (["--enable-native-write"], "Windows"),
         (["--project-dir", "."], "cloud setup"),
     ],
 )
@@ -1478,7 +1477,7 @@ def test_windows_connect_new_device_uses_foreground_pairing_and_never_schedules(
     assert remote[0]["repair_device"] is False
 
 
-def test_windows_cloud_connect_explicit_write_flag_forwards_to_foreground(
+def test_windows_cloud_connect_read_only_flag_forwards_to_foreground(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from kicad_mcp import cloud_user_cli as cli
@@ -1486,9 +1485,9 @@ def test_windows_cloud_connect_explicit_write_flag_forwards_to_foreground(
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(cli, "_is_windows", lambda: True)
     monkeypatch.setattr(cli, "remote", lambda **options: calls.append(options))
-    result = CliRunner().invoke(app, ["cloud", "connect", "--enable-native-write"])
+    result = CliRunner().invoke(app, ["cloud", "connect", "--read-only"])
     assert result.exit_code == 0, result.output
-    assert calls[-1]["allow_native_write"] is True
+    assert calls[-1]["read_only"] is True
 
 
 def test_windows_cloud_write_issuer_requires_owner_terminal_before_vault_access(
@@ -1568,23 +1567,6 @@ def test_windows_owner_can_trust_explicit_independently_verified_public_issuer(
     assert result.exit_code == 0, result.output
     assert seen == [("a" * 32, b"x" * 120, sha256)]
     assert "Cloud also requires explicit OAuth" in result.output
-
-
-def test_windows_connect_cannot_pair_new_device_and_enable_writes_in_one_step(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_user_cli as cli
-    from kicad_mcp import cloud_windows_user_cli
-
-    monkeypatch.setattr(cli, "_is_windows", lambda: True)
-    monkeypatch.setattr(
-        cloud_windows_user_cli,
-        "setup_windows",
-        lambda **_: pytest.fail("Pairing must not begin on write opt-in"),
-    )
-    result = CliRunner().invoke(app, ["cloud", "connect", "--new-device", "--enable-native-write"])
-    assert result.exit_code != 0
-    assert "read-only access first" in result.output
 
 
 @pytest.mark.parametrize("case", ["unpaired", "wrong_origin", "missing_file", "oversize", "denied"])
@@ -1706,7 +1688,7 @@ def test_windows_bare_cloud_preserves_readonly_default_without_trusting_write_is
     result = CliRunner().invoke(app, ["cloud"])
     assert result.exit_code == 0, result.output
     assert len(launches) == 1
-    assert launches[0]["allow_native_write"] is False
+    assert launches[0]["read_only"] is False
     assert write_issuer_trust == []
 
 
@@ -1727,14 +1709,15 @@ def test_posix_registered_connect_uses_interactive_foreground(
     calls = []
     monkeypatch.setattr(
         "kicad_mcp.cloud_managed_connector.run_foreground",
-        lambda expected: calls.append(expected) or exit_code,
+        lambda expected, **_: calls.append(expected) or exit_code,
         raising=False,
     )
     result = CliRunner().invoke(app, ["cloud", "connect"])
     assert result.exit_code == exit_code, result.output
     assert calls == [record]
     assert "terminal open" in result.output
-    assert "Cloud project Edit grants" in result.output
+    assert "Editing is on" in result.output
+    assert "cloud undo" in result.output
 
 
 @pytest.mark.parametrize("platform", ["linux", "darwin"])
@@ -1765,7 +1748,8 @@ def test_posix_interactive_setup_uses_foreground_without_background_service(
         cloud_user_cli, "_start_connector", lambda: pytest.fail("must not start background service")
     )
     monkeypatch.setattr(
-        "kicad_mcp.cloud_managed_connector.run_foreground", lambda record: calls.append(record) or 0
+        "kicad_mcp.cloud_managed_connector.run_foreground",
+        lambda record, **_: calls.append(record) or 0,
     )
     result = CliRunner().invoke(
         app, ["cloud", "setup", "--project-dir", str(project), "--no-browser"]
@@ -1976,7 +1960,7 @@ def test_posix_bare_cloud_reuses_registered_device(monkeypatch, tmp_path: Path) 
     calls = []
     monkeypatch.setattr(
         "kicad_mcp.cloud_managed_connector.run_foreground",
-        lambda expected: calls.append(expected) or 0,
+        lambda expected, **_: calls.append(expected) or 0,
     )
     result = CliRunner().invoke(app, ["cloud"])
     assert result.exit_code == 0, result.output
@@ -2403,3 +2387,29 @@ def test_posix_cli_resume_refuses_untrusted_journal_without_changing_key(
         if p.is_file() and p.name != "connector-session.lock"
     } == before
     assert not (root / "projects").exists()
+
+
+@pytest.mark.parametrize(("argv", "allow_edit"), [([], True), (["--read-only"], False)])
+def test_posix_foreground_passes_the_read_only_choice_to_the_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], allow_edit: bool
+) -> None:
+    from kicad_mcp import cloud_user_cli
+
+    registry = tmp_path / "cloud"
+    (registry / "projects").mkdir(parents=True)
+    (registry / "projects" / "fixture.json").write_text("private fixture")
+    record = {"cloudOrigin": "https://kicad-mcp-pro.oaslananka.dev", "deviceId": "fixture"}
+    monkeypatch.setattr("kicad_mcp.cloud_local_registry.default_registry_root", lambda: registry)
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_registered_pilot._single_registered_identity", lambda _: record
+    )
+    monkeypatch.setattr("kicad_mcp.cloud_user_cli._owner_terminal", lambda: True)
+    calls = []
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_managed_connector.run_foreground",
+        lambda expected, **options: calls.append(options) or 0,
+    )
+    result = CliRunner().invoke(app, ["cloud", "connect", *argv])
+    assert result.exit_code == 0, result.output
+    assert calls == [{"allow_edit": allow_edit}]
+    assert cloud_user_cli._CLOUD_READ_ONLY.get() is False, "the choice must not outlive the command"

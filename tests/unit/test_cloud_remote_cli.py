@@ -59,7 +59,12 @@ def remote_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[dic
         lambda: state["calls"].append("task_removed") or True,
     )
 
-    async def run_connector(*, stop, status_callback):
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_windows_write_marker.prepare_owner_windows_write_marker_directory",
+        lambda: folder,
+    )
+
+    async def run_connector(*, stop, status_callback, **_options: object):
         assert isinstance(stop, asyncio.Event)
         status_callback("Connecting")
         status_callback("Connected")
@@ -100,61 +105,6 @@ def test_default_cloud_on_unpaired_windows_identity_uses_one_owner_browser_flow(
     assert calls == ["browser_then_folder"]
 
 
-def test_default_cloud_command_reuses_device_without_implicit_native_write(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_issuer as issuer
-
-    state, _ = remote_fixture
-    state["project"] = SimpleNamespace(
-        origin=cloud_user_cli.DEFAULT_CLOUD_ORIGIN, record_id="a" * 32
-    )
-    called: list[object] = []
-
-    def approve(record: str, *, origin: str) -> None:
-        assert record == "a" * 32
-        assert origin == cloud_user_cli.DEFAULT_CLOUD_ORIGIN
-        called.append("bundled_owner_issuer")
-
-    monkeypatch.setattr(issuer, "trust_bundled_owner_cloud_issuer", approve)
-
-    def connect(*_args: object, **kwargs: object) -> None:
-        called.append(("foreground", kwargs["allow_native_write"], kwargs["new_device"]))
-
-    monkeypatch.setattr(cloud_user_cli, "_connect_windows_foreground", connect)
-    response = CliRunner().invoke(server.app, ["cloud"])
-    assert response.exit_code == 0, response.output
-    assert called == [("foreground", False, False)]
-    assert state["calls"] == [], "No new pairing or background task requested"
-
-
-def test_broken_owner_issuer_does_not_block_readonly_default_connection(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_issuer as issuer
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    state, _ = remote_fixture
-    state["project"] = SimpleNamespace(
-        origin=cloud_user_cli.DEFAULT_CLOUD_ORIGIN, record_id="a" * 32
-    )
-    monkeypatch.setattr(
-        issuer,
-        "trust_bundled_owner_cloud_issuer",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(LocalWriteDeniedError("denied")),
-    )
-
-    def connect_readonly(*_args: object, **kwargs: object) -> None:
-        state["calls"].append(("foreground", kwargs["allow_native_write"]))
-
-    monkeypatch.setattr(cloud_user_cli, "_connect_windows_foreground", connect_readonly)
-    result = CliRunner().invoke(server.app, ["cloud"])
-    assert result.exit_code == 0, result.output
-    assert state["calls"] == [("foreground", False)]
-
-
 @pytest.mark.parametrize("argv", [["remote"], ["cloud", "remote"]])
 def test_remote_reuses_existing_pairing(
     argv: list[str], remote_fixture: tuple[dict[str, Any], Path]
@@ -172,7 +122,7 @@ def test_foreground_terminal_stream_distinguishes_tool_folder_network_and_errors
 ) -> None:
     state, _folder = remote_fixture
 
-    async def emit_activity(*, stop, status_callback) -> None:
+    async def emit_activity(*, stop, status_callback, **_options: object) -> None:
         assert isinstance(stop, asyncio.Event)
         for message in (
             "Connecting",
@@ -227,61 +177,6 @@ def test_second_owner_connector_is_explained_without_claiming_new_write_authorit
     assert "Ctrl+C" in response.output
     assert "Signed native PCB editing enabled" not in response.output
     assert state["calls"] == ["task_removed"]
-
-
-def test_native_write_duplicate_never_claims_editing_is_enabled(
-    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
-
-    state, _folder = remote_fixture
-    issuer = Ed25519PrivateKey.generate().public_key()
-    monkeypatch.setattr(
-        cloud_user_cli, "_trusted_owner_write_issuer", lambda *_args, **_kwargs: issuer
-    )
-
-    async def blocked(**_kwargs: object) -> None:
-        raise CloudConnectorAlreadyRunningError(
-            "Another Cloud Connector is already running. Stop its terminal with Ctrl+C."
-        )
-
-    monkeypatch.setattr(cloud_windows_connector, "run_connector", blocked)
-    response = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert response.exit_code == 2
-    assert "Signed native PCB editing requested" in response.output
-    assert "Not active until the signed Connector connects" in response.output
-    assert "Signed native PCB editing enabled" not in response.output
-    assert "Another Cloud Connector is already running" in response.output
-    assert state["calls"] == ["task_removed"]
-
-
-def test_duplicate_connector_cannot_touch_owner_task_or_saved_write_choice(
-    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
-
-    state, _folder = remote_fixture
-    calls: list[str] = []
-
-    def reject_duplicate() -> None:
-        calls.append("instance_lock")
-        raise CloudConnectorAlreadyRunningError(
-            "Another Cloud Connector is already running in this Windows login."
-        )
-
-    def prohibited_issuer(*_args: object, **_kwargs: object) -> None:
-        calls.append("write_issuer")
-        raise AssertionError("duplicate must not inspect owner write issuer")
-
-    monkeypatch.setattr(cloud_user_cli, "owner_connector_instance", reject_duplicate)
-    monkeypatch.setattr(cloud_user_cli, "_trusted_owner_write_issuer", prohibited_issuer)
-    response = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert response.exit_code == 2
-    assert "Another Cloud Connector" in response.output
-    assert calls == ["instance_lock"]
-    assert state["calls"] == [], "duplicate must not alter a running owner's scheduled task"
 
 
 def test_first_pairing_chooses_folder_and_launches_foreground(
@@ -481,7 +376,7 @@ def test_remote_policy_rejection_exits_with_actionable_status_no_traceback(
 ) -> None:
     state, _folder = remote_fixture
 
-    async def denied(*, stop, status_callback) -> None:
+    async def denied(*, stop, status_callback, **_options: object) -> None:
         status_callback(
             "Cloud rejected this device session (policy 1008). "
             "Review pairing at https://kicad-mcp-pro.oaslananka.dev/devices. "
@@ -503,7 +398,9 @@ def test_native_drc_requires_a_foreground_opt_in_on_the_actual_remote_command(
 ) -> None:
     state, _folder = remote_fixture
 
-    async def native(*, stop: asyncio.Event, status_callback, allow_native_drc: bool) -> None:
+    async def native(
+        *, stop: asyncio.Event, status_callback, allow_native_drc: bool, **_options: object
+    ) -> None:
         assert isinstance(stop, asyncio.Event)
         assert allow_native_drc is True
         status_callback("Connected")
@@ -514,282 +411,6 @@ def test_native_drc_requires_a_foreground_opt_in_on_the_actual_remote_command(
     assert result.exit_code == 0, result.output
     assert "Read-only native DRC allowed" in result.output
     assert state["calls"] == ["task_removed", "native-drc"]
-
-
-def test_explicit_owner_write_opt_in_forwards_only_pinned_issuer(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import cloud_windows_write_issuer
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    key = Ed25519PrivateKey.generate().public_key()
-    captured: list[dict[str, object]] = []
-
-    monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "load_pinned_windows_write_issuer_key",
-        lambda record: key if record == "a" * 32 else None,
-    )
-    from kicad_mcp import cloud_windows_write_marker
-
-    monkeypatch.setattr(
-        cloud_windows_write_marker,
-        "prepare_owner_windows_write_marker_directory",
-        lambda: _folder,
-    )
-
-    async def foreground(**options: object) -> None:
-        captured.append(options)
-
-    monkeypatch.setattr(cloud_windows_connector, "run_connector", foreground)
-    result = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert result.exit_code == 0, result.output
-    assert state["calls"] == ["task_removed"]
-    assert len(captured) == 1
-    assert captured[0]["allow_native_write"] is True
-    assert captured[0]["issuer_key"] is key
-    assert captured[0]["allow_native_drc"] is False
-    assert "Cloud still requires separate client and project edit permission" in result.output
-
-
-def test_owner_remembers_editing_once_and_reuses_it_in_future_foreground_sessions(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import (
-        cloud_windows_write_issuer,
-        cloud_windows_write_marker,
-        cloud_windows_write_preference,
-    )
-
-    state, folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    state["project"].project_id = "22222222-2222-4222-8222-222222222222"
-    key = Ed25519PrivateKey.generate().public_key()
-    remembered: set[str] = set()
-    executions: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "load_pinned_windows_write_issuer_key",
-        lambda record: key if record == "a" * 32 else None,
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_marker,
-        "prepare_owner_windows_write_marker_directory",
-        lambda: folder,
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        lambda _record, project: project in remembered,
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "remember_owner_native_write",
-        lambda _record, project: remembered.add(project),
-    )
-
-    async def foreground(**options: object) -> None:
-        executions.append(options)
-
-    monkeypatch.setattr(cloud_windows_connector, "run_connector", foreground)
-    first = CliRunner().invoke(
-        server.app, ["cloud", "remote", "--enable-native-write", "--remember-native-write"]
-    )
-    assert first.exit_code == 0, first.output
-    assert len(remembered) == 1
-    second = CliRunner().invoke(server.app, ["cloud", "remote"])
-    assert second.exit_code == 0, second.output
-    assert len(executions) == 2
-    assert all(run["allow_native_write"] is True for run in executions)
-    assert all(run["issuer_key"] is key for run in executions)
-
-
-def test_owner_forgets_saved_edit_preference_without_removing_issuer(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_preference
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    state["project"].project_id = "22222222-2222-4222-8222-222222222222"
-    calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "forget_owner_native_write",
-        lambda record, project: calls.append((record, project)) or True,
-    )
-    result = CliRunner().invoke(server.app, ["cloud", "forget-native-write"])
-    assert result.exit_code == 0, result.output
-    assert calls == [("a" * 32, state["project"].project_id)]
-    assert "next" in result.output.lower()
-
-
-def test_remote_missing_pinned_issuer_does_not_touch_owner_task_or_project(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_issuer
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "load_pinned_windows_write_issuer_key",
-        lambda _record: (_ for _ in ()).throw(LocalWriteDeniedError("request denied")),
-    )
-    result = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert result.exit_code != 0
-    assert "owner-pinned Cloud write issuer" in result.output
-    assert state["calls"] == []
-
-
-def test_remote_write_opt_in_rejects_noninteractive_even_if_pairing_exists(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state, _folder = remote_fixture
-    monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: False)
-    result = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert result.exit_code != 0
-    assert state["calls"] == []
-
-
-def test_write_opt_in_rejects_untrusted_marker_storage_before_owner_task(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import cloud_windows_write_issuer, cloud_windows_write_marker
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "load_pinned_windows_write_issuer_key",
-        lambda _record: Ed25519PrivateKey.generate().public_key(),
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_marker,
-        "prepare_owner_windows_write_marker_directory",
-        lambda: (_ for _ in ()).throw(LocalWriteDeniedError("request denied")),
-    )
-    result = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert result.exit_code != 0
-    assert "replay" in result.output.casefold()
-    assert state["calls"] == []
-
-
-def test_saved_owner_write_preference_read_error_fails_closed(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_preference
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    state["project"].project_id = "22222222-2222-4222-8222-222222222222"
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "owner_native_write_remembered",
-        lambda *_args: (_ for _ in ()).throw(RuntimeError("vault unavailable")),
-    )
-    result = CliRunner().invoke(server.app, ["cloud", "remote"])
-    assert result.exit_code != 0
-    assert "Saved local editing permission" in result.output
-    assert state["calls"] == []
-
-
-def test_owner_write_preference_save_failure_never_starts_connector(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import (
-        cloud_windows_write_issuer,
-        cloud_windows_write_marker,
-        cloud_windows_write_preference,
-    )
-
-    state, folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    state["project"].project_id = "22222222-2222-4222-8222-222222222222"
-    monkeypatch.setattr(
-        cloud_windows_write_issuer,
-        "load_pinned_windows_write_issuer_key",
-        lambda _record: Ed25519PrivateKey.generate().public_key(),
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_marker,
-        "prepare_owner_windows_write_marker_directory",
-        lambda: folder,
-    )
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "remember_owner_native_write",
-        lambda *_args: (_ for _ in ()).throw(RuntimeError("vault locked")),
-    )
-    result = CliRunner().invoke(
-        server.app, ["cloud", "remote", "--enable-native-write", "--remember-native-write"]
-    )
-    assert result.exit_code != 0
-    assert "Could not save" in result.output
-    assert state["calls"] == []
-
-
-def test_forget_owner_write_preference_requires_interactive_windows_owner(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    state, _folder = remote_fixture
-    monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: False)
-    result = CliRunner().invoke(server.app, ["cloud", "forget-native-write"])
-    assert result.exit_code != 0
-    assert "interactive Windows" in result.output
-    assert state["calls"] == []
-
-
-def test_forget_owner_write_preference_requires_existing_pairing(
-    remote_fixture: tuple[dict[str, Any], Path],
-) -> None:
-    state, _folder = remote_fixture
-    state["project"] = None
-    result = CliRunner().invoke(server.app, ["cloud", "forget-native-write"])
-    assert result.exit_code != 0
-    assert "No locally paired" in result.output
-    assert state["calls"] == []
-
-
-def test_forget_owner_write_preference_rejects_tampered_store(
-    remote_fixture: tuple[dict[str, Any], Path],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from kicad_mcp import cloud_windows_write_preference
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    state, _folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    state["project"].project_id = "22222222-2222-4222-8222-222222222222"
-    monkeypatch.setattr(
-        cloud_windows_write_preference,
-        "forget_owner_native_write",
-        lambda *_args: (_ for _ in ()).throw(LocalWriteDeniedError("request denied")),
-    )
-    result = CliRunner().invoke(server.app, ["cloud", "forget-native-write"])
-    assert result.exit_code != 0
-    assert "could not be verified" in result.output
-    assert state["calls"] == []
 
 
 @pytest.mark.parametrize(
@@ -916,41 +537,6 @@ def test_restoration_failure_is_visible_and_never_claims_cloud_online(
     assert "cloud reconnect" in response.output
 
 
-def test_scheduled_read_only_task_restored_after_foreground_native_write(
-    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A signed edit in the terminal must never turn the background task into WRITE."""
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import cloud_windows_task_scheduler as scheduler
-
-    state, _ = remote_fixture
-    key = Ed25519PrivateKey.generate().public_key()
-    monkeypatch.setattr(scheduler, "scheduler_state", lambda: "Scheduled (connection unverified)")
-    monkeypatch.setattr(
-        cloud_user_cli, "_trusted_owner_write_issuer", lambda *_args, **_kwargs: key
-    )
-    observed = []
-
-    async def native(*, stop, status_callback, allow_native_write, issuer_key, allow_native_drc):
-        assert allow_native_write is True
-        assert issuer_key is key
-        assert allow_native_drc is False
-        observed.append("foreground_signed_write")
-
-    monkeypatch.setattr(cloud_windows_connector, "run_connector", native)
-
-    def restore_read_only(project, *, owner_confirm):
-        assert project is state["project"]
-        assert owner_confirm(project) is True
-        observed.append("read_only_task")
-
-    monkeypatch.setattr(scheduler, "enable_windows_connector", restore_read_only)
-    response = CliRunner().invoke(server.app, ["cloud", "remote", "--enable-native-write"])
-    assert response.exit_code == 0, response.output
-    assert observed == ["foreground_signed_write", "read_only_task"]
-
-
 def test_disabled_owner_marker_is_not_reenabled_by_foreground_handoff(
     remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -966,7 +552,7 @@ def test_disabled_owner_marker_is_not_reenabled_by_foreground_handoff(
         lambda *_args, **_kwargs: pytest.fail("cannot restore a disabled service"),
     )
 
-    async def owner_disables_connector(*, stop, status_callback):
+    async def owner_disables_connector(*, stop, status_callback, **_options: object):
         marker["value"] = "Off"
         state["calls"].append("owner_disabled")
 
@@ -985,7 +571,7 @@ def test_ctrl_c_restores_previous_read_only_task_without_repairing(
     state, _ = remote_fixture
     monkeypatch.setattr(scheduler, "scheduler_state", lambda: "Scheduled (connection unverified)")
 
-    async def interrupted(*, stop: asyncio.Event, status_callback) -> None:
+    async def interrupted(*, stop: asyncio.Event, status_callback, **_options: object) -> None:
         state["calls"].append("ctrl_c")
         raise KeyboardInterrupt
 
@@ -1147,7 +733,7 @@ def test_repair_rejects_project_and_edit_options(remote_fixture, monkeypatch) ->
         lambda **kwargs: pytest.fail("must not pair"),
         raising=False,
     )
-    for option in ("--browse", "--enable-native-write", "--allow-native-drc"):
+    for option in ("--browse", "--allow-native-drc"):
         result = CliRunner().invoke(server.app, ["cloud", "remote", "--repair-device", option])
         assert result.exit_code != 0
         assert "repair" in result.output.lower()
@@ -1173,60 +759,6 @@ def test_single_command_recovers_policy_failure_at_most_once(monkeypatch, approv
     result = CliRunner().invoke(server.app, ["cloud"])
     assert result.exit_code == 3
     assert calls == (["session", "recover", "session"] if approved else ["session", "recover"])
-
-
-@pytest.mark.parametrize("fault", ["none", "pin", "replay", "headless", "foreign"])
-def test_installer_cloud_managed_edit_uses_only_trusted_owner_session(
-    remote_fixture, monkeypatch, fault
-) -> None:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-    from kicad_mcp import cloud_windows_write_issuer as issuer
-    from kicad_mcp import cloud_windows_write_marker as marker
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    state, folder = remote_fixture
-    state["project"].record_id = "a" * 32
-    key = Ed25519PrivateKey.generate().public_key()
-    events = []
-    if fault == "headless":
-        monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: False)
-    if fault == "foreign":
-        state["project"].origin = "https://other.example"
-
-    def pin(record: str, *, origin: str) -> None:
-        assert record == "a" * 32
-        assert origin == cloud_user_cli.DEFAULT_CLOUD_ORIGIN
-        events.append("pin")
-        if fault == "pin":
-            raise LocalWriteDeniedError("denied")
-
-    def replay() -> Path:
-        events.append("replay")
-        if fault == "replay":
-            raise LocalWriteDeniedError("denied")
-        return folder
-
-    async def run(**options: object) -> None:
-        assert options["allow_native_write"] is True
-        assert options["issuer_key"] is key
-        events.append("signed-edit-capable-session")
-
-    monkeypatch.setattr(issuer, "trust_bundled_owner_cloud_issuer", pin)
-    monkeypatch.setattr(issuer, "load_pinned_windows_write_issuer_key", lambda _: key)
-    monkeypatch.setattr(marker, "prepare_owner_windows_write_marker_directory", replay)
-    monkeypatch.setattr(cloud_windows_connector, "run_connector", run)
-    result = CliRunner().invoke(server.app, ["cloud", "--managed-edit"])
-    if fault == "none":
-        assert result.exit_code == 0, result.output
-        assert events == ["pin", "replay", "signed-edit-capable-session"]
-        assert state["calls"] == ["task_removed"]
-    else:
-        assert result.exit_code != 0
-        assert "signed-edit-capable-session" not in events
-        assert state["calls"] == []
-        if fault in {"headless", "foreign"}:
-            assert events == []
 
 
 @pytest.mark.parametrize("denied", [False, True])
@@ -1299,3 +831,191 @@ def test_unbound_cloud_update_exit_does_not_transition_to_project(monkeypatch) -
 
     monkeypatch.setattr(cloud_user_cli, "_windows_update_session", drained)
     assert not cloud_user_cli._connect_unbound_windows_device(origin, "PC")
+
+
+def _capture_sessions(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    captured: list[dict[str, object]] = []
+
+    async def foreground(**options: object) -> None:
+        captured.append(options)
+
+    monkeypatch.setattr(cloud_windows_connector, "run_connector", foreground)
+    return captured
+
+
+def test_default_cloud_command_reuses_device_with_editing_on(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = remote_fixture
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(server.app, ["cloud"])
+    assert result.exit_code == 0, result.output
+    assert [session["allow_native_write"] for session in captured] == [True]
+    assert "issuer_key" not in captured[0]
+    assert "paired" not in state["calls"], "No new pairing requested"
+
+
+def test_interactive_remote_session_says_editing_is_on_and_how_to_undo(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code == 0, result.output
+    assert captured[0]["allow_native_write"] is True
+    assert "Editing is on" in result.output
+    assert "cloud undo" in result.output
+    assert "--read-only" in result.output
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["cloud", "remote", "--read-only"], ["cloud", "--read-only"], ["remote", "--read-only"]],
+)
+def test_read_only_flag_disables_writes(
+    argv: list[str],
+    remote_fixture: tuple[dict[str, Any], Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(server.app, argv)
+    assert result.exit_code == 0, result.output
+    assert captured[0].get("allow_native_write", False) is False
+    assert "Editing is off" in result.output
+    assert "Editing is on" not in result.output
+
+
+def test_read_only_before_a_subcommand_is_refused(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(server.app, ["cloud", "--read-only", "remote"])
+    assert result.exit_code != 0
+    assert captured == []
+
+
+def test_headless_remote_session_stays_read_only(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: False)
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_windows_task_scheduler.scheduler_state",
+        lambda: "Configured (task unverified)",
+    )
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code == 0, result.output
+    assert captured[0].get("allow_native_write", False) is False
+
+
+def test_unavailable_replay_storage_never_starts_an_editing_session(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
+
+    state, _ = remote_fixture
+    captured = _capture_sessions(monkeypatch)
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_windows_write_marker.prepare_owner_windows_write_marker_directory",
+        lambda: (_ for _ in ()).throw(LocalWriteDeniedError("request denied")),
+    )
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code != 0
+    assert "--read-only" in result.output
+    assert captured == []
+    assert state["calls"] == []
+
+
+def test_duplicate_connector_cannot_touch_the_owner_task(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
+
+    state, _folder = remote_fixture
+    calls: list[str] = []
+
+    def reject_duplicate() -> None:
+        calls.append("instance_lock")
+        raise CloudConnectorAlreadyRunningError(
+            "Another Cloud Connector is already running in this Windows login."
+        )
+
+    monkeypatch.setattr(cloud_user_cli, "owner_connector_instance", reject_duplicate)
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code == 2
+    assert "Another Cloud Connector" in result.output
+    assert calls == ["instance_lock"]
+    assert state["calls"] == [], "duplicate must not alter a running owner's scheduled task"
+
+
+def test_duplicate_session_never_claims_editing_is_already_active(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
+
+    async def blocked(**_kwargs: object) -> None:
+        raise CloudConnectorAlreadyRunningError(
+            "Another Cloud Connector is already running. Stop its terminal with Ctrl+C."
+        )
+
+    monkeypatch.setattr(cloud_windows_connector, "run_connector", blocked)
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code == 2
+    assert "Not active until the Connector connects" in result.output
+    assert "Another Cloud Connector is already running" in result.output
+
+
+def test_background_task_restored_read_only_after_an_editing_session(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp import cloud_windows_task_scheduler as scheduler
+
+    state, _ = remote_fixture
+    monkeypatch.setattr(scheduler, "scheduler_state", lambda: "Scheduled (connection unverified)")
+    observed = []
+
+    async def foreground(*, stop, status_callback, allow_native_write, allow_native_drc):
+        assert allow_native_write is True
+        observed.append("editing_foreground")
+
+    monkeypatch.setattr(cloud_windows_connector, "run_connector", foreground)
+
+    def restore_read_only(project, *, owner_confirm):
+        assert project is state["project"]
+        observed.append("read_only_task")
+
+    monkeypatch.setattr(scheduler, "enable_windows_connector", restore_read_only)
+    result = CliRunner().invoke(server.app, ["cloud", "remote"])
+    assert result.exit_code == 0, result.output
+    assert observed == ["editing_foreground", "read_only_task"]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["cloud", "--managed-edit"],
+        ["cloud", "remote", "--enable-native-write"],
+        ["cloud", "remote", "--remember-native-write"],
+        ["cloud", "forget-native-write"],
+    ],
+)
+def test_removed_edit_switches_are_rejected(
+    argv: list[str], remote_fixture: tuple[dict[str, Any], Path]
+) -> None:
+    state, _ = remote_fixture
+    result = CliRunner().invoke(server.app, argv)
+    assert result.exit_code == 2
+    assert state["calls"] == []
+
+
+def test_editing_is_only_automatic_for_the_official_cloud(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = remote_fixture
+    state["project"].origin = "https://cloud.example.org"
+    captured = _capture_sessions(monkeypatch)
+    result = CliRunner().invoke(
+        server.app, ["cloud", "remote", "--cloud-origin", "https://cloud.example.org"]
+    )
+    assert result.exit_code == 0, result.output
+    assert captured[0].get("allow_native_write", False) is False
+    assert "Editing is off" in result.output

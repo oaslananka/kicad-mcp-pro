@@ -14,13 +14,10 @@ import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import partial
-from pathlib import Path
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
-    Ed25519PublicKey,
 )
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -534,67 +531,12 @@ def _approved_write_target(
         return False
 
 
-def _prepare_owner_native_write_revisions(
-    project: WindowsRegisteredProject,
-    selected: WindowsLocalProjectSelection,
-    project_id: str,
-) -> dict[str, str]:
-    from kicad_mcp.cloud_native_write_dispatch import prepare_native_write_revisions
-
-    target = resolve_owner_write_project(project, selected, project_id)
-    return prepare_native_write_revisions(
-        target,
-        authorized=lambda: _approved_write_target(project, selected, project_id, target),
-        cancelled=lambda: not _approved_write_target(project, selected, project_id, target),
-    )
-
-
-def _execute_owner_native_write(
-    project: WindowsRegisteredProject,
-    selected: WindowsLocalProjectSelection,
-    issuer_key: Ed25519PublicKey,
-    receipt_holder: list[HandshakeReceipt],
-    marker_dir: Path | None,
-    project_id: str,
-    proof_bytes: bytes,
-    persist: bool,
-) -> dict[str, object]:
-    from kicad_mcp.cloud_native_write_dispatch import execute_verified_signed_pcb_move
-    from kicad_mcp.cloud_windows_write_marker import consume_windows_write_marker
-
-    target = resolve_owner_write_project(project, selected, project_id)
-    sid = receipt_holder[0].session_id if receipt_holder else ""
-    verified = VerifiedLocalBinding(
-        device_id=project.device_id,
-        project_id=project_id,
-        operations=frozenset({"pcb_move_footprint"}),
-        session_id=sid,
-        session_expires_unix_ms=time.time_ns() // 1_000_000 + _SESSION_LIFETIME_MS,
-    )
-    if marker_dir is None:
-        raise LocalWriteDeniedError(_DENIED)
-    with PcbGroupRecoveryFence(marker_dir).hold(target):
-        return execute_verified_signed_pcb_move(
-            proof_bytes,
-            issuer_key=issuer_key,
-            verified=verified,
-            operator_project=target,
-            consume_once=lambda sid, req_id: (
-                marker_dir is not None and consume_windows_write_marker(marker_dir, sid, req_id)
-            ),
-            authorized=lambda: _approved_write_target(project, selected, project_id, target),
-            cancelled=lambda: not _approved_write_target(project, selected, project_id, target),
-            persist_to_disk=persist,
-        )
-
-
 def _owner_generic_mcp_factory(
     project: WindowsRegisteredProject,
     selected: WindowsLocalProjectSelection,
     allow_native_write: bool,
-    issuer_key: Ed25519PublicKey | None,
 ) -> Callable[[HandshakeReceipt], GenericMcpDispatch]:
-    """Bind exact local owner identity and one-use signer to the signed socket."""
+    """Bind exact local owner identity and one-use request records to the signed socket."""
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
     from kicad_mcp.cloud_windows_write_marker import (
         consume_windows_write_marker,
@@ -619,8 +561,7 @@ def _owner_generic_mcp_factory(
             receipt=receipt,
             local_project=owner_project,
             current_authorization=lambda: _current_authorization(project),
-            allow_native_write=allow_native_write and issuer_key is not None,
-            trusted_issuer_key=issuer_key if allow_native_write else None,
+            allow_native_write=allow_native_write and marker_dir is not None,
             consume_once=consume_once if allow_native_write and marker_dir is not None else None,
             recovery_fence=(
                 PcbGroupRecoveryFence(marker_dir)
@@ -639,7 +580,6 @@ async def _run_owner_session(
     runner: Callable[..., Awaitable[HandshakeReceipt]],
     allow_native_drc: bool = False,
     allow_native_write: bool = False,
-    issuer_key: Ed25519PublicKey | None = None,
 ) -> HandshakeReceipt:
     """Bind one immutable identity and key to this particular socket session."""
     receipt_holder: list[HandshakeReceipt] = []
@@ -664,27 +604,8 @@ async def _run_owner_session(
         runner, "_kicad_supports_folder_browse", False
     ):
         settings["mcp_bridge_factory"] = _owner_generic_mcp_factory(
-            project, selected, allow_native_write, issuer_key
+            project, selected, allow_native_write
         )
-    if allow_native_write and issuer_key is not None:
-        from kicad_mcp.cloud_outbound_handshake import ManagedNativeWriteConfig
-        from kicad_mcp.cloud_windows_write_marker import (
-            default_windows_write_marker_directory,
-        )
-
-        marker_dir = default_windows_write_marker_directory()
-        settings["native_write"] = ManagedNativeWriteConfig(
-            revisions_preparer=partial(_prepare_owner_native_write_revisions, project, selected),
-            write_executor=partial(
-                _execute_owner_native_write,
-                project,
-                selected,
-                issuer_key,
-                receipt_holder,
-                marker_dir,
-            ),
-        )
-
     # Only the foreground, owner-operated terminal session may open a GUI.
     # Background scheduled tasks stay read-only but cannot show an invisible
     # Windows dialog or claim that native folder selection is available.
@@ -776,7 +697,6 @@ async def _attempt_authorized_session(
     stop: asyncio.Event,
     allow_native_drc: bool = False,
     allow_native_write: bool = False,
-    issuer_key: Ed25519PublicKey | None = None,
 ) -> bool | None:
     """One signed session: True completed, False network failure, None revoked."""
     task = asyncio.create_task(
@@ -787,7 +707,6 @@ async def _attempt_authorized_session(
             runner,
             allow_native_drc=allow_native_drc,
             allow_native_write=allow_native_write,
-            issuer_key=issuer_key,
         )
     )
     revoked = asyncio.create_task(stop.wait())
@@ -938,7 +857,6 @@ def _validate_run_options(
     status_callback: Callable[[str], None] | None,
     allow_native_drc: bool,
     allow_native_write: bool,
-    issuer_key: Ed25519PublicKey | None,
 ) -> None:
     if (
         os.name != "nt"
@@ -950,10 +868,6 @@ def _validate_run_options(
         )
         or type(allow_native_drc) is not bool
         or type(allow_native_write) is not bool
-        or (
-            allow_native_write
-            and (issuer_key is None or not isinstance(issuer_key, Ed25519PublicKey))
-        )
     ):
         raise LocalApprovalDeniedError(_DENIED)
 
@@ -965,7 +879,6 @@ async def _run_connector_sessions(
     status_callback: Callable[[str], None] | None,
     allow_native_drc: bool,
     allow_native_write: bool,
-    issuer_key: Ed25519PublicKey | None,
 ) -> None:
     failures = 0
     while not stop.is_set() and not _draining(drain):
@@ -991,7 +904,6 @@ async def _run_connector_sessions(
                 stop,
                 allow_native_drc=allow_native_drc,
                 allow_native_write=allow_native_write,
-                issuer_key=issuer_key,
             )
         except CloudOwnerReapprovalRequiredError:
             if _draining(drain):
@@ -1018,7 +930,6 @@ async def run_connector(
     status_callback: Callable[[str], None] | None = None,
     allow_native_drc: bool = False,
     allow_native_write: bool = False,
-    issuer_key: Ed25519PublicKey | None = None,
 ) -> None:
     """Local-only execution core; supervisor controls process startup/shutdown.
 
@@ -1026,7 +937,7 @@ async def run_connector(
     Session restarts are rate-limited, even after clean Cloud disconnects.
     """
     _validate_run_options(
-        drain, session_runner, status_callback, allow_native_drc, allow_native_write, issuer_key
+        drain, session_runner, status_callback, allow_native_drc, allow_native_write
     )
     with owner_connector_instance(reuse_if_held=True):
         await _run_connector_sessions(
@@ -1036,7 +947,6 @@ async def run_connector(
             status_callback,
             allow_native_drc,
             allow_native_write,
-            issuer_key,
         )
 
 

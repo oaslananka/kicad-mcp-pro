@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +15,14 @@ from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
 from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError
 
 ORIGIN = "https://kicad-mcp-pro.oaslananka.dev"
+
+
+@pytest.fixture(autouse=True)
+def owner_allows_editing() -> Iterator[None]:
+    """These cases start from an owner terminal session that did not ask for read-only."""
+    token = connector._EDIT_ALLOWED.set(True)
+    yield
+    connector._EDIT_ALLOWED.reset(token)
 
 
 @pytest.mark.parametrize("mode", ["official", "other", "background", "revoked"])
@@ -52,13 +61,12 @@ def test_posix_session_factory(tmp_path: Path, monkeypatch, mode: str) -> None:
     assert service._current_project(record["projectId"]).directory == board
     with pytest.raises(ValueError):
         service._current_project(str(uuid4()))
+    assert "native_write" not in options
     if mode == "official":
-        assert "native_write" in options
         req = str(uuid4())
         assert service.consume_once(receipt.session_id, req)
         assert not service.consume_once(receipt.session_id, req)
     else:
-        assert "native_write" not in options
         assert service.consume_once is None
     state["authorized"] = False
     with pytest.raises(ValueError):
@@ -85,12 +93,10 @@ def test_posix_replay_directory_cannot_be_symlink(tmp_path: Path, monkeypatch) -
 @pytest.mark.skipif(os.name != "posix", reason="POSIX owner-private registry")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("secondary", [False, True])
-async def test_posix_signed_schematic_request_uses_real_verifier(
+async def test_posix_schematic_write_uses_the_real_ticket_check(
     tmp_path, monkeypatch, secondary
 ) -> None:
     from contextlib import asynccontextmanager
-
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     from kicad_mcp.cloud_generic_mcp_transport import GenericMcpTransportError
     from tests.cloud.test_generic_mcp_adversarial import (
@@ -108,10 +114,6 @@ async def test_posix_signed_schematic_request_uses_real_verifier(
     board.mkdir()
     (board / "board.kicad_pro").write_text("{}")
     (board / "board.kicad_sch").write_text("(kicad_sch)")
-    key = Ed25519PrivateKey.generate()
-    monkeypatch.setattr(
-        "kicad_mcp.cloud_windows_write_issuer.load_bundled_cloud_issuer", lambda _: key.public_key()
-    )
     monkeypatch.setattr(connector, "_is_enabled", lambda *_: True)
     events = []
 
@@ -156,7 +158,7 @@ async def test_posix_signed_schematic_request_uses_real_verifier(
     )
     service = settings["mcp_bridge_factory"](HandshakeReceipt(DEVICE, SESSION))
     args = '{"reference":"R9"}'
-    request = frame("call", args=args, proof=signed_proof(key, args))
+    request = frame("call", args=args, proof=signed_proof(args))
     FakeWorker.calls.clear()
     with pytest.raises(GenericMcpTransportError):
         await service.dispatch(frame("call", args=args))
@@ -234,62 +236,3 @@ def test_posix_explicit_secondary_project_binding(tmp_path, monkeypatch) -> None
     state["authorized"] = False
     with pytest.raises(ValueError):
         service._current_project(record["projectId"])
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX owner-private registry")
-def test_native_edit_adapter_requires_bound_receipt_and_current_authority(
-    tmp_path, monkeypatch
-) -> None:
-    from kicad_mcp import cloud_native_write_dispatch as dispatch
-    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
-
-    root = tmp_path / "registry"
-    root.mkdir(mode=0o700)
-    board = tmp_path / "board"
-    board.mkdir()
-    record = {
-        "ownerSub": "owner",
-        "cloudOrigin": ORIGIN,
-        "deviceId": str(uuid4()),
-        "projectId": str(uuid4()),
-    }
-    project = LocalRegisteredRead(root / "key.pem", board, "board")
-    allowed = {"value": True}
-    monkeypatch.setattr(connector, "_is_enabled", lambda *_: allowed["value"])
-    calls = []
-
-    def prepare(selected, *, authorized, cancelled):
-        assert selected.directory == board
-        assert authorized()
-        assert not cancelled()
-        calls.append("prepare")
-        return {"board": "revision"}
-
-    def execute(proof, **kwargs: object):
-        assert proof == b"proof"
-        assert kwargs["operator_project"].directory == board
-        assert kwargs["verified"].session_id == receipt.session_id
-        assert kwargs["authorized"]()
-        assert not kwargs["cancelled"]()
-        assert kwargs["persist_to_disk"] is True
-        calls.append("execute")
-        return {"ok": True}
-
-    monkeypatch.setattr(dispatch, "prepare_native_write_revisions", prepare)
-    monkeypatch.setattr(dispatch, "execute_verified_signed_pcb_move", execute)
-    options = connector._posix_mcp_settings(root, record, project, connector._FOREGROUND_FILE)
-    native = options["native_write"]
-    with pytest.raises(LocalWriteDeniedError):
-        native.write_executor(record["projectId"], b"proof", True)
-    with pytest.raises(LocalApprovalDeniedError):
-        options["mcp_bridge_factory"](HandshakeReceipt(str(uuid4()), str(uuid4())))
-    receipt = HandshakeReceipt(record["deviceId"], str(uuid4()))
-    options["mcp_bridge_factory"](receipt)
-    with pytest.raises(LocalWriteDeniedError):
-        native.revisions_preparer(str(uuid4()))
-    assert native.revisions_preparer(record["projectId"]) == {"board": "revision"}
-    assert native.write_executor(record["projectId"], b"proof", True) == {"ok": True}
-    allowed["value"] = False
-    with pytest.raises(LocalWriteDeniedError):
-        native.write_executor(record["projectId"], b"proof", True)
-    assert calls == ["prepare", "execute"]

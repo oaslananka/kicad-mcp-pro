@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from click import unstyle
 from typer.testing import CliRunner
@@ -16,7 +18,7 @@ from kicad_mcp.server import app
 
 
 @pytest.fixture
-def edited(tmp_path, monkeypatch):
+def edited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     monkeypatch.setattr(
         "kicad_mcp.cloud_write_snapshots.default_registry_root", lambda: tmp_path / "state"
     )
@@ -40,7 +42,7 @@ def edited(tmp_path, monkeypatch):
     return target, write
 
 
-def _run(*args, confirm="y\n"):
+def _run(*args: str, confirm: str = "y\n"):
     result = CliRunner().invoke(app, ["cloud", "undo", *args], input=confirm)
     return result, unstyle(result.output)
 
