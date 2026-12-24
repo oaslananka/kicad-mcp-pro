@@ -1021,3 +1021,23 @@ def test_editing_is_only_automatic_for_the_official_cloud(
     assert result.exit_code == 0, result.output
     assert captured[0].get("allow_native_write", False) is False
     assert "Editing is off" in result.output
+
+
+def test_remote_explains_a_missing_project_folder_instead_of_crashing(
+    remote_fixture: tuple[dict[str, Any], Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kicad_mcp.cloud_pair_keys import LocalApprovalDeniedError
+
+    state, _folder = remote_fixture
+
+    def missing() -> None:
+        raise LocalApprovalDeniedError("test-only")
+
+    monkeypatch.setattr(cloud_windows_connector, "selected_project", missing)
+    result = CliRunner().invoke(server.app, ["remote"])
+    text = " ".join(unstyle(result.output).replace("\u2502", " ").split())
+    assert result.exit_code == 2, result.output
+    assert "saved project folder" in text
+    assert "cloud reset-pairing" in text
+    assert "Traceback" not in text
+    assert state["calls"] == []

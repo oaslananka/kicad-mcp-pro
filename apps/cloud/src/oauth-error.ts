@@ -1,4 +1,6 @@
 import {AsyncLocalStorage} from "node:async_hooks";
+import {renderNotice} from "./browser-ui.js";
+import {pageHeaders} from "./page-headers.js";
 
 type IssuanceContext = {revocationFenceRejected:boolean};
 const issuanceContext=new AsyncLocalStorage<IssuanceContext>();
@@ -44,3 +46,23 @@ export async function oauthProviderResponse(request:Request,handler:(request:Req
     });
   });
 }
+
+/**
+ * A person who lands on a failed authorization sees a page, not raw JSON.
+ * API clients and every non-authorize response pass through unchanged.
+ */
+export async function browserAuthorizationError(request:Request,reply:Response):Promise<Response>{
+  if(request.method!=="GET" || new URL(request.url).pathname!=="/api/auth/oauth2/authorize" ||
+    reply.status<400 || !request.headers.get("accept")?.includes("text/html") ||
+    !reply.headers.get("content-type")?.startsWith("application/json")){
+    return reply;
+  }
+  const body=await reply.clone().json().catch(()=>null) as Record<string,unknown>|null;
+  const text=(value:unknown)=>typeof value==="string"?value.slice(0,200):"";
+  const code=text(body?.error)||text(body?.code)||"authorization_failed";
+  const detail=text(body?.error_description)||text(body?.message);
+  return new Response(renderNotice("This app could not be connected",
+    "Nothing was shared. Close this page and add the connector again from your AI app. "+
+    "Error: "+code+(detail?" ("+detail+")":"")),{status:reply.status,headers:pageHeaders});
+}
+

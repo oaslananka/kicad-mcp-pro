@@ -289,7 +289,8 @@ def setup_windows(
         existing = selected_project()
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Existing Windows Cloud registration needs local repair; no new device was created."
+            "Existing Windows Cloud registration needs local repair; no new device was created. "
+            "Put the project folder back, or run kicad-mcp-pro cloud reset-pairing."
         ) from exc
     if existing is not None:
         _reuse_owner_registration(

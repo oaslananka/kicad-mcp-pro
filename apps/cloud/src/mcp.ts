@@ -114,8 +114,13 @@ export function createCloudMcpHandler(
   genericMcpCall?:GenericMcpCaller,
   directToolsEnabled=false
 ) {
+  // What apps show a person instead of the package id or the bare domain.
+  const site=protectedResourceMetadataUrl?new URL(protectedResourceMetadataUrl).origin:undefined;
   return createMcpHandler(() => {
-    const mcp = new McpServer({ name: "kicad-mcp-pro-cloud", version: "0.1.0" });
+    const mcp = new McpServer({ name: "kicad-mcp-pro-cloud", version: "0.1.0",
+      title: "KiCad MCP Pro",
+      ...(site?{websiteUrl:site,icons:[{src:site+"/assets/icon-192.png",
+        mimeType:"image/png",sizes:["192x192"]}]}:{}) });
     // Reporting must describe the deployed read surface, not old
     // foundation-only placeholders. A signed WebSocket indicates an
     // authenticated device connection, NOT a KiCad GUI or operation grant.

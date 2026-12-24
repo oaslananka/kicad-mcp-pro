@@ -640,6 +640,12 @@ def _write_project_record(root: Path, record: dict[str, str]) -> None:
     os.replace(temp_path, final_path)
 
 
+_UNREADABLE_PAIRING = (
+    "The saved project folder or pairing cannot be read. Put the project folder back, "
+    "or run kicad-mcp-pro cloud reset-pairing and set up again."
+)
+
+
 def _select_remote_project(
     origin: str,
     browse: bool,
@@ -652,7 +658,10 @@ def _select_remote_project(
     from kicad_mcp.cloud_windows_local_selection import inspect_owner_selected_project
     from kicad_mcp.cloud_windows_user_cli import setup_windows
 
-    existing = selected_project()
+    try:
+        existing = selected_project()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise typer.BadParameter(_UNREADABLE_PAIRING) from exc
     if existing is None:
         # A single command handles the first browser-approved pairing and folder selection.
         choose_folder = browse or (
@@ -1060,13 +1069,43 @@ def remote(
     _run_remote_connector(origin, enable_write, allow_native_drc)
 
 
+def _reset_posix_pairing() -> None:
+    from datetime import UTC, datetime
+
+    from kicad_mcp.cloud_local_registry import default_registry_root
+    from kicad_mcp.cloud_managed_connector import ConnectorAlreadyRunningError
+    from kicad_mcp.cloud_posix_reset import forget_posix_pairing
+
+    root = default_registry_root()
+    typer.echo("This removes the saved Cloud device and project selection on this computer.")
+    typer.echo("KiCad project files stay. Device keys and the selection are moved to a backup.")
+    typer.confirm("Reset the pairing?", abort=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    try:
+        removed = forget_posix_pairing(root, stamp=stamp)
+    except ConnectorAlreadyRunningError:
+        raise typer.BadParameter(
+            "Stop the running Cloud Connector (Ctrl+C or cloud disable), then run this again."
+        ) from None
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise typer.BadParameter("The pairing could not be reset. Run this again.") from exc
+    if not removed:
+        typer.echo("There is no saved pairing on this computer.")
+        return
+    typer.echo("Removed: " + ", ".join(removed))
+    typer.echo(f"Backup: {root / 'pairing-backups' / stamp}")
+    typer.echo("Pair again with: kicad-mcp-pro cloud setup")
+    typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
+
+
 @cloud_app.command("reset-pairing")
 def reset_pairing() -> None:
     """Forget this computer's saved Cloud pairing so it can be set up again."""
-    if not _owner_terminal() or not _is_windows():
-        raise typer.BadParameter(
-            "Resetting the pairing requires an interactive Windows owner terminal."
-        )
+    if not _owner_terminal():
+        raise typer.BadParameter("Resetting the pairing requires an interactive owner terminal.")
+    if not _is_windows():
+        _reset_posix_pairing()
+        return
     from kicad_mcp.cloud_local_registry import default_registry_root
     from kicad_mcp.cloud_windows_device_bootstrap import forget_saved_pairing
     from kicad_mcp.cloud_windows_task_scheduler import stop_and_remove_owner_task
@@ -1292,7 +1331,9 @@ def _connect_registered_posix_device(
     try:
         existing = _single_registered_identity(root)
     except (OSError, ValueError) as exc:
-        raise typer.BadParameter("Existing Cloud registration needs local repair.") from exc
+        raise typer.BadParameter(
+            "Existing Cloud registration needs local repair. " + _UNREADABLE_PAIRING
+        ) from exc
     if existing["cloudOrigin"] != origin:
         raise typer.BadParameter("A different Cloud origin is already registered.")
     if new_device:
@@ -1563,7 +1604,8 @@ def _try_reconnect_existing(root: Path, origin: str, selected: tuple[Path, str] 
         existing = _single_registered_identity(root)
     except Exception as exc:
         raise typer.BadParameter(
-            "Existing Cloud registration needs local repair. Run cloud status."
+            "Existing Cloud registration needs local repair. Run cloud status. "
+            + _UNREADABLE_PAIRING
         ) from exc
     if existing["cloudOrigin"] != origin:
         raise typer.BadParameter(

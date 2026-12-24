@@ -13,13 +13,21 @@ function stateCookie(value:string,origin:string,maxAge:number){
   return cookieName(origin)+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+maxAge+
     (origin.startsWith("https://")?"; Secure":"");
 }
-function getCookie(req:Request,origin:string){
-  const name=cookieName(origin);
+// One-time confirmation shown after the redirect; a URL can never claim it.
+function resultName(origin:string){
+  return origin.startsWith("https://")?"__Host-kicad-pairing-result":"kicad-pairing-result";
+}
+function resultCookie(value:string,origin:string,maxAge:number){
+  return resultName(origin)+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+maxAge+
+    (origin.startsWith("https://")?"; Secure":"");
+}
+function getCookie(req:Request,origin:string,name=cookieName(origin)){
   return (req.headers.get("cookie")??"").split(";").map(x=>x.trim())
     .find(x=>x.startsWith(name+"="))?.slice(name.length+1)??null;
 }
-function page(status:number,csrf="",notice?:string,cookie?:string):Response{
-  const res=new Response(renderPairingReviewPage(csrf,notice),{status,headers:{
+function page(status:number,csrf="",notice?:string,cookie?:string,
+  result?:"approved"|"denied"):Response{
+  const res=new Response(renderPairingReviewPage(csrf,notice,result),{status,headers:{
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
     "Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff",
     "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self'"
@@ -69,6 +77,9 @@ export async function pairingBrowserResponse(
     if(!actor)return new Response(renderSignIn("",availableProviders(identity),true),{
       status:200,headers:htmlHeaders
     });
+    const result=getCookie(req,origin,resultName(origin));
+    if(result==="approved"||result==="denied")
+      return page(200,"",undefined,resultCookie("",origin,0),result);
     const {secret}=await identity.$context;
     const stamp=String(Date.now()),nonce=randomBytes(16).toString("base64url");
     const proof=stamp+"."+nonce+"."+
@@ -99,8 +110,8 @@ export async function pairingBrowserResponse(
   catch{return denied(503);}
   if(verdict==="throttled")return denied(429);
   if(verdict!=="approved"&&verdict!=="denied")return denied(400);
-  return new Response(null,{status:303,headers:{
-    Location:"/devices/pairing","Cache-Control":"no-store",
-    "Set-Cookie":stateCookie("",origin,0)
-  }});
+  const headers=new Headers({Location:"/devices/pairing","Cache-Control":"no-store"});
+  headers.append("Set-Cookie",stateCookie("",origin,0));
+  headers.append("Set-Cookie",resultCookie(verdict,origin,60));
+  return new Response(null,{status:303,headers});
 }

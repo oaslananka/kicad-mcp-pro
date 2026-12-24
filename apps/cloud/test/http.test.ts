@@ -96,6 +96,7 @@ test("public health and OAuth resource discovery are metadata-only", async () =>
   const meta = await fetch(endpoint+"/.well-known/oauth-protected-resource");
   const metadata=await meta.json();
   assert.equal(metadata.resource,config.audience);
+  assert.equal(metadata.resource_name,"KiCad MCP Pro");
   assert.deepEqual(metadata.scopes_supported,["projects:read"],
     "MCP discovery must not ask every new client for write access");
   const nested = await fetch(endpoint+"/.well-known/oauth-protected-resource/mcp");

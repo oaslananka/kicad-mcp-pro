@@ -319,7 +319,11 @@ def _register_owner_session_commands(app: typer.Typer, default_origin: str) -> N
     ) -> None:
         """Add one local KiCad project to this already paired Cloud device."""
         if os.name != "nt":
-            typer.echo("Cloud add-project currently requires a paired Windows device.", err=True)
+            typer.echo(
+                "On this computer, add projects in Cloud Devices with Add Project "
+                "while the Connector is running.",
+                err=True,
+            )
             raise typer.Exit(1)
         try:
             origin = CloudOwnerApi(cloud_origin).origin

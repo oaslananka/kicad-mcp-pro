@@ -4,11 +4,12 @@ import {test} from "node:test";
 import {pairingLoginContinuationClient} from "../src/pairing-login-continuation.js";
 import {pairingBrowserResponse} from "../src/pairing-browser.js";
 import type {BrowserIdentity} from "../src/browser.js";
+import {renderDevicesPage} from "../src/devices-ui.js";
 
 const challenge="11111111-1111-4111-8111-111111111111";
 const code="ABCDEF-123456";
 const key="kicad-pairing-return-v1";
-function script(path:"/devices/pairing"|"/account"|"/projects",hash:string,store=new Map<string,string>(),
+function script(path:"/devices/pairing"|"/devices"|"/account"|"/projects",hash:string,store=new Map<string,string>(),
   time=1_800_000,signedInReview=false){
   const redirects:string[]=[];
   const history:string[]=[];
@@ -111,4 +112,15 @@ test("signed-out page still preserves pairing for account login",()=>{
   const saved=JSON.parse(store.get(key)??"{}");
   assert.equal(saved.challenge,challenge);
   assert.equal(saved.code,code);
+});
+
+test("the page that sign-in actually lands on resumes a pending approval",()=>{
+  const store=new Map<string,string>();
+  script("/devices/pairing",`#challenge=${challenge}&code=${code}`,store);
+  assert.deepEqual(script("/devices","",store,1_800_300).redirects,
+    [`/devices/pairing#challenge=${challenge}&code=${code}`]);
+  assert.deepEqual(script("/devices","",store).redirects,[],"one-time continuation");
+  script("/devices/pairing",`#challenge=${challenge}&code=${code}`,store);
+  assert.deepEqual(script("/devices","",store,1_800_000+300_001).redirects,[],"stale approval");
+  assert.match(renderDevicesPage([]),/assets\/pairing-login-continuation\.js/);
 });
