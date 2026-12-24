@@ -538,6 +538,9 @@ public static class KiCadCloudInstallerMarkerV1 {
         if ($cloudHelp -match '(?<![\w-])--managed-edit(?![\w-])') {
             Write-Host "Cloud Edit grants control editing in this owner-started session."
             & $cliPath cloud --managed-edit
+        } elseif ($cloudHelp -match '(?<![\w-])--read-only(?![\w-])') {
+            Write-Host "Editing is on for projects you allow to Edit. Ctrl+C stops it; 'kicad-mcp-pro cloud undo' restores an edit."
+            & $cliPath cloud
         } else {
             Write-Warning "The installed Connector does not yet support managed editing. Starting its existing connection mode."
             & $cliPath cloud
