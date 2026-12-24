@@ -90,12 +90,10 @@ test("remote editing sends one ticket per granted write and fails closed",async(
     withoutGateway:createHttpServer(config,inventory,verify,
       {summaryRelay,mcpProjectWriteEnabled:true,writePreflight})
   };
-  const url=(server:Server,path:string)=>
-    "http://127.0.0.1:"+(server.address() as AddressInfo).port+path;
-  // One client per server, so only the fixed loopback address reaches the URL.
-  const client=(server:Server)=>async(token:string,method:string,
-    params:Record<string,unknown>={},name?:string)=>{
-    const response=await fetch(url(server,"/mcp"),{method:"POST",headers:{
+  const origin=(server:Server)=>"http://127.0.0.1:"+(server.address() as AddressInfo).port;
+  const invoke=async({server,token,method,params={},name}:{server:Server;token:string;
+    method:string;params?:Record<string,unknown>;name?:string})=>{
+    const response=await fetch(origin(server)+"/mcp",{method:"POST",headers:{
       Authorization:"Bearer "+token,"Content-Type":"application/json",
       Accept:"application/json, text/event-stream",
       "MCP-Protocol-Version":"2026-07-28","Mcp-Method":method,
@@ -112,8 +110,8 @@ test("remote editing sends one ticket per granted write and fails closed",async(
   const move={project_id:projectId,tool_name:"pcb_move_footprint",
     arguments:{reference:"R1",x_mm:10,y_mm:20}};
   const write=(server:Server=servers.enabled,token="token-write")=>
-    client(server)(token,"tools/call",{name:"local_mcp_write",arguments:move},
-      "local_mcp_write");
+    invoke({server,token,method:"tools/call",
+      params:{name:"local_mcp_write",arguments:move},name:"local_mcp_write"});
 
   try{
     for(const server of Object.values(servers))
@@ -124,17 +122,16 @@ test("remote editing sends one ticket per granted write and fails closed",async(
     for(const [name,ready] of Object.entries({enabled:true,withoutGateway:true,
       switchedOff:false,noPolicy:false,noLocalRelay:false})){
       const server=servers[name as keyof typeof servers];
-      const health=await (await fetch(url(server,"/health"))).json() as
+      const health=await (await fetch(origin(server)+"/health")).json() as
         {nativeWriteReady:boolean};
       assert.equal(health.nativeWriteReady,ready,name);
-      const metadata=await (await fetch(url(server,
-        "/.well-known/oauth-protected-resource"))).json() as {scopes_supported:string[]};
+      const metadata=await (await fetch(origin(server)+"/.well-known/oauth-protected-resource")).json() as {scopes_supported:string[]};
       assert.deepEqual(metadata.scopes_supported,
         ready?["projects:read","projects:write"]:["projects:read"],name);
     }
     // The single-purpose footprint tool is gone; edits use the local catalog.
     for(const server of [servers.enabled,servers.withoutGateway]){
-      const listed=await client(server)("token-write","tools/list");
+      const listed=await invoke({server,token:"token-write",method:"tools/list"});
       assert.ok(!listed.data.result.tools.some((tool:{name:string})=>
         tool.name==="pcb_move_footprint"));
     }
