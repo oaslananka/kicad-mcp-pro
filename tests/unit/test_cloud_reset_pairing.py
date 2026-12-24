@@ -184,12 +184,11 @@ def test_cli_refuses_while_a_connector_is_running(
     assert vault == before
 
 
-@pytest.mark.parametrize("missing", ["_owner_terminal", "_is_windows"])
-def test_cli_needs_an_interactive_windows_owner(
-    vault: Vault, owner_cli: list[str], monkeypatch: pytest.MonkeyPatch, missing: str
+def test_cli_needs_an_interactive_owner(
+    vault: Vault, owner_cli: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = dict(vault)
-    monkeypatch.setattr(cli, missing, lambda: False)
+    monkeypatch.setattr(cli, "_owner_terminal", lambda: False)
     result = reset("y\n")
     assert result.exit_code != 0
     assert vault == before

@@ -177,9 +177,9 @@ kicad-mcp-pro cloud undo
 kicad-mcp-pro cloud undo --list
 ```
 
-If Windows keeps an old pairing that Cloud no longer accepts and repairing the
-device does not help, reset it and set up again. Device keys and project files
-are kept:
+If your computer keeps an old pairing that Cloud no longer accepts, or the paired
+project folder was moved or deleted, reset the pairing and set up again. Device
+keys and project files are kept:
 
 ```powershell
 kicad-mcp-pro cloud reset-pairing
