@@ -130,6 +130,12 @@ test("remote editing sends one ticket per granted write and fails closed",async(
       const metadata=await (await fetch(origin(server)+"/.well-known/oauth-protected-resource")).json() as {scopes_supported:string[]};
       assert.deepEqual(metadata.scopes_supported,
         ready?["projects:read","projects:write"]:["projects:read"],name);
+      // Clients take the 401 scope as authoritative, so a challenge that names
+      // only read leaves Edit unavailable on the consent screen.
+      const anonymous=await fetch(origin(server)+"/mcp",{method:"POST",body:"{}"});
+      assert.equal(anonymous.status,401,name);
+      assert.match(anonymous.headers.get("www-authenticate")??"",
+        ready?/scope="projects:read projects:write"/:/scope="projects:read"/,name);
     }
     // The single-purpose footprint tool is gone; edits use the local catalog.
     for(const server of [servers.enabled,servers.withoutGateway]){

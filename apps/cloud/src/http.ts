@@ -78,8 +78,13 @@ function json(res: ServerResponse, code: number, body: object, headers: Record<s
 function deny(res: ServerResponse, code: number, error: string) {
   json(res, code, { error });
 }
-function bearerChallenge(config: Config) {
-  return 'Bearer resource_metadata="' + config.publicOrigin + '/.well-known/oauth-protected-resource", scope="projects:read"';
+/** MCP clients ask for exactly these scopes, so name write wherever edits can work. */
+function requestedScopes(services: CloudHttpServices): string[] {
+  return nativeWriteReady(services) ? ["projects:read","projects:write"] : ["projects:read"];
+}
+function bearerChallenge(config: Config, services: CloudHttpServices) {
+  return 'Bearer resource_metadata="' + config.publicOrigin +
+    '/.well-known/oauth-protected-resource", scope="' + requestedScopes(services).join(" ") + '"';
 }
 async function requestBody(req: IncomingMessage): Promise<Buffer> {
   let length = 0;
@@ -352,10 +357,9 @@ async function handleRequest(
         json(res, 200, {
           resource: config.audience,
           authorization_servers: [config.issuer],
-          // Initial discovery is read-only. A configured native writer may
-          // advertise a separate opt-in scope; never grant it automatically.
-          scopes_supported: nativeWriteReady(services)
-            ? ["projects:read","projects:write"] : ["projects:read"],
+          // The scope only makes Edit selectable. Each project stays Off, Read
+          // or Edit as the owner chooses on the consent screen.
+          scopes_supported: requestedScopes(services),
           bearer_methods_supported: ["header"]
         });
         return;
@@ -635,18 +639,18 @@ async function handleRequest(
       const header = req.headers.authorization;
       const matched = typeof header === "string" ? /^Bearer ([A-Za-z0-9._~+/-]+={0,2})$/.exec(header) : null;
       if (!matched) {
-        json(res, 401, { error: "authentication_required" }, { "WWW-Authenticate": bearerChallenge(config) });
+        json(res, 401, { error: "authentication_required" }, { "WWW-Authenticate": bearerChallenge(config, services) });
         return;
       }
       let actor;
       try {
         actor = await verify(matched[1]);
       } catch {
-        json(res, 401, { error: "invalid_access_token" }, { "WWW-Authenticate": bearerChallenge(config) });
+        json(res, 401, { error: "invalid_access_token" }, { "WWW-Authenticate": bearerChallenge(config, services) });
         return;
       }
       if (!(await inventory.isAccessTokenAllowed(actor.sub,actor.clientId,actor.issuedAt))) {
-        json(res,401,{error:"revoked_access_token"},{ "WWW-Authenticate":bearerChallenge(config) });
+        json(res,401,{error:"revoked_access_token"},{ "WWW-Authenticate":bearerChallenge(config, services) });
         return;
       }
       if (!actor.scopes.has("projects:read") || !actor.sub) {
