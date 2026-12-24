@@ -104,6 +104,12 @@ def is_generic_cloud_tool_safe(name: str) -> bool:
     )
 
 
+# An absolute path written inside text: after a space, quote or bracket, a home
+# folder, a drive, or at least two segments from a root. "VCC / GND" and "Rev /A"
+# do not match.
+_EMBEDDED_PATH = re.compile(r"""(?:^|[\s"'=(,;<>])(?:~/|[A-Za-z]:/|/{1,2}[^/\s"']+/[^/\s"'])""")
+
+
 def _safe_string_argument(value: str) -> bool:
     if len(value) > 16_384 or "\x00" in value:
         return False
@@ -113,6 +119,8 @@ def _safe_string_argument(value: str) -> bool:
     path = value.replace("\\", "/")
     # Never allow device/UNC roots, Windows drive paths or path traversal.
     if re.search(r"(?i)(?:^|\s)[a-z]:", path) or path.startswith(("//", "/")):
+        return False
+    if _EMBEDDED_PATH.search(path):
         return False
     return ".." not in PurePosixPath(path).parts and ".." not in PureWindowsPath(value).parts
 

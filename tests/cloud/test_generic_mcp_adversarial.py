@@ -1094,3 +1094,34 @@ def test_atomic_group_cloud_arguments_allow_only_reviewed_nested_operations() ->
         {**valid, "project_dir": "/private"},
     ):
         assert not _safe_arguments(bad, tool_name="pcb_apply_edit_group")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        ".include /etc/passwd",
+        'x="/home/owner/key"',
+        "load\n/var/lib/data/file",
+        ".lib '~/models/x.lib'",
+        'see "C:/Users/owner/file"',
+        "open (\\\\server\\share\\file)",
+    ],
+)
+def test_an_absolute_path_inside_text_is_refused(value: str) -> None:
+    assert not _safe_arguments({"text": value})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "VCC / GND",
+        "in/out",
+        "Rev /A",
+        "~{RESET}/BOOT",
+        "3.3V /5V",
+        "1/2 W // spare",
+        "https://example.com/datasheet/x.pdf",
+    ],
+)
+def test_ordinary_text_with_slashes_is_still_accepted(value: str) -> None:
+    assert _safe_arguments({"text": value})

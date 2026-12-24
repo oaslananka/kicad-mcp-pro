@@ -170,7 +170,8 @@ background Connector stays read-only. No key or extra setup command is needed.
 
 Before each change your computer saves a copy of the project's KiCad files
 (schematics, boards, libraries, rules and tool settings such as variants).
-Exported outputs such as BOM or Gerber files are not part of that copy.
+Exported outputs such as BOM or Gerber files are not part of that copy. The last 50 copies are
+kept, and the first one of each project's day stays for 30 days.
 
 ```powershell
 kicad-mcp-pro cloud undo
