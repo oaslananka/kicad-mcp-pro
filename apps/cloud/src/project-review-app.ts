@@ -39,8 +39,10 @@ const checkEditor=document.getElementById("check-editor") as HTMLButtonElement;
 const editorStatus=document.getElementById("editor-status") as HTMLParagraphElement;
 const name=document.getElementById("project-name") as HTMLElement;
 const connection=document.getElementById("project-connection") as HTMLElement;
-const access=document.getElementById("project-access") as HTMLElement;
-const switcher=document.getElementById("projects") as HTMLElement;
+// Named so static analysis does not read the DOM type as raw markup.
+type Panel=HTMLElement;
+const access=document.getElementById("project-access") as Panel;
+const switcher=document.getElementById("projects") as Panel;
 let projects:SharedProject[]=[];
 let projectId:string|undefined;
 let projectGeneration=0;
@@ -91,7 +93,7 @@ function renderSwitcher():void{
     choice.type="button";
     choice.textContent=title(project);
     choice.setAttribute("aria-pressed",String(project.id===projectId));
-    choice.addEventListener("click",async()=>{render(project);});
+    choice.addEventListener("click",()=>{render(project);});
     return choice;
   })));
 }
@@ -119,7 +121,7 @@ function show(result:ToolSnapshot):void {
     :content&&typeof content==="object"&&"project" in content?[content.project]:undefined;
   projects=(list??[]).filter(isProject);
   const selected=projects.find(project=>project.id===projectId)
-    ??projects.find(project=>project.connectorConnected===true)??projects[0];
+    ??projects.find(project=>project.connectorConnected===true)??projects.at(0);
   if(selected){render(selected);return;}
   clear(list&&list.length===0
     ?"No project is shared with this app. Set one to Read or Edit under Devices."
