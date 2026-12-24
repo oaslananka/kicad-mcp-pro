@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 import typer
+from click import unstyle
 from typer.testing import CliRunner
 
 from kicad_mcp import (
@@ -920,7 +921,8 @@ def test_unavailable_replay_storage_never_starts_an_editing_session(
     )
     result = CliRunner().invoke(server.app, ["cloud", "remote"])
     assert result.exit_code != 0
-    assert "--read-only" in result.output
+    # CI colours usage errors, which splits an option name with escape codes.
+    assert "--read-only" in " ".join(unstyle(result.output).replace("│", " ").split())
     assert captured == []
     assert state["calls"] == []
 

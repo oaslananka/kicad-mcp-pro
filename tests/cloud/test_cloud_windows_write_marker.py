@@ -182,16 +182,54 @@ def test_owner_can_prepare_private_replay_directory(
 
 
 @WINDOWS
-def test_owner_marker_prepare_requires_existing_trusted_parent(
+def test_owner_marker_prepare_provisions_a_fresh_windows_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A newly paired computer has no application folder yet."""
+    from kicad_mcp.cloud_windows_write_marker import prepare_owner_windows_write_marker_directory
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    marker_dir = tmp_path / "KiCadMCPPro" / "Cloud" / "write-markers"
+    assert prepare_owner_windows_write_marker_directory() == marker_dir
+    assert marker_dir.is_dir()
+
+
+@WINDOWS
+@pytest.mark.parametrize("redirected", ["KiCadMCPPro", "KiCadMCPPro/Cloud"])
+def test_owner_marker_prepare_rejects_a_redirected_ancestor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, redirected: str
+) -> None:
+    import _winapi
+
+    from kicad_mcp.cloud_windows_write_marker import prepare_owner_windows_write_marker_directory
+    from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
+
+    profile = tmp_path / "profile"
+    outsider = tmp_path / "other"
+    profile.mkdir()
+    outsider.mkdir()
+    link = profile / redirected
+    link.parent.mkdir(exist_ok=True)
+    # A junction needs no special privilege, unlike a symbolic link.
+    _winapi.CreateJunction(str(outsider), str(link))
+    monkeypatch.setenv("LOCALAPPDATA", str(profile))
+    with pytest.raises(LocalWriteDeniedError):
+        prepare_owner_windows_write_marker_directory()
+    assert list(outsider.iterdir()) == []
+
+
+@WINDOWS
+def test_owner_marker_prepare_requires_the_local_appdata_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from kicad_mcp.cloud_windows_write_marker import prepare_owner_windows_write_marker_directory
     from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
 
-    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    missing = tmp_path / "missing"
+    monkeypatch.setenv("LOCALAPPDATA", str(missing))
     with pytest.raises(LocalWriteDeniedError):
         prepare_owner_windows_write_marker_directory()
-    assert not (tmp_path / "KiCadMCPPro").exists()
+    assert not missing.exists()
 
 
 @WINDOWS

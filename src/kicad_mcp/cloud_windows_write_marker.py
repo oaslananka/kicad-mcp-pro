@@ -38,9 +38,11 @@ def prepare_owner_windows_write_marker_directory() -> Path:
     """Provision only the paired Windows owner's fixed private replay directory.
 
     This is a local owner-terminal setup action, NOT a Connector frame/route.
-    Pin the already-existing user Cloud parent before creation so that a
-    reparse-point ancestor cannot redirect the directory outside this profile.
-    Every subsequent marker/lock use reopens and revalidates the full path.
+    A new computer has no application folder yet, so the fixed folders below the
+    existing LOCALAPPDATA are created one level at a time. Each parent is pinned
+    before its child is created, so that a reparse-point ancestor cannot redirect
+    the directory outside this profile. Every subsequent marker/lock use reopens
+    and revalidates the full path.
     """
     from kicad_mcp.cloud_write_contract import LocalWriteDeniedError
 
@@ -48,10 +50,11 @@ def prepare_owner_windows_write_marker_directory() -> Path:
     if os.name != "nt" or path is None:
         raise LocalWriteDeniedError("request denied")
     try:
-        with _pinned_project(path.parent):
-            path.mkdir(exist_ok=True)
-            with _pinned_project(path):
-                return path
+        for folder in (path.parent.parent, path.parent, path):
+            with _pinned_project(folder.parent):
+                folder.mkdir(exist_ok=True)
+        with _pinned_project(path):
+            return path
     except (OSError, ValueError, TypeError) as exc:
         raise LocalWriteDeniedError("request denied") from exc
 

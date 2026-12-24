@@ -123,6 +123,11 @@ def windows_cli(
         assert owner_confirm(the_project)
         state["connector"] = "Scheduled (connection unverified)"
 
+    # Editing is on by default; never provision replay storage in a real profile.
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_windows_write_marker.prepare_owner_windows_write_marker_directory",
+        lambda: None,
+    )
     monkeypatch.setattr(cloud_windows_user_cli, "enroll_windows_device", enroll)
     monkeypatch.setattr(cloud_windows_user_cli, "register_windows_project", register)
     monkeypatch.setattr(cloud_windows_user_cli, "bind_owner_selected_project", bind)
