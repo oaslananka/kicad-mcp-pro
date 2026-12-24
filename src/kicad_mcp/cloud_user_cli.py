@@ -959,13 +959,14 @@ def _run_remote_connector(origin: str, enable_write: bool, allow_native_drc: boo
 
     import asyncio
 
-    options: dict[str, bool] = {}
-    if enable_write:
-        options = {"allow_native_write": True, "allow_native_drc": allow_native_drc}
-    elif allow_native_drc:
-        options = {"allow_native_drc": True}
     try:
-        run = partial(run_connector, stop=asyncio.Event(), status_callback=show_status, **options)
+        run = partial(
+            run_connector,
+            stop=asyncio.Event(),
+            status_callback=show_status,
+            allow_native_write=enable_write,
+            allow_native_drc=allow_native_drc,
+        )
         asyncio.run(_windows_update_session(origin, run))
     except CloudOwnerReapprovalRequiredError:
         raise typer.Exit(code=3) from None
