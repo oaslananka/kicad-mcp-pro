@@ -775,6 +775,7 @@ def _notify_owner_reapproval(
             f"Check device and project access at {project.origin}/devices. "
             "If the device is registered and enabled, restart the Connector. "
             "Run the same setup command to recover a missing or revoked device. "
+            "If that fails, run kicad-mcp-pro cloud reset-pairing and set up again. "
             "The local project and saved credentials were not changed."
         )
 
@@ -974,6 +975,7 @@ def main(argv: list[str] | None = None) -> int:
             "Check Cloud Devices. If the device remains "
             "registered, restart the same Connector command with its original flags. "
             "Run the same setup command to recover a missing or revoked device. "
+            "If that fails, run kicad-mcp-pro cloud reset-pairing and set up again. "
             "Local credentials are unchanged.",
             file=sys.stderr,
         )

@@ -322,6 +322,7 @@ def _connect_unbound_windows_device(origin: str, alias: str) -> bool:
         typer.echo(
             "Cloud denied this device session (policy 1008). "
             f"Check {origin}/devices. The setup command can restore a missing device. "
+            "If it cannot, run kicad-mcp-pro cloud reset-pairing and set up again. "
             "No projects or saved credentials were changed.",
             err=True,
         )
@@ -942,7 +943,8 @@ def _repair_remote_device(origin: str, alias: str | None, no_browser: bool) -> N
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Device repair could not be completed safely. Review Cloud Devices before retrying."
+            "Device repair could not be completed safely. Review Cloud Devices, or run "
+            "kicad-mcp-pro cloud reset-pairing to pair this computer again."
         ) from exc
     typer.echo(
         "Device paired. No project was added. Start cloud again, then use Add Project in Devices."
@@ -1052,6 +1054,49 @@ def remote(
     )
 
     _run_remote_connector(origin, enable_write, allow_native_drc)
+
+
+@cloud_app.command("reset-pairing")
+def reset_pairing() -> None:
+    """Forget this computer's saved Cloud pairing so it can be set up again."""
+    if not _owner_terminal() or not _is_windows():
+        raise typer.BadParameter(
+            "Resetting the pairing requires an interactive Windows owner terminal."
+        )
+    from kicad_mcp.cloud_local_registry import default_registry_root
+    from kicad_mcp.cloud_windows_device_bootstrap import forget_saved_pairing
+    from kicad_mcp.cloud_windows_task_scheduler import stop_and_remove_owner_task
+
+    backup_dir = default_registry_root() / "pairing-backups"
+
+    def confirm() -> bool:
+        typer.echo("This removes the saved Cloud device and project selection on this computer.")
+        typer.echo("Device keys and KiCad project files stay. The selection is backed up first.")
+        typer.confirm("Reset the pairing?", abort=True)
+        if not stop_and_remove_owner_task():
+            raise typer.BadParameter(
+                "The background Connector could not be stopped. Nothing was changed."
+            )
+        return True
+
+    try:
+        with owner_connector_instance():
+            removed = forget_saved_pairing(backup_dir=backup_dir, confirm=confirm)
+    except typer.Abort:
+        raise
+    except CloudConnectorAlreadyRunningError:
+        raise typer.BadParameter(
+            "Stop the running Cloud Connector with Ctrl+C, then run this again."
+        ) from None
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise typer.BadParameter("The pairing could not be reset. Run this again.") from exc
+    if not removed:
+        typer.echo("There is no saved pairing on this computer.")
+        return
+    typer.echo("Removed: " + ", ".join(removed))
+    typer.echo(f"Backup: {backup_dir}")
+    typer.echo("Pair again with: kicad-mcp-pro cloud")
+    typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
 
 
 @cloud_app.command("undo")

@@ -8,9 +8,11 @@ No implicit file reads, project grants, native writes, or background services.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
+import time
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -902,3 +904,73 @@ def repair_device_only(
         _restore_prior_markers(slots, saved, new_marker)
         raise
     return replacement
+
+
+def _pairing_records() -> tuple[tuple[str, str, str], ...]:
+    """Everything that ties this computer to one Cloud device, device marker first."""
+    from kicad_mcp import cloud_windows_connector as connector
+
+    return (
+        ("selected device", _DEVICE_SELECTION_SLOT, "selected"),
+        ("selected project", connector._SELECTED_RECORD_ID, "selected"),
+        ("active connection", connector._ACTIVE_RECORD_ID, "active"),
+        ("interrupted recovery", _DEVICE_SELECTION_SLOT, "recovery_switch"),
+        ("unfinished first pairing", _DEVICE_SELECTION_SLOT, "initial_pending"),
+    )
+
+
+def _write_pairing_backup(folder: Path, saved: list[tuple[str, str, str, bytes]]) -> None:
+    created = int(time.time() * 1000)
+    payload = json.dumps(
+        {
+            "createdUnixMs": created,
+            "records": [
+                {
+                    "name": name,
+                    "slot": slot,
+                    "part": part,
+                    "data": base64.b64encode(raw).decode("ascii"),
+                }
+                for name, slot, part, raw in saved
+            ],
+        },
+        indent=2,
+    )
+    target = folder / f"forgotten-pairing-{created}.json"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        # Exclusive create: an earlier backup is never overwritten.
+        with target.open("x", encoding="utf-8") as stream:
+            stream.write(payload)
+        if target.read_text(encoding="utf-8") != payload:
+            raise OSError("backup did not read back")
+    except OSError as exc:
+        raise LocalApprovalDeniedError(
+            "The saved pairing could not be backed up. Nothing was removed."
+        ) from exc
+
+
+def forget_saved_pairing(*, backup_dir: Path, confirm: Callable[[], bool]) -> list[str]:
+    """Back up, then remove, the saved pairing records; return their names.
+
+    Records are handled as opaque bytes, so a stale or unreadable pairing can still
+    be cleared. Device keys, project registrations and KiCad files are left alone.
+    The caller holds the owner connector mutex.
+    """
+    from kicad_mcp.cloud_windows_credentials import delete_credential
+
+    records = _pairing_records()
+    if all(read_credential(slot, part) is None for _, slot, part in records) or not confirm():
+        return []
+    saved = [
+        (name, slot, part, raw)
+        for name, slot, part in records
+        if (raw := read_credential(slot, part)) is not None
+    ]
+    _write_pairing_backup(backup_dir, saved)
+    # Journals first and the device marker last, so a cut-off reset can be re-run.
+    for _, slot, part, raw in reversed(saved):
+        current = read_credential(slot, part)
+        if current is not None and (current != raw or not delete_credential(slot, part)):
+            raise LocalApprovalDeniedError(_DENIED)
+    return [name for name, _, _, _ in saved]
