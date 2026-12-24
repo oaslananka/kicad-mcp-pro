@@ -604,6 +604,7 @@ def _posix_mcp_settings(
             recovery_fence=recovery_fence,
         )
 
+    factory.advertises_edit = edit  # type: ignore[attr-defined]
     return {"mcp_bridge_factory": factory}
 
 

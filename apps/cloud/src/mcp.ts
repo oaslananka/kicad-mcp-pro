@@ -168,8 +168,8 @@ export function createCloudMcpHandler(
         !bridgeAdvertised?"connector_mcp_unavailable":
         !actor.scopes.has("projects:read")?"read_scope_required":
         "signed_session_connected";
-      // The Connector advertises this when its session allows editing.
-      // Legacy clients have no claim.
+      // The Connector adds "move_footprint" when its session allows editing (the
+      // name predates the generic bridge). Legacy clients have no claim.
       const sessionNativeWriteMode=!connectorConnected||claim===null
         ?"unverified" as const
         :claim.operations.includes("move_footprint")
@@ -623,7 +623,7 @@ export function createCloudMcpHandler(
             const local=catalog?.tools.find(t=>t.name===tool.name);
             if(!local)return {...text({success:false,reason:"local_tool_unavailable",
               guidance:needsWrite
-                ?"Connect or update the owner's Connector and enable signed native write for this project."
+                ?"Start the owner's Connector with editing on (without --read-only), updating it if needed."
                 :"Connect the owner device and open the selected project in KiCad; update the Connector if the tool remains unavailable."}),isError:true};
             if(local.accessMode!==tool.accessMode||
                 stableJson(local.inputSchema)!==stableJson(tool.inputSchema))

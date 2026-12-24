@@ -293,6 +293,11 @@ def _signed_frame_outcome(kind: object, result: dict[str, object]) -> str:
     if result.get("method") == "call":
         tool_result = result.get("result")
         if isinstance(tool_result, dict) and tool_result.get("isError") is True:
+            details = tool_result.get("structuredContent")
+            if isinstance(details, dict) and details.get("reason") == "backup_failed":
+                why = details.get("backupError")
+                if isinstance(why, str) and why.isprintable() and len(why) <= 200:
+                    return f"failed: no edit was made. {why}"
             return "failed"
     return "completed"
 

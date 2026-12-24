@@ -569,6 +569,7 @@ def _owner_generic_mcp_factory(
             ),
         )
 
+    factory.advertises_edit = allow_native_write and marker_dir is not None  # type: ignore[attr-defined]
     return factory
 
 

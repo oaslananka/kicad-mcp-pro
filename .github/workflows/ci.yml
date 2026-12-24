@@ -414,6 +414,7 @@ jobs:
             'tests/cloud/test_cloud_windows_write_project_binding.py'
             'tests/cloud/test_cloud_write_contract.py'
             'tests/cloud/test_cloud_write_snapshots.py'
+            'tests/cloud/test_cloud_edit_session_report.py'
             'tests/unit/test_cloud_reset_pairing.py'
             'tests/cloud/test_cloud_write_native_ipc.py'
             'tests/cloud/test_cloud_write_transaction_guard.py'

@@ -51,12 +51,36 @@ _PROJECT_SWITCH_NAMES = frozenset(
 # begin/stage/push/drop within one worker and one signed invocation.
 _PROCESS_AFFINITY_TOOLS = frozenset({"pcb_begin_commit", "pcb_push_commit", "pcb_drop_commit"})
 _UNSAFE_NAME_PARTS = ("manufactur", "mfg_", "jobset_", "signoff", "release_gate")
+# A remote edit must only change files the backup covers. Extraction writes any
+# file name, so it stays local; these may run, but not with a chosen destination.
+_UNBACKED_WRITERS = frozenset({"project_extract_embedded_file"})
+_CHOOSES_DESTINATION = frozenset(
+    {
+        "lib_generate_footprint_ipc7351",
+        "lib_generate_symbol_from_pintable",
+        "project_release_readiness",
+    }
+)
+
+
+class _BackupFailedError(Exception):
+    """The write was not started because no backup could be taken."""
+
+
+def _refusal(reason: str, message: str, **details: str) -> dict[str, object]:
+    """Tell the agent why nothing was edited, without dropping the session."""
+    return {
+        "isError": True,
+        "content": [{"type": "text", "text": message}],
+        "structuredContent": {"success": False, "reason": reason, **details},
+    }
 
 
 def is_generic_cloud_tool_safe(name: str) -> bool:
     """No cross-project switching, human manufacturing or experimental commands."""
     return (
         isinstance(name, str)
+        and name not in _UNBACKED_WRITERS
         and name not in _PROJECT_SWITCH_NAMES
         and name not in _PROCESS_AFFINITY_TOOLS
         and not any(part in name for part in _UNSAFE_NAME_PARTS)
@@ -416,8 +440,10 @@ class GenericProjectMcpBridge:
                 tool_name=name,
                 now_unix_ms=self._now(),
             )
-        except (SnapshotError, OSError) as exc:
-            raise GenericMcpDeniedError("snapshot_failed") from exc
+        except SnapshotError as exc:
+            raise _BackupFailedError(str(exc)) from exc
+        except OSError as exc:
+            raise _BackupFailedError("The project could not be backed up.") from exc
 
     def _close_backup(self, snapshot_id: str, *, keep_unchanged: bool = False) -> None:
         # The write already happened or failed; an unfinished record stays restorable.
@@ -533,15 +559,26 @@ class GenericProjectMcpBridge:
             raise GenericMcpDeniedError(_DENIED)
         self.assert_current(project_id, session_id)
         self._assert_write_deadline(mode, not_after_unix_ms)
-        if mode == "write":
-            raw_data = await self._invoke_write(
-                session,
-                name=name,
-                arguments=arguments,
-                project_id=project_id,
-                session_id=session_id,
-                deadline=not_after_unix_ms,
+        if mode == "write" and name in _CHOOSES_DESTINATION and arguments.get("output_path"):
+            raw_data = _refusal(
+                "destination_not_allowed",
+                "No edit was made. A remote edit cannot choose the destination file; "
+                "leave output_path empty.",
             )
+        elif mode == "write":
+            try:
+                raw_data = await self._invoke_write(
+                    session,
+                    name=name,
+                    arguments=arguments,
+                    project_id=project_id,
+                    session_id=session_id,
+                    deadline=not_after_unix_ms,
+                )
+            except _BackupFailedError as exc:
+                raw_data = _refusal(
+                    "backup_failed", f"No edit was made. {exc}", backupError=str(exc)
+                )
         else:
             if name in _LONG_READ_MCP_TOOLS:
                 result = await session.call_tool(

@@ -680,6 +680,10 @@ def _managed_read_catalog(options: OutboundSessionOptions) -> list[str]:
         ops.append("run_drc")
     if options.mcp_service_factory is not None:
         ops.append("mcp_bridge")
+        if getattr(options.mcp_service_factory, "advertises_edit", False) is True:
+            # The edit marker the Cloud reads. The old name stays on the wire
+            # because a deployed Cloud refuses a hello with an unknown operation.
+            ops.append("move_footprint")
     return ops
 
 
