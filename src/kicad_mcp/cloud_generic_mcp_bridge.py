@@ -63,6 +63,22 @@ _CHOOSES_DESTINATION = frozenset(
 )
 
 
+# A runaway or hostile caller must not rewrite a project faster than its owner
+# can notice. Per project and for the whole process, so reconnecting keeps it.
+MAX_WRITES_PER_MINUTE = 60
+_WRITE_TIMES: dict[str, list[int]] = {}
+
+
+def _admit_write(project: str, now_unix_ms: int) -> bool:
+    # A time in the future means the clock was set back; it no longer counts.
+    recent = [t for t in _WRITE_TIMES.get(project, []) if 0 <= now_unix_ms - t < 60_000]
+    admitted = len(recent) < MAX_WRITES_PER_MINUTE
+    if admitted:
+        recent.append(now_unix_ms)
+    _WRITE_TIMES[project] = recent
+    return admitted
+
+
 class _BackupFailedError(Exception):
     """The write was not started because no backup could be taken."""
 
@@ -88,6 +104,12 @@ def is_generic_cloud_tool_safe(name: str) -> bool:
     )
 
 
+# An absolute path written inside text: after a space, quote or bracket, a home
+# folder, a drive, or at least two segments from a root. "VCC / GND" and "Rev /A"
+# do not match.
+_EMBEDDED_PATH = re.compile(r"""(?:^|[\s"'=(,;<>])(?:~/|[A-Za-z]:/|/{1,2}[^/\s"']+/[^/\s"'])""")
+
+
 def _safe_string_argument(value: str) -> bool:
     if len(value) > 16_384 or "\x00" in value:
         return False
@@ -97,6 +119,8 @@ def _safe_string_argument(value: str) -> bool:
     path = value.replace("\\", "/")
     # Never allow device/UNC roots, Windows drive paths or path traversal.
     if re.search(r"(?i)(?:^|\s)[a-z]:", path) or path.startswith(("//", "/")):
+        return False
+    if _EMBEDDED_PATH.search(path):
         return False
     return ".." not in PurePosixPath(path).parts and ".." not in PureWindowsPath(value).parts
 
@@ -601,6 +625,11 @@ class GenericProjectMcpBridge:
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "
                 "leave output_path empty.",
+            )
+        elif mode == "write" and not _admit_write(str(self._project.directory), self._now()):
+            raw_data = _refusal(
+                "too_many_changes",
+                "No edit was made. Too many changes in one minute; wait a minute and try again.",
             )
         elif mode == "write":
             try:

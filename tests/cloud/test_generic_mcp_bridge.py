@@ -404,7 +404,7 @@ class WritingSession(FakeSession):
         return SimpleNamespace(model_dump=lambda **_: {"ok": True})
 
 
-def _approved_write(local, session):
+def _approved_write(local, session, *, not_after=3000000005000):
     return local.call_tool(
         session,
         project_id=PROJECT,
@@ -412,7 +412,7 @@ def _approved_write(local, session):
         name="sch_add_symbol",
         arguments={"reference": "R1"},
         write_approved=True,
-        not_after_unix_ms=3000000005000,
+        not_after_unix_ms=not_after,
     )
 
 
@@ -521,3 +521,51 @@ async def test_a_remote_write_cannot_choose_its_destination_file(tmp_path, name)
     assert result["isError"] is True
     assert result["structuredContent"]["reason"] == "destination_not_allowed"
     assert session.calls == []
+
+
+@pytest.mark.asyncio
+async def test_too_many_writes_in_a_minute_are_refused_before_any_backup(tmp_path) -> None:
+    clock = [3000000000000]
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    session = WritingSession(target)
+
+    def write():
+        # A reconnect builds a new bridge; the limit must survive it.
+        local = bridge(tmp_path, edit=True, now=lambda: clock[0])
+        return _approved_write(local, session, not_after=clock[0] + 5000)
+
+    for _ in range(60):
+        await write()
+    target.write_text("original", encoding="utf8")
+    saved = len(list_snapshots(snapshots_for(tmp_path)))
+
+    refused = await write()
+    assert refused["isError"] is True
+    assert refused["structuredContent"]["reason"] == "too_many_changes"
+    assert "No edit was made" in refused["content"][0]["text"]
+    assert target.read_text(encoding="utf8") == "original"
+    assert len(session.calls) == 60
+    assert len(list_snapshots(snapshots_for(tmp_path))) == saved
+
+    clock[0] += 60_000
+    await write()
+    assert len(session.calls) == 61
+
+
+@pytest.mark.asyncio
+async def test_a_clock_set_back_does_not_lock_editing(tmp_path) -> None:
+    clock = [3000000000000]
+    target = tmp_path / "board.kicad_sch"
+    target.write_text("original", encoding="utf8")
+    session = WritingSession(target)
+
+    def write():
+        local = bridge(tmp_path, edit=True, now=lambda: clock[0])
+        return _approved_write(local, session, not_after=clock[0] + 5000)
+
+    for _ in range(60):
+        await write()
+    clock[0] -= 3_600_000
+    await write()
+    assert len(session.calls) == 61

@@ -29,6 +29,10 @@ from kicad_mcp.export.output_safety import (
 
 MAX_SNAPSHOT_BYTES = 200 * 1024 * 1024
 MAX_SNAPSHOTS = 50
+# The first backup of each project's day also stays, so a run of small writes
+# cannot push the earlier state out.
+PROTECTED_DAYS = 30
+_DAY_MS = 86_400_000
 
 _SUFFIXES = (
     ".kicad_pro",
@@ -256,8 +260,24 @@ def finish_snapshot(root: Path, snapshot_id: str, *, keep_unchanged: bool = Fals
             "after": after,
         },
     )
-    for stale in list_snapshots(root)[MAX_SNAPSHOTS:]:
-        shutil.rmtree(root / stale.snapshot_id, ignore_errors=True)
+    _prune(root, record.created_unix_ms)
+
+
+def _prune(root: Path, now_unix_ms: int) -> None:
+    entries = list_snapshots(root)
+    # Newest first, so the last one seen for a project and day is its oldest.
+    first_of_day = {
+        (entry.project_dir, entry.created_unix_ms // _DAY_MS): entry.snapshot_id
+        for entry in entries
+    }
+    protected = {
+        snapshot_id
+        for (_, day), snapshot_id in first_of_day.items()
+        if now_unix_ms // _DAY_MS - day <= PROTECTED_DAYS
+    }
+    for stale in entries[MAX_SNAPSHOTS:]:
+        if stale.snapshot_id not in protected:
+            shutil.rmtree(root / stale.snapshot_id, ignore_errors=True)
 
 
 def list_snapshots(root: Path) -> list[Snapshot]:
