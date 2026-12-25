@@ -1,0 +1,82 @@
+name: Windows Desktop App
+
+# Builds the installer and proves install and uninstall on a clean Windows.
+# Nothing is published or signed here.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-desktop.yml"
+      - "packaging/windows/**"
+      - "src/kicad_mcp/cloud_desktop*.py"
+      - "uv.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    name: Build, install and uninstall
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install project pinned uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version-file: uv.toml
+          enable-cache: true
+          prune-cache: true
+
+      - name: Stage Python and the wheel
+        shell: pwsh
+        run: ./packaging/windows/build.ps1 -Out dist/windows
+
+      - name: Compile the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          $stage = Join-Path $PWD 'dist\windows\app'
+          & $compiler "/DAppVersion=$version" "/DStageDir=$stage" "/O$PWD\dist\windows\setup" packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'The installer did not compile.' }
+
+      - name: Install, start check and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-ChildItem dist\windows\setup -Filter '*.exe' | Select-Object -First 1).FullName
+          $quiet = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\KiCad MCP Pro'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+
+          $install = Start-Process -FilePath $setup -ArgumentList $quiet -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Setup exited with $($install.ExitCode)." }
+          & "$app\python\python.exe" -P -m kicad_mcp.cloud_desktop_tray --self-check
+          if ($LASTEXITCODE -ne 0) { throw 'The installed app failed its self check.' }
+          if (-not (Get-ItemProperty $run).KiCadMcpPro) { throw 'Autostart was not registered.' }
+
+          $uninstall = Start-Process -FilePath "$app\unins000.exe" -ArgumentList $quiet -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstall exited with $($uninstall.ExitCode)." }
+          # The uninstaller finishes from a temporary copy of itself.
+          $deadline = (Get-Date).AddMinutes(2)
+          while ((Test-Path -LiteralPath $app) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path -LiteralPath $app) { throw 'Files remain after uninstall.' }
+          if ((Get-ItemProperty $run).KiCadMcpPro) { throw 'Autostart remains after uninstall.' }
+
+      - name: Keep the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-installer
+          path: dist/windows/setup/*.exe
+          if-no-files-found: error
+          retention-days: 14

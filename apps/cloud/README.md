@@ -247,6 +247,24 @@ redirect registration; GitHub sign-in likewise requires its own complete
 provider credentials. The UI lists only configured providers. No additional
 identity provider or shared OAuth client is created for this flow.
 
+## Windows desktop app (installer, not yet published)
+
+`packaging/windows` builds a per-user installer that needs no administrator and
+no terminal. It ships its own Python, so it does not use, or get changed by,
+packages installed elsewhere on the computer.
+
+- First start: approve the computer in the browser; the tray shows the code.
+- Projects: **Add Project** on the Devices page opens a folder dialog here.
+- The tray icon pauses and resumes the connection (the pause survives a
+  restart) and undoes the last remote edit.
+- Uninstalling from Windows removes the files, the autostart entry and, if you
+  agree, this computer's pairing and key. KiCad projects and backups stay. The
+  Cloud device entry is removed on the Devices page.
+
+The installer is not signed yet, so Windows shows a warning. The
+`Windows Desktop App` workflow installs and uninstalls it on a clean runner;
+a real sign-in and edit from the installed app has not been run yet.
+
 ## Link a newly approved Cloud project to the owner's local KiCad folder
 
 Cloud device pairing, Cloud project creation, and local project selection

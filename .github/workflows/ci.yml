@@ -402,6 +402,8 @@ jobs:
             'tests/unit/test_cloud_windows_update_control.py'
             'tests/cloud/test_cloud_pair.py'
             'tests/cloud/test_cloud_native_drc_windows.py'
+            'tests/cloud/test_cloud_desktop.py'
+            'tests/cloud/test_cloud_desktop_app.py'
             # Newly reviewed Cloud owner/native write test paths must be
             # executed on Windows so merged PR patch coverage includes them.
             'tests/unit/test_cloud_owner_management.py'
