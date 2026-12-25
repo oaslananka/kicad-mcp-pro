@@ -100,9 +100,20 @@ test("direct tools expose reviewed independent schemas and a versioned contract,
     assert.ok(tools.some(tool=>tool.name==="kicad_get_version"));
     assert.ok(tools.some(tool=>tool.name==="sch_move_symbol"));
     assert.ok(tools.some(tool=>tool.name==="pcb_save"));
-    assert.ok(!tools.some(tool=>tool.name==="sch_add_symbol"));
+    assert.ok(tools.some(tool=>tool.name==="sch_add_symbol"));
+    assert.ok(tools.some(tool=>tool.name==="sch_modify_property"));
+    // Single live-board edits need one KiCad commit; they are not named tools.
     assert.ok(!tools.some(tool=>tool.name==="pcb_add_track"));
-    assert.ok(!tools.some(tool=>tool.name==="local_mcp_call"));
+    assert.ok(!tools.some(tool=>tool.name.startsWith("local_mcp_")));
+    // Agent settings and directory reviewers list tools by title and effect.
+    for(const tool of tools as Array<{name:string;title?:string;description?:string;
+        annotations?:{title?:string;readOnlyHint?:boolean}}>){
+      assert.ok(tool.title,tool.name+" has no title");
+      assert.equal(typeof tool.annotations?.readOnlyHint,"boolean",tool.name);
+      assert.doesNotMatch(tool.description??"",/local_mcp_/,tool.name);
+    }
+    const projects=await t.invoke("tools/call",{name:"list_projects",arguments:{}},9);
+    assert.doesNotMatch(JSON.stringify(projects.data.result),/local_mcp_/);
     const selected=tools.find(tool=>tool.name==="sch_move_symbol")!;
     assert.equal(selected.annotations.readOnlyHint,false);
     assert.equal(selected.annotations.destructiveHint,true);

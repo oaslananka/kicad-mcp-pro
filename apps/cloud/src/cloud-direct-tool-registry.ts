@@ -27,6 +27,7 @@ export function registerDirectCloudMcpTools(
       }
     };
     server.registerTool(tool.name,{
+      title:tool.title,
       description:tool.description,
       inputSchema:fromJsonSchema<Record<string,unknown>>(
         inputSchema as Parameters<typeof fromJsonSchema>[0]),

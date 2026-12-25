@@ -210,7 +210,8 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
     assert.ok(names.includes("kicad_get_version"));
     assert.ok(names.includes("sch_move_symbol"));
     assert.ok(names.includes("pcb_save"));
-    assert.ok(!names.includes("sch_add_symbol"));
+    assert.ok(names.includes("sch_add_symbol"));
+    assert.ok(!names.includes("pcb_add_track"),"live board edits are not named tools");
     assert.ok(!names.includes("local_mcp_read")&&!names.includes("local_mcp_write"));
 
     // MCP relay readiness is distinct from legacy read availability. A

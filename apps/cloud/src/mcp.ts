@@ -189,7 +189,10 @@ export function createCloudMcpHandler(
         // A live signed MCP bridge is distinct from the optional legacy
         // presence reader; neither state proves an open KiCad GUI or WRITE.
         ...(readAttemptReady?{guidance:
-          "Legacy presence may be unavailable while signed MCP tools work. Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write. A connected device alone does not confirm KiCad Editor or editing access."
+          "Legacy presence may be unavailable while signed MCP tools work. "+(directToolsEnabled
+            ?"Call the KiCad tools by name."
+            :"Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write.")+
+          " A connected device alone does not confirm KiCad Editor or editing access."
         }:{}),
         localMcp:{
           bridgeConfigured,readAttemptReady,state,sessionNativeWriteMode,
@@ -227,7 +230,12 @@ export function createCloudMcpHandler(
       .map(d=>({...d,connected:connected(d.id)})) }));
     }
     mcp.registerTool("list_projects", {
-      description: "List your granted projects, online device status and signed MCP readiness. Discover real installed tools with local_mcp_catalog; run with local_mcp_read or local_mcp_write according to accessMode. A legacy available:false result does not prove the device is offline. No local paths or design contents.",
+      title: "List your KiCad projects",
+      description: "List your granted projects, online device status and signed MCP readiness. "+
+        (directToolsEnabled
+          ?"Call the KiCad tools by name with the project_id."
+          :"Discover real installed tools with local_mcp_catalog; run with local_mcp_read or local_mcp_write according to accessMode.")+
+        " A legacy available:false result does not prove the device is offline. No local paths or design contents.",
       inputSchema: z.object({}), annotations: readonly,
       _meta: { ui: { resourceUri: "ui://project-review" } }
     }, async () => text({ projects: (await inventory.listProjects(actor.sub,actor.clientId))
