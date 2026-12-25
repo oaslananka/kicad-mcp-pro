@@ -169,7 +169,7 @@ h1,h2,h3,p{overflow-wrap:anywhere}
 .content-wrap>.main-content{width:100%}.main-content{min-width:0}
 .page-sign-in .content-wrap,.page-consent .content-wrap,.page-notice .content-wrap{max-width:1260px;padding-top:38px}
 .page-heading{margin-bottom:28px}
-.workspace-app .page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:24px}
+.workspace-app .page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
 .workspace-app .page-heading>.button{flex:none}
 .workspace-app .eyebrow{display:block}
 .eyebrow,.card-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:750;color:var(--accent);margin:0 0 8px}
@@ -181,7 +181,7 @@ h3{font-size:15px;line-height:1.4;font-weight:650;margin:0 0 5px}
 .summary{max-width:760px;color:var(--muted);font-size:14px;line-height:1.75;margin:0}
 .workspace-app .summary{max-width:760px;font-size:13px}
 .page-stack{display:grid;gap:22px}
-.workspace-app .page-stack{gap:20px}
+.workspace-app .page-stack{gap:16px}
 
 /* ── Cards ── */
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;min-width:0;box-shadow:var(--shadow-sm);transition:border-color var(--transition)}
@@ -389,13 +389,14 @@ h3{font-size:15px;line-height:1.4;font-weight:650;margin:0 0 5px}
 .permission-tags{display:flex;flex-direction:column;gap:6px;margin-top:14px}
 .permission-tag{display:inline-flex;align-items:center;gap:8px;padding:2px 0;color:var(--text-secondary);font-size:13px;background:none;border:none}
 .permission-tag::before{content:"✓";display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:rgba(16,185,129,0.15);color:var(--green);font-size:10px;font-weight:700;flex:none}
-.copy-value{margin:14px 0 10px;min-width:0}
-.copy-value-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.copy-value{margin:8px 0;min-width:0}
+.copy-value-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:8px 12px;background:var(--surface-soft);border:1px solid var(--line);border-radius:var(--radius-sm)}
 .copy-value code{flex:1 1 180px;min-width:0;font-family:var(--font-mono);font-size:13px;color:var(--accent);overflow-wrap:anywhere;white-space:pre-wrap;user-select:text}
 .copy-value button[hidden]{display:none}
-.copy-value-status{display:block;min-height:1.7em;margin-top:6px;font-size:12px;color:var(--muted)}
+.copy-value-status{display:block;margin-top:4px;font-size:12px;color:var(--muted)}
+.copy-value-status:empty{margin:0}
 .connection-setup-steps{padding-left:24px;margin:20px 0}
-.connection-setup-steps>li{padding:0 0 20px 8px}
+.connection-setup-steps>li{padding:0 0 12px 8px}
 .connection-setup-steps>li:last-child{padding-bottom:0}
 .connection-setup-steps h3{font-size:15px;margin:0 0 8px}
 .connection-setup-steps p{margin:0 0 12px}
@@ -461,7 +462,7 @@ h3{font-size:15px;line-height:1.4;font-weight:650;margin:0 0 5px}
 .scope-list code{color:var(--muted)}
 .security-note{display:flex;align-items:flex-start;gap:10px;margin-top:22px;padding:14px 16px;border:1px solid var(--line);border-radius:8px;color:var(--muted);background:var(--surface-soft);font-size:12px;line-height:1.75}
 .security-note svg{flex:none;margin-top:2px;color:var(--accent)}
-.empty-state{display:flex;align-items:flex-start;gap:14px;padding:24px 0}
+.empty-state{display:flex;align-items:flex-start;gap:14px;padding:12px 0}
 .empty-state p{font-size:13px}
 .output-notice{display:block;margin:0 0 18px;padding:12px 16px;border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--positive-bg);color:var(--text);border-radius:6px;font-size:13px}
 
@@ -513,7 +514,7 @@ input:not([type=hidden]):focus,select:focus,textarea:focus{border-color:var(--ac
 
 /* ── Quickstart Card & Device Rows ── */
 .page-devices .quickstart-card{border-color:var(--accent-border);background:var(--surface)}
-.card-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
+.card-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid var(--line)}
 .card-header h2{margin:0}
 .list-count{color:var(--muted);font-size:12px}
 .device-card{padding:0;overflow:hidden}.device-list{margin:0}
@@ -947,11 +948,11 @@ body{line-height:1.5;letter-spacing:-.007em}
 
 
 /* Measured padding and alignment across the workspace, especially device availability. */
-:root{--content-gutter:clamp(20px,3vw,50px);--card-padding:clamp(22px,2.4vw,32px)}
-.workspace-layout{padding:34px var(--content-gutter) 68px}
-.page-heading{margin-bottom:24px}
+:root{--content-gutter:clamp(20px,3vw,50px);--card-padding:clamp(16px,1.6vw,22px)}
+.workspace-layout{padding:22px var(--content-gutter) 44px}
+.page-heading{margin-bottom:18px}
 .page-heading .summary{max-width:68ch;line-height:1.65}
-.page-stack{gap:20px}
+.page-stack{gap:16px}
 .card{padding:var(--card-padding)}
 .page-devices .status-card{padding:var(--card-padding);border-radius:19px}
 .page-devices .status-card .status-message{min-width:0}
@@ -997,7 +998,7 @@ body{line-height:1.5;letter-spacing:-.007em}
  .topology-panel{display:none}
 }
 @media(max-width:560px){
- :root{--card-padding:20px;--content-gutter:17px}
+ :root{--card-padding:16px;--content-gutter:17px}
  .workspace-layout{padding:22px var(--content-gutter) 46px}
  .page-devices .status-card,.page-devices .client-shortcuts{padding:20px}
  .page-devices .status-card .state-detail>div{align-items:flex-start;gap:8px;flex-wrap:wrap;padding:13px 14px}
@@ -1015,12 +1016,12 @@ body{line-height:1.5;letter-spacing:-.007em}
 /* One calm, accessible graphite/slate design across Cloud workspaces. */
 .workspace-app .workspace-sidebar{width:232px;background:var(--surface-soft)}
 .workspace-app>.site-main{margin-left:232px;background:var(--bg)}
-.workspace-app .workspace-layout{padding:28px clamp(18px,2.8vw,42px) 56px;max-width:1560px}
+.workspace-app .workspace-layout{padding:18px clamp(18px,2.8vw,42px) 32px;max-width:1560px}
 .workspace-app .workspace-topbar{min-height:58px;background:var(--bg)}
 .workspace-app .workspace-sidebar .sidebar-links a{min-height:40px;padding:8px 11px;border-radius:9px}
 .workspace-app .workspace-sidebar .sidebar-links a[aria-current=page]{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
-.workspace-app .page-stack{gap:16px}
-.workspace-app .card{border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.workspace-app .page-stack{gap:12px}
+.workspace-app .card{border-radius:12px;padding:16px 18px;box-shadow:0 2px 8px rgba(0,0,0,.10)}
 .workspace-app .card:hover{border-color:var(--line-strong)}
 .workspace-app .account-welcome{padding:8px 0 4px;border:0;background:transparent}
 .workspace-app .premium-focus-panel{min-height:unset;padding:20px 22px;gap:16px;border-radius:12px;border:1px solid var(--accent-border);background:var(--accent-soft);box-shadow:none}
@@ -1122,7 +1123,7 @@ body{line-height:1.5;letter-spacing:-.007em}
 .project-card-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:18px}
 .project-card-actions .button{min-height:42px;font-size:12px;gap:10px}
 .project-card-actions .text-link{font-size:12px}
-.workspace-app .project-empty{display:flex;align-items:center;flex-direction:column;gap:16px;padding:64px 24px;text-align:center;background:var(--surface);border-style:dashed}
+.workspace-app .project-empty{display:flex;align-items:center;flex-direction:column;gap:12px;padding:32px 24px;text-align:center;background:var(--surface);border-style:dashed}
 .project-empty>.project-emblem{width:64px;height:64px;margin-bottom:8px;border-radius:16px}
 .project-empty h2{font-size:clamp(23px,2.5vw,30px);font-weight:600;letter-spacing:-.04em;line-height:1.25;margin:0}
 .project-empty p,.project-empty output{max-width:48ch;font-size:14px;line-height:1.75;color:var(--muted);margin:0}
@@ -1149,7 +1150,7 @@ body{line-height:1.5;letter-spacing:-.007em}
   .project-work-card{padding:20px}
   .project-card-top{align-items:flex-start;gap:8px;margin-bottom:20px}
   .project-card-top .status-pill{white-space:normal;text-align:center;font-size:10px}
-  .workspace-app .project-empty{padding:40px 20px}
+  .workspace-app .project-empty{padding:24px 18px}
   .project-empty .card-kicker{font-size:9px}
   .project-empty-note{font-size:11px}
   .project-card-actions .button{min-height:44px}

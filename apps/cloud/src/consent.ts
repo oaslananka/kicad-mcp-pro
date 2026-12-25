@@ -38,15 +38,6 @@ function callbackOrigin(signedQuery:string):string|null {
 }
 function renderConsentResponse(view:ConsentView, status=200, cookie?:string):Response {
   const headers=new Headers(HEADERS);
-  if(view.kind==="approve"){
-    // Only signed, registered OAuth requests reach this page. A native form
-    // POST may follow Better Auth's validated callback redirect; CSP must
-    // permit that single verified client origin, never arbitrary providers.
-    const callback=callbackOrigin(view.query);
-    if(callback)headers.set("Content-Security-Policy",
-      HEADERS["Content-Security-Policy"].replace("form-action 'self';",
-        `form-action 'self' ${callback};`));
-  }
   if(cookie) headers.append("Set-Cookie",cookie);
   return new Response(renderConsentPage(view),{status,headers});
 }
@@ -114,20 +105,28 @@ async function csrfValid(cookie:string|null,form:string,secret:string,userId:str
   const b=Buffer.from(parts[2]);
   return a.length===b.length && timingSafeEqual(a,b);
 }
-function redirectResponse(response:Response,origin:string):Promise<Response> {
-  return (async()=>{
-    if(!response.ok) return error(502);
-    const raw:unknown=await response.json();
-    if(!raw || typeof raw!=="object" || !("url" in raw) || typeof raw.url!=="string") return error(502);
-    let url:URL;
-    try{url=new URL(raw.url);}catch{return error(502);}
-    const local=url.protocol==="http:" && ["127.0.0.1","localhost"].includes(url.hostname);
-    if(url.protocol!=="https:" && !local) return error(502);
-    const headers=new Headers({"Location":url.href,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
-    for(const cookie of response.headers.getSetCookie()) headers.append("Set-Cookie",cookie);
-    headers.append("Set-Cookie",csrfCookie("",origin,0));
-    return new Response(null,{status:303,headers});
-  })();
+type Decision=Readonly<{returnTo:string;cookies:string[]}>;
+/** Null when the provider reply is not a usable way back to the client. */
+async function decisionOf(reply:Response,origin:string):Promise<Decision|null> {
+  if(!reply.ok) return null;
+  const raw:unknown=await reply.json();
+  if(!raw || typeof raw!=="object" || !("url" in raw) || typeof raw.url!=="string") return null;
+  let url:URL;
+  try{url=new URL(raw.url);}catch{return null;}
+  const local=url.protocol==="http:" && ["127.0.0.1","localhost"].includes(url.hostname);
+  if(url.protocol!=="https:" && !local) return null;
+  return {returnTo:url.href,cookies:[...reply.headers.getSetCookie(),csrfCookie("",origin,0)]};
+}
+/**
+ * Never redirect a submitted form to the client: Chrome applies form-action to every
+ * redirect that follows a submission, and client callbacks redirect onward to origins
+ * this server cannot know. A page that navigates by itself starts a new navigation.
+ */
+function decisionResponse(kind:"handoff"|"unsaved",decided:Decision):Response {
+  const response=renderConsentResponse({kind,returnTo:decided.returnTo});
+  response.headers.set("Referrer-Policy","no-referrer");
+  for(const cookie of decided.cookies)response.headers.append("Set-Cookie",cookie);
+  return response;
 }
 function scopeList(query:string):string[] {
   return (new URLSearchParams(query).get("scope")??"").split(/\s+/).filter(Boolean);
@@ -163,7 +162,8 @@ function submittedChoices(fields:URLSearchParams,scopes:string[]):Choice[]|null 
   return choices.length>100?null:choices;
 }
 /** The grant store checks ownership and OAuth consent; false means something was not saved. */
-async function saveChoices(access:ConsentAccess,owner:string,clientId:string,choices:Choice[]):Promise<boolean> {
+async function saveChoices(access:ConsentAccess|undefined,owner:string,clientId:string,choices:Choice[]):Promise<boolean> {
+  if(!choices.length || !access) return true;
   let complete=true;
   try{
     const saved=await savedModes(access,owner,clientId);
@@ -177,11 +177,6 @@ async function saveChoices(access:ConsentAccess,owner:string,clientId:string,cho
     return false;
   }
   return complete;
-}
-function unsavedResponse(redirect:Response):Response {
-  const response=renderConsentResponse({kind:"unsaved",returnTo:redirect.headers.get("location")??"/"});
-  for(const cookie of redirect.headers.getSetCookie())response.headers.append("Set-Cookie",cookie);
-  return response;
 }
 async function consentGet(request:Request,identity:BrowserIdentity,origin:string,managementClientId:string,access?:ConsentAccess):Promise<Response> {
   const query=new URL(request.url).search.slice(1);
@@ -233,9 +228,11 @@ async function consentPost(request:Request,identity:BrowserIdentity,origin:strin
     body:JSON.stringify({accept:decision==="approve",oauth_query:query})
   }));
   // Project access is saved after the OAuth consent it depends on.
-  const redirect=await redirectResponse(reply,origin);
-  if(redirect.status!==303 || decision!=="approve" || !access || choices.length===0) return redirect;
-  return await saveChoices(access,session.user.id,clientId,choices)?redirect:unsavedResponse(redirect);
+  const decided=await decisionOf(reply,origin);
+  if(!decided) return error(502);
+  // A denial leaves nothing to save.
+  const saved=decision!=="approve" || await saveChoices(access,session.user.id,clientId,choices);
+  return decisionResponse(saved?"handoff":"unsaved",decided);
 }
 export async function consentResponse(request:Request,identity:BrowserIdentity,origin:string,managementClientId="",access?:ConsentAccess):Promise<Response|null> {
   const url=new URL(request.url);

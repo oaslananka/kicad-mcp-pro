@@ -22,7 +22,7 @@ async function signed(scopes="openid projects:read",clientId="chatgpt-mcp",expir
   params.append("sig",signature);
   return params.toString();
 }
-function identity(options:{user?:false,client?:false,badRedirect?:true}={}):BrowserIdentity {
+function identity(options:{user?:false,client?:false,badRedirect?:true,redirect?:string}={}):BrowserIdentity {
   return {
     $context:Promise.resolve({secret}) as BrowserIdentity["$context"],
     api:{getSession:async()=>options.user===false?null:{user}} as BrowserIdentity["api"],
@@ -35,7 +35,7 @@ function identity(options:{user?:false,client?:false,badRedirect?:true}={}):Brow
         },{status:options.client===false?404:200});
       }
       if(url.pathname==="/api/auth/oauth2/consent") {
-        return Response.json({redirect:true,url:options.badRedirect?"javascript:alert(1)":"https://chatgpt.com/connector/oauth/done"},
+        return Response.json({redirect:true,url:options.badRedirect?"javascript:alert(1)":options.redirect??"https://chatgpt.com/connector/oauth/done"},
           {headers:{"Set-Cookie":"provider-state=verified; HttpOnly; Path=/; SameSite=Lax"}});
       }
       return Response.json({error:"not_found"},{status:404});
@@ -50,6 +50,14 @@ function post(query:string,csrf:string,cookie:string,decision:string,requestOrig
     headers:{"Content-Type":"application/x-www-form-urlencoded","Origin":requestOrigin,"Cookie":cookie},
     body:new URLSearchParams({oauth_query:query,csrf,decision})
   });
+}
+/** The page after a decision sends the browser on itself; returns where it goes. */
+async function handoff(reply:Response|null|undefined):Promise<string>{
+  assert.equal(reply?.status,200);
+  assert.equal(reply.headers.get("location"),null);
+  const target=/http-equiv="refresh" content="0;url=([^"]+)"/i.exec(await reply.text())?.[1];
+  assert.ok(target,"the page does not return to the app by itself");
+  return target.replaceAll("&amp;","&");
 }
 function tokenFrom(body:string):string {
   return /name="csrf" value="([^"]+)"/.exec(body)?.[1]??"";
@@ -67,15 +75,15 @@ test("consent displays full signed scope with verified session, client and escap
   assert.match(reply!.headers.get("set-cookie")??"",/SameSite=Strict/);
   assert.equal(calls.filter(c=>c.path.includes("consent")).length,0);
 });
-test("native browser consent allows only the signed client callback and retains strict Origin",async()=>{
+test("native browser consent keeps form-action on this origin and accepts only a signed callback",async()=>{
   const callback="https://chatgpt.com/connector_platform_oauth_redirect";
   const query=await signed("openid profile offline_access projects:read","https://chatgpt.com/oauth/client.json",false,callback);
   const response=await consentResponse(get(query),identity(),origin);
   assert.equal(response?.status,200);
   assert.equal(response?.headers.get("referrer-policy"),"same-origin");
   const csp=response?.headers.get("content-security-policy")??"";
-  assert.match(csp,/form-action 'self' https:\/\/chatgpt\.com;/);
-  assert.doesNotMatch(csp,/https:\/\/evil\.invalid/);
+  assert.match(csp,/form-action 'self';/);
+  assert.match(await response!.text(),/return to <strong>chatgpt\.com<\/strong>/);
   const tampered=query.replace(encodeURIComponent(callback),encodeURIComponent("https://evil.invalid/steal"));
   assert.equal((await consentResponse(get(tampered),identity(),origin))?.status,403);
   const other=await signed("openid projects:read","chatgpt-mcp",false,"javascript:alert(1)");
@@ -123,12 +131,31 @@ test("explicit approval and denial call official provider, never issue credentia
   calls.length=0;
   for(const [decision,accept] of [["approve",true],["deny",false]] as const){
     const reply=await consentResponse(post(query,csrf,cookie,decision),auth,origin);
-    assert.equal(reply?.status,303);
-    assert.equal(reply?.headers.get("location"),"https://chatgpt.com/connector/oauth/done");
+    assert.equal(await handoff(reply),"https://chatgpt.com/connector/oauth/done");
     assert.equal((calls.at(-1)?.body as {accept:boolean})?.accept,accept);
   }
   const bad=await consentResponse(post(query,csrf,cookie,"approve"),identity({badRedirect:true}),origin);
   assert.equal(bad?.status,502);
+});
+
+// Chrome applies form-action to every redirect that follows a form submission, and
+// client callbacks redirect onward to origins this server cannot know (Google does).
+test("a decision is never answered with an HTTP redirect to the app",async()=>{
+  const query=await signed();
+  const view=await consentResponse(get(query),identity(),origin);
+  const csrf=tokenFrom(await view!.text());
+  const cookie=(view!.headers.get("set-cookie")??"").split(";")[0];
+  const target='https://app.example/cb?code=one&state="><';
+  const reply=await consentResponse(post(query,csrf,cookie,"approve"),identity({redirect:target}),origin);
+  assert.equal(reply?.headers.get("cache-control"),"no-store");
+  assert.equal(reply?.headers.get("referrer-policy"),"no-referrer");
+  const cookies=reply!.headers.getSetCookie().join("\n");
+  assert.match(cookies,/provider-state=verified/);
+  assert.match(cookies,/kicad-consent=;[^\n]*Max-Age=0/);
+  const body=await reply!.clone().text();
+  assert.equal(body.toLowerCase().includes("<script"),false);
+  assert.match(body,/<a href="https:\/\/app\.example\/cb\?code=one&amp;state=%22%3E%3C"/);
+  assert.equal(await handoff(reply),new URL(target).href);
 });
 
 const alpha="11111111-1111-4111-8111-111111111111";
@@ -214,8 +241,7 @@ test("apps that do not ask for projects get no project choice",async()=>{
 test("approval records consent first, then saves the chosen project access",async()=>{
   const reply=await submit(editScopes,access([project(alpha),project(beta,"Sensor")]),
     [[`project:${alpha}`,"write"],[`project:${beta}`,"off"]]);
-  assert.equal(reply?.status,303);
-  assert.equal(reply?.headers.get("location"),"https://chatgpt.com/connector/oauth/done");
+  assert.equal(await handoff(reply),"https://chatgpt.com/connector/oauth/done");
   assert.deepEqual(calls.filter(call=>!call.path.includes("public-client")).map(call=>call.path),
     ["/api/auth/oauth2/consent","setBrowserGrant"]);
   assert.deepEqual(saves(),[[user.id,alpha,"chatgpt-mcp",true,"write"]]);
@@ -228,7 +254,7 @@ test("off removes only an access that was saved before",async()=>{
 });
 test("denying saves no project access",async()=>{
   const reply=await submit(editScopes,access([project(alpha)]),[[`project:${alpha}`,"write"]],"deny");
-  assert.equal(reply?.status,303);
+  assert.equal(await handoff(reply),"https://chatgpt.com/connector/oauth/done");
   assert.deepEqual(saves(),[]);
 });
 test("malformed or excessive project choices are rejected before consent",async()=>{
@@ -255,4 +281,8 @@ test("a permission that cannot be saved is reported, with a way back to the app"
     assert.match(body,/href="\/connections"/);
     assert.match(reply!.headers.getSetCookie().join(";"),/provider-state=verified/);
   }
+});
+test("the connection screen shows the product's own icon",async()=>{
+  const {body}=await view("openid profile",access([]));
+  assert.match(body,/<img[^>]*class="consent-brand-tile"[^>]*src="\/assets\/icon-64\.png"/);
 });
