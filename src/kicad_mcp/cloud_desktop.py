@@ -12,7 +12,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
-from kicad_mcp.cloud_windows_connector import CloudOwnerReapprovalRequiredError
 from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
 
 _PAUSED_MARKER = "paused"
@@ -120,7 +119,7 @@ class DesktopConnector:
                 await self._run_once()
             except CloudConnectorAlreadyRunningError:
                 await self._wait_for_person("already_running")
-            except (CloudOwnerReapprovalRequiredError, ValueError):
+            except ValueError:  # includes a refused session that needs the owner
                 await self._wait_for_person("needs_attention")
             except OSError:
                 self._set("offline")

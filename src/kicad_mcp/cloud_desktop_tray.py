@@ -62,7 +62,12 @@ def menu_model(status: str, *, code: str | None) -> list[MenuEntry]:
     line = _STATUS.get(status, _STATUS["starting"])
     if status == "pairing" and code:
         line = f"{line} (code {code})"
-    toggle = "Resume" if status == "paused" else "Retry" if status in _RETRYABLE else "Pause"
+    if status == "paused":
+        toggle = "Resume"
+    elif status in _RETRYABLE:
+        toggle = "Retry"
+    else:
+        toggle = "Pause"
     return [
         MenuEntry(line),
         MenuEntry("Projects and devices…", "open"),
