@@ -16,13 +16,26 @@ _INCLUDE = re.compile(r"\s*\.(?:include|inc)\s+" + _FILE + r"\s*", re.I)
 _LIB = re.compile(r"\s*\.lib\s+" + _FILE + r"\s+([a-z0-9_+-]+)\s*", re.I)
 _SECTION = re.compile(r"\s*\.lib\s+[a-z0-9_+-]+\s*", re.I)
 _REFERENCE = re.compile(r"\s*\.(?:include|inc|incpslt|lib)\b", re.I)
-_CONTROL = re.compile(r"\s*(?:\.control\b|\.endc\b|!)", re.I)
+# ngspice matches these as prefixes, so ".controlx" opens a control section too.
+_CONTROL = re.compile(r"\s*(?:\.control|\.endc|!)", re.I)
+# XSPICE code models that start a program or load a library named by the deck.
+_PROGRAM_MODEL = re.compile(r"\bd_(?:process|cosim)\b", re.I)
+# Only statements, directives and continuations are kept. ngspice runs several
+# comment forms ("*#", "$#", "##", ";#", a "*ng_script" header) as commands.
+_STATEMENT = re.compile(r"\s*[A-Za-z.+]")
 
 
 def validate_spice_netlist(content: str) -> None:
-    """Reject supplied active control sections."""
-    if any(_CONTROL.match(line) for line in content.splitlines()):
+    """Reject supplied active control sections and program-starting models."""
+    lines = content.splitlines()
+    if any(_CONTROL.match(line) for line in lines):
         raise ValueError("Untrusted SPICE control statements are not supported.")
+    if any(_STATEMENT.match(line) and _PROGRAM_MODEL.search(line) for line in lines):
+        raise ValueError("Untrusted SPICE models that start programs are not supported.")
+
+
+def _without_comment(line: str) -> str:
+    return line if _STATEMENT.match(line) else ""
 
 
 def _literal_path(path: Path) -> str:
@@ -49,14 +62,23 @@ def _rewrite_line(line: str, base: Path, locate: Callable[[Path], Path], *, mode
 
 
 def rewrite_model_references(
-    content: str, base: Path, locate: Callable[[Path], Path], *, model: bool = False
+    content: str,
+    base: Path,
+    locate: Callable[[Path], Path],
+    *,
+    model: bool = False,
+    title: bool = False,
 ) -> str:
-    """Rewrite only the supported literal file references."""
+    """Rewrite only the supported literal file references and drop comments.
+
+    ``title`` marks a whole deck, whose first line ngspice reads as its title.
+    """
     validate_spice_netlist(content)
-    return (
-        "\n".join(_rewrite_line(line, base, locate, model=model) for line in content.splitlines())
-        + "\n"
-    )
+    lines = content.splitlines()
+    kept = [_without_comment(line) for line in lines]
+    if title and lines:
+        kept[0] = kept[0] or "simulation"
+    return "\n".join(_rewrite_line(line, base, locate, model=model) for line in kept) + "\n"
 
 
 def read_bounded_spice_bytes(path: Path, *, consumed: int = 0) -> bytes:
@@ -115,7 +137,11 @@ class SpiceInputSnapshot:
         self._files[path] = destination
         self._visiting.add(path)
         rewritten = rewrite_model_references(
-            content, path.parent, lambda child: self._visit(child, depth + 1), model=depth > 0
+            content,
+            path.parent,
+            lambda child: self._visit(child, depth + 1),
+            model=depth > 0,
+            title=depth == 0,
         )
         destination.write_text(rewritten, encoding="utf-8")
         self._visiting.remove(path)

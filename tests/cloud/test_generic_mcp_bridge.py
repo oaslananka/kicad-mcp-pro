@@ -569,3 +569,40 @@ async def test_a_clock_set_back_does_not_lock_editing(tmp_path) -> None:
     clock[0] -= 3_600_000
     await write()
     assert len(session.calls) == 61
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "vcs_init_git",
+        "kicad_scan_directory",
+        "kicad_list_recent_projects",
+        "lib_set_3d_model_path",
+        "lib_bulk_assign_3d_models",
+        "lib_remove_3d_model",
+    ],
+)
+def test_tools_that_reach_outside_the_selected_project_are_not_remote(name) -> None:
+    assert not is_generic_cloud_tool_safe(name)
+
+
+@pytest.mark.asyncio
+async def test_a_read_grant_cannot_overwrite_a_project_file(tmp_path) -> None:
+    class ToolSession(FakeSession):
+        async def list_tools(self) -> SimpleNamespace:
+            schema = {"type": "object", "properties": {"output_path": {"type": "string"}}}
+            tool = Tool(name="drc_export_rules", description="d", inputSchema=schema)
+            return SimpleNamespace(tools=[tool])
+
+    local = bridge(tmp_path, edit=False)
+    session = ToolSession()
+    result = await local.call_tool(
+        session,
+        project_id=PROJECT,
+        session_id=SESSION,
+        name="drc_export_rules",
+        arguments={"output_path": "board.kicad_pcb"},
+        write_approved=False,
+    )
+    assert result["structuredContent"]["reason"] == "destination_not_allowed"
+    assert session.calls == []

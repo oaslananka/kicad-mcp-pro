@@ -4763,7 +4763,12 @@ def _register_board_bitmap_board_art_tool(mcp: FastMCP) -> None:
             return refusal
         try:
             canonical_layer = resolve_layer_name(layer).replace("_", ".")
-            image_path = Path(source_image).expanduser().resolve()
+            image_path = Path(source_image).expanduser()
+            image_path = (
+                image_path.resolve()
+                if image_path.is_absolute()
+                else get_config().resolve_within_project(image_path)
+            )
             blocks, width_px, height_px = _bitmap_board_art_blocks(
                 image_path,
                 x_mm=x_mm,

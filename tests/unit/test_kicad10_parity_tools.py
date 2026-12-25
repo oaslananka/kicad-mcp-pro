@@ -230,3 +230,26 @@ async def test_pcb_add_bitmap_board_art_imports_logo_pixels(sample_project) -> N
     assert "as 4 shape(s)" in result
     assert "(gr_rect" in pcb_text
     assert '(layer "F.SilkS")' in pcb_text
+
+
+@pytest.mark.anyio
+async def test_a_relative_bitmap_path_is_read_from_the_project(
+    sample_project, tmp_path, monkeypatch
+) -> None:
+    from PIL import Image
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    Image.new("L", (4, 4), 0).save(elsewhere / "private.png")
+    monkeypatch.chdir(elsewhere)
+
+    server = build_server("full")
+    await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
+    result = await call_tool_text(
+        server,
+        "pcb_add_bitmap_board_art",
+        {"source_image": "private.png", "x_mm": 1.0, "y_mm": 1.0, "width_mm": 4.0},
+    )
+
+    assert "Bitmap board art imported" not in result
+    assert "(gr_rect" not in (sample_project / "demo.kicad_pcb").read_text(encoding="utf-8")
