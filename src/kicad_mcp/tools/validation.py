@@ -5023,16 +5023,15 @@ def _register_drc_rule_toggle_export_tools(mcp: FastMCP) -> None:
     @headless_compatible
     def drc_export_rules(output_path: str | None = None) -> str:
         """Export the active custom DRC rules file for sharing or CI."""
+        from .export import _safe_output_filename
         from .routing_rules import _rules_file_path
 
         source = _rules_file_path()
-        cfg = get_config()
-        target = (
-            cfg.resolve_within_project(output_path, allow_absolute=False)
-            if output_path
-            else cfg.ensure_output_dir("drc") / source.name
+        # A readonly export must stay source-safe: only a file name inside the
+        # export output directory, never an arbitrary project path (sources, .git).
+        target = get_config().ensure_output_dir("drc") / _safe_output_filename(
+            output_path or "", default_name=source.name
         )
-        target.parent.mkdir(parents=True, exist_ok=True)
         write_export_text(target, source.read_text(encoding="utf-8"))
         return f"Custom DRC rules exported to {target}."
 

@@ -1289,7 +1289,7 @@ REVIEWED_RAW_WRITES: dict[str, int] = {
     "tools/schematic.py": 1,
     "tools/simulation.py": 1,
     "tools/three_d_models.py": 1,
-    "tools/validation.py": 7,
+    "tools/validation.py": 6,
     "tools/variants.py": 4,
     "utils/channel.py": 1,
     "utils/freerouting.py": 5,

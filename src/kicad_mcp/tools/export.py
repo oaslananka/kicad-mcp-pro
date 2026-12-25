@@ -73,6 +73,11 @@ __all__ = [
 ]
 
 
+_DESIGN_SOURCE_SUFFIXES = frozenset(
+    {".kicad_pcb", ".kicad_sch", ".kicad_pro", ".kicad_prl", ".kicad_sym", ".kicad_mod"}
+)
+
+
 def _safe_output_filename(raw_name: str, *, default_name: str) -> str:
     name = raw_name.strip() if raw_name else default_name
     if not name:
@@ -86,6 +91,9 @@ def _safe_output_filename(raw_name: str, *, default_name: str) -> str:
         raise ValueError("Output file names must be relative to the export output directory.")
     if len(candidate.parts) != 1 or candidate.name in {"", ".", ".."}:
         raise ValueError("Output file names cannot contain directory separators or traversal.")
+    # Windows ignores trailing dots and spaces, so they must not hide a suffix.
+    if Path(candidate.name.rstrip(". ")).suffix.casefold() in _DESIGN_SOURCE_SUFFIXES:
+        raise ValueError("Exports cannot be written to KiCad design source file names.")
     return candidate.name
 
 

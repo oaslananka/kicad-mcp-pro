@@ -154,6 +154,83 @@ async def test_experimental_mode_enables_legacy_experimental_pcb_guards(monkeypa
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("source_name", ["demo.kicad_pcb", "demo.kicad_sch", "demo.kicad_pro"])
+async def test_readonly_drc_export_rules_cannot_overwrite_project_sources(
+    monkeypatch,
+    sample_project,
+    source_name: str,
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
+    monkeypatch.delenv("KICAD_MCP_ENABLE_EXPERIMENTAL_TOOLS", raising=False)
+    reset_config()
+    server = build_server("full")
+    source = sample_project / source_name
+    original = source.read_text(encoding="utf-8")
+
+    result = await call_tool_text(server, "drc_export_rules", {"output_path": source_name})
+
+    assert "design source" in result
+    assert source.read_text(encoding="utf-8") == original
+    assert not (sample_project / "output" / "drc" / source_name).exists()
+
+
+@pytest.mark.anyio
+async def test_readonly_drc_export_rules_writes_a_plain_name_under_output(
+    monkeypatch,
+    sample_project,
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
+    monkeypatch.delenv("KICAD_MCP_ENABLE_EXPERIMENTAL_TOOLS", raising=False)
+    reset_config()
+    server = build_server("full")
+
+    await call_tool_text(server, "drc_export_rules", {"output_path": "shared.kicad_dru"})
+
+    exported = sample_project / "output" / "drc" / "shared.kicad_dru"
+    assert exported.read_text(encoding="utf-8") == "(rules)\n"
+    assert not (sample_project / "shared.kicad_dru").exists()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("output_path", [".git/config", "sub/rules.kicad_dru", "../x.kicad_dru"])
+async def test_readonly_drc_export_rules_rejects_project_paths(
+    monkeypatch,
+    sample_project,
+    output_path: str,
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
+    monkeypatch.delenv("KICAD_MCP_ENABLE_EXPERIMENTAL_TOOLS", raising=False)
+    reset_config()
+    server = build_server("full")
+    git_dir = sample_project / ".git"
+    git_dir.mkdir()
+    git_config = git_dir / "config"
+    git_config.write_text("[core]\n", encoding="utf-8")
+
+    result = await server.call_tool("drc_export_rules", {"output_path": output_path})
+
+    assert result.is_error is True
+    assert git_config.read_text(encoding="utf-8") == "[core]\n"
+    assert not (sample_project / "sub").exists()
+
+
+@pytest.mark.anyio
+async def test_readonly_drc_export_rules_default_writes_output_dir(
+    monkeypatch,
+    sample_project,
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
+    reset_config()
+    server = build_server("full")
+
+    text = await call_tool_text(server, "drc_export_rules", {})
+
+    exported = sample_project / "output" / "drc" / "demo.kicad_dru"
+    assert str(exported) in text
+    assert exported.read_text(encoding="utf-8") == "(rules)\n"
+
+
+@pytest.mark.anyio
 async def test_readonly_mode_rejects_write_tool_execution(monkeypatch) -> None:
     monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "readonly")
     reset_config()
@@ -215,3 +292,14 @@ def test_fabrication_artifacts_require_manufacturing_mode(name: str) -> None:
     assert not is_tool_allowed_in_mode(name, OperatingMode.READONLY)
     assert not is_tool_allowed_in_mode(name, OperatingMode.WRITE)
     assert is_tool_allowed_in_mode(name, OperatingMode.MANUFACTURING)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["demo.kicad_pcb", "demo.KICAD_SCH", "demo.kicad_pro", "demo.kicad_sch. ", "r.kicad_mod"],
+)
+def test_export_file_names_cannot_be_design_sources(name: str) -> None:
+    from kicad_mcp.tools.export import _safe_output_filename
+
+    with pytest.raises(ValueError, match="design source"):
+        _safe_output_filename(name, default_name="export.txt")
