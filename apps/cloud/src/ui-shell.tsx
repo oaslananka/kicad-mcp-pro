@@ -4,7 +4,9 @@ import {Icon} from "./ui-icons.js";
 import {adminNavContext,appearanceContext,appearances,type Appearance} from "./appearance.js";
 
 export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin";
-type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean}>;
+type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean;
+  /** Sends the browser on as soon as the page loads; for a URL the server has already checked. */
+  refresh?:string}>;
 const workspacePages=new Set<PageKind>(["account","projects","connections","devices","usage","settings","admin"]);
 // The Python Streamable HTTP transport stays; no Tauri desktop binary is required.
 const httpGuideUrl="https://oaslananka.github.io/kicad-mcp-pro/installation/";
@@ -87,13 +89,14 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
     </div>
   </div></header>;
 }
-export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false}:Props):string{
+export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
   adminNav=adminNav||adminNavContext.getStore()===true;
   return "<!doctype html>"+renderToStaticMarkup(
     <html lang="en" data-theme={appearance}><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+      {refresh?<meta httpEquiv="refresh" content={"0;url="+refresh}/>:null}
       <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
       {appearance==="system"?<>
         <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>

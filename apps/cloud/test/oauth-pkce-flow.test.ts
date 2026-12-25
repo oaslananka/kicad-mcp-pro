@@ -13,6 +13,10 @@ import {PgGrantManagement} from "../src/grants.js";
 import type {Config} from "../src/config.js";
 
 const databaseUrl=process.env.TEST_DATABASE_URL;
+/** The consent decision returns to the client from a page, not an HTTP redirect. */
+function returnLink(page:string):string{
+  return (/http-equiv="refresh" content="0;url=([^"]+)"/i.exec(page)?.[1]??"").replaceAll("&amp;","&");
+}
 test("real MCP OAuth server: authorize redirect, session consent and PKCE code exchange",
   {skip:!databaseUrl},async()=>{
   const root=new pg.Pool({connectionString:databaseUrl});
@@ -129,8 +133,8 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
       body:new URLSearchParams({oauth_query:consentUrl.search.slice(1),csrf,decision:"approve"}),
       redirect:"manual"
     });
-    assert.equal(approved.status,303);
-    const redirected=new URL(approved.headers.get("location")!);
+    assert.equal(approved.status,200);
+    const redirected=new URL(returnLink(await approved.text()));
     assert.equal(redirected.origin,"http://127.0.0.1:8888");
     assert.equal(redirected.searchParams.get("state"),state);
     const code=redirected.searchParams.get("code");
@@ -295,7 +299,7 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
     assert.equal(consentPage.status,200);
     assert.equal(consentPage.headers.get("referrer-policy"),"same-origin");
     assert.match(consentPage.headers.get("content-security-policy")??"",
-      /form-action 'self' http:\/\/127\.0\.0\.1:8888;/);
+      /form-action 'self';/);
     const consentHtml=await consentPage.text();
     const proof=/name="csrf" value="([^"]+)"/.exec(consentHtml)?.[1]??"";
     assert.ok(proof);
@@ -306,8 +310,8 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
       body:new URLSearchParams({oauth_query:signedConsent.search.slice(1),csrf:proof,decision:"approve"}),
       redirect:"manual"
     });
-    assert.equal(explicit.status,303);
-    const callback=new URL(explicit.headers.get("location")!);
+    assert.equal(explicit.status,200);
+    const callback=new URL(returnLink(await explicit.text()));
     const confidentialCode=callback.searchParams.get("code");
     assert.ok(confidentialCode);
     const exchangeConfidential=async(assertion:string)=>fetch(address+"/api/auth/oauth2/token",{

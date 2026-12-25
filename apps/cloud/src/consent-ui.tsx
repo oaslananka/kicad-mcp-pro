@@ -4,6 +4,7 @@ export type ConsentProject=Readonly<{id:string;alias:string;enabled:boolean;
   selected:"off"|"readonly"|"write"}>;
 export type ConsentView=
   | {kind:"notice";message:string}
+  | {kind:"handoff";returnTo:string}
   | {kind:"unsaved";returnTo:string}
   | {kind:"approve";clientName:string;scopes:string[];claims?:string;query:string;csrf:string;
      /** Verified callback origin from the signed OAuth request, shown so the owner knows where they return. */
@@ -51,6 +52,12 @@ function ProjectAccess({projects,canEdit}:Readonly<{projects:ConsentProject[];ca
   </>;
 }
 export function renderConsentPage(view:ConsentView):string {
+  if(view.kind==="handoff")return renderPage({title:"Returning to the app",kind:"notice",
+    eyebrow:"Connection request",refresh:view.returnTo,children:<section className="card detail-card consent-card consent-notice">
+      <div className="notice-icon"><Icon name="check" size={22}/></div>
+      <h2>Your choice was recorded</h2>
+      <p>Taking you back to the app. If nothing happens, continue below.</p>
+      <a href={view.returnTo} className="mini-link">Continue to the app <Icon name="arrow" size={15}/></a></section>});
   if(view.kind==="unsaved")return renderPage({title:"App connected",kind:"notice",
     eyebrow:"Connection request",children:<section className="card detail-card consent-card consent-notice">
       <div className="notice-icon"><Icon name="warning" size={22}/></div>
@@ -71,7 +78,7 @@ export function renderConsentPage(view:ConsentView):string {
       <div className="consent-hero" aria-hidden="true">
         <span className="consent-app-tile">{initial}</span>
         <span className="consent-bridge"><i/><i/><i/></span>
-        <span className="consent-brand-tile"><Icon name="logo" size={28}/></span>
+        <img className="consent-brand-tile" src="/assets/icon-64.png" srcSet="/assets/icon-64.png 1x, /assets/icon-192.png 2x" alt="" width={52} height={52}/>
       </div>
       <div className="card-kicker consent-kicker"><Icon name="shield" size={15}/> APPLICATION REQUESTING ACCESS</div>
       <h2 id="consent-app">{view.clientName}</h2>
