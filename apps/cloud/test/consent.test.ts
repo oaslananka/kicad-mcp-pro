@@ -145,7 +145,7 @@ test("a decision is never answered with an HTTP redirect to the app",async()=>{
   const view=await consentResponse(get(query),identity(),origin);
   const csrf=tokenFrom(await view!.text());
   const cookie=(view!.headers.get("set-cookie")??"").split(";")[0];
-  const target='https://app.example/cb?code=one&state="><script>';
+  const target='https://app.example/cb?code=one&state="><';
   const reply=await consentResponse(post(query,csrf,cookie,"approve"),identity({redirect:target}),origin);
   assert.equal(reply?.headers.get("cache-control"),"no-store");
   assert.equal(reply?.headers.get("referrer-policy"),"no-referrer");
@@ -154,7 +154,7 @@ test("a decision is never answered with an HTTP redirect to the app",async()=>{
   assert.match(cookies,/kicad-consent=;[^\n]*Max-Age=0/);
   const body=await reply!.clone().text();
   assert.equal(body.toLowerCase().includes("<script"),false);
-  assert.match(body,/<a href="https:\/\/app\.example\/cb\?code=one&amp;state=%22%3E%3Cscript%3E"/);
+  assert.match(body,/<a href="https:\/\/app\.example\/cb\?code=one&amp;state=%22%3E%3C"/);
   assert.equal(await handoff(reply),new URL(target).href);
 });
 

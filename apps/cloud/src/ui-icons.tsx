@@ -1,8 +1,9 @@
 import type {ReactNode} from "react";
 
-export type IconName="overview"|"connections"|"devices"|"shield"|"arrow"|"check"|"lock"|"spark"|"activity"|"cloud"|"cpu"|"key"|"github"|"warning"|"usage"|"projects"|"settings"|"copy";
+export type IconName="logo"|"overview"|"connections"|"devices"|"shield"|"arrow"|"check"|"lock"|"spark"|"activity"|"cloud"|"cpu"|"key"|"github"|"warning"|"usage"|"projects"|"settings"|"copy";
 export function Icon({name,size=20,className=""}:{name:IconName;size?:number;className?:string}){
   const shapes:Record<IconName,ReactNode>={
+    logo:<><path d="M5 5h5l4 4h5"/><path d="M5 19h5l4-4h5"/><path d="M5 5v14"/><circle cx="19" cy="9" r="1.5"/><circle cx="19" cy="15" r="1.5"/><circle cx="5" cy="5" r="1.5"/><circle cx="5" cy="19" r="1.5"/></>,
     overview:<><rect x="3" y="3" width="8" height="8" rx="1.6"/><rect x="13" y="3" width="8" height="5" rx="1.6"/><rect x="13" y="10" width="8" height="11" rx="1.6"/><rect x="3" y="13" width="8" height="8" rx="1.6"/></>,
     connections:<><rect x="2.5" y="7.5" width="7" height="9" rx="2"/><rect x="14.5" y="7.5" width="7" height="9" rx="2"/><path d="M9.5 12h5M12 9.5v5"/></>,
     devices:<><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 7h6M10 17h4"/></>,
@@ -22,5 +23,5 @@ export function Icon({name,size=20,className=""}:{name:IconName;size?:number;cla
     settings:<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
     copy:<><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></>
   };
-  return <svg aria-hidden="true" className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round">{shapes[name]}</svg>;
+  return <svg aria-hidden="true" className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={name==="logo"?1.7:1.65} strokeLinecap="round" strokeLinejoin="round">{shapes[name]}</svg>;
 }
