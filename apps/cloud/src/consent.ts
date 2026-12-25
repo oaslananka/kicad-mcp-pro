@@ -162,7 +162,8 @@ function submittedChoices(fields:URLSearchParams,scopes:string[]):Choice[]|null 
   return choices.length>100?null:choices;
 }
 /** The grant store checks ownership and OAuth consent; false means something was not saved. */
-async function saveChoices(access:ConsentAccess,owner:string,clientId:string,choices:Choice[]):Promise<boolean> {
+async function saveChoices(access:ConsentAccess|undefined,owner:string,clientId:string,choices:Choice[]):Promise<boolean> {
+  if(!choices.length || !access) return true;
   let complete=true;
   try{
     const saved=await savedModes(access,owner,clientId);
@@ -229,10 +230,8 @@ async function consentPost(request:Request,identity:BrowserIdentity,origin:strin
   // Project access is saved after the OAuth consent it depends on.
   const decided=await decisionOf(reply,origin);
   if(!decided) return error(502);
-  // Only an approval carrying project choices has anything left to save.
-  const saved=decision==="approve" && access && choices.length>0
-    ? await saveChoices(access,session.user.id,clientId,choices)
-    : true;
+  // A denial leaves nothing to save.
+  const saved=decision!=="approve" || await saveChoices(access,session.user.id,clientId,choices);
   return decisionResponse(saved?"handoff":"unsaved",decided);
 }
 export async function consentResponse(request:Request,identity:BrowserIdentity,origin:string,managementClientId="",access?:ConsentAccess):Promise<Response|null> {
