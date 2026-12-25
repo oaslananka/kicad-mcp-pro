@@ -9,7 +9,8 @@ generator = runpy.run_path(str(ROOT / "scripts" / "build_cloud_direct_tools.py")
 build = generator["build"]
 render = generator["render"]
 PILOT_NAMES = generator["PILOT_NAMES"]
-REVIEWED_BETA_NAMES = generator["REVIEWED_BETA_NAMES"]
+REVIEWED_WRITES = generator["REVIEWED_WRITES"]
+REVIEWED_EXPERIMENTAL_READS = generator["REVIEWED_EXPERIMENTAL_READS"]
 PROJECT_ID_SCHEMA = generator["PROJECT_ID_SCHEMA"]
 
 
@@ -21,11 +22,11 @@ def fixture() -> dict[str, object]:
                 "description": f"Tool {name}",
                 "inputSchema": {"type": "object", "properties": {}},
                 "capability": {
-                    "tier": "write" if name in REVIEWED_BETA_NAMES else "read",
-                    "maturity": "beta" if name in REVIEWED_BETA_NAMES else "stable",
+                    "tier": "write" if name in REVIEWED_WRITES else "read",
+                    "maturity": "beta" if name in REVIEWED_WRITES else "stable",
                     "human_gate_required": False,
                     "requires_human_confirmation": False,
-                    "writes_files": name in REVIEWED_BETA_NAMES,
+                    "writes_files": name in REVIEWED_WRITES,
                     "writes_kicad_gui_state": name == "pcb_save",
                 },
                 "remoteCallable": False,
@@ -40,7 +41,12 @@ def test_canonical_generated_pilot_is_reviewable_and_deterministic() -> None:
     tools = build(source)
     assert len(tools) == len(PILOT_NAMES)
     assert [tool["name"] for tool in tools] == sorted(PILOT_NAMES)
-    assert {tool["name"] for tool in tools if tool["maturity"] == "beta"} == REVIEWED_BETA_NAMES
+    assert {tool["name"] for tool in tools if tool["accessMode"] == "write"} == REVIEWED_WRITES
+    for tool in tools:
+        if tool["accessMode"] == "readonly" and tool["maturity"] != "stable":
+            assert tool["name"] in REVIEWED_EXPERIMENTAL_READS
+    titles = [tool["title"] for tool in tools]
+    assert all(titles) and len(set(titles)) == len(titles)
     assert [t["name"] for t in source["tools"] if t["remoteCallable"]] == []
     for tool in tools:
         is_read = tool["accessMode"] == "readonly"
@@ -90,7 +96,9 @@ def test_missing_human_gated_or_experimental_selected_tools_fail_closed() -> Non
     else:
         raise AssertionError("Human-gated selected tool must fail")
     source = fixture()
-    source["tools"][0]["capability"]["maturity"] = "experimental"
+    next(i for i in source["tools"] if i["name"] == "sch_get_symbols")["capability"]["maturity"] = (
+        "experimental"
+    )
     try:
         build(source)
     except ValueError:

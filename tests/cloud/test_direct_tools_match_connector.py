@@ -1,0 +1,39 @@
+"""Every published Cloud tool must be what the owner's Connector really serves."""
+
+from __future__ import annotations
+
+import json
+import runpy
+from pathlib import Path
+
+import pytest
+
+from kicad_mcp.cloud_generic_mcp_bridge import is_generic_cloud_tool_safe
+from kicad_mcp.config import reset_config
+from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
+from kicad_mcp.server import build_server
+
+ROOT = Path(__file__).resolve().parents[2]
+generator = runpy.run_path(str(ROOT / "scripts" / "build_cloud_direct_tools.py"))
+
+
+@pytest.mark.anyio
+async def test_published_tools_match_the_connector_surface(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "write")
+    monkeypatch.setenv("KICAD_MCP_PROFILE", "expert")
+    reset_config()
+    served = {tool.name: tool for tool in await build_server("expert").list_tools()}
+    catalog = json.loads(generator["LOCAL"].read_text(encoding="utf-8"))
+
+    for tool in generator["build"](catalog):
+        name = tool["name"]
+        assert is_generic_cloud_tool_safe(name), name
+        if name == "pcb_save":
+            continue  # served only while the owner has the board open in KiCad
+        assert name in served, name
+        assert served[name].input_schema == tool["inputSchema"], name
+        required = tool_required_mode(name)
+        assert required in {OperatingMode.READONLY, OperatingMode.WRITE}, name
+        assert (required == OperatingMode.WRITE) == (tool["accessMode"] == "write"), name

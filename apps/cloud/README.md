@@ -411,10 +411,15 @@ whenever a selected tool changes or disappears. Newly added local tools are
 candidates, **not** automatically made public; a reviewed selection is needed.
 Only one MCP endpoint is used and no local KiCad implementation is duplicated.
 
-The initial pilot contains seven stable read tools and two individually
-reviewed beta writes (`sch_move_symbol` and `pcb_save`). Experimental,
-advisory, human-only, manufacturing, and project-switching operations are
-excluded. Each tool exposes its maturity and the generated 64-character
+The reviewed set has 29 read tools and 15 writes for everyday schematic, board
+and library work, each with a title for agent settings. Every write was reviewed
+for what it can touch: the selected project, and only files a backup covers.
+Single live-board edits (move, track, via, delete) are not named tools, because
+they need one KiCad commit; `pcb_save` works while the board is open. While the
+pilot is on, the generic `local_mcp_*` gateway is not registered, so tools
+outside the set are unavailable. Human-only, manufacturing and project-switching
+operations are excluded. Each tool exposes its maturity and the generated
+64-character
 contract revision in `_meta`; the revision covers both the original local
 schemas and Cloud's project selector schema.
 

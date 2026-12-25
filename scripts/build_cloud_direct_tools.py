@@ -17,20 +17,62 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "integrations/common/capability-catalog.json"
 OUTPUT = ROOT / "apps/cloud/src/cloud-direct-tool-contracts.generated.ts"
 
-# New local tools remain private until an explicit review adds them here.
-PILOT_NAMES = (
-    "kicad_get_version",
-    "pcb_get_board_summary",
-    "pcb_get_footprints",
-    "pcb_save",
-    "run_drc",
-    "run_erc",
-    "sch_get_symbols",
-    "sch_get_wires",
-    "sch_move_symbol",
-)
-# These two beta writes were individually reviewed for the first remote pilot.
-REVIEWED_BETA_NAMES = frozenset({"pcb_save", "sch_move_symbol"})
+# New local tools remain private until an explicit review adds them here, with
+# the title agent settings and directory reviewers show.
+READ_TOOLS = {
+    "kicad_get_version": "Show server and KiCad versions",
+    "kicad_get_project_info": "Show project information",
+    "project_get_next_action": "Suggest the next design step",
+    "project_quality_gate": "Check project quality",
+    "validate_design": "Run all design checks",
+    "run_drc": "Run board design rule check",
+    "run_erc": "Run schematic electrical check",
+    "sch_get_symbols": "List schematic symbols",
+    "sch_get_wires": "List schematic wires",
+    "sch_get_labels": "List schematic labels",
+    "sch_get_net_names": "List schematic net names",
+    "sch_list_sheets": "List schematic sheets",
+    "sch_get_pin_positions": "Show symbol pin positions",
+    "sch_trace_net": "Trace a schematic net",
+    "sch_get_connectivity_graph": "Show schematic connections",
+    "sch_get_bounding_boxes": "Show schematic item areas",
+    "sch_visual_qa": "Check schematic readability",
+    "pcb_get_board_summary": "Summarize the board",
+    "pcb_get_footprints": "List board footprints",
+    "pcb_get_nets": "List board nets",
+    "pcb_get_tracks": "List board tracks",
+    "pcb_get_vias": "List board vias",
+    "pcb_get_layers": "List board layers",
+    "pcb_get_stackup": "Show the board stackup",
+    "pcb_get_design_rules": "Show board design rules",
+    "lib_search_symbols": "Search symbol libraries",
+    "lib_search_footprints": "Search footprint libraries",
+    "lib_get_symbol_info": "Show symbol details",
+    "lib_get_footprint_info": "Show footprint details",
+}
+# Every remote write is listed: each was reviewed for what it can touch.
+WRITE_TOOLS = {
+    "sch_add_symbol": "Add a schematic symbol",
+    "sch_modify_property": "Change a symbol property",
+    "sch_move_symbol": "Move a schematic symbol",
+    "sch_delete_symbol": "Delete a schematic symbol",
+    "sch_add_wire": "Add a schematic wire",
+    "sch_delete_wire": "Delete a schematic wire",
+    "sch_add_label": "Add a net label",
+    "sch_delete_label": "Delete a net label",
+    "sch_add_power_symbol": "Add a power symbol",
+    "sch_add_no_connect": "Mark a pin as not connected",
+    "sch_annotate": "Number the symbol references",
+    "sch_set_title_block_info": "Edit the schematic title block",
+    "lib_assign_footprint": "Assign a footprint to a symbol",
+    "pcb_sync_from_schematic": "Update the board from the schematic",
+    "pcb_save": "Save the board",
+}
+TITLES = {**READ_TOOLS, **WRITE_TOOLS}
+PILOT_NAMES = tuple(TITLES)
+REVIEWED_WRITES = frozenset(WRITE_TOOLS)
+# Reads whose maturity is not yet "stable".
+REVIEWED_EXPERIMENTAL_READS = frozenset({"pcb_get_tracks"})
 PROJECT_ID_SCHEMA = {
     "type": "string",
     "format": "uuid",
@@ -51,10 +93,11 @@ def _is_reviewable_pilot_tool(
 ) -> bool:
     tier = capability.get("tier")
     maturity = capability.get("maturity")
+    reviewed = REVIEWED_WRITES if tier == "write" else REVIEWED_EXPERIMENTAL_READS
     if (
         tier not in {"read", "write"}
-        or maturity not in {"stable", "beta"}
-        or (maturity == "beta" and (name not in REVIEWED_BETA_NAMES or tier != "write"))
+        or maturity not in {"stable", "beta", "experimental"}
+        or ((tier == "write" or maturity != "stable") and name not in reviewed)
         or item.get("remoteCallable") is not False
         or name in DENIED_NAMES
         or name.startswith(("vcs_restore_", "project_import_", "pcb_import_"))
@@ -103,11 +146,13 @@ def _build_pilot_tool(name: str, indexed: dict[str, dict[str, object]]) -> dict[
     is_read = capability["tier"] == "read"
     return {
         "name": name,
+        "title": TITLES[name],
         "description": item.get("description") or "",
         "accessMode": "readonly" if is_read else "write",
         "maturity": capability["maturity"],
         "inputSchema": schema,
         "annotations": {
+            "title": TITLES[name],
             "readOnlyHint": is_read,
             "destructiveHint": not is_read,
             "idempotentHint": is_read,

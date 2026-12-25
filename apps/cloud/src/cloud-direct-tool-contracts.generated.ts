@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "784f9b9461aee43dbc748b8af61c79f0582845ba4cf983cfe798fe56bb671908";
+export const CLOUD_DIRECT_TOOL_REVISION = "0d0f0c6198a3397abe7dae873aef7ae92121aefd39b5bb956ff5dfd9cfc044fb";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -53,7 +53,35 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Show project information"
+    },
+    "description": "Show the currently configured KiCad project paths. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "kicad_get_project_infoArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "kicad_get_project_info",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show project information"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Show server and KiCad versions"
     },
     "description": "Get KiCad version information and current connection status. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
     "inputSchema": {
@@ -70,7 +98,54 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Show server and KiCad versions"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Assign a footprint to a symbol"
+    },
+    "description": "Assign a footprint property to a schematic symbol. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "footprint": {
+          "title": "Footprint",
+          "type": "string"
+        },
+        "library": {
+          "title": "Library",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "library",
+        "footprint"
+      ],
+      "title": "lib_assign_footprintArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "lib_assign_footprint",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Assign a footprint to a symbol"
   },
   {
     "accessMode": "readonly",
@@ -78,7 +153,188 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Show footprint details"
+    },
+    "description": "Return details for a single footprint. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "footprint": {
+          "title": "Footprint",
+          "type": "string"
+        },
+        "library": {
+          "title": "Library",
+          "type": "string"
+        }
+      },
+      "required": [
+        "library",
+        "footprint"
+      ],
+      "title": "lib_get_footprint_infoArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "lib_get_footprint_info",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show footprint details"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Show symbol details"
+    },
+    "description": "Return details for a single symbol. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "library": {
+          "title": "Library",
+          "type": "string"
+        },
+        "symbol_name": {
+          "title": "Symbol Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "library",
+        "symbol_name"
+      ],
+      "title": "lib_get_symbol_infoArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "lib_get_symbol_info",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show symbol details"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search footprint libraries"
+    },
+    "description": "Search footprint libraries by footprint name.\n\nParameters\n----------\nquery : str\n    Search term (case-insensitive substring match).\nlibrary_filter : str\n    Optional library name to narrow the search.\npage : int\n    Page number (1-based). Default 1.\npage_size : int\n    Results per page. Default 50, max 500.",
+    "inputSchema": {
+      "properties": {
+        "library_filter": {
+          "default": "",
+          "title": "Library Filter",
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 50,
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "lib_search_footprintsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "lib_search_footprints",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Search footprint libraries"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Search symbol libraries"
+    },
+    "description": "Search symbol libraries by name, description, or keywords.\n\nThe query is split into whitespace-separated terms. A symbol matches when\nEVERY term is found (case-insensitive) in any of its name, description, or\nkeywords (AND across terms, OR across fields). A single-term query behaves\nas a plain case-insensitive substring match.\n\nParameters\n----------\nquery : str\n    Search terms. Multiple whitespace-separated terms are matched with AND\n    semantics; a single term is a case-insensitive substring match.\nlibrary_filter : str\n    Optional library name to narrow the search.\npage : int\n    Page number (1-based). Default 1.\npage_size : int\n    Results per page. Default 50, max 500.",
+    "inputSchema": {
+      "properties": {
+        "library_filter": {
+          "default": "",
+          "title": "Library Filter",
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 50,
+          "title": "Page Size",
+          "type": "integer"
+        },
+        "query": {
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "lib_search_symbolsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "lib_search_symbols",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Search symbol libraries"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Summarize the board"
     },
     "description": "Summarize the current board. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
     "inputSchema": {
@@ -95,7 +351,8 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Summarize the board"
   },
   {
     "accessMode": "readonly",
@@ -103,7 +360,35 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Show board design rules"
+    },
+    "description": "Read the active board design rules file when available. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "pcb_get_design_rulesArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "pcb_get_design_rules",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show board design rules"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List board footprints"
     },
     "description": "List board footprints. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
     "inputSchema": {
@@ -136,7 +421,164 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "List board footprints"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List board layers"
+    },
+    "description": "List enabled board layers. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "pcb_get_layersArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "pcb_get_layers",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List board layers"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List board nets"
+    },
+    "description": "List all board nets. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "pcb_get_netsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "pcb_get_nets",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List board nets"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Show the board stackup"
+    },
+    "description": "Show the current stackup. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "pcb_get_stackupArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "pcb_get_stackup",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show the board stackup"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List board tracks"
+    },
+    "description": "List board tracks. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "filter_layer": {
+          "default": "",
+          "title": "Filter Layer",
+          "type": "string"
+        },
+        "filter_net": {
+          "default": "",
+          "title": "Filter Net",
+          "type": "string"
+        },
+        "page": {
+          "default": 1,
+          "title": "Page",
+          "type": "integer"
+        },
+        "page_size": {
+          "default": 100,
+          "title": "Page Size",
+          "type": "integer"
+        }
+      },
+      "title": "pcb_get_tracksArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "pcb_get_tracks",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List board tracks"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List board vias"
+    },
+    "description": "List board vias. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "pcb_get_viasArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "pcb_get_vias",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List board vias"
   },
   {
     "accessMode": "write",
@@ -144,7 +586,8 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "title": "Save the board"
     },
     "description": "Save the active board. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
     "inputSchema": {
@@ -162,7 +605,92 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Save the board"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update the board from the schematic"
+    },
+    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
+    "inputSchema": {
+      "properties": {
+        "allow_open_board": {
+          "default": false,
+          "title": "Allow Open Board",
+          "type": "boolean"
+        },
+        "auto_place": {
+          "default": true,
+          "title": "Auto Place",
+          "type": "boolean"
+        },
+        "force": {
+          "default": false,
+          "title": "Force",
+          "type": "boolean"
+        },
+        "grid_mm": {
+          "default": 2.54,
+          "title": "Grid Mm",
+          "type": "number"
+        },
+        "origin_x_mm": {
+          "default": 20.0,
+          "title": "Origin X Mm",
+          "type": "number"
+        },
+        "origin_y_mm": {
+          "default": 20.0,
+          "title": "Origin Y Mm",
+          "type": "number"
+        },
+        "replace_mismatched": {
+          "default": false,
+          "title": "Replace Mismatched",
+          "type": "boolean"
+        },
+        "scale_x": {
+          "default": 1.0,
+          "title": "Scale X",
+          "type": "number"
+        },
+        "scale_y": {
+          "default": 1.0,
+          "title": "Scale Y",
+          "type": "number"
+        },
+        "update_pad_nets": {
+          "default": false,
+          "title": "Update Pad Nets",
+          "type": "boolean"
+        },
+        "use_net_names": {
+          "default": true,
+          "title": "Use Net Names",
+          "type": "boolean"
+        }
+      },
+      "title": "pcb_sync_from_schematicArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "pcb_sync_from_schematic",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Update the board from the schematic"
   },
   {
     "accessMode": "readonly",
@@ -170,7 +698,73 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Suggest the next design step"
+    },
+    "description": "Return the next high-priority action derived from the current project gate.",
+    "inputSchema": {
+      "properties": {},
+      "title": "project_get_next_actionArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "project_get_next_action",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Suggest the next design step"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check project quality"
+    },
+    "description": "Run the full project quality gate across schematic, PCB, DFM, and parity checks.",
+    "inputSchema": {
+      "properties": {
+        "manufacturer": {
+          "default": "",
+          "title": "Manufacturer",
+          "type": "string"
+        },
+        "tier": {
+          "default": "",
+          "title": "Tier",
+          "type": "string"
+        }
+      },
+      "title": "project_quality_gateArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "project_quality_gate",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Check project quality"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Run board design rule check"
     },
     "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
     "inputSchema": {
@@ -187,7 +781,8 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Run board design rule check"
   },
   {
     "accessMode": "readonly",
@@ -195,7 +790,8 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Run schematic electrical check"
     },
     "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
     "inputSchema": {
@@ -212,7 +808,609 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Run schematic electrical check"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add a net label"
+    },
+    "description": "Add a schematic label, snapping its anchor to the 1.27 mm / 50 mil grid by default.\n\n``justify`` overrides KiCad's centered default (e.g. \"left\", \"right\",\n\"top\", \"bottom\", \"left top\"); local labels have no directional icon so\ncentered text is usually correct and this is rarely needed.",
+    "inputSchema": {
+      "properties": {
+        "justify": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Justify"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "snap_to_grid": {
+          "default": true,
+          "title": "Snap To Grid",
+          "type": "boolean"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "x_mm": {
+          "default": 0.0,
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "default": 0.0,
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "title": "sch_add_labelArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_add_label",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Add a net label"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Mark a pin as not connected"
+    },
+    "description": "Add a no-connect marker, snapping it to the 1.27 mm / 50 mil grid by default.",
+    "inputSchema": {
+      "properties": {
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "snap_to_grid": {
+          "default": true,
+          "title": "Snap To Grid",
+          "type": "boolean"
+        },
+        "x_mm": {
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x_mm",
+        "y_mm"
+      ],
+      "title": "sch_add_no_connectArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_add_no_connect",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Mark a pin as not connected"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add a power symbol"
+    },
+    "description": "Add a power symbol, snapping its anchor to the 1.27 mm / 50 mil grid by default.",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "snap_to_grid": {
+          "default": true,
+          "title": "Snap To Grid",
+          "type": "boolean"
+        },
+        "x_mm": {
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "x_mm",
+        "y_mm"
+      ],
+      "title": "sch_add_power_symbolArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "sch_add_power_symbol",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Add a power symbol"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add a schematic symbol"
+    },
+    "description": "Add a schematic symbol at an absolute coordinate.\n\nCoordinates snap to the 1.27 mm / 50 mil schematic grid by default; set\nsnap_to_grid=False only when an exact off-grid coordinate is intentional.",
+    "inputSchema": {
+      "properties": {
+        "footprint": {
+          "default": "",
+          "title": "Footprint",
+          "type": "string"
+        },
+        "library": {
+          "title": "Library",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "snap_to_grid": {
+          "default": true,
+          "title": "Snap To Grid",
+          "type": "boolean"
+        },
+        "symbol_name": {
+          "title": "Symbol Name",
+          "type": "string"
+        },
+        "unit": {
+          "default": 1,
+          "title": "Unit",
+          "type": "integer"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        },
+        "x_mm": {
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "library",
+        "symbol_name",
+        "x_mm",
+        "y_mm",
+        "reference",
+        "value"
+      ],
+      "title": "sch_add_symbolArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_add_symbol",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Add a schematic symbol"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Add a schematic wire"
+    },
+    "description": "Add a schematic wire, snapping endpoints to the 1.27 mm / 50 mil grid by default.",
+    "inputSchema": {
+      "properties": {
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "snap_to_grid": {
+          "default": true,
+          "title": "Snap To Grid",
+          "type": "boolean"
+        },
+        "x1_mm": {
+          "title": "X1 Mm",
+          "type": "number"
+        },
+        "x2_mm": {
+          "title": "X2 Mm",
+          "type": "number"
+        },
+        "y1_mm": {
+          "title": "Y1 Mm",
+          "type": "number"
+        },
+        "y2_mm": {
+          "title": "Y2 Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x1_mm",
+        "y1_mm",
+        "x2_mm",
+        "y2_mm"
+      ],
+      "title": "sch_add_wireArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_add_wire",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Add a schematic wire"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Number the symbol references"
+    },
+    "description": "Renumber schematic references sequentially. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "order": {
+          "default": "alpha",
+          "title": "Order",
+          "type": "string"
+        },
+        "start_number": {
+          "default": 1,
+          "title": "Start Number",
+          "type": "integer"
+        }
+      },
+      "title": "sch_annotateArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_annotate",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Number the symbol references"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete a net label"
+    },
+    "description": "Delete label(s) (local/global/hierarchical) matching ``name`` at the\ngiven coordinate. Use sch_get_labels() to find exact names/positions.",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "x_mm": {
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "x_mm",
+        "y_mm"
+      ],
+      "title": "sch_delete_labelArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "sch_delete_label",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Delete a net label"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete a schematic symbol"
+    },
+    "description": "Delete a symbol and prune exclusive wires; preserve shared or uncertain wiring.",
+    "inputSchema": {
+      "properties": {
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference"
+      ],
+      "title": "sch_delete_symbolArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "sch_delete_symbol",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Delete a schematic symbol"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete a schematic wire"
+    },
+    "description": "Remove a specific wire segment using its UUID or unique UUID prefix.",
+    "inputSchema": {
+      "properties": {
+        "wire_id": {
+          "title": "Wire Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "wire_id"
+      ],
+      "title": "sch_delete_wireArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "sch_delete_wire",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Delete a schematic wire"
   },
   {
     "accessMode": "readonly",
@@ -220,7 +1418,226 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "Show schematic item areas"
+    },
+    "description": "Return the estimated bounding box of every symbol in the active schematic.\n\nUse this before calling sch_add_symbol or sch_build_circuit to understand\nwhich areas of the schematic sheet are already occupied.  The bounding boxes\nare heuristic estimates (KiCad does not expose exact extents via the file API)\nbut are conservative enough to avoid overlap in practice.\n\nReturns:\n    A table of all symbols with their centre position and estimated\n    bounding-box corners (x_min, y_min, x_max, y_max) in mm, plus an\n    occupied-area summary.",
+    "inputSchema": {
+      "properties": {},
+      "title": "sch_get_bounding_boxesArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_get_bounding_boxes",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show schematic item areas"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Show schematic connections"
+    },
+    "description": "Summarize the active schematic as a textual net connectivity graph.",
+    "inputSchema": {
+      "properties": {},
+      "title": "sch_get_connectivity_graphArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_get_connectivity_graph",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show schematic connections"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List schematic labels"
+    },
+    "description": "List all labels in the schematic, optionally from a child sheet.",
+    "inputSchema": {
+      "properties": {
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        }
+      },
+      "title": "sch_get_labelsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_get_labels",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List schematic labels"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List schematic net names"
+    },
+    "description": "List unique net names derived from labels, optionally from a child sheet.",
+    "inputSchema": {
+      "properties": {
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        }
+      },
+      "title": "sch_get_net_namesArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_get_net_names",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List schematic net names"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Show symbol pin positions"
+    },
+    "description": "Calculate absolute pin positions for a given symbol placement. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "library": {
+          "title": "Library",
+          "type": "string"
+        },
+        "rotation": {
+          "default": 0,
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "symbol_name": {
+          "title": "Symbol Name",
+          "type": "string"
+        },
+        "unit": {
+          "default": 1,
+          "title": "Unit",
+          "type": "integer"
+        },
+        "x_mm": {
+          "title": "X Mm",
+          "type": "number"
+        },
+        "y_mm": {
+          "title": "Y Mm",
+          "type": "number"
+        }
+      },
+      "required": [
+        "library",
+        "symbol_name",
+        "x_mm",
+        "y_mm"
+      ],
+      "title": "sch_get_pin_positionsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_get_pin_positions",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Show symbol pin positions"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List schematic symbols"
     },
     "description": "List all schematic symbols, optionally from a child sheet. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
     "inputSchema": {
@@ -262,7 +1679,8 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "List schematic symbols"
   },
   {
     "accessMode": "readonly",
@@ -270,7 +1688,8 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": true,
+      "title": "List schematic wires"
     },
     "description": "List all wires in the schematic, optionally from a child sheet.",
     "inputSchema": {
@@ -312,7 +1731,35 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "List schematic wires"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List schematic sheets"
+    },
+    "description": "List child sheets from the active top-level schematic. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "sch_list_sheetsArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_list_sheets",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "List schematic sheets"
   },
   {
     "accessMode": "write",
@@ -320,7 +1767,54 @@ export const CLOUD_DIRECT_TOOLS = [
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": false,
-      "readOnlyHint": false
+      "readOnlyHint": false,
+      "title": "Change a symbol property"
+    },
+    "description": "Modify a schematic symbol property by reference. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {
+        "field": {
+          "title": "Field",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "field",
+        "value"
+      ],
+      "title": "sch_modify_propertyArguments",
+      "type": "object"
+    },
+    "maturity": "experimental",
+    "name": "sch_modify_property",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Change a symbol property"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Move a schematic symbol"
     },
     "description": "Move an existing symbol instance to a new absolute coordinate.",
     "inputSchema": {
@@ -361,6 +1855,250 @@ export const CLOUD_DIRECT_TOOLS = [
         ],
         "type": "oauth2"
       }
-    ]
+    ],
+    "title": "Move a schematic symbol"
+  },
+  {
+    "accessMode": "write",
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Edit the schematic title block"
+    },
+    "description": "Set schematic title block fields on the root sheet or a child sheet.\n\nUnspecified fields are preserved. Use ``sheet`` for a named child sheet\nor ``sheet_file`` for a specific ``.kicad_sch`` file; omit both to target\nthe active root schematic.",
+    "inputSchema": {
+      "properties": {
+        "comment1": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment1"
+        },
+        "comment2": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment2"
+        },
+        "comment3": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment3"
+        },
+        "comment4": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Comment4"
+        },
+        "company": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Company"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date"
+        },
+        "dry_run": {
+          "default": false,
+          "title": "Dry Run",
+          "type": "boolean"
+        },
+        "rev": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rev"
+        },
+        "sheet": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet"
+        },
+        "sheet_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sheet File"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "title": "sch_set_title_block_infoArguments",
+      "type": "object"
+    },
+    "maturity": "beta",
+    "name": "sch_set_title_block_info",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read",
+          "projects:write"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Edit the schematic title block"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Trace a schematic net"
+    },
+    "description": "Trace a named net through the active schematic and matching child sheets.",
+    "inputSchema": {
+      "properties": {
+        "net_name": {
+          "title": "Net Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "net_name"
+      ],
+      "title": "sch_trace_netArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_trace_net",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Trace a schematic net"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check schematic readability"
+    },
+    "description": "Run headless visual/readability QA on the active schematic sheet(s).\n\nDetects readability defects ERC cannot — overlapping labels, off-sheet\nsymbols or labels, dense unreadable label fanout, and title-block gaps —\ndirectly from the schematic S-expression geometry, with no rendering\nrequired. Returns JSON with an overall PASS/WARN/FAIL status and per-sheet\nfindings carrying object refs and positions for follow-up.",
+    "inputSchema": {
+      "properties": {},
+      "title": "sch_visual_qaArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "sch_visual_qa",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Check schematic readability"
+  },
+  {
+    "accessMode": "readonly",
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Run all design checks"
+    },
+    "description": "Run DRC and ERC and summarize readiness. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "inputSchema": {
+      "properties": {},
+      "title": "validate_designArguments",
+      "type": "object"
+    },
+    "maturity": "stable",
+    "name": "validate_design",
+    "securitySchemes": [
+      {
+        "scopes": [
+          "projects:read"
+        ],
+        "type": "oauth2"
+      }
+    ],
+    "title": "Run all design checks"
   }
 ] as const;
