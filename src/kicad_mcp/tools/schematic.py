@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import stat
 import threading
 import time
 import uuid
@@ -7116,6 +7117,10 @@ def _publish_schematic_update(
         ) as handle:
             temporary = Path(handle.name)
             handle.write(updated)
+        # The temporary file is owner-only, so carry the schematic's own mode over.
+        # Windows chmod only toggles read-only, which would block the cleanup below.
+        if os.name != "nt":
+            temporary.chmod(stat.S_IMODE(destination.stat().st_mode))
         _replace_schematic_with_retry(
             temporary, destination, current, normalize_wires=normalize_wires
         )
