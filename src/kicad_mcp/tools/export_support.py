@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from ..config import get_config
+from ..schematic.sheet_guard import assert_sheet_links_confined
 from ..utils import telemetry as otel
 
 _CLI_RETRY_ATTEMPTS = 3
@@ -48,9 +49,32 @@ def _sanitize_cli_text(text: str) -> str:
     return sanitized
 
 
+def _schematics_read_by(args: tuple[str, ...]) -> list[Path]:
+    """Return the root schematics ``kicad-cli`` will open for these arguments."""
+    outputs = {index + 1 for index, arg in enumerate(args) if arg in {"--output", "-o"}}
+    inputs = [(index, Path(arg)) for index, arg in enumerate(args) if index not in outputs]
+    if args[:1] == ("sch",):
+        named = {index + 1 for index, arg in enumerate(args) if arg == "--input"}
+        named.add(len(args) - 1)
+        return [
+            path
+            for index, path in inputs
+            if path.suffix.casefold() in {".kicad_sch", ".sch"} or index in named
+        ]
+    if args[:1] == ("jobset",) or "--schematic-parity" in args:
+        return [
+            path.with_suffix(".kicad_sch")
+            for _, path in inputs
+            if path.suffix.casefold() in {".kicad_pro", ".kicad_pcb"}
+        ]
+    return []
+
+
 def _run_cli(*args: str, timeout: float | None = None, retry: bool = True) -> tuple[int, str, str]:
     """Run kicad-cli with the supplied arguments."""
     cfg = get_config()
+    for schematic in _schematics_read_by(args):
+        assert_sheet_links_confined(schematic, cfg.workspace)
     command = otel.safe_cli_command(args)
     started = time.perf_counter()
     status = "error"
