@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.38.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.1...mcp-server-v4.38.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **security:** keep simulator input inert and remote tools inside the project ([#2287](https://github.com/oaslananka/kicad-mcp-pro/issues/2287)) ([ff10c04](https://github.com/oaslananka/kicad-mcp-pro/commit/ff10c048a544a370463ed71064219d3f504a6954))
+
 ## [4.38.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.0...mcp-server-v4.38.1) (2026-12-24)
 
 
