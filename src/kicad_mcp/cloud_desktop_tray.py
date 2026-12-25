@@ -10,7 +10,7 @@ import argparse
 import asyncio
 import importlib
 import os
-import subprocess
+import subprocess  # nosec B404  # this interpreter, fixed arguments, shell=False
 import sys
 import threading
 import time
@@ -252,6 +252,8 @@ def _run_app() -> int:
 
     from kicad_mcp.tray import _create_icon
 
+    if sys.platform != "win32":  # main() already refuses; this narrows the platform for mypy
+        return 2
     kernel = _kernel32()
     event = kernel.CreateEventW(None, False, False, _QUIT_EVENT)
     if not event:
@@ -338,7 +340,9 @@ def _self_check() -> int:
     if outside:
         print("failed: the app loads Python packages from outside its own folder")
         return 1
-    result = subprocess.run(  # noqa: S603 - this interpreter, fixed arguments
+    # The command is this interpreter and literal arguments; nothing comes from input.
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
+    result = subprocess.run(  # noqa: S603  # nosec B603
         [sys.executable, "-P", "-m", "kicad_mcp.server", "cloud", "--help"],
         capture_output=True,
         timeout=120,
