@@ -205,6 +205,7 @@ export function createCloudMcpHandler(
     const legacyOnly=!genericMcpCatalog||!genericMcpCall;
     if(legacyOnly){
     mcp.registerTool("get_service_status", {
+      title:"Check service status",
       description: "Describe current Cloud read features without claiming a local KiCad action or GUI session.",
       inputSchema: z.object({}), annotations: readonly
     }, async () => text({
@@ -224,6 +225,7 @@ export function createCloudMcpHandler(
         : "Cloud inventory is read-only. No owner-operated remote reads are enabled."
     }));
     mcp.registerTool("list_devices", {
+      title:"List your devices",
       description: "List only the authenticated client's granted device metadata, with current signed Connector session state; never infer KiCad GUI readiness.",
       inputSchema: z.object({}), annotations: readonly
     }, async () => text({ devices: (await inventory.listDevices(actor.sub,actor.clientId))
@@ -242,6 +244,7 @@ export function createCloudMcpHandler(
       .map(describeProject) }));
     if(legacyOnly){
     mcp.registerTool("get_project", {
+      title:"Show a KiCad project",
       description: "Find a granted project with its separate signed generic MCP readiness in localMcp. The legacy available/reason fields are NOT a test of local_mcp_catalog or KiCad Editor. Never exposes local paths or design data.",
       inputSchema: z.object({ project_id: z.string().uuid() }), annotations: readonly,
       _meta: { ui: { resourceUri: "ui://project-review" } }
@@ -294,6 +297,7 @@ export function createCloudMcpHandler(
     ])) as Record<(typeof CLOUD_READ_TASKS)[number],{tool:string;enabled:boolean}>;
 
     mcp.registerTool("list_project_capabilities",{
+      title:"List read operations for a project",
       description:"Browse the optional legacy read-only Cloud operations; for an owner-connected signed generic MCP bridge, use localMcp.readAttemptReady and local_mcp_catalog. A missing legacy capability does not imply the device is offline.",
       inputSchema:z.object({
         project_id:z.string().uuid().optional(),
@@ -314,6 +318,7 @@ export function createCloudMcpHandler(
     });
 
     mcp.registerTool("discover_project_workflow",{
+      title:"Find a project workflow",
       description:"Discover optional legacy Cloud read operations, separate from installed KiCad tools available through the signed generic MCP bridge. If unavailable, check localMcp.readAttemptReady and verify local_mcp_catalog before suggesting re-pairing.",
       inputSchema:z.object({
         task:z.enum(CLOUD_READ_TASKS),
@@ -339,6 +344,7 @@ export function createCloudMcpHandler(
     // file contents, local paths, or editing tools are exposed over MCP.
     if(projectPresence){
       mcp.registerTool("get_project_presence",{
+        title:"Check project files",
         description:"Legacy opt-in project presence metadata check, NOT a signed KiCad tool call. An unavailable legacy presence result alone does not prove that the signed device is offline; verify current connection and owner-scoped access independently.",
         inputSchema:z.object({project_id:z.string().uuid().optional()}),annotations:readonly
       },async ({project_id})=>{
@@ -366,6 +372,7 @@ export function createCloudMcpHandler(
     // No board data, paths, command strings, writes or report excerpts.
     if(projectDrc){
       mcp.registerTool("get_project_drc_counts",{
+        title:"Count design rule violations",
         description:"Run owner-foreground, read-only native KiCad PCB DRC for one granted local project. project_id is optional only when exactly one project is accessible; otherwise select from list_projects. Returns counts only.",
         inputSchema:z.object({project_id:z.string().uuid().optional()}),annotations:readonly
       },async ({project_id})=>{
@@ -381,6 +388,7 @@ export function createCloudMcpHandler(
     // enabled independently of the existing presence and DRC capabilities.
     if(projectInspection){
       mcp.registerTool("get_project_engine_status",{
+        title:"Check the project's KiCad engine",
         description:"Inspect bounded KiCad engine availability for one owner-granted project via a manually started local MCP worker. Does not return design contents or paths.",
         inputSchema:z.object({project_id:z.string().uuid().optional()}),annotations:readonly
       },async ({project_id})=>{
@@ -394,6 +402,7 @@ export function createCloudMcpHandler(
     }
     if(boardCounts){
       mcp.registerTool("get_project_board_counts",{
+        title:"Count board items",
         description:"Read only aggregate footprint, net, track, via, zone and shape counts from one owner-approved local PCB; no board contents or local paths.",
         inputSchema:z.object({project_id:z.string().uuid().optional()}),annotations:readonly
       },async ({project_id})=>{
@@ -407,6 +416,7 @@ export function createCloudMcpHandler(
     }
     if(schematicCounts){
       mcp.registerTool("get_project_schematic_counts",{
+        title:"Count schematic items",
         description:"Read bounded component, population, DNP and BOM counts from one granted local schematic. Never return symbols, names, file paths or design contents.",
         inputSchema:z.object({project_id:z.string().uuid().optional()}),annotations:readonly
       },async ({project_id})=>{
@@ -421,6 +431,7 @@ export function createCloudMcpHandler(
     }
     if(genericMcpCatalog&&genericMcpCall&&!directToolsEnabled){
       mcp.registerTool("local_mcp_catalog",{
+        title:"List installed KiCad tools",
         description:"Browse the REAL installed KiCad MCP Pro tools and original JSON input schemas on an owner-connected device. Results depend on the current local profile, live Connector and project grant. No tools are reimplemented in Cloud; paginate with next_offset.",
         inputSchema:z.object({
           project_id:z.string().uuid().optional(),
@@ -536,6 +547,7 @@ export function createCloudMcpHandler(
         arguments:z.record(z.string(),z.unknown())
       });
       mcp.registerTool("local_mcp_read",{
+        title:"Run a KiCad read tool",
         description:"Run a READ tool from the real, installed KiCad MCP catalog. Discover the exact schema with local_mcp_catalog. Requires one owner-granted connected project; never runs a mutating tool.",
         inputSchema:localToolSchema,annotations:readonly,
         _meta:{securitySchemes:[{type:"oauth2",scopes:["projects:read"]}]}
@@ -545,6 +557,7 @@ export function createCloudMcpHandler(
       // widget script. All live project grants and signed Connector checks
       // remain enforced inside the existing readonly invocation path.
       mcp.registerTool("get_project_editor_status",{
+        title:"Check the KiCad editor",
         description:"Check whether the KiCad PCB Editor is available for one granted project using a fixed signed, read-only server-info request. Does not authorize editing.",
         inputSchema:z.object({project_id:z.string().uuid()}),annotations:readonly,
         _meta:{ui:{visibility:["app"]},"openai/widgetAccessible":true,
@@ -587,6 +600,7 @@ export function createCloudMcpHandler(
             ?reason:"editor_status_unavailable"}),isError:true};
       });
       mcp.registerTool("local_mcp_write",{
+        title:"Run a KiCad editing tool",
         description:"Run a WRITE tool from the real installed KiCad MCP catalog. Requires projects:write OAuth consent, project Edit grant, and a locally owner-approved signed edit session. Never executes manufacturing-only operations. A timed-out write has unknown outcome: inspect the project before retrying.",
         inputSchema:localToolSchema,
         annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false},
