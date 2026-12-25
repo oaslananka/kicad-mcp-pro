@@ -169,7 +169,7 @@ h1,h2,h3,p{overflow-wrap:anywhere}
 .content-wrap>.main-content{width:100%}.main-content{min-width:0}
 .page-sign-in .content-wrap,.page-consent .content-wrap,.page-notice .content-wrap{max-width:1260px;padding-top:38px}
 .page-heading{margin-bottom:28px}
-.workspace-app .page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:24px}
+.workspace-app .page-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
 .workspace-app .page-heading>.button{flex:none}
 .workspace-app .eyebrow{display:block}
 .eyebrow,.card-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;font-weight:750;color:var(--accent);margin:0 0 8px}
@@ -514,7 +514,7 @@ input:not([type=hidden]):focus,select:focus,textarea:focus{border-color:var(--ac
 
 /* ── Quickstart Card & Device Rows ── */
 .page-devices .quickstart-card{border-color:var(--accent-border);background:var(--surface)}
-.card-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;border-bottom:1px solid var(--line)}
+.card-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid var(--line)}
 .card-header h2{margin:0}
 .list-count{color:var(--muted);font-size:12px}
 .device-card{padding:0;overflow:hidden}.device-list{margin:0}
@@ -1016,12 +1016,12 @@ body{line-height:1.5;letter-spacing:-.007em}
 /* One calm, accessible graphite/slate design across Cloud workspaces. */
 .workspace-app .workspace-sidebar{width:232px;background:var(--surface-soft)}
 .workspace-app>.site-main{margin-left:232px;background:var(--bg)}
-.workspace-app .workspace-layout{padding:28px clamp(18px,2.8vw,42px) 56px;max-width:1560px}
+.workspace-app .workspace-layout{padding:18px clamp(18px,2.8vw,42px) 32px;max-width:1560px}
 .workspace-app .workspace-topbar{min-height:58px;background:var(--bg)}
 .workspace-app .workspace-sidebar .sidebar-links a{min-height:40px;padding:8px 11px;border-radius:9px}
 .workspace-app .workspace-sidebar .sidebar-links a[aria-current=page]{background:var(--accent-soft);border-color:var(--accent-border);color:var(--accent)}
-.workspace-app .page-stack{gap:16px}
-.workspace-app .card{border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.workspace-app .page-stack{gap:12px}
+.workspace-app .card{border-radius:12px;padding:16px 18px;box-shadow:0 2px 8px rgba(0,0,0,.10)}
 .workspace-app .card:hover{border-color:var(--line-strong)}
 .workspace-app .account-welcome{padding:8px 0 4px;border:0;background:transparent}
 .workspace-app .premium-focus-panel{min-height:unset;padding:20px 22px;gap:16px;border-radius:12px;border:1px solid var(--accent-border);background:var(--accent-soft);box-shadow:none}
@@ -1123,7 +1123,7 @@ body{line-height:1.5;letter-spacing:-.007em}
 .project-card-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:18px}
 .project-card-actions .button{min-height:42px;font-size:12px;gap:10px}
 .project-card-actions .text-link{font-size:12px}
-.workspace-app .project-empty{display:flex;align-items:center;flex-direction:column;gap:16px;padding:64px 24px;text-align:center;background:var(--surface);border-style:dashed}
+.workspace-app .project-empty{display:flex;align-items:center;flex-direction:column;gap:12px;padding:32px 24px;text-align:center;background:var(--surface);border-style:dashed}
 .project-empty>.project-emblem{width:64px;height:64px;margin-bottom:8px;border-radius:16px}
 .project-empty h2{font-size:clamp(23px,2.5vw,30px);font-weight:600;letter-spacing:-.04em;line-height:1.25;margin:0}
 .project-empty p,.project-empty output{max-width:48ch;font-size:14px;line-height:1.75;color:var(--muted);margin:0}
@@ -1150,7 +1150,7 @@ body{line-height:1.5;letter-spacing:-.007em}
   .project-work-card{padding:20px}
   .project-card-top{align-items:flex-start;gap:8px;margin-bottom:20px}
   .project-card-top .status-pill{white-space:normal;text-align:center;font-size:10px}
-  .workspace-app .project-empty{padding:40px 20px}
+  .workspace-app .project-empty{padding:24px 18px}
   .project-empty .card-kicker{font-size:9px}
   .project-empty-note{font-size:11px}
   .project-card-actions .button{min-height:44px}
