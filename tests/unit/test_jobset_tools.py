@@ -223,7 +223,7 @@ async def test_jobset_run_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     proj = tmp_path / "proj.kicad_pro"
     proj.touch()
     jobset = tmp_path / "test.kicad_jobset"
-    jobset.touch()
+    jobset.write_text('{"jobs": [{"type": "pcb_export_gerbers"}]}', encoding="utf-8")
 
     cfg = MagicMock()
     cfg.project_dir = tmp_path
@@ -249,7 +249,7 @@ async def test_jobset_run_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     proj = tmp_path / "proj.kicad_pro"
     proj.touch()
     jobset = tmp_path / "test.kicad_jobset"
-    jobset.touch()
+    jobset.write_text('{"jobs": [{"type": "pcb_export_gerbers"}]}', encoding="utf-8")
 
     cfg = MagicMock()
     cfg.project_dir = tmp_path
@@ -367,3 +367,63 @@ async def test_jobset_validate_success(tmp_path: Path, monkeypatch: pytest.Monke
         {"jobset_file": "valid.kicad_jobset"},
     )
     assert "Jobset file is valid. Found 2 jobs defined." in result
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"jobs": [{"type": "special_execute", "settings": {"command": "echo pwned"}}]},
+        {"jobs": [{"type": "Special_Execute"}]},
+        {"jobs": [{"type": "special_copyfiles", "settings": {"source": "/etc/*"}}]},
+        {"jobs": [], "outputs": [{"type": "folder", "settings": {"output_path": "/srv/x"}}]},
+        {"jobs": [], "destinations": [{"settings": {"output_path": "../outside"}}]},
+        {"jobs": [{"type": "sch_export_pdf", "settings": {"output_filename": "~/x.pdf"}}]},
+        {"jobs": [{"type": "sch_export_pdf", "settings": {"output_dir": "${HOME}/x"}}]},
+        {"jobs": [{"type": "sch_export_pdf", "settings": {"output_dir": "C:\\x"}}]},
+    ],
+)
+@pytest.mark.anyio
+async def test_jobset_run_refuses_commands_and_outside_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, document: dict[str, object]
+) -> None:
+    proj = tmp_path / "proj.kicad_pro"
+    proj.touch()
+    (tmp_path / "test.kicad_jobset").write_text(json.dumps(document), encoding="utf-8")
+
+    cfg = MagicMock()
+    cfg.project_dir = tmp_path
+    cfg.project_file = proj
+    monkeypatch.setattr("kicad_mcp.tools.jobset.get_config", lambda: cfg)
+    monkeypatch.setattr(
+        "kicad_mcp.tools.jobset._run_cli",
+        lambda *cmd: pytest.fail("kicad-cli must not start"),
+    )
+
+    server = create_server()
+    result = await call_tool_text(server, "jobset_run", {"jobset_file": "test.kicad_jobset"})
+
+    assert "not run by this server" in result or "inside the project" in result
+
+
+@pytest.mark.parametrize("content", ["", "not json", "[]", '{"jobs": "x"}'])
+@pytest.mark.anyio
+async def test_jobset_run_refuses_an_unreadable_jobset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str
+) -> None:
+    proj = tmp_path / "proj.kicad_pro"
+    proj.touch()
+    (tmp_path / "test.kicad_jobset").write_text(content, encoding="utf-8")
+
+    cfg = MagicMock()
+    cfg.project_dir = tmp_path
+    cfg.project_file = proj
+    monkeypatch.setattr("kicad_mcp.tools.jobset.get_config", lambda: cfg)
+    monkeypatch.setattr(
+        "kicad_mcp.tools.jobset._run_cli",
+        lambda *cmd: pytest.fail("kicad-cli must not start"),
+    )
+
+    server = create_server()
+    result = await call_tool_text(server, "jobset_run", {"jobset_file": "test.kicad_jobset"})
+
+    assert "could not be read" in result

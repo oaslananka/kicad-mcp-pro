@@ -6,12 +6,14 @@ Wraps ``kicad-cli jobset`` subcommands for headless workflow automation.
 from __future__ import annotations
 
 import json as _json
-from pathlib import Path
+from collections.abc import Iterator
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer as FastMCP
 
 from ..config import get_config
+from ..errors import UnsafePathError
 from ..export.output_safety import require_safe_export_target
 from .export_support import _ensure_output_dir, _run_cli, _run_cli_variants
 from .metadata import headless_compatible
@@ -110,6 +112,45 @@ def jobset_export(output_name: str = "") -> str:
     return "\n".join(lines)
 
 
+def _refuse_unsafe_jobset(jobset_path: Path) -> None:
+    """Refuse a jobset that could run a program or write outside the project.
+
+    A jobset file is project content, so it is untrusted. KiCad's ``special_*``
+    jobs run shell commands and copy arbitrary files.
+    """
+    try:
+        document = _json.loads(jobset_path.read_text(encoding="utf-8-sig"))
+        jobs = [str(job["type"]).casefold() for job in document["jobs"]]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise UnsafePathError("The jobset file could not be read as a KiCad jobset.") from exc
+    if any(kind.startswith("special_") for kind in jobs):
+        raise UnsafePathError(
+            "Jobsets with command or file-copy jobs are not run by this server. "
+            "Run them in KiCad after reviewing them."
+        )
+    if any(_leaves_project(value) for value in _output_values(document)):
+        raise UnsafePathError("Jobset outputs must be plain relative paths inside the project.")
+
+
+def _output_values(node: object) -> Iterator[str]:
+    """Yield every string setting that names where a job writes."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            name = str(key).casefold()
+            if isinstance(value, str) and ("output" in name or name.endswith(("path", "dir"))):
+                yield value
+            else:
+                yield from _output_values(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _output_values(item)
+
+
+def _leaves_project(value: str) -> bool:
+    path = PureWindowsPath(value)
+    return bool(path.anchor) or ".." in path.parts or "$" in value or value.startswith("~")
+
+
 def _resolve_jobset_output_args(output: str, project_dir: Path) -> list[str]:
     if not output:
         return []
@@ -169,6 +210,7 @@ def jobset_run(
         return f"Jobset file not found: {jobset_file}"
 
     out_args = _resolve_jobset_output_args(output, cfg.project_dir or cfg.workspace)
+    _refuse_unsafe_jobset(jobset_path)
 
     cmd = ["jobset", "run"]
     if stop_on_error:
