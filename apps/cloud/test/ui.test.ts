@@ -322,3 +322,15 @@ test("explicit write OAuth consent enables a per-app edit policy toggle, never a
   assert.match(claudeCard,/value="readonly"[^>]*name="access"/);
   assert.match(claudeCard,/value="write"[^>]*disabled=""[^>]*name="access"/);
 });
+
+test("Devices names Google's account-linking client the way AI connections does",()=>{
+  const deviceId="11111111-1111-4111-8111-111111111111";
+  const projectId="22222222-2222-4222-8222-222222222222";
+  const html=renderDevicesPage([{id:deviceId,alias:"Lab",enabled:true,revoked:false,
+      fingerprint:"unused",createdAt:new Date(),csrf:"device-csrf"}],undefined,true,{projects:[{id:projectId,deviceId,alias:"Board",enabled:true,grantCsrf:"grant-csrf"}],
+      clients:["https://accountlinking.google.com/oauth-client/metadata.json","https://accountlinking.google.com.example.test/client.json"]});
+  assert.match(html,/>Google</);
+  assert.doesNotMatch(html,/>accountlinking\.google\.com</);
+  // Only the exact host is renamed; a look-alike stays visible as it is.
+  assert.match(html,/>accountlinking\.google\.com\.example\.test</);
+});

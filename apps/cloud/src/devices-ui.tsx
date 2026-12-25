@@ -9,6 +9,7 @@ function clientDisplayName(clientId:string):string {
     const host=new URL(clientId).hostname.toLowerCase();
     if(host==="chatgpt.com")return "ChatGPT";
     if(host==="claude.ai")return "Claude";
+    if(host==="accountlinking.google.com")return "Google";
     return host;
   }catch{
     return clientId;
