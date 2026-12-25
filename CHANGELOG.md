@@ -10,6 +10,14 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.39.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.2...mcp-server-v4.39.0) (2026-12-25)
+
+
+### Features
+
+* **cloud:** add a Windows tray app and installer for the Connector ([#2289](https://github.com/oaslananka/kicad-mcp-pro/issues/2289)) ([c1ecb86](https://github.com/oaslananka/kicad-mcp-pro/commit/c1ecb864d56a7eff8ea5dfd1b60dda1f775cff75))
+* **cloud:** name the everyday KiCad tools behind the pilot flag ([#2288](https://github.com/oaslananka/kicad-mcp-pro/issues/2288)) ([0a43d96](https://github.com/oaslananka/kicad-mcp-pro/commit/0a43d96fcac017a4cc3d4b715aeaa19c57374fce))
+
 ## [4.38.2](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.1...mcp-server-v4.38.2) (2026-12-25)
 
 
