@@ -11,7 +11,8 @@ const deviceId="11111111-1111-4111-8111-111111111111";
 type PostWriteChange="remove_grant"|"downgrade_grant"|"disable_project"|"change_device"|"revoke_token"|null;
 function setup(
   edit:boolean,permitted:boolean,stale=false,grantEdit=edit,unavailable=false,
-  postWriteChange:PostWriteChange=null,directTools=true
+  postWriteChange:PostWriteChange=null,directTools=true,
+  connection:{online:boolean;missedLookups:number}={online:true,missedLookups:0}
 ){
   let calls=0;
   let writeCalls=0;
@@ -38,6 +39,7 @@ function setup(
     async isAccessTokenAllowed(){return tokenAllowed;}
   };
   const localCatalog=async(_dev:string,_proj:string,_offset:number,name?:string)=>{
+    if(connection.missedLookups>0){connection.missedLookups--;return null;}
     const specs=(unavailable?[]:CLOUD_DIRECT_TOOLS).filter(spec=>spec.name===name||name===undefined)
       .map(spec=>({name:spec.name,description:spec.description,
         inputSchema:stale?{type:"object",properties:{new_required:{type:"number"}}}:
@@ -62,7 +64,7 @@ function setup(
   };
   const handler=createCloudMcpHandler(
     inventory,actor,undefined,undefined,undefined,undefined,undefined,
-    undefined,undefined,undefined,localCatalog,localCall,directTools);
+    ()=>connection.online,undefined,undefined,localCatalog,localCall,directTools);
   const invoke=async(method:string,params:Record<string,unknown>={},id=1)=>{
     const payload={jsonrpc:"2.0",id,method,params:{...params,_meta:{
       "io.modelcontextprotocol/clientInfo":{name:"direct-tools-test",version:"1"},
@@ -129,6 +131,47 @@ test("direct tools expose reviewed independent schemas and a versioned contract,
     }},2);
     assert.equal(read.data.result.structuredContent.success,true);
     assert.equal(t.calls,1);
+  }finally{await t.handler.close();}
+});
+
+test("a connected project is reported as available and an offline one says why",async()=>{
+  const connection={online:true,missedLookups:0};
+  const t=setup(false,true,false,false,false,null,true,connection);
+  try{
+    const list=async(id:number)=>(await t.invoke("tools/call",
+      {name:"list_projects",arguments:{}},id)).data.result.structuredContent.projects[0];
+    const online=await list(1);
+    assert.equal(online.available,true);
+    assert.equal(online.reason,"signed_session_connected");
+    assert.match(online.guidance,/by name/);
+    connection.online=false;
+    const offline=await list(2);
+    assert.equal(offline.available,false);
+    assert.equal(offline.reason,"device_not_connected");
+    assert.match(offline.guidance,/not connected/);
+  }finally{await t.handler.close();}
+});
+
+test("an edit waits for a refreshing Connector and still runs only once",async()=>{
+  const connection={online:true,missedLookups:1};
+  const t=setup(true,true,false,true,false,null,true,connection);
+  try{
+    const moved=await t.invoke("tools/call",{name:"sch_move_symbol",arguments:{
+      project_id:projectId,reference:"R1",x_mm:10,y_mm:20}},1);
+    assert.equal(moved.data.result.structuredContent.success,true);
+    assert.equal(t.writes,1);
+  }finally{await t.handler.close();}
+});
+
+test("a computer that never answers gets a plain reason and no edit",{timeout:20_000},async()=>{
+  const connection={online:false,missedLookups:100};
+  const t=setup(true,true,false,true,false,null,true,connection);
+  try{
+    const moved=await t.invoke("tools/call",{name:"sch_move_symbol",arguments:{
+      project_id:projectId,reference:"R1",x_mm:10,y_mm:20}},1);
+    assert.equal(moved.data.result.isError,true);
+    assert.equal(moved.data.result.structuredContent.reason,"device_not_connected");
+    assert.equal(t.writes,0);
   }finally{await t.handler.close();}
 });
 

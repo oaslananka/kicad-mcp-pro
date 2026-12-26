@@ -100,3 +100,16 @@ test("default READ queue survives a normal GUI operation lasting more than four 
   assert.equal(await second,"second");
   assert.equal(secondExecuted,true);
 });
+
+test("eight reads sent together all run, one after another",async()=>{
+  const run=createCloudReadLane();
+  let active=0,most=0;
+  const results=await Promise.all(Array.from({length:8},(_,index)=>
+    run("owner:device",async()=>{
+      active++;most=Math.max(most,active);
+      await new Promise(resolve=>setTimeout(resolve,1));
+      active--;return index;
+    },()=>-1)));
+  assert.deepEqual(results,[0,1,2,3,4,5,6,7]);
+  assert.equal(most,1);
+});
