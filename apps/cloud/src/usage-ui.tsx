@@ -56,7 +56,7 @@ function DailyChart({summary}:Readonly<{summary:UsageSummary}>){
   const series=dailySeries(summary.byDay,Math.min(90,Math.max(7,summary.windowDays)));
   const max=Math.max(1,...series.map(entry=>entry.calls));
   const label=(day:string)=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(day+"T00:00:00Z"));
-  const first=series[0].day,end=series.at(-1)!.day;
+  const first=series[0].day,end=series.at(-1)?.day??first;
   return <section className="card" aria-labelledby="daily"><h2 id="daily">Last {summary.windowDays} days</h2>
     <p className="hint">{calls(summary.totalCalls)}. The busiest day had {count(max)}.</p>
     <svg className="chart" viewBox={"0 0 "+series.length*10+" 100"} preserveAspectRatio="none" role="img"
