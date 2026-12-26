@@ -16,6 +16,7 @@ Use this checklist before entering any external review form.
 ## Platform Documents
 
 - [ ] Open [`anthropic-directory.md`](anthropic-directory.md) before submitting to the Anthropic Connector Directory.
+- [ ] Open [`claude-cloud-listing.md`](claude-cloud-listing.md) before listing the hosted Cloud connector in the Claude directory.
 - [ ] Open [`chatgpt-apps.md`](chatgpt-apps.md) before submitting to ChatGPT Apps.
 - [ ] Open [`openai-mcp-registry.md`](openai-mcp-registry.md) before publishing to the OpenAI/MCP registry.
 - [ ] Open [`reviewer-test-prompts.md`](reviewer-test-prompts.md) before sending reviewer instructions.

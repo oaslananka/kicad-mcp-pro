@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 from pathlib import Path
 
 import yaml
@@ -34,7 +35,7 @@ def test_openai_plugin_has_readonly_display_and_no_hooks_or_app_references() -> 
     extension = _json("plugin.json")["extensions"]["com.openai"]
     info = extension["interface"]
     assert info["capabilities"] == ["Read"]
-    assert info["privacyPolicyURL"] == "https://oaslananka.github.io/kicad-mcp-pro/privacy/"
+    assert info["privacyPolicyURL"] == "https://kicad-mcp-pro.oaslananka.dev/privacy"
     assert extension["onboardingSkill"] == "./skills/cloud-project-review/SKILL.md"
     assert (PACKAGE / extension["onboardingSkill"]).is_file()
     assert "apps" not in extension
@@ -65,31 +66,17 @@ def test_claude_plugin_points_to_the_same_public_https_service() -> None:
     assert _json(".mcp.json") == {"mcpServers": {"kicad-cloud": {"type": "http", "url": URL}}}
 
 
-def test_skill_uses_only_current_cloud_readonly_tool_catalog() -> None:
-    text = (PACKAGE / "skills/cloud-project-review/SKILL.md").read_text()
-    assert text.startswith("---\n")
+def test_skill_names_only_published_read_tools() -> None:
+    text = (PACKAGE / "skills/cloud-project-review/SKILL.md").read_text(encoding="utf-8")
     fields = yaml.safe_load(text.split("---", 2)[1])
     assert fields["name"] == "cloud-project-review"
     assert "without editing" in fields["description"]
-    catalog = set(
-        re.findall(
-            r'mcp\.registerTool\("([a-z_]+)"',
-            (ROOT / "apps/cloud/src/mcp.ts").read_text(),
-        )
+    published = runpy.run_path(str(ROOT / "scripts/build_cloud_direct_tools.py"))
+    named = set(re.findall(r"`((?:[a-z]+_)+[a-z]+)`", text)) - {"project_id"}
+    assert "list_projects" in named
+    assert 'mcp.registerTool("list_projects"' in (ROOT / "apps/cloud/src/mcp.ts").read_text(
+        encoding="utf-8"
     )
-    skill_tools = {
-        "get_service_status",
-        "list_projects",
-        "list_devices",
-        "get_project",
-        "discover_project_workflow",
-        "get_project_presence",
-        "get_project_drc_counts",
-        "get_project_engine_status",
-        "get_project_board_counts",
-        "get_project_schematic_counts",
-    }
-    assert skill_tools <= catalog
-    assert all(name in text for name in skill_tools)
-    assert "no write/export tools" in text
+    assert named - {"list_projects"} <= set(published["READ_TOOLS"])
+    assert not any(name in text for name in published["WRITE_TOOLS"])
     assert "never infer" in text.lower()
