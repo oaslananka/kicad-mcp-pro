@@ -55,7 +55,8 @@ async function signInPage(url:URL,identity:BrowserIdentity,review?:ReviewSignIn)
     return page("Invalid or expired authorization request","Restart the connection from your AI client.",400);
   }
   if(url.pathname===REVIEW_PATH)return html(renderReviewSignIn(signed));
-  const reviewLink=isReviewOpen(review)?REVIEW_PATH+(signed?"?"+signed:""):undefined;
+  const query=signed?"?"+signed:"";
+  const reviewLink=isReviewOpen(review)?REVIEW_PATH+query:undefined;
   return html(renderSignIn(signed,availableProviders(identity),false,reviewLink));
 }
 
@@ -63,18 +64,9 @@ const REVIEW_PATH="/sign-in/review";
 const REVIEW_FIELDS=["oauth_query","email","password"];
 /** The temporary form for app-store reviewers. The auth server checks everything again. */
 async function submitReviewSignIn(request:Request,identity:BrowserIdentity,publicOrigin:string):Promise<Response>{
-  if(request.headers.get("origin")!==publicOrigin)return page("Forbidden","Start from the sign-in page.",403);
-  if(request.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
-    return page("Unsupported request","Invalid sign-in request.",415);
-  const raw=await request.text();
-  if(raw.length>10_000)return page("Invalid request","Request too large.",413);
-  const fields=new URLSearchParams(raw);
-  const names=[...fields.keys()];
-  if(names.length!==REVIEW_FIELDS.length||REVIEW_FIELDS.some(name=>!names.includes(name)))
-    return page("Invalid request","Unexpected login fields.",400);
+  const fields=await signedLoginForm(request,identity,publicOrigin,REVIEW_FIELDS);
+  if(fields instanceof Response)return fields;
   const signed=fields.get("oauth_query")??"";
-  if(signed&&!(await checkedOAuthQuery(identity,signed)))
-    return page("Invalid authorization request","Restart the connection from your AI client.",400);
   const reply=await identity.api?.reviewSignIn?.({
     body:{email:fields.get("email")??"",password:fields.get("password")??""},
     headers:request.headers,asResponse:true});
@@ -88,23 +80,38 @@ async function submitReviewSignIn(request:Request,identity:BrowserIdentity,publi
   for(const cookie of reply.headers.getSetCookie())headers.append("Set-Cookie",cookie);
   return new Response(null,{status:303,headers});
 }
+/** The sign-in pages. The review address is unknown (null) while that sign-in is closed. */
+async function signInResponse(request:Request,url:URL,identity:BrowserIdentity,publicOrigin:string,
+  review?:ReviewSignIn):Promise<Response|null>{
+  if(url.pathname==="/sign-in"){
+    if(request.method!=="GET")return null;
+    if(identity.localDevSandbox&&!url.search)
+      return new Response(null,{status:303,headers:{"Location":"/projects","Cache-Control":"no-store"}});
+    return signInPage(url,identity,review);
+  }
+  if(!isReviewOpen(review))return null;
+  if(request.method==="GET")return signInPage(url,identity,review);
+  return request.method==="POST"?submitReviewSignIn(request,identity,publicOrigin):null;
+}
 
-async function signedLoginForm(request:Request,identity:BrowserIdentity,publicOrigin:string):Promise<string|Response> {
+/** A first-party form with exactly the expected fields and, if present, a valid signed request. */
+async function signedLoginForm(request:Request,identity:BrowserIdentity,publicOrigin:string,
+  expected:readonly string[]=["oauth_query"]):Promise<URLSearchParams|Response> {
   if(request.headers.get("origin")!==publicOrigin) return page("Forbidden","Start from the sign-in page.",403);
   if(request.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded"){
     return page("Unsupported request","Invalid sign-in request.",415);
   }
   const raw=await request.text();
-  if(raw.length>8192) return page("Invalid request","Request too large.",413);
+  if(raw.length>10_000) return page("Invalid request","Request too large.",413);
   const fields=new URLSearchParams(raw);
-  if(Array.from(fields.keys()).length!==1 || !fields.has("oauth_query")){
+  if(Array.from(fields.keys()).length!==expected.length || expected.some(name=>!fields.has(name))){
     return page("Invalid request","Unexpected login fields.",400);
   }
   const signed=fields.get("oauth_query")??"";
   if(signed && !(await checkedOAuthQuery(identity,signed))) {
     return page("Invalid authorization request","Restart the connection from your AI client.",400);
   }
-  return signed;
+  return fields;
 }
 
 async function approvedProviderRedirect(reply:Response,provider:"google"|"github"):Promise<Response> {
@@ -127,8 +134,9 @@ async function approvedProviderRedirect(reply:Response,provider:"google"|"github
 
 async function startSocialLogin(request:Request,identity:BrowserIdentity,
   publicOrigin:string,provider:"google"|"github"):Promise<Response> {
-  const signed=await signedLoginForm(request,identity,publicOrigin);
-  if(signed instanceof Response) return signed;
+  const fields=await signedLoginForm(request,identity,publicOrigin);
+  if(fields instanceof Response) return fields;
+  const signed=fields.get("oauth_query")??"";
   const authResponse=await identity.handler(new Request(publicOrigin+"/api/auth/sign-in/social",{
     method:"POST",
     headers:{
@@ -245,16 +253,8 @@ export type BrowserPageServices={
 };
 export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
-  if(url.pathname==="/sign-in" && request.method==="GET") {
-    if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/projects","Cache-Control":"no-store"}});
-    return signInPage(url,identity,pages?.review);
-  }
-  if(url.pathname===REVIEW_PATH){
-    // Closed looks exactly like an address that never existed.
-    if(!isReviewOpen(pages?.review))return null;
-    if(request.method==="GET")return signInPage(url,identity,pages.review);
-    return request.method==="POST"?submitReviewSignIn(request,identity,publicOrigin):null;
-  }
+  if(url.pathname==="/sign-in"||url.pathname===REVIEW_PATH)
+    return signInResponse(request,url,identity,publicOrigin,pages?.review);
   const provider=socialProvider(url.pathname,"/auth/start/");
   if(provider)return socialResponse(request,identity,publicOrigin,provider,startSocialLogin,"/sign-in");
   const linkProvider=socialProvider(url.pathname,"/auth/link/");
