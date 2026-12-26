@@ -152,10 +152,11 @@ function PauseControl({project}:Readonly<{project:Project}>){
   return <form method="post" action="/devices/projects/managed" className="option">
     <input type="hidden" name="project_id" value={project.id}/>
     <input type="hidden" name="device_id" value={project.deviceId}/>
+    <input type="hidden" name="enabled" value={on?"false":"true"}/>
     <input type="hidden" name="csrf" value={project.managedCsrf}/>
     <span><strong>{on?"Shared with your AI apps":"Paused for all AI apps"}</strong>
       <small>Pausing keeps the permissions you chose.</small></span>
-    <button className="button secondary" name="enabled" value={on?"false":"true"} type="submit">{on?"Pause":"Resume"}</button>
+    <button className="button secondary" type="submit">{on?"Pause":"Resume"}</button>
   </form>;
 }
 function DiagnosticControls({project}:Readonly<{project:Project}>){
@@ -166,9 +167,10 @@ function DiagnosticControls({project}:Readonly<{project:Project}>){
       <input type="hidden" name="project_id" value={project.id}/>
       <input type="hidden" name="device_id" value={project.deviceId}/>
       <input type="hidden" name="operation" value={item.id}/>
+      <input type="hidden" name="enabled" value={on?"false":"true"}/>
       <input type="hidden" name="csrf" value={project.nativeCsrf}/>
       <span><strong>{item.label}</strong><small>Lets apps that can read ask KiCad for the number of rule errors.</small></span>
-      <button className="button secondary" type="submit" name="enabled" value={on?"false":"true"}>{on?"Turn off":"Turn on"}</button>
+      <button className="button secondary" type="submit">{on?"Turn off":"Turn on"}</button>
     </form>;
   })}</>;
 }

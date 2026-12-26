@@ -75,3 +75,52 @@ test("in a real browser the setup continues by itself, and the project options w
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
   }
 });
+
+test("in a real browser, Pause, Resume and the check permission send the chosen state",async()=>{
+  const state={paused:false,native:false};
+  const posts:Array<Record<string,string>>=[];
+  let refreshes=0;
+  const server=createServer(async(req,res)=>{
+    const url=new URL(req.url??"/","http://127.0.0.1");
+    if(req.method==="POST"){
+      const chunks:Buffer[]=[];
+      for await(const chunk of req)chunks.push(Buffer.from(chunk));
+      const fields=Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString()));
+      posts.push({path:url.pathname,...fields});
+      if(url.pathname.endsWith("/managed"))state.paused=fields.enabled==="false";
+      else state.native=fields.enabled==="true";
+      res.writeHead(303,{location:"/projects"});res.end();
+    }else if(url.pathname==="/projects"){
+      if(url.searchParams.has("csrf-refresh"))refreshes++;
+      const token=String(Date.now())+".fixture-"+refreshes;
+      res.writeHead(200,{"content-type":"text/html; charset=utf-8"});
+      res.end(renderProjectsPage([device],undefined,true,{endpoint:"https://cloud.example.test/mcp",
+        projects:[{...project,managedCsrf:token,nativeCsrf:token,paused:state.paused,
+          managedEnabled:!state.paused,nativeEnabled:state.native?["run_drc"]:[]}]}));
+    }else if(url.pathname==="/assets/device-projects.js"){
+      res.writeHead(200,{"content-type":"text/javascript"});res.end(deviceProjectsClient);
+    }else{res.writeHead(404);res.end();}
+  });
+  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  let browser;
+  try{
+    browser=await chromium.launch({channel:"chrome",headless:true});
+    const page=await browser.newPage();
+    await page.goto("http://127.0.0.1:"+(server.address() as AddressInfo).port+"/projects");
+    for(const [button,path,enabled] of [
+      ["Turn on","/devices/projects/native","true"],["Turn off","/devices/projects/native","false"],
+      ["Pause","/devices/projects/managed","false"],["Resume","/devices/projects/managed","true"]
+    ] as const){
+      await page.getByRole("button",{name:"Options for Motor controller"}).click();
+      await Promise.all([page.waitForNavigation(),
+        page.getByRole("dialog").getByRole("button",{name:button,exact:true}).click()]);
+      const {csrf,...sent}=posts.at(-1)!;
+      assert.match(csrf??"",/fixture-/,"the form sends the refreshed token");
+      assert.deepEqual(sent,{path,project_id:project.id,device_id:deviceId,enabled,
+        ...(path.endsWith("/native")?{operation:"run_drc"}:{})},button);
+    }
+  }finally{
+    await browser?.close();
+    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+  }
+});
