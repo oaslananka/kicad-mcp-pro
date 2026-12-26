@@ -5190,6 +5190,32 @@ def _continue_report(
     return bounded_report_view(full, raw, limit, offset=offset, token=token)
 
 
+def _without_saved_report_advice(report: VerdictReport) -> VerdictReport:
+    """Advise a plain rerun where a saved report could not be read afterwards."""
+
+    def plain(text: str) -> str:
+        return text.replace("(save_report=True)", "()")
+
+    findings = [
+        finding.model_copy(
+            update={
+                "remediation": plain(finding.remediation),
+                "suggested_fix": SuggestedFix(tool=finding.suggested_fix.tool)
+                if finding.suggested_fix
+                else None,
+            }
+        )
+        for finding in report.findings
+    ]
+    return report.model_copy(
+        update={
+            "remediation": plain(report.remediation),
+            "next_action": plain(report.next_action),
+            "findings": findings,
+        }
+    )
+
+
 def _run_report_view(
     kind: Literal["erc", "drc"],
     cursor: ReportCursor,
@@ -5202,10 +5228,17 @@ def _run_report_view(
     if report_token is not None and detail_limit is not None:
         return _continue_report(kind, cursor, report_token, detail_limit, detail_offset)
     cursor.clear()
-    source = _report_source_state(kind) if detail_limit is not None else None
+    # A private folder disappears with this process, so its report has no lasting path.
+    report_kept = get_config().read_output_dir is None
+    source = _report_source_state(kind) if detail_limit is not None and report_kept else None
     run = _run_erc_report if kind == "erc" else _run_drc_report
     build = _erc_report_payload if kind == "erc" else _drc_report_payload
     path, raw, error = run(f"{kind}_report.json")
+    if not report_kept:
+        full = _without_saved_report_advice(build(Path(path.name), raw, error, save_report=False))
+        if detail_limit is None:
+            return full
+        return bounded_report_view(full, raw, detail_limit, offset=detail_offset, report_kept=False)
     full = build(path, raw, error, save_report=save_report)
     if source is None or raw is None or not full.metadata.get("available"):
         return full

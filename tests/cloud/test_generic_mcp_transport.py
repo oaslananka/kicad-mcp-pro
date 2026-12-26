@@ -54,15 +54,21 @@ class FakeWorker:
 
 @pytest.mark.asyncio
 async def test_bound_mcp_catalog_and_read_call(tmp_path, monkeypatch) -> None:
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         assert operating_mode == "readonly"
         return FakeWorker()
 
     @asynccontextmanager
-    async def entered(folder, *, profile, operating_mode):
-        yield await worker(folder, profile=profile, operating_mode=operating_mode)
+    async def entered(folder, *, profile, operating_mode, keep_project_untouched):
+        assert keep_project_untouched is True
+        yield await worker(
+            folder,
+            profile=profile,
+            operating_mode=operating_mode,
+            keep_project_untouched=keep_project_untouched,
+        )
 
     monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", entered)
     project = OperatorProject(
@@ -490,7 +496,7 @@ async def test_cloud_oversized_drc_result_survives_signed_ack(tmp_path, monkeypa
             return SimpleNamespace(model_dump=lambda **_: original["result"])
 
     @asynccontextmanager
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         assert operating_mode == "readonly"
@@ -554,7 +560,7 @@ async def test_write_ticket_runs_the_tool_once(tmp_path, monkeypatch) -> None:
             )
 
     @asynccontextmanager
-    async def entered(folder, *, profile, operating_mode):
+    async def entered(folder, *, profile, operating_mode, keep_project_untouched):
         assert operating_mode == "write"
         yield Worker()
 
@@ -655,3 +661,49 @@ def test_overwriting_an_open_board_still_needs_the_owner_board(tmp_path, monkeyp
     service = SimpleNamespace(recovery_fence=None)
     with pytest.raises(GenericMcpTransportError):
         GenericProjectMcpService._native_instance_for_call(service, project, call)
+
+
+@pytest.mark.asyncio
+async def test_a_result_leaves_without_the_owners_folder_names(tmp_path, monkeypatch) -> None:
+    folder = tmp_path / "private customer"
+    folder.mkdir()
+    (folder / "temp.kicad_pro").write_text("{}", encoding="utf8")
+    (folder / "temp.kicad_pcb").write_text("(kicad_pcb)", encoding="utf8")
+    board = str(folder / "temp.kicad_pcb")
+
+    class Worker(FakeWorker):
+        async def call_tool(self, name, arguments) -> SimpleNamespace:
+            answer = {
+                "content": [{"type": "text", "text": json.dumps({"board": board})}],
+                "structuredContent": {"board": board},
+                "isError": False,
+            }
+            return SimpleNamespace(model_dump=lambda **_: answer, isError=False, content=[])
+
+    @asynccontextmanager
+    async def worker(directory, *, keep_project_untouched, **options: object):
+        assert keep_project_untouched is True
+        yield Worker()
+
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", worker)
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=folder, filename_stem="temp"
+    )
+    service = GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+        local_project=lambda _: project,
+        current_authorization=lambda: True,
+    )
+    answer = await service.dispatch(
+        {
+            "kind": "connector.mcp_request",
+            "version": 1,
+            "requestId": REQ,
+            "projectId": PROJECT,
+            "method": "call",
+            "toolName": "kicad_get_version",
+            "argumentsJson": "{}",
+        }
+    )
+    assert "customer" not in json.dumps(answer)
+    assert answer["result"]["structuredContent"]["board"].startswith("[local-path]")

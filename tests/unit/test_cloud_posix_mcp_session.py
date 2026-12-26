@@ -118,7 +118,7 @@ async def test_posix_schematic_write_uses_the_real_ticket_check(
     events = []
 
     @asynccontextmanager
-    async def worker(directory, *, profile, operating_mode):
+    async def worker(directory, *, profile, operating_mode, keep_project_untouched):
         assert directory == board
         assert profile == "expert"
         assert operating_mode == "write"

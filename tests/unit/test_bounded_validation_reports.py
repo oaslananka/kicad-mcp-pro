@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from kicad_mcp.config import get_config, reset_config
+from kicad_mcp.tools import validation
 from kicad_mcp.tools.validation import _drc_report_payload, _erc_report_payload
 from kicad_mcp.validation.report_view import ReportCursor, ReportSource, bounded_report_view
 
@@ -333,3 +336,66 @@ def test_fresh_check_can_start_at_a_later_page(monkeypatch, tmp_path) -> None:
     assert [f.description for f in page.findings] == [f"finding {i}" for i in range(20, 25)]
     with pytest.raises(ValueError, match="positive detail_limit"):
         validation._run_report_view("erc", ReportCursor(), False, None, 20, None)
+
+
+@pytest.fixture
+def private_output(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[tuple[Path, Path]]:
+    """A read-only call: the project in one folder, its temporary files in another."""
+    project, private = tmp_path / "project", tmp_path / "private"
+    project.mkdir()
+    private.mkdir()
+    monkeypatch.setenv("KICAD_MCP_PROJECT_DIR", str(project))
+    monkeypatch.setenv("KICAD_MCP_WORKSPACE_ROOT", str(project))
+    monkeypatch.setenv("KICAD_MCP_READ_OUTPUT_DIR", str(private))
+    reset_config()
+    yield project, private
+    reset_config()
+
+
+def test_read_only_output_stays_out_of_the_project(private_output) -> None:
+    project, private = private_output
+    config = get_config()
+    assert config.ensure_output_dir() == private.resolve()
+    assert config.ensure_output_dir("reports") == private.resolve() / "reports"
+    for escape in ("../project", "reports/../../project", str(project)):
+        with pytest.raises(ValueError):
+            config.ensure_output_dir(escape)
+    assert list(project.iterdir()) == []
+
+
+def test_read_only_output_needs_an_existing_folder(private_output) -> None:
+    _, private = private_output
+    private.rmdir()
+    with pytest.raises(FileNotFoundError):
+        get_config().ensure_output_dir()
+
+
+@pytest.mark.parametrize("kind", ["drc", "erc"])
+def test_read_only_report_promises_no_saved_file(
+    private_output, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    _, private = private_output
+    entries = [
+        {"type": "test", "description": f"problem {number}", "severity": "error"}
+        for number in range(3)
+    ]
+    raw = {"violations": entries}
+    monkeypatch.setattr(validation, f"_run_{kind}_report", lambda name: (private / name, raw, None))
+
+    def run(limit: int | None, offset: int = 0):
+        return validation._run_report_view(kind, ReportCursor(), True, limit, offset, None)
+
+    full = run(None)
+    first, last = run(2), run(2, 2)
+    assert first.metadata["next_offset"] == 2
+    assert first.metadata["report_token"] is None
+    assert first.metadata["report_path_may_be_overwritten"] is False
+    assert "detail_offset" in first.text
+    assert last.metadata["next_offset"] is None
+    assert [len(view.findings) for view in (full, first, last)] == [3, 2, 1]
+    for view in (full, first, last):
+        shown = view.model_dump_json()
+        assert "save_report" not in shown
+        assert private.name + "/" not in shown.replace("\\", "/")
+        assert view.metadata["report_path"] == f"{kind}_report.json"
+        assert view.verdict == "FAIL"

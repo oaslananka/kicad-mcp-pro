@@ -11,8 +11,9 @@ import asyncio
 import os
 import sys
 from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -66,6 +67,7 @@ def project_worker_parameters(
     operating_mode: str = "readonly",
     native_instance: NativePcbInstance | None = None,
     owner_project_file: Path | None = None,
+    read_output_dir: Path | None = None,
 ) -> StdioServerParameters:
     """Construct argv-based stdio for an owner-selected project and MCP profile.
 
@@ -92,6 +94,9 @@ def project_worker_parameters(
     # Empty values for Path settings are interpreted as "." by Pydantic;
     # never create a repo-wide file watcher just to disable project switching.
     env.pop("KICAD_MCP_STUDIO_WATCH_DIR", None)
+    env.pop("KICAD_MCP_READ_OUTPUT_DIR", None)
+    if read_output_dir is not None:
+        env["KICAD_MCP_READ_OUTPUT_DIR"] = str(read_output_dir.resolve(strict=True))
     env["KICAD_MCP_PROJECT_DIR"] = str(resolved)
     if owner_project_file is not None:
         if native_instance is None or operating_mode != "write":
@@ -121,15 +126,35 @@ async def project_stdio_worker(
     operating_mode: str = "readonly",
     native_instance: NativePcbInstance | None = None,
     owner_project_file: Path | None = None,
+    keep_project_untouched: bool = False,
 ) -> AsyncIterator[ClientSession]:
-    """Launch and close a project-specific MCP process without global switching."""
-    params = project_worker_parameters(
-        project_directory,
-        profile=profile,
-        operating_mode=operating_mode,
-        native_instance=native_instance,
-        owner_project_file=owner_project_file,
+    """Launch and close a project-specific MCP process without global switching.
+
+    With ``keep_project_untouched`` the reports KiCad needs for a check go to a
+    private folder that is removed with the process, not into the project.
+    """
+    private_output = (
+        TemporaryDirectory(prefix="kicad-mcp-read-", ignore_cleanup_errors=True)
+        if keep_project_untouched
+        else nullcontext()
     )
+    with private_output as folder:
+        params = project_worker_parameters(
+            project_directory,
+            profile=profile,
+            operating_mode=operating_mode,
+            native_instance=native_instance,
+            owner_project_file=owner_project_file,
+            read_output_dir=Path(folder) if folder else None,
+        )
+        async with _worker_session(params, timeout_seconds) as session:
+            yield session
+
+
+@asynccontextmanager
+async def _worker_session(
+    params: StdioServerParameters, timeout_seconds: float
+) -> AsyncIterator[ClientSession]:
     async with (
         stdio_client(params) as streams,
         ClientSession(*streams) as session,

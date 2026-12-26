@@ -127,12 +127,14 @@ def bounded_report_view(
     *,
     offset: int = 0,
     token: str | None = None,
+    report_kept: bool = True,
 ) -> VerdictReport:
     """Keep the complete computed verdict while omitting redundant raw detail.
 
     The content digest identifies parsed native JSON, not file bytes. A ticket
     permits bounded continuation only while the saved report and checked local
     inputs match; it is not an attestation of live GUI or library state.
+    Without a kept report, the next findings come from running the check again.
     """
     if not 0 <= limit <= MAX_DETAIL_FINDINGS:
         raise ValueError("detail_limit must be between 0 and 20.")
@@ -155,16 +157,30 @@ def bounded_report_view(
             "detail_offset": offset,
             "report_token": token,
             "continuation_available": token is not None,
-            "next_offset": end if token and end < total else None,
+            "next_offset": end if (token or not report_kept) and end < total else None,
             "total_findings": total,
             "returned_findings": len(selected),
             "omitted_findings": total - len(selected),
             "finding_severity_counts": dict(Counter(f.severity for f in full.findings)),
             "full_native_evidence_omitted": True,
             "report_content_sha256": digest,
-            "report_path_may_be_overwritten": True,
+            "report_path_may_be_overwritten": report_kept,
         }
     )
+    if not report_kept:
+        report_lines = [
+            f"- Parsed native JSON SHA-256: {digest}",
+            "- The report file was not kept. For more findings, run the check again "
+            "with detail_offset set to next_offset.",
+        ]
+    else:
+        report_lines = [
+            f"- Report file: {metadata['report_path']} (may be overwritten by another run).",
+            f"- Parsed native JSON SHA-256: {digest}",
+            "- Continuation requires an unchanged saved report and checked local inputs."
+            if token
+            else "- Continuation unavailable; use the full saved report.",
+        ]
     text = "\n".join(
         [
             full.summary,
@@ -172,11 +188,7 @@ def bounded_report_view(
             f"- Findings returned: {len(selected)} of {total} at offset {offset}; "
             f"{total - len(selected)} omitted.",
             "- Finding details may be shortened; full native JSON is not inline.",
-            f"- Report file: {metadata['report_path']} (may be overwritten by another run).",
-            f"- Parsed native JSON SHA-256: {digest}",
-            "- Continuation requires an unchanged saved report and checked local inputs."
-            if token
-            else "- Continuation unavailable; use the full saved report.",
+            *report_lines,
             "This is a bounded view, not proof of current source state.",
         ]
     )
