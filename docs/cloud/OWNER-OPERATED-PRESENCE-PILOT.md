@@ -3,7 +3,7 @@
 **Note (earlier stage):** This document covers the manual one-shot pilot
 (`CONNECTOR_OPERATOR_ONESHOT_ENABLED`), which cannot run alongside managed
 Connector mode. For current Cloud setup, see
-[`apps/cloud/README.md`](../../apps/cloud/README.md) and
+[`apps/cloud/README.md`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/apps/cloud/README.md) and
 [`docs/installation.md`](../installation.md).
 
 The Cloud service already has a lower-assurance, opt-in presence-only pilot.

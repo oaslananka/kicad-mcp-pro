@@ -2,7 +2,7 @@
 
 **Note (earlier stage):** This document records the initial standalone pairing
 stage of PR #1513. Device pairing and the current Cloud Connector are now in
-this repository; see [`apps/cloud/README.md`](../../apps/cloud/README.md) and
+this repository; see [`apps/cloud/README.md`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/apps/cloud/README.md) and
 [`docs/installation.md`](../installation.md) for current setup.
 `python -m kicad_mcp.cloud_once` still keeps its fail-closed stop gate.
 
