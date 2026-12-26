@@ -19,9 +19,11 @@ from typing import Any
 from mcp.client.session import ClientSession
 
 from kicad_mcp.cloud_generic_mcp_bridge import (
+    LONG_READ_MCP_TOOLS,
     GenericProjectMcpBridge,
     native_group_reconciled_result,
     native_group_recovery_result,
+    refusal_result,
 )
 from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_ticket
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
@@ -43,11 +45,20 @@ _READ_ONLY_MCP_CALL_BUDGET_SECONDS = 65.0
 # PCB Editor diagnostics must remain usable while GUI IPC is starting or stalled.
 # Keep this separate from the longer, full-fidelity DRC/ERC read budget.
 _IPC_READINESS_BUDGET_SECONDS = 20.0
-_BUDGETED_READ_TOOLS = frozenset({"run_drc", "run_erc", "kicad_get_server_info"})
+_BUDGETED_READ_TOOLS = LONG_READ_MCP_TOOLS | {"kicad_get_server_info"}
 
 
 class GenericMcpTransportError(ValueError):
     """Invalid, unauthenticated, stale or unauthorized generic Cloud MCP."""
+
+
+class _BoardNotOpenError(GenericMcpTransportError):
+    """The PCB Editor does not show the owner's board, so nothing was dispatched."""
+
+
+# These tools rewrite the saved board file. They refuse by themselves while any
+# board is open or locked, so they must not also require an open board.
+_BOARD_FILE_WRITERS = frozenset({"pcb_sync_from_schematic"})
 
 
 def _response_size(response: dict[str, object]) -> int:
@@ -138,6 +149,24 @@ def _fit_cloud_mcp_response(
             "isError": True,
             "resultType": "complete",
         },
+    }
+
+
+def _board_not_open_reply(frame: dict[str, Any], project: OperatorProject) -> dict[str, object]:
+    """A closed board is an answer for the agent, not a lost device session."""
+    return {
+        "kind": _MCP_RESULT_KIND,
+        "version": 1,
+        "requestId": frame["requestId"],
+        "projectId": project.project_id,
+        "method": "call",
+        "ok": True,
+        "result": refusal_result(
+            "board_not_open",
+            "No edit was made. This tool works on the board that is open in KiCad. "
+            "Open this project's board in the KiCad PCB Editor with the KiCad API "
+            "enabled, then try again.",
+        ),
     }
 
 
@@ -246,7 +275,7 @@ def _require_owner_live_pcb(project: OperatorProject) -> None:
 
         _require_approved_live_board(get_board(), project)
     except Exception as exc:
-        raise GenericMcpTransportError(_DENIED) from exc
+        raise _BoardNotOpenError(_DENIED) from exc
 
 
 _BASE_FIELDS = frozenset({"kind", "version", "requestId", "projectId", "method"})
@@ -580,10 +609,15 @@ class GenericProjectMcpService:
             if self.recovery_fence is None:
                 raise GenericMcpTransportError(_DENIED)
             return probe_native_pcb_instance(project)
+        if call.name in _BOARD_FILE_WRITERS and not call.arguments.get("allow_open_board"):
+            return None
         _require_owner_live_pcb(project)
         # The worker never inherits ambient IPC credentials; bind it to the
         # instance that was just verified against the owner project.
-        return probe_native_pcb_instance(project)
+        try:
+            return probe_native_pcb_instance(project)
+        except Exception as exc:
+            raise _BoardNotOpenError(_DENIED) from exc
 
     async def dispatch(self, frame: dict[str, Any]) -> dict[str, object]:
         _validate_mcp_frame(frame)
@@ -603,7 +637,12 @@ class GenericProjectMcpService:
             recovery = self._recovery_reply(frame, project, call)
             if recovery is not None:
                 return recovery
-            native_instance = self._native_instance_for_call(project, call)
+            try:
+                native_instance = self._native_instance_for_call(project, call)
+            except _BoardNotOpenError:
+                if not self._same_project(project):
+                    raise
+                return _board_not_open_reply(frame, project)
             bridge = GenericProjectMcpBridge(
                 verified=binding,
                 operator_project=project,

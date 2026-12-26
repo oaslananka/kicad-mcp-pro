@@ -1026,6 +1026,11 @@ def _collect_pcb_transfer_prerequisites() -> (
     return component_refs, expected_map, footprints
 
 
+def _plain_net_name(name: str) -> str:
+    """Undo KiCad's ``{slash}`` spelling so that two net names can be compared."""
+    return name.replace("{slash}", "/")
+
+
 def _check_pad_net_match(
     reference: str,
     pad_number: str,
@@ -1038,9 +1043,7 @@ def _check_pad_net_match(
         # Schematic and PCB exporters may each escape '/' as '{slash}' in
         # generated no-connect names; normalize both before comparing.
         # Never treat a named real net as an intentional no-connect.
-        if not actual_net or actual_net.replace("{slash}", "/") == expected_net.replace(
-            "{slash}", "/"
-        ):
+        if not actual_net or _plain_net_name(actual_net) == _plain_net_name(expected_net):
             return True, None
         return (
             False,
@@ -1049,7 +1052,8 @@ def _check_pad_net_match(
         )
     if not actual_net:
         return False, f"{reference}.{pad_number}: missing net '{expected_net}' on PCB."
-    if actual_net != expected_net:
+    # The board keeps a "/" from a label as "{slash}"; the netlist export does not.
+    if _plain_net_name(actual_net) != _plain_net_name(expected_net):
         return (
             False,
             f"{reference}.{pad_number}: PCB has '{actual_net}', expected '{expected_net}'.",
@@ -1217,6 +1221,7 @@ def _evaluate_schematic_gate_report() -> GateOutcome:
         status=status,
         summary="ERC is clean." if status == "PASS" else "ERC reported blocking issues.",
         details=details,
+        warnings_only=set(_erc_severity_summary(violations)) == {"warning"},
     )
 
 
@@ -1486,6 +1491,19 @@ def _check_connectivity_group_smells(
     return len(label_only_groups), len(unnamed_groups)
 
 
+def _intentionally_unconnected(lib_id: str, groups: list[dict[str, Any]]) -> bool:
+    """Whether a part is mechanical, or its designer marked every pin as not connected."""
+    from .schematic import symbol_has_no_pins
+
+    if not groups:
+        return symbol_has_no_pins(lib_id)
+    return all(
+        group.get("no_connect")
+        or all(str(pin.get("etype", "")).lower() == "no_connect" for pin in group["pins"])
+        for group in groups
+    )
+
+
 def _check_symbol_connectivity_and_contracts(
     page_name: str,
     symbols: list[dict[str, Any]],
@@ -1513,7 +1531,7 @@ def _check_symbol_connectivity_and_contracts(
             )
         ]
         meaningful = any(group["names"] or len(group["pins"]) > 1 for group in relevant_groups)
-        if not meaningful:
+        if not meaningful and not _intentionally_unconnected(lib_id, relevant_groups):
             isolated_symbols += 1
             failures.append(
                 f"{page_name}: {reference} has footprint '{footprint}' but no meaningful "
@@ -1795,13 +1813,19 @@ def _evaluate_schematic_design_rule_gate() -> GateOutcome:
 def _evaluate_pre_sync_gate() -> GateOutcome:
     """Validate that schematic state is safe to transfer into PCB footprints."""
     outcomes = [_evaluate_schematic_gate(), _evaluate_schematic_connectivity_gate()]
-    blocking = [outcome for outcome in outcomes if outcome.status != "PASS"]
+    # ERC warnings, such as a missing library entry, do not make the netlist wrong.
+    # They still fail the schematic quality gate and every release gate.
+    blocking = [
+        outcome for outcome in outcomes if outcome.status != "PASS" and not outcome.warnings_only
+    ]
     if blocking:
         details: list[str] = []
         for outcome in blocking:
             details.append(f"{outcome.name} quality gate: {outcome.status}")
             details.append(outcome.summary)
-            details.extend(outcome.details[:6])
+            # The reasons come after the counters; a cut-off list must not hide them.
+            reasons = [line for line in outcome.details if line.startswith(("FAIL:", "BLOCKED:"))]
+            details.extend((reasons or outcome.details)[:6])
         return GateOutcome(
             name="Pre-sync",
             status="FAIL",
@@ -5148,8 +5172,8 @@ def _check_report_page_arguments(
 ) -> None:
     if detail_limit is not None and not 0 <= detail_limit <= MAX_DETAIL_FINDINGS:
         raise ValueError("detail_limit must be between 0 and 20.")
-    if detail_offset < 0 or (detail_offset and not report_token):
-        raise ValueError("A nonzero detail_offset requires a report_token.")
+    if detail_offset < 0 or (detail_offset and not detail_limit):
+        raise ValueError("A nonzero detail_offset requires a positive detail_limit.")
     if report_token and not detail_limit:
         raise ValueError("A report_token requires a positive detail_limit.")
 
@@ -5188,7 +5212,7 @@ def _run_report_view(
     if path != source.path or _report_source_state(kind) != source:
         raise ValueError("Saved project inputs changed; run a fresh check.")
     token = cursor.issue(source, raw)
-    return bounded_report_view(full, raw, detail_limit or 0, token=token)
+    return bounded_report_view(full, raw, detail_limit or 0, offset=detail_offset, token=token)
 
 
 def _register_schematic_gate_tools(mcp: FastMCP) -> None:
@@ -5209,6 +5233,7 @@ def _register_schematic_gate_tools(mcp: FastMCP) -> None:
         Use the returned report_token and next_offset with a positive detail_limit
         to read the same saved report without rerunning KiCad. Continuations
         expire on another run or changed saved report/local project inputs.
+        A nonzero detail_offset without a report_token runs a fresh check.
         """
         return _run_report_view(
             "erc", cursor, save_report, detail_limit, detail_offset, report_token
@@ -5257,6 +5282,7 @@ def _register_pcb_gate_tools(mcp: FastMCP) -> None:
         Use the returned report_token and next_offset with a positive detail_limit
         to read the same saved report without rerunning KiCad. Continuations
         expire on another run or changed saved report/local project inputs.
+        A nonzero detail_offset without a report_token runs a fresh check.
         """
         return _run_report_view(
             "drc", cursor, save_report, detail_limit, detail_offset, report_token

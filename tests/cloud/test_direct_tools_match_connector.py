@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import runpy
 from pathlib import Path
 
 import pytest
 
-from kicad_mcp.cloud_generic_mcp_bridge import is_generic_cloud_tool_safe
+from kicad_mcp.cloud_generic_mcp_bridge import LONG_READ_MCP_TOOLS, is_generic_cloud_tool_safe
 from kicad_mcp.config import reset_config
 from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
 from kicad_mcp.server import build_server
@@ -37,3 +38,10 @@ async def test_published_tools_match_the_connector_surface(
         required = tool_required_mode(name)
         assert required in {OperatingMode.READONLY, OperatingMode.WRITE}, name
         assert (required == OperatingMode.WRITE) == (tool["accessMode"] == "write"), name
+
+
+def test_cloud_waits_as_long_as_the_connector_for_the_same_checks() -> None:
+    source = (ROOT / "apps/cloud/src/connector-ws.ts").read_text(encoding="utf-8")
+    listed = re.search(r"LONG_CHECK_TOOLS[^\[]*\[([^\]]*)\]", source)
+    assert listed is not None
+    assert set(re.findall(r'"(\w+)"', listed.group(1))) == LONG_READ_MCP_TOOLS

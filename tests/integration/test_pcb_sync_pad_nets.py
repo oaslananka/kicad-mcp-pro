@@ -120,3 +120,32 @@ async def test_sync_reports_and_updates_pad_nets_after_a_pin_swap(
     again = await call_tool_text(server, "pcb_sync_from_schematic", {"update_pad_nets": True})
     assert "Pad nets" not in again, again
     assert board.read_text(encoding="utf-8") == after
+
+
+@pytest.mark.anyio
+async def test_sync_keeps_the_board_spelling_of_a_net_with_a_slash(
+    sample_project: Path, mock_kicad: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = build_server("full")
+    board = await _board_with_two_resistors(server, sample_project, monkeypatch)
+    saved = board.read_text(encoding="utf-8").replace('"MID"', '"/VPP{slash}MCLR"')
+    board.write_text(saved, encoding="utf-8")
+    exported = {pad: "/VPP/MCLR" if net == "MID" else net for pad, net in ORIGINAL_NETS.items()}
+    _allow_sync(monkeypatch, exported)
+
+    result = await call_tool_text(server, "pcb_sync_from_schematic", {"update_pad_nets": True})
+    assert "Pad nets" not in result, result
+    assert board.read_text(encoding="utf-8") == saved
+
+    # A pad that really moves to that net gets the spelling the board already uses.
+    _allow_sync(monkeypatch, {**exported, ("R2", "2"): "/VPP/MCLR"})
+    await call_tool_text(server, "pcb_sync_from_schematic", {"update_pad_nets": True})
+    r2 = _footprint(board.read_text(encoding="utf-8"), "R2")
+    assert _pad_nets(r2) == {"1": "/VPP{slash}MCLR", "2": "/VPP{slash}MCLR"}
+
+
+def test_transfer_gate_accepts_an_escaped_slash_in_a_named_net() -> None:
+    from kicad_mcp.tools.validation import _check_pad_net_match
+
+    assert _check_pad_net_match("P2", "1", "/VPP/MCLR", "/VPP{slash}MCLR") == (True, None)
+    assert _check_pad_net_match("P2", "1", "/VPP/MCLR", "/VPP{slash}CLK")[0] is False

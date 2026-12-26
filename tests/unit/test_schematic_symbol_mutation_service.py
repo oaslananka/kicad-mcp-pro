@@ -90,7 +90,9 @@ def test_update_properties_preserves_backend_then_reload_result() -> None:
     service = _service(events=events)
 
     assert service.update_properties("R1", "Value", "10k") == (
-        "Updated R1.Value.\nReloaded schematic."
+        "Updated R1.Value.\nReloaded schematic.\n"
+        "If this part is already on the board, run pcb_sync_from_schematic() "
+        "so the board shows the same value."
     )
     assert events == [
         ("update_property", ("R1", "Value", "10k")),

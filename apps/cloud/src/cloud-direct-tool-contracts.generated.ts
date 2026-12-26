@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "0d0f0c6198a3397abe7dae873aef7ae92121aefd39b5bb956ff5dfd9cfc044fb";
+export const CLOUD_DIRECT_TOOL_REVISION = "37be457024fa41d910d9069be4f1c6c4dc9cc7a9d72f53acc9430e189986b115";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -617,7 +617,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Update the board from the schematic"
     },
-    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
+    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nA value changed in the schematic is written to the placed footprint; its\nposition, pads and other fields stay as they are.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
     "inputSchema": {
       "properties": {
         "allow_open_board": {
@@ -766,7 +766,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run board design rule check"
     },
-    "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
+    "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_drcArguments",
@@ -793,7 +793,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run schematic electrical check"
     },
-    "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
+    "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_ercArguments",

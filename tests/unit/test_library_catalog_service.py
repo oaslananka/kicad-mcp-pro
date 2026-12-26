@@ -5,6 +5,8 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def _module() -> ModuleType:
     spec = importlib.util.find_spec("kicad_mcp.library.catalog")
@@ -271,6 +273,89 @@ def test_index_uses_only_own_properties_and_top_level_symbols(tmp_path: Path, mo
     assert index["Test:Next"]["description"] == 'a "quoted" description'
     assert index["Test:Valid_1_1"]["description"] == "real top level"
     assert "Test:Missing_1_1" not in index
+
+
+_KICAD_SAVED_LIBRARY = r"""(kicad_symbol_lib
+	(version 20251024)
+	(generator "kicad_symbol_editor")
+	(symbol "First"
+		(property "Reference" "U"
+			(at 0 0 0)
+		)
+		(property "Description" "a \"quoted\" (part)"
+			(at 0 0 0)
+		)
+		(symbol "First_1_1"
+			(property "ki_keywords" "from the drawn unit"
+				(at 0 0 0)
+			)
+		)
+		(embedded_fonts no)
+	)
+	(symbol "Second"
+		(extends "First")
+		(property "ki_keywords" "second keyword"
+			(at 0 0 0)
+		)
+	)
+)
+"""
+
+
+def _count_full_parses(monkeypatch, catalog) -> list[str]:
+    parsed: list[str] = []
+    full = catalog.iter_root_children
+
+    def counting(content: str):
+        if content.startswith("(kicad_symbol_lib"):
+            parsed.append(content)
+        return full(content)
+
+    monkeypatch.setattr(catalog, "iter_root_children", counting)
+    return parsed
+
+
+def test_library_saved_by_kicad_is_indexed_without_a_full_parse(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from kicad_mcp.library import catalog
+
+    library = tmp_path / "saved.kicad_sym"
+    library.write_text(_KICAD_SAVED_LIBRARY, encoding="utf8")
+    parsed = _count_full_parses(monkeypatch, catalog)
+    index = catalog.build_symbol_index({"Saved": library})
+    assert parsed == []
+    assert set(index) == {"Saved:First", "Saved:Second"}
+    assert index["Saved:First"]["description"] == 'a "quoted" (part)'
+    assert index["Saved:First"]["keywords"] == ""
+    assert index["Saved:Second"]["keywords"] == "second keyword"
+
+    monkeypatch.setattr(catalog, "_kicad_layout_headers", lambda content: None)
+    assert catalog.build_symbol_index({"Saved": library}) == index
+    assert len(parsed) == 1
+
+
+@pytest.mark.parametrize(
+    ("found", "written"),
+    [
+        ('\t(symbol "Second"', '\t(symbol "Hidden") (symbol "Second"'),
+        ('\t(symbol "Second"', '  (symbol "Second"'),
+        ("\t)\n)\n", "\t))\n"),
+    ],
+)
+def test_library_with_any_other_layout_still_gets_a_full_parse(
+    tmp_path: Path, monkeypatch, found: str, written: str
+) -> None:
+    from kicad_mcp.library import catalog
+
+    assert found in _KICAD_SAVED_LIBRARY
+    library = tmp_path / "edited.kicad_sym"
+    library.write_text(_KICAD_SAVED_LIBRARY.replace(found, written), encoding="utf8")
+    parsed = _count_full_parses(monkeypatch, catalog)
+    index = catalog.build_symbol_index({"Edited": library})
+    assert len(parsed) == 1
+    assert {"Edited:First", "Edited:Second"} <= set(index)
+    assert ("Edited:Hidden" in index) is ("Hidden" in written)
 
 
 def test_symbol_index_follows_project_library_changes(tmp_path: Path, monkeypatch) -> None:

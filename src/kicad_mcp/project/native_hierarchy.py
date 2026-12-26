@@ -15,9 +15,12 @@ from kicad_mcp.schematic.sheet_pins import (
     schematic_uuid,
 )
 
-# Reviewed fixture formats and the actual KiCad 10.0.8 upgrade format.
-_SUPPORTED_VERSIONS = frozenset({"20240101", "20250114", "20250316", "20260306"})
-_VERSION = re.compile(r"\A\s*\(kicad_sch\s+\(version\s+(\d+)\)")
+# KiCad 8.0 through KiCad 10.0. The sheet, symbol and UUID records read here did not
+# change in between, and saved files also carry the dates of development builds:
+# the demo projects shipped with KiCad 10 are dated 20260101.
+_OLDEST_VERSION = 20231120
+_NEWEST_VERSION = 20260306
+_VERSION = re.compile(r"\A\s*\(kicad_sch\s+\(version\s+(\d{8})\)")
 _MAX_SHEET_BYTES = 32 * 1024 * 1024
 _MAX_INSTANCES = 4096
 
@@ -51,7 +54,7 @@ def _read_sheet(path: Path) -> str:
         raise ValueError("source sheet exceeds safety limit")
     text = data.decode("utf-8")
     match = _VERSION.match(text)
-    if match is None or match.group(1) not in _SUPPORTED_VERSIONS:
+    if match is None or not _OLDEST_VERSION <= int(match.group(1)) <= _NEWEST_VERSION:
         raise ValueError("unsupported native schematic version")
     return text
 
