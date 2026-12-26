@@ -75,9 +75,12 @@ test("HTTP device routes are absent without builtin identity",async()=>{
   }finally{await s.close();}
 });
 test("HTTP device revocation uses verified browser session plus CSRF",async()=>{
+  const disconnected:string[]=[];
+  const relay={isDeviceConnected:()=>true,prepareOwnerSummary:()=>null,requestSummary:async()=>null,
+    disconnectDevice:(owner:string,device:string)=>{disconnected.push(owner+":"+device);}};
   const s=await startServer(createHttpServer(config, inventory, async()=>{
     throw Error("unused");
-  }, {identity:identity, devices:devices}));
+  }, {identity:identity, devices:devices, summaryRelay:()=>relay as never}));
   try{
     const view=await fetch(s.origin+"/devices");
     assert.equal(view.status,200);
@@ -117,6 +120,7 @@ test("HTTP device revocation uses verified browser session plus CSRF",async()=>{
     assert.equal(success.status,303);
     assert.equal(success.headers.get("location"),"/devices?revoked=1");
     assert.deepEqual(calls,["owner-1:"+id]);
+    assert.deepEqual(disconnected,["owner-1:"+id],"only the accepted request ends the live connection");
   }finally{await s.close();}
 });
 
@@ -178,12 +182,12 @@ test("permanent removal from the actual HTTP page routes only a valid revoked-de
     const done=await fetch(server.origin+"/devices?deleted=1");
     assert.equal(done.status,200);
     const result=await done.text();
-    assert.match(result,/Revoked device and its registered projects were permanently removed/);
+    assert.match(result,/Computer removed, together with its project list/);
     assert.doesNotMatch(result,/Revoked KiCad/);
   }finally{await server.close();}
 });
 
-test("owner device activation and read-only project creation are disabled by default, CSRF scoped",
+test("owner device activation is disabled by default and CSRF scoped",
   async()=>{
   const disabled=await startServer(createHttpServer(config, inventory, async()=>{
     throw Error("unused");
@@ -201,7 +205,7 @@ test("owner device activation and read-only project creation are disabled by def
     assert.equal(page.headers.get("referrer-policy"),"same-origin",
       "first-party device forms must retain the browser Origin for strict POST validation");
     const html=await page.text();
-    assert.match(html,/Enable my device/);
+    assert.match(html,/action="\/devices\/enable"/);
     const csrf=/<form action="\/devices\/enable"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
     const wrong=/<form action="\/devices\/revoke"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
     const cookie=(page.headers.get("set-cookie")??"").split(";")[0];
@@ -214,25 +218,9 @@ test("owner device activation and read-only project creation are disabled by def
     assert.equal(deviceEnabled,false);
     assert.equal((await send(new URLSearchParams({device_id:id,csrf}))).status,303);
     assert.equal(deviceEnabled,true);
-    const updated=await fetch(enabled.origin+"/devices");
-    const projectHtml=await updated.text();
-    assert.match(projectHtml,/Register project name/);
-    const projectCsrf=/<form action="\/devices\/projects\/create"[\s\S]*?name="csrf" value="([^"]+)"/.exec(projectHtml)?.[1]??"";
-    const projectCookie=(updated.headers.get("set-cookie")??"").split(";")[0];
-    assert.ok(projectCsrf);
-    const created=await fetch(enabled.origin+"/devices/projects/create",{
-      method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",
-        Origin:config.publicOrigin,Cookie:projectCookie},redirect:"manual",
-      body:new URLSearchParams({device_id:id,alias:"Approved Demo",csrf:projectCsrf})
-    });
-    assert.equal(created.status,303);
-    assert.equal(registeredProjects.at(-1)?.alias,"Approved Demo");
-    const refreshed=await (await fetch(enabled.origin+"/devices")).text();
-    assert.match(refreshed,/Approved Demo/);
-    assert.match(refreshed,/On device: My KiCad/);
-    assert.doesNotMatch(refreshed,/Registered project IDs/);
-    assert.doesNotMatch(refreshed,/<code>77777777-7777-4777-8777-777777777777<\/code>/);
-    assert.doesNotMatch(refreshed,/local file path/i);
+    const retired=await fetch(enabled.origin+"/devices/projects/create",{method:"POST",headers,redirect:"manual",
+      body:new URLSearchParams({device_id:id,alias:"Name only",csrf})});
+    assert.equal(retired.status,404,"a project is added only by choosing its folder on the computer");
   }finally{await enabled.close();}
 });
 
@@ -263,12 +251,10 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
     throw Error("unused");
   }, {grants:grants, identity:actor, devices:devices, pairingDevice:{} as never}));
   try{
-    const page=await fetch(web.origin+"/devices");
+    const page=await fetch(web.origin+"/projects");
     const html=await page.text();
-    // The already-granted client is listed but not offered for a redundant grant.
-    assert.doesNotMatch(html,/AI application/);
     assert.match(html,/ai-fixture/);
-    assert.match(html,/AI app access/);
+    assert.match(html,/AI app access to Fixture/);
     assert.match(html,/value="off"[^>]*name="access"/);
     assert.doesNotMatch(html,/other-owner|not-allowed/);
     const token=/action="\/devices\/projects\/grant"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
@@ -306,7 +292,7 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
         body:data,redirect:"manual"
       });
       assert.equal(expired.status,303,"a signed expired form should safely refresh");
-      assert.equal(expired.headers.get("location"),"/devices?csrf=expired");
+      assert.equal(expired.headers.get("location"),"/projects?csrf=expired");
       assert.equal(requests.length,0,"expiration must never create a grant");
       const forged=new URLSearchParams(data);
       forged.set("csrf",token.slice(0,-1)+(token.endsWith("A")?"B":"A"));
@@ -319,9 +305,9 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
     }finally{
       Date.now=savedNow;
     }
-    const renewed=await fetch(web.origin+"/devices?csrf=expired");
+    const renewed=await fetch(web.origin+"/projects?csrf=expired");
     assert.equal(renewed.status,200);
-    assert.match(await renewed.text(),/The form expired.*No permissions were changed/);
+    assert.match(await renewed.text(),/open for too long, so nothing was changed/);
     const choice=new URLSearchParams(data);
     choice.delete("enabled");
     choice.set("access","readonly");
@@ -355,7 +341,7 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
       method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(approved.status,303);
-    assert.equal(approved.headers.get("location"),"/devices?access=granted");
+    assert.equal(approved.headers.get("location"),"/projects?access=granted");
     assert.deepEqual(requests,[{owner:"owner-1",project:registeredProjects[0].id,
       client:"ai-fixture",enabled:true}]);
     choice.set("access","write");
@@ -363,19 +349,19 @@ test("owner approves only an OAuth-consented AI client's read-only project grant
       method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(edited.status,303);
-    assert.equal(edited.headers.get("location"),"/devices?access=write-configured");
+    assert.equal(edited.headers.get("location"),"/projects?access=write-configured");
     choice.set("access","off");
     const removed=await fetch(web.origin+"/devices/projects/grant",{
       method:"POST",headers,body:choice,redirect:"manual"
     });
     assert.equal(removed.status,303);
-    assert.equal(removed.headers.get("location"),"/devices?access=removed");
+    assert.equal(removed.headers.get("location"),"/projects?access=removed");
     assert.equal(requests[2].enabled,false);
     const legacy=await fetch(web.origin+"/devices/projects/grant",{
       method:"POST",headers,body:data,redirect:"manual"
     });
     assert.equal(legacy.status,303);
-    assert.equal(legacy.headers.get("location"),"/devices?access=granted");
+    assert.equal(legacy.headers.get("location"),"/projects?access=granted");
     assert.equal(requests[3].enabled,true);
   }finally{await web.close();}
 });

@@ -110,7 +110,12 @@ export function createOwnerAcceptanceServer(options:{
       await register(req,res);return;
     }
     const pathname=new URL(options.authorityOrigin+url).pathname;
-    const permittedBrowser=pathname==="/sign-in"||pathname==="/account"||
+    // The shared sign-in returns to a workspace page that this server does not have.
+    if(req.method==="GET"&&(pathname==="/projects"||pathname==="/account")){
+      res.writeHead(303,{Location:"/owner-passkey/register","Cache-Control":"no-store"});
+      res.end();return;
+    }
+    const permittedBrowser=pathname==="/sign-in"||
       pathname==="/auth/start/github";
     // A separate owner authority is NOT an MCP/OAuth resource server.
     // Never expose the broader OAuth2 issuance/token/JWKS plugin routes.

@@ -722,7 +722,7 @@ def test_repair_command_never_registers_old_project(remote_fixture, monkeypatch)
     result = CliRunner().invoke(server.app, ["cloud", "remote", "--repair-device"])
     assert result.exit_code == 0, result.output
     assert state["calls"] == ["device-only"]
-    assert "Add Project" in result.output
+    assert "Add project" in result.output
 
 
 def test_repair_rejects_project_and_edit_options(remote_fixture, monkeypatch) -> None:

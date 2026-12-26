@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import {registerDirectCloudMcpTools} from "./cloud-direct-tool-registry.js";
+import {localToolAccepts} from "./tool-contract-compatibility.js";
 import {runSerializedCloudRead} from "./cloud-read-queue.js";
 import {retryReadOnlyCatalog} from "./read-catalog-refresh.js";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
@@ -27,17 +28,6 @@ function cloudCatalogTool(tool:GenericMcpTool,mayWrite:boolean):boolean{
 }
 const readonly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 // Order-independent comparison of signed local versus reviewed Cloud input schemas.
-function stableJson(value:unknown):string{
-  if(Array.isArray(value))return "["+value.map(stableJson).join(",")+"]";
-  if(value!==null&&typeof value==="object"){
-    const object=value as Record<string,unknown>;
-    return "{"+Object.keys(object).sort().map(k=>
-      JSON.stringify(k)+":"+stableJson(object[k])).join(",")+"}";
-  }
-  return JSON.stringify(value)??"null";
-}
-
-
 export type ProjectPresenceFiles = Readonly<{
   projectPresent:boolean;boardPresent:boolean;schematicPresent:boolean;
 }>;
@@ -667,9 +657,9 @@ export function createCloudMcpHandler(
                 ?"Nothing was changed. If this tool works on the open board, such as pcb_save, ask the user to open the project's board in KiCad. Otherwise ask them to turn editing on in KiCad MCP Pro on their computer and to update it."
                 :"Connect the owner device and open the selected project in KiCad; update the Connector if the tool remains unavailable."}),isError:true};
             if(local.accessMode!==tool.accessMode||
-                stableJson(local.inputSchema)!==stableJson(tool.inputSchema))
+                !localToolAccepts(tool.inputSchema,local.inputSchema,args))
               return {...text({success:false,reason:"local_tool_contract_mismatch",
-                guidance:"Update the local KiCad MCP Pro installation to a compatible tool contract."}),
+                guidance:"Nothing ran. KiCad MCP Pro on the user's computer is a version that handles this tool or option differently. Ask them to update it."}),
                 isError:true};
             const result=await genericMcpCall(project.deviceId,project.id,tool.name,args,needsWrite);
             if(result===null)

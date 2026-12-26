@@ -13,7 +13,7 @@ const migrations=[
   "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql",
   "007_device_pairing.pgsql","008_device_credentials.pgsql","009_device_handshake.pgsql",
   "010_connector_sessions.pgsql","011_pairing_review_budget.pgsql",
-  "012_pairing_device_budget.pgsql"
+  "012_pairing_device_budget.pgsql","019_connector_managed_read_access.pgsql"
 ];
 test("browser owner grants require current OAuth consent and cannot revive revoked consent",
   {skip:!url},async()=>{

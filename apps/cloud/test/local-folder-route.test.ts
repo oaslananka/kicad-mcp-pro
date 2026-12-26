@@ -33,14 +33,14 @@ test("project paths share one serial Connector budget and are not fetched during
     active--;
     return "C:/Fixtures/"+id+".kicad_pro";
   };
-  const response=await f.route("/devices");
+  const response=await f.route("/projects");
   assert.equal(response?.status,200);
   const html=await response!.text();
   for(const id of ids)assert.ok(html.includes("C:/Fixtures/"+id+".kicad_pro"));
   assert.deepEqual(calls,ids);
-  await f.route("/devices?csrf-refresh=1");
-  await f.route("/projects");
-  assert.deepEqual(calls,ids,"refreshing a form or reading Projects must not inspect local paths");
+  await f.route("/projects?csrf-refresh=1");
+  await f.route("/devices");
+  assert.deepEqual(calls,ids,"refreshing a form or reading Computers must not inspect local paths");
 });
 const owner="local-dev-owner";
 const folderName="\u00C7izim 2026";
@@ -119,7 +119,7 @@ function ownerPost(path:string,values:Record<string,string>,cookie:string,
 }
 
 async function beginSelection(f:ReturnType<typeof fixture>){
-  const listing=await f.route("/devices");
+  const listing=await f.route("/projects");
   assert.equal(listing?.status,200);
   const html=await listing!.text();
   const csrf=/<form[^>]*action="\/devices\/projects\/browse"[^>]*[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1];
@@ -134,9 +134,9 @@ test("selected project confirmation is minimal and escapes the device folder lab
     status:"selected",name:"<em>evil</em>",folderId:folderToken,
     projects:[{id:folderToken,name:"Design"}]
   },[{id:folderToken,name:"Design",csrf:"csrf"}]);
-  assert.match(page,/Folder selected on your computer/);
+  assert.match(page,/The full folder path stays on your computer/);
   assert.match(page,/name="alias"/);
-  assert.match(page,/Add this project/);
+  assert.match(page,/>Add project</);
   assert.match(page,/&lt;em&gt;evil&lt;\/em&gt;/);
   assert.ok(!page.includes("<em>evil</em>"));
   assert.doesNotMatch(page,/folder-browser-list|Choose a location|C:\\Users\\/);
@@ -148,8 +148,8 @@ test("signed local device picker supplies a default name, then owner confirms re
   assert.equal(view?.status,200);
   assert.equal(f.chooserCalls(),1);
   const text=await view!.text();
-  assert.match(text,/Folder selected on your computer/);
-  assert.match(text,new RegExp('value="'+folderName+'"'));
+  assert.match(text,/The full folder path stays on your computer/);
+  assert.match(text,/value="Design"/);
   assert.doesNotMatch(text,/folder-browser-list|C:\\Users\\/);
   const csrf=/name="csrf" value="([^"]+)"/.exec(text)?.[1];
   assert.ok(csrf);
@@ -173,7 +173,7 @@ test("only same-origin CSRF-proven POST may open the native picker",async()=>{
   },"kicad-devices=bad");
   assert.equal((await f.route("/devices/projects/browse",post))?.status,403);
   assert.equal(f.chooserCalls(),0);
-  const page=await f.route("/devices");
+  const page=await f.route("/projects");
   const csrf=/<form[^>]*action="\/devices\/projects\/browse"[^>]*[\s\S]*?name="csrf" value="([^"]+)"/.exec(await page!.text())?.[1];
   assert.ok(csrf);
   const cookie=page!.headers.get("set-cookie")?.split(";")[0]??"";
@@ -194,7 +194,7 @@ test("cancel and invalid folder selection create no project",async()=>{
     const f=fixture(true,{status});
     const result=await beginSelection(f);
     assert.equal(result?.status,303);
-    assert.equal(result?.headers.get("location"),"/devices?picker="+status);
+    assert.equal(result?.headers.get("location"),"/projects?picker="+status);
     assert.equal(f.getName(),"");
     assert.equal(f.bindings(),0);
   }
@@ -203,10 +203,10 @@ test("cancel and invalid folder selection create no project",async()=>{
 test("rename changes only the owner's project display name",async()=>{
   const f=fixture();
   await f.devices.createProject?.(owner,deviceId,"First");
-  const get=await f.route("/devices");
+  const get=await f.route("/projects");
   assert.equal(get?.status,200);
   const html=await get!.text();
-  const csrf=/<form action="\/devices\/projects\/rename" method="post">[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1];
+  const csrf=/<form[^>]*action="\/devices\/projects\/rename"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1];
   assert.ok(csrf);
   const cookie=get!.headers.get("set-cookie")?.split(";")[0]??"";
   const renamed=await f.route("/devices/projects/rename",ownerPost(
@@ -233,7 +233,7 @@ test("two .kicad_pro files in one selected folder are separate project choices",
     {id:"token-A",name:"MainBoard",csrf:"csrf-A"},
     {id:"token-B",name:"Antenna",csrf:"csrf-B"}
   ]);
-  assert.match(html,/multiple KiCad projects/i);
+  assert.match(html,/This folder has 2 KiCad projects/);
   assert.match(html,/MainBoard.kicad_pro/);
   assert.match(html,/Antenna.kicad_pro/);
   assert.equal((html.match(/action="\/devices\/projects\/select"/g)||[]).length,2);
@@ -250,7 +250,7 @@ test("production owner opens native Windows folder chooser and saves only chosen
   assert.equal(view?.status,200);
   assert.equal(f.chooserCalls(),1,"signed production Connector must invoke native directory selection");
   const html=await view!.text();
-  assert.match(html,/Folder selected on your computer/);
+  assert.match(html,/The full folder path stays on your computer/);
   assert.match(html,new RegExp(folderName));
   assert.doesNotMatch(html,/action="\/devices\/projects\/folders"/);
   assert.doesNotMatch(html,/C:\\Users\\|\.kicad_sch/);
@@ -271,7 +271,7 @@ test("production native dialog cancel never registers a project",async()=>{
   const f=fixture(false,{status:"cancelled"});
   const response=await beginSelection(f);
   assert.equal(response?.status,303);
-  assert.equal(response?.headers.get("location"),"/devices?picker=cancelled");
+  assert.equal(response?.headers.get("location"),"/projects?picker=cancelled");
   assert.equal(f.chooserCalls(),1);
   assert.equal(f.bindings(),0);
 });
@@ -282,4 +282,55 @@ test("obsolete browser folder navigation is unavailable",async()=>{
     {device_id:deviceId,folder_id:"root",csrf:"not-valid"},"kicad-devices=bad");
   assert.equal(await f.route("/devices/projects/folders",request),null);
   assert.equal(f.bindings(),0);
+});
+
+test("adding a project saves only the access that each app was approved for",async()=>{
+  const editor="https://editor.example/client.json",reader="https://reader.example/client.json";
+  const add=async(access:ReadonlyArray<readonly [string,string]>,saved=true)=>{
+    const f=fixture(false);
+    const grants:Array<readonly [string,string,boolean,string|undefined]>=[];
+    const identity={...f.identity,api:{...f.identity.api,getOAuthConsents:async()=>[
+      {id:"1",userId:owner,clientId:editor,scopes:["projects:read","projects:write"]},
+      {id:"2",userId:owner,clientId:reader,scopes:["projects:read"]},
+      {id:"3",userId:"somebody-else",clientId:"https://foreign.example/client.json",scopes:["projects:read"]}
+    ]}} as unknown as BrowserIdentity;
+    const services={enrollmentAvailable:true,deviceConnection:()=>true,localFolders:f.folders,nativeWriteAvailable:true,
+      grants:{listBrowserGrants:async()=>[],setBrowserGrant:async(user:string,project:string,client:string,enabled:boolean,mode?:string)=>{
+        assert.deepEqual([user,project],[owner,projectId]);
+        grants.push([client,project,enabled,mode]);return saved;
+      }}} as Parameters<typeof devicesResponse>[4];
+    const route=(request:Request)=>devicesResponse(request,identity,origin,f.devices,services);
+    const list=await route(new Request(origin+"/projects"));
+    const browse=/<form[^>]*action="\/devices\/projects\/browse"[\s\S]*?name="csrf" value="([^"]+)"/.exec(await list!.text())?.[1]??"";
+    const view=await route(ownerPost("/devices/projects/browse",{device_id:deviceId,csrf:browse},
+      list!.headers.get("set-cookie")?.split(";")[0]??""));
+    const html=await view!.text();
+    const csrf=/name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
+    const body=new URLSearchParams({device_id:deviceId,folder_id:folderToken,alias:"Board",csrf});
+    for(const [client,mode] of access)body.append("access:"+client,mode);
+    const reply=await route(new Request(origin+"/devices/projects/select",{method:"POST",headers:{Origin:origin,
+      "Content-Type":"application/x-www-form-urlencoded",Cookie:view!.headers.get("set-cookie")?.split(";")[0]??""},body}));
+    return {html,status:reply?.status,location:reply?.headers.get("location"),name:f.getName(),
+      grants:grants.map(([client,,enabled,mode])=>[client,enabled,mode])};
+  };
+  const good=await add([[editor,"write"],[reader,"off"]]);
+  assert.match(good.html,/name="access:https:\/\/editor\.example\/client\.json"/);
+  assert.doesNotMatch(good.html,/foreign\.example/);
+  const readerChoice=(good.html.match(/<input[^>]*>/g)??[]).find(tag=>tag.includes("reader.example")&&tag.includes('value="write"'));
+  assert.match(readerChoice??"",/disabled/);
+  assert.equal(good.location,"/projects?project-added=1");
+  assert.deepEqual(good.grants,[[editor,true,"write"]]);
+  // A form can name anything: only the server's own approvals count.
+  for(const forged of [[reader,"write"],["https://foreign.example/client.json","readonly"],["https://never-connected.example","readonly"]] as const){
+    const result=await add([forged]);
+    assert.equal(result.location,"/projects?access=incomplete",forged[0]);
+    assert.deepEqual(result.grants,[]);
+  }
+  assert.equal((await add([[editor,"readonly"]],false)).location,"/projects?access=incomplete");
+  for(const invalid of [[[editor,"admin"]],[["","write"]],[[editor,"write"],[editor,"off"]],
+    Array.from({length:21},(_,index)=>["https://app-"+index+".example","off"] as const)] as ReadonlyArray<ReadonlyArray<readonly [string,string]>>){
+    const result=await add(invalid);
+    assert.equal(result.status,400);
+    assert.equal(result.name,"","a refused form adds no project");
+  }
 });

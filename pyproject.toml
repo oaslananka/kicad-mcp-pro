@@ -99,7 +99,7 @@ dev = [
 ]
 freerouting = []
 http = ["httpx>=0.27.0", "uvicorn[standard]>=0.30.0"]
-tray = ["pystray>=0.19.5", "Pillow>=10.0.0"]
+tray = ["pystray>=0.19.5", "Pillow>=10.0.0", "pywebview>=6.2; sys_platform == 'win32'"]
 simulation = ["numpy>=1.26.0"]
 vcs = [
     "gitpython>=3.2.1,<4.0.0",

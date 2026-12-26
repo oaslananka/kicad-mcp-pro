@@ -960,7 +960,7 @@ def test_cloud_add_project_command_rejects_non_windows_and_surfaces_local_error(
     monkeypatch.setattr(cloud_owner_cli, "os", SimpleNamespace(name="posix"))
     result = CliRunner().invoke(app, ["cloud", "add-project", "--path", str(tmp_path)])
     assert result.exit_code != 0
-    assert "Add Project" in result.output
+    assert "Add project" in result.output
 
     monkeypatch.setattr(cloud_owner_cli, "os", SimpleNamespace(name="nt"))
 

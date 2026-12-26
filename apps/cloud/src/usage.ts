@@ -79,6 +79,23 @@ function parseBody(body: string): unknown {
 }
 
 /**
+ * The JSON-RPC messages of one response. AI apps on an earlier protocol version,
+ * such as Google Gemini, receive the same messages as a text/event-stream body.
+ */
+function responseMessages(body: string): unknown[] {
+  const parsed = parseBody(body);
+  if (parsed !== undefined) return Array.isArray(parsed) ? parsed : [parsed];
+  if (body.length > 1024 * 1024) return [];
+  return body.split(/\r?\n\r?\n/).flatMap(event => {
+    const data = event.split(/\r?\n/).filter(line => line.startsWith("data:"))
+      .map(line => line.slice(5)).join("\n");
+    const message = parseBody(data);
+    if (message === undefined) return [];
+    return Array.isArray(message) ? message : [message];
+  });
+}
+
+/**
  * Attribute every tools/call in one request body (a single request or a
  * JSON-RPC batch) to the outcome of its own response, in request order.
  * A call whose id is missing, duplicated or unmatched records nothing, and a
@@ -86,10 +103,9 @@ function parseBody(body: string): unknown {
  */
 export function matchToolCalls(requestBody: string, responseBody: string): MatchedToolCall[] {
   const parsedRequest = parseBody(requestBody);
-  const parsedResponse = parseBody(responseBody);
-  if (parsedRequest === undefined || parsedResponse === undefined) return [];
+  if (parsedRequest === undefined) return [];
   const requestItems = Array.isArray(parsedRequest) ? parsedRequest : [parsedRequest];
-  const responseItems = Array.isArray(parsedResponse) ? parsedResponse : [parsedResponse];
+  const responseItems = responseMessages(responseBody);
   const calls = requestItems.map(toolCallOf).filter(
     (call): call is { id: unknown; tool: string } => call !== null);
   const usableIds = calls.map(call => call.id).filter(

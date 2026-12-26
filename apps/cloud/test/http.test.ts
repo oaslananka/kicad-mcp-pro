@@ -508,12 +508,12 @@ test("workspace routes reach browser auth flow through the HTTP server",async()=
   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
   try {
     const base="http://127.0.0.1:"+(server.address() as AddressInfo).port;
-    for(const path of ["/usage","/overview","/projects"]) {
+    for(const path of ["/usage","/projects","/devices","/connections"]) {
       const response=await fetch(base+path,{redirect:"manual"});
       assert.equal(response.status,303,path+" should require sign-in");
       assert.equal(response.headers.get("location"),"/sign-in");
     }
-    for(const [path,target] of [["/settings","/sign-in"]]) {
+    for(const [path,target] of [["/settings","/sign-in"],["/overview","/projects"],["/account","/projects"]]) {
       const response=await fetch(base+path,{redirect:"manual"});
       assert.equal(response.status,303,path+" should redirect to its workspace page");
       assert.equal(response.headers.get("location"),target);
@@ -536,8 +536,8 @@ test("signed-in workspace Usage route displays honest no-data state",async()=>{
     const response=await fetch(base+"/usage");
     assert.equal(response.status,200);
     const html=await response.text();
-    assert.match(html,/No tool-call activity recorded yet/);
-    assert.doesNotMatch(html,/example@example.com/); // Stable account label, not route-dependent email.
+    assert.match(html,/Activity is not available right now/);
+    assert.match(html,/class="sidebar-account" title="example@example\.com"/);
     assert.match(html,/src="\/assets\/icon-32\.png"/);
     assert.doesNotMatch(html,/473|10[.,]000|Standard Developer Plan/);
   }finally{
@@ -566,19 +566,19 @@ test("a revoked signed JWT is rejected at MCP and management edges",async()=>{
   }
 });
 
-test("premium public interface and same-origin stylesheet use hardened headers",async()=>{
+test("public interface and same-origin stylesheet use hardened headers",async()=>{
   const landing=await fetch(endpoint+"/");
   assert.equal(landing.status,200);
   assert.match(landing.headers.get("content-type")??"",/text\/html/);
   assert.match(landing.headers.get("content-security-policy")??"",/style-src 'self'/);
   const body=await landing.text();
   assert.match(body,/KiCad MCP Cloud/);
-  assert.match(body,/Account access pending/);
+  assert.match(body,/Sign-in is not available yet/);
   assert.doesNotMatch(body,/href="\/sign-in"/);
   const style=await fetch(endpoint+"/assets/ui.css");
   assert.equal(style.status,200);
   assert.match(style.headers.get("content-type")??"",/text\/css/);
-  assert.match(await style.text(),/\.landing-panel/);
+  assert.match(await style.text(),/\.sidebar-links/);
   assert.equal((await fetch(endpoint+"/assets/ui.js")).status,404);
 });
 
@@ -1536,13 +1536,13 @@ test("AI discovery exposes canonical HTML only while retaining separate machine-
   }
 
   const html=await (await fetch(endpoint+"/")).text();
-  assert.match(html,/aria-label="KiCad MCP Cloud workspace home"/);
-  assert.match(html,/KiCad MCP <small>Cloud workspace<\/small>/);
-  assert.match(html,/href="https:\/\/oaslananka\.github\.io\/kicad-mcp-pro\/glossary\/">Glossary<\/a>/);
+  assert.match(html,/aria-label="KiCad MCP Cloud home"/);
+  assert.match(html,/KiCad MCP <small>Cloud<\/small>/);
+  assert.match(html,/href="https:\/\/oaslananka\.github\.io\/kicad-mcp-pro\/"/);
   const ld=html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/);
   assert.ok(ld);
   const schema=JSON.parse(ld[1]);
-  assert.equal(schema.dateModified,"2026-12-25");
+  assert.equal(schema.dateModified,"2026-12-26");
   assert.equal(schema.name,"KiCad MCP Cloud");
   assert.match(schema.headline,/secure project access/);
 
@@ -1680,6 +1680,7 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
   };
   const managed={
     enabledProjectIds:async()=>[id],
+    pausedProjectIds:async()=>[],
     nativeOperationsByProject:async()=>[],
     setEnabled:async()=>true,
     setNativeOperation:async(owner:string,device:string,project:string,
@@ -1704,7 +1705,7 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
   await new Promise<void>(resolve=>app.listen(0,"127.0.0.1",resolve));
   const base="http://127.0.0.1:"+(app.address() as AddressInfo).port;
   try{
-    const view=await fetch(base+"/devices");
+    const view=await fetch(base+"/projects");
     assert.equal(view.status,200);
     const html=await view.text();
     const form=/<form[^>]*action="\/devices\/projects\/native"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html);
@@ -1728,7 +1729,7 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
     assert.deepEqual(nativeCalls,[],"Wrong-origin and forged-CSRF cannot grant DRC");
     const allowed=await submit(form[1]!);
     assert.equal(allowed.status,303,"Browser form must reach the owner native DRC action");
-    assert.equal(allowed.headers.get("location"),"/devices?access=native-on");
+    assert.equal(allowed.headers.get("location"),"/projects?access=native-on");
     assert.deepEqual(nativeCalls,[
       ["owner-a",deviceId,id,"run_drc","true"].join(":")
     ]);
@@ -1737,9 +1738,9 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
   }
 });
 
-test("Cloud appearance is dark-first and changes only via a same-origin bounded preference form",async()=>{
+test("Cloud appearance follows the computer first and changes only via a same-origin bounded preference form",async()=>{
   const landing=await fetch(endpoint+"/");
-  assert.match(await landing.text(),/<html lang="en" data-theme="dark">/);
+  assert.match(await landing.text(),/<html lang="en" data-theme="system">/);
   const form=(body:string,origin=config.publicOrigin,contentType="application/x-www-form-urlencoded")=>
     fetch(endpoint+"/appearance",{method:"POST",redirect:"manual",headers:{Origin:origin,"Content-Type":contentType},body});
   for(const theme of ["dark","light","system"]){
@@ -1767,6 +1768,6 @@ test("Cloud appearance is dark-first and changes only via a same-origin bounded 
   assert.equal((await fetch(endpoint+"/appearance")).status,405);
   assert.equal((await fetch(endpoint+"/appearance",{method:"POST",body:new URLSearchParams({theme:"dark",return_to:"/"})})).status,403);
   for(const cookie of ["kicad-appearance=invalid","kicad-appearance=light; kicad-appearance=dark","other=light"]){
-    assert.match(await (await fetch(endpoint+"/",{headers:{Cookie:cookie}})).text(),/data-theme="dark"/);
+    assert.match(await (await fetch(endpoint+"/",{headers:{Cookie:cookie}})).text(),/data-theme="system"/);
   }
 });

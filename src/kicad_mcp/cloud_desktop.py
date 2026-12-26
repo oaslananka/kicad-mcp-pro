@@ -16,6 +16,8 @@ from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunning
 
 _PAUSED_MARKER = "paused"
 _READ_ONLY_MARKER = "read-only"
+# What ``diagnose`` may find; every other finding needs the person's attention.
+_FINDINGS = frozenset({"not_approved", "removed", "folder_missing", "needs_attention"})
 _ONLINE = ("Connected", "Cloud acknowledged this device's signed session")
 
 
@@ -46,11 +48,26 @@ class DesktopPorts(Protocol):
     ) -> None:
         """Serve the selected project until ``stop`` is set."""
 
+    def diagnose(self) -> str:
+        """Find out why the Connector was refused, and repair what needs no decision.
+
+        ``recovered``: connect again. ``offline``: Cloud did not answer. ``removed``: this
+        computer was disconnected in Cloud. ``folder_missing``: the project folder is gone.
+        ``not_approved``: the person did not approve the first pairing.
+        """
+
+    def pair_again(self) -> None:
+        """Replace a removed pairing; blocks until the person approves in the browser."""
+
+    def leave_project(self) -> None:
+        """Stop using the project whose folder is gone; its files are not touched."""
+
 
 class DesktopConnector:
     """Keep the Connector running unless the person paused it or it was refused.
 
-    ``serve``, ``pause``, ``resume``, ``toggle_editing`` and ``quit`` belong to one event loop.
+    ``serve``, ``pause``, ``resume``, ``leave_project``, ``toggle_editing`` and ``quit``
+    belong to one event loop.
     """
 
     def __init__(
@@ -70,6 +87,8 @@ class DesktopConnector:
         self._wake = asyncio.Event()
         self._stop = asyncio.Event()
         self._quit = False
+        self._request: Callable[[], None] | None = None
+        self._recovered = False
         self.status = "starting"
 
     @property
@@ -84,9 +103,17 @@ class DesktopConnector:
         self._interrupt()
 
     def resume(self) -> None:
-        """Connect again, or retry after a refusal."""
+        """Connect again, retry after a refusal, or replace a removed pairing."""
         self._paused_marker.unlink(missing_ok=True)
+        if self.status == "removed":
+            self._request = self._ports.pair_again
         self._interrupt()
+
+    def leave_project(self) -> None:
+        """Go on without the project whose folder is gone."""
+        if self.status == "folder_missing":
+            self._request = self._ports.leave_project
+            self._interrupt()
 
     def toggle_editing(self) -> None:
         """Turn editing on or off and reconnect, so the change applies at once."""
@@ -116,6 +143,7 @@ class DesktopConnector:
     def _connector_said(self, message: str) -> None:
         lowered = message.lower()
         if message in _ONLINE:
+            self._recovered = False
             self._set("online" if self._ports.saved_project() else "waiting_for_project")
         elif any(word in lowered for word in ("reconnect", "disconnected", "interrupted")):
             self._set("offline")
@@ -135,8 +163,8 @@ class DesktopConnector:
                 await self._run_once()
             except CloudConnectorAlreadyRunningError:
                 await self._wait_for_person("already_running")
-            except ValueError:  # includes a refused session that needs the owner
-                await self._wait_for_person("needs_attention")
+            except ValueError:  # includes a refused session
+                await self._recover()
             except OSError:
                 self._set("offline")
                 await self._wait(self._retry_seconds)
@@ -145,7 +173,25 @@ class DesktopConnector:
                 print(f"Connector stopped: {type(exc).__name__}", file=sys.stderr)
                 await self._wait_for_person("needs_attention")
 
+    async def _recover(self) -> None:
+        try:
+            finding = await asyncio.to_thread(self._ports.diagnose)
+        except (OSError, ValueError, RuntimeError):
+            finding = "needs_attention"
+        if finding == "offline":
+            self._set("offline")
+            await self._wait(self._retry_seconds)
+        elif finding == "recovered" and not self._recovered:
+            self._recovered = True  # once; a repair that did not help must not spin
+        else:
+            await self._wait_for_person(finding if finding in _FINDINGS else "needs_attention")
+
     async def _run_once(self) -> None:
+        if self._request is not None:
+            request, self._request = self._request, None
+            self._set("pairing" if request == self._ports.pair_again else "connecting")
+            await asyncio.to_thread(request)
+            return
         device = self._ports.saved_device()
         project = self._ports.saved_project()
         if device is None and project is None:

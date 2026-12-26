@@ -52,7 +52,6 @@ test("admin page lists registered accounts without tokens or secrets",()=>{
   assert.match(html,/owner@example.com/);
   assert.match(html,/other@example.com/);
   assert.match(html,/href="\/admin"/);
-  assert.match(html,/SERVICE OWNER/);
   assert.match(html,/Last sign-in/);
   assert.match(html,/Only service owners can open this page/);
   assert.match(html,/1 verified · 1 blocked/);
@@ -84,7 +83,7 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
   const stranger=await browserResponse(new Request(origin+"/admin"),{
     handler:async()=>new Response("unused"),
     api:{getSession:async()=>({user:{id:"u2",email:"other@example.com",emailVerified:true,name:"Other"}})}
-  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,{
+  } as unknown as BrowserIdentity,origin,undefined,{
     admin:store([],{email:"other@example.com",emailVerified:true})
   });
   assert.equal(stranger?.status,404);
@@ -92,7 +91,7 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
   const owner=await browserResponse(new Request(origin+"/admin"),{
     handler:async()=>new Response("unused"),
     api:{getSession:async()=>({user:{id:"u1",email:"owner@example.com",emailVerified:true,name:"Owner"}})}
-  } as unknown as BrowserIdentity,origin,undefined,undefined,undefined,{
+  } as unknown as BrowserIdentity,origin,undefined,{
     admin:store([user("u1","owner@example.com")],{email:"owner@example.com",emailVerified:true})
   });
   assert.equal(owner?.status,200);
@@ -100,9 +99,8 @@ test("admin route is hidden from anonymous visitors and non-owner sessions",asyn
 });
 
 test("workspace settings shows the Admin link only for the service owner",()=>{
-  const hidden=renderSettings("owner@example.com");
+  const hidden=renderSettings({identity:"owner@example.com"});
   assert.doesNotMatch(hidden,/href="\/admin"/);
-  const visible=adminNavContext.run(true,()=>renderSettings("owner@example.com"));
+  const visible=adminNavContext.run(true,()=>renderSettings({identity:"owner@example.com"}));
   assert.match(visible,/href="\/admin"/);
-  assert.match(visible,/SERVICE OWNER/);
 });

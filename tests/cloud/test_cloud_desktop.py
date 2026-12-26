@@ -22,6 +22,22 @@ class FakePorts:
     calls: list[str] = field(default_factory=list)
     pair_error: Exception | None = None
     session_error: Exception | None = None
+    findings: list[str | Exception] = field(default_factory=list)
+
+    def diagnose(self) -> str:
+        self.calls.append("diagnose")
+        finding = self.findings.pop(0) if self.findings else "needs_attention"
+        if isinstance(finding, Exception):
+            raise finding
+        return finding
+
+    def pair_again(self) -> None:
+        self.calls.append("pair again")
+        self.device, self.project, self.session_error = "new device", None, None
+
+    def leave_project(self) -> None:
+        self.calls.append("leave")
+        self.project, self.session_error = None, None
 
     def saved_device(self) -> object | None:
         return self.device
@@ -117,7 +133,7 @@ async def test_a_refused_session_waits_for_the_person(
     task = asyncio.create_task(app.serve())
     await until(lambda: app.status == status)
     await asyncio.sleep(0.05)
-    assert ports.calls == ["project"]
+    assert [call for call in ports.calls if call != "diagnose"] == ["project"]
     assert ports.pairings == 0
     app.quit()
     await task
@@ -192,5 +208,107 @@ async def test_editing_starts_on_and_a_change_reconnects_and_is_remembered(tmp_p
     app.toggle_editing()
     await until(lambda: ports.calls.count("project") == 3)
     assert editing_allowed(tmp_path)
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+async def test_a_project_removed_in_cloud_does_not_stop_the_app(tmp_path: Path) -> None:
+    class Detached(FakePorts):
+        def diagnose(self) -> str:
+            self.project, self.session_error = None, None
+            return super().diagnose()
+
+    ports = Detached(
+        device="device",
+        project="project",
+        session_error=CloudOwnerReapprovalRequiredError(),
+        findings=["recovered"],
+    )
+    app = DesktopConnector(ports, tmp_path)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == "waiting_for_project")
+    assert ports.calls == ["project", "diagnose", "device"]
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+async def test_a_repair_that_does_not_help_is_tried_once(tmp_path: Path) -> None:
+    ports = FakePorts(
+        device="device",
+        project="project",
+        session_error=CloudOwnerReapprovalRequiredError(),
+        findings=["recovered", "recovered", "recovered"],
+    )
+    app = DesktopConnector(ports, tmp_path)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == "needs_attention")
+    await asyncio.sleep(0.05)
+    assert ports.calls == ["project", "diagnose"] * 2
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+async def test_a_computer_removed_in_cloud_pairs_again_only_on_request(tmp_path: Path) -> None:
+    ports = FakePorts(
+        device="device",
+        project="project",
+        session_error=CloudOwnerReapprovalRequiredError(),
+        findings=["removed"],
+    )
+    app = DesktopConnector(ports, tmp_path)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == "removed")
+    app.leave_project()  # belongs to another status
+    await asyncio.sleep(0.05)
+    assert ports.calls == ["project", "diagnose"]
+
+    app.resume()
+    await until(lambda: app.status == "waiting_for_project")
+    assert ports.calls == ["project", "diagnose", "pair again", "device"]
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+async def test_a_missing_folder_can_be_retried_or_left_behind(tmp_path: Path) -> None:
+    ports = FakePorts(
+        device="device",
+        project="project",
+        session_error=ValueError("folder"),
+        findings=["folder_missing", "folder_missing"],
+    )
+    app = DesktopConnector(ports, tmp_path)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == "folder_missing")
+    app.resume()
+    await until(lambda: ports.calls.count("diagnose") == 2 and app.status == "folder_missing")
+    assert "leave" not in ports.calls
+
+    app.leave_project()
+    await until(lambda: app.status == "waiting_for_project")
+    assert ports.calls[-2:] == ["leave", "device"]
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("finding", "status"), [("offline", "offline"), (OSError("vault"), "needs_attention")]
+)
+async def test_a_refusal_without_an_answer_is_not_blamed_on_the_person(
+    tmp_path: Path, finding: str | Exception, status: str
+) -> None:
+    ports = FakePorts(
+        device="device", project="project", session_error=ValueError(), findings=[finding]
+    )
+    app = DesktopConnector(ports, tmp_path, retry_seconds=5)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == status)
+    ports.session_error = None
+    app.resume()
+    await until(lambda: app.status == "online")
     app.quit()
     await task

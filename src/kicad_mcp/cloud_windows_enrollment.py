@@ -66,7 +66,7 @@ class WindowsPartialEnrollmentError(WindowsEnrollmentError):
     def __init__(self, record_id: str) -> None:
         super().__init__(
             "Cloud device may already be registered, but local binding failed. "
-            "Review/revoke the device in your Cloud Devices page. "
+            "Review/revoke the device in your Cloud Computers page. "
             "No Connector or project access was enabled."
         )
         self.record_id = record_id

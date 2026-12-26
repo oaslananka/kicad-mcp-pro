@@ -68,7 +68,7 @@ test("production HTTP opens the signed native folder chooser without leaking pat
   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
   const url="http://127.0.0.1:"+(server.address() as AddressInfo).port;
   try{
-    const page=await fetch(url+"/devices");
+    const page=await fetch(url+"/projects");
     assert.equal(page.status,200);
     const html=await page.text();
     assert.match(html,/src="\/assets\/device-projects\.js"/);
@@ -95,9 +95,9 @@ test("production HTTP opens the signed native folder chooser without leaking pat
     });
     assert.equal(picker.status,200);
     const pickerHtml=await picker.text();
-    assert.match(pickerHtml,/Folder selected on your computer/);
+    assert.match(pickerHtml,/The full folder path stays on your computer/);
     assert.match(pickerHtml,/Motor Board/);
-    assert.match(pickerHtml,/Add this project/);
+    assert.match(pickerHtml,/>Add project</);
     assert.doesNotMatch(pickerHtml,/action="\/devices\/projects\/folders"/);
     assert.doesNotMatch(pickerHtml,/C:\\Users\\|\.kicad_sch/);
     const pickerCookie=(picker.headers.get("set-cookie")??"").split(";")[0];

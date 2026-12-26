@@ -235,11 +235,11 @@ test("Full 12-step real-world autonomous user journey acceptance on Windows loop
       assert.equal(healthRes.status, 200, "Step 1: Health endpoint responds 200");
 
       const signInRes = await fetch(base + "/sign-in", {redirect: "manual"});
-      assert.equal(signInRes.status, 303, "Step 2: /sign-in redirects to /account");
-      assert.equal(signInRes.headers.get("location"), "/account");
+      assert.equal(signInRes.status, 303, "Step 2: /sign-in continues to the projects");
+      assert.equal(signInRes.headers.get("location"), "/projects");
 
-      const accountRes = await fetch(base + "/account", {headers: {Cookie: ownerCookie}});
-      assert.equal(accountRes.status, 200, "Step 2: Authenticated /account loads");
+      const accountRes = await fetch(base + "/projects", {headers: {Cookie: ownerCookie}});
+      assert.equal(accountRes.status, 200, "Step 2: The signed-in projects page loads");
       const accountHtml = await accountRes.text();
       assert.match(accountHtml, /Local development workspace/i);
 

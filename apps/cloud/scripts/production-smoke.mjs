@@ -87,11 +87,11 @@ const opaquePost=await fetch(`${origin}/auth/start/github`,{
   body:"oauth_query="
 });
 assert.equal(opaquePost.status,403,"OAuth POST must still require strict Origin");
-const account=await fetch(`${origin}/account`,options);
-assert.equal(account.status,303,"Anonymous account access must redirect to sign-in");
-assert.equal(account.headers.get("location"),"/sign-in");
+const workspace=await fetch(`${origin}/projects`,options);
+assert.equal(workspace.status,303,"Anonymous workspace access must redirect to sign-in");
+assert.equal(workspace.headers.get("location"),"/sign-in");
 const authorizationMetadata=await fetch(
   `${origin}/.well-known/oauth-authorization-server/api/auth`,
   options);
 assert.equal(authorizationMetadata.status,200,"OAuth discovery must be reachable");
-console.log("Production smoke PASS: HTTPS, UI/CSS, OAuth discovery, anonymous MCP 401, configured login providers and protected account");
+console.log("Production smoke PASS: HTTPS, UI/CSS, OAuth discovery, anonymous MCP 401, configured login providers and protected workspace");

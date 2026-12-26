@@ -42,7 +42,7 @@ function setup(
     if(connection.missedLookups>0){connection.missedLookups--;return null;}
     const specs=(unavailable?[]:CLOUD_DIRECT_TOOLS).filter(spec=>spec.name===name||name===undefined)
       .map(spec=>({name:spec.name,description:spec.description,
-        inputSchema:stale?{type:"object",properties:{new_required:{type:"number"}}}:
+        inputSchema:stale?{type:"object",properties:{new_required:{type:"number"}},required:["new_required"]}:
           spec.inputSchema as unknown as Record<string,unknown>,
         accessMode:spec.accessMode as "readonly"|"write"}));
     return {tools:specs as GenericMcpTool[],nextOffset:null};

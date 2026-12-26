@@ -10,18 +10,26 @@ from typing import TYPE_CHECKING, cast
 
 import click
 
+from kicad_mcp.cloud_device_inventory_status import inspect_inventory
 from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN as DEFAULT_CLOUD_ORIGIN
 from kicad_mcp.cloud_windows_connector import run_connector, selected_project
 from kicad_mcp.cloud_windows_credentials import delete_credential
 from kicad_mcp.cloud_windows_device_bootstrap import (
+    detach_missing_project,
     forget_saved_pairing,
     owner_recovery_pending,
+    project_without_folder,
+    release_project_without_folder,
     remember_existing_project_device,
+    repair_device_only,
     resume_owner_recovery,
     run_device_only,
     selected_device,
+    verified_device_key,
 )
 from kicad_mcp.cloud_windows_initial_enrollment import ensure_device
+from kicad_mcp.cloud_windows_local_selection import inspect_owner_selected_project
+from kicad_mcp.cloud_windows_scoped_projects import existing_targets
 from kicad_mcp.cloud_windows_task_scheduler import stop_and_remove_owner_task
 
 if TYPE_CHECKING:
@@ -68,10 +76,10 @@ class WindowsPorts:
 
     def __init__(
         self,
-        show_code: Callable[[str], None],
+        show_code: Callable[[str, str], None],
         editing_allowed: Callable[[], bool] = lambda: True,
     ) -> None:
-        """``show_code`` displays the pairing code the browser page must match."""
+        """``show_code`` displays the pairing code and can open its approval page again."""
         self._show_code = show_code
         self._editing_allowed = editing_allowed
 
@@ -87,12 +95,52 @@ class WindowsPorts:
         """Pair this computer; the person approves in their signed-in browser."""
         from kicad_mcp.cloud_user_cli import _resolve_device_alias
 
-        def approve(page: str, challenge: str, code: str) -> None:
-            self._show_code(code)
-            # The link carries the one-time challenge; it is never logged.
-            webbrowser.open(f"{page}#challenge={challenge}&code={code}", new=2)
+        ensure_device(DEFAULT_CLOUD_ORIGIN, _resolve_device_alias(None), self._approve)
 
-        ensure_device(DEFAULT_CLOUD_ORIGIN, _resolve_device_alias(None), approve)
+    def _approve(self, page: str, challenge: str, code: str) -> None:
+        # The link carries the one-time challenge; it is never logged.
+        link = f"{page}#challenge={challenge}&code={code}"
+        self._show_code(code, link)
+        webbrowser.open(link, new=2)
+
+    def diagnose(self) -> str:
+        """Ask Cloud why this computer was refused; drop a project that was removed there."""
+        if project_without_folder() is not None:
+            return "folder_missing"
+        device = selected_device()
+        project = selected_project()
+        if device is None and project is None:
+            return "not_approved"
+        if device is None or device.origin != DEFAULT_CLOUD_ORIGIN:
+            return "needs_attention"
+        state = inspect_inventory(
+            device.origin,
+            device.owner_sub,
+            device.device_id,
+            None if project is None else project.project_id,
+            verified_device_key(device),
+        )
+        if state == "project_missing" and project is not None:
+            detach_missing_project(device, project, _stop_background_task)
+            return "recovered"
+        if state in ("device_revoked", "unverified"):
+            return "removed"
+        return "offline" if state == "unavailable" else "needs_attention"
+
+    def pair_again(self) -> None:
+        """Replace the pairing that was removed in Cloud, for the same account only."""
+        from kicad_mcp.cloud_user_cli import _resolve_device_alias
+
+        repair_device_only(
+            origin=DEFAULT_CLOUD_ORIGIN,
+            alias=_resolve_device_alias(None),
+            approval=self._approve,
+            stop_previous=_stop_background_task,
+        )
+
+    def leave_project(self) -> None:
+        """Stop using the project whose folder is gone."""
+        release_project_without_folder(_stop_background_task)
 
     async def run_device(
         self, device: object, stop: asyncio.Event, status: Callable[[str], None]
@@ -112,6 +160,25 @@ class WindowsPorts:
         if editing:
             _prepare_edit_storage()
         await run_connector(stop=stop, status_callback=status, allow_native_write=editing)
+
+
+def local_projects() -> list[Path]:
+    """Return the KiCad project files that were added from this computer."""
+    files: set[Path] = set()
+    try:
+        project = selected_project()
+        if project is not None:
+            selected = inspect_owner_selected_project(project)
+            files.add(selected.directory / f"{selected.filename_stem}.kicad_pro")
+        device = selected_device()
+        if device is not None:
+            files.update(
+                target.directory / f"{target.filename_stem}.kicad_pro"
+                for target in existing_targets(device)
+            )
+    except (OSError, ValueError):  # the status already says what is wrong
+        pass
+    return sorted(files, key=lambda file: (file.stem.lower(), str(file)))
 
 
 def _paired_record_ids() -> set[str]:

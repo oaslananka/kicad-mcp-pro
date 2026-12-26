@@ -106,6 +106,24 @@ def inspect_owner_selected_project(
     project: WindowsRegisteredProject,
 ) -> WindowsLocalProjectSelection:
     """Require full same-user Cloud record match + recheck Win32 path on read."""
+    directory = owner_selected_folder(project)
+    try:
+        if not any(read_windows_project_presence(directory, project.filename_stem).values()):
+            raise LocalApprovalDeniedError(_DENIED)
+    except (ValueError, OSError, TypeError) as exc:
+        raise LocalApprovalDeniedError(_DENIED) from exc
+    return WindowsLocalProjectSelection(
+        registration_id=project.registration_id,
+        record_id=project.record_id,
+        device_id=project.device_id,
+        project_id=project.project_id,
+        filename_stem=project.filename_stem,
+        directory=directory,
+    )
+
+
+def owner_selected_folder(project: WindowsRegisteredProject) -> Path:
+    """Return the folder in the verified same-user record, without reading the folder."""
     _verified_cloud_project(project)
     raw = read_credential(project.registration_id, "project_path")
     if not raw or len(raw) > 2048:
@@ -130,16 +148,6 @@ def inspect_owner_selected_project(
             )
         ):
             raise LocalApprovalDeniedError(_DENIED)
-        directory = Path(data["directory"])
-        if not any(read_windows_project_presence(directory, project.filename_stem).values()):
-            raise LocalApprovalDeniedError(_DENIED)
-        return WindowsLocalProjectSelection(
-            registration_id=project.registration_id,
-            record_id=project.record_id,
-            device_id=project.device_id,
-            project_id=project.project_id,
-            filename_stem=project.filename_stem,
-            directory=directory,
-        )
+        return Path(data["directory"])
     except (ValueError, OSError, TypeError) as exc:
         raise LocalApprovalDeniedError(_DENIED) from exc

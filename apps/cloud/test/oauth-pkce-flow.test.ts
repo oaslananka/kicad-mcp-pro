@@ -32,7 +32,7 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
     const scoped=uri.toString();
     pool=new pg.Pool({connectionString:scoped});
     for(const file of ["001_inventory.pgsql","002_client_grants.pgsql","003_better_auth.pgsql",
-      "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql"]){
+      "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql","019_connector_managed_read_access.pgsql"]){
       await pool.query(await readFile(new URL("../db/"+file,import.meta.url),"utf8"));
     }
     grants=new PgGrantManagement(scoped,true);
@@ -122,7 +122,7 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
     // of writing a custom decoder or dynamic RegExp in the test, send the
     // same signed query that the server put in the consent redirect.
     assert.match(form,/name="oauth_query" value="/);
-    assert.match(form,/Edit approved projects/,
+    assert.match(form,/<strong>Edit projects<\/strong>/,
       "the user must explicitly see the write permission in OAuth consent");
     const csrf=/name="csrf" value="([^"]+)"/.exec(form)?.[1]??"";
     assert.ok(csrf);

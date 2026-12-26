@@ -45,6 +45,7 @@ from kicad_mcp.cloud_windows_project_path import read_windows_project_presence
 from kicad_mcp.cloud_windows_project_record import inspect_project_reference
 from kicad_mcp.cloud_windows_single_instance import owner_connector_instance
 
+_PROJECT_SUFFIX = ".kicad_pro"
 _DEVICE_SELECTION_SLOT = "2" * 32
 _MARKER_FIELDS = frozenset({"recordId", "origin", "ownerSub", "deviceId", "fingerprint"})
 _DENIED = "Saved Cloud device identity is unavailable."
@@ -290,7 +291,7 @@ def adopt_browser_project(
         or not selected_file.is_absolute()
         or selected_file.is_symlink()
         or selected_file.is_junction()
-        or selected_file.suffix.lower() != ".kicad_pro"
+        or selected_file.suffix.lower() != _PROJECT_SUFFIX
         or _STEM.fullmatch(selected_file.stem) is None
         or not any(read_windows_project_presence(selected_file.parent, selected_file.stem).values())
     ):
@@ -367,7 +368,7 @@ def restore_existing_project(device: WindowsEnrolledDevice) -> bool:
         if selected_device() != device or resolve(device, target.project_id) != target:
             raise LocalApprovalDeniedError(_DENIED)
         return adopt_browser_project(
-            device, target.project_id, target.directory / (target.filename_stem + ".kicad_pro")
+            device, target.project_id, target.directory / (target.filename_stem + _PROJECT_SUFFIX)
         )
     return False
 
@@ -557,6 +558,61 @@ def detach_missing_project(
     _archive_detached_markers(project, slots, saved)
     _remove_detached_markers(device, slots, saved)
     if selected_device() != device or connector.selected_project() is not None:
+        raise LocalApprovalDeniedError(_DENIED)
+
+
+def project_without_folder() -> WindowsRegisteredProject | None:
+    """Return the selected project when its registration is intact but its files are gone."""
+    from kicad_mcp import cloud_windows_connector as connector
+    from kicad_mcp.cloud_windows_local_selection import owner_selected_folder
+
+    project = connector.selected_registration()
+    if project is None:
+        return None
+    folder = owner_selected_folder(project)
+    names = (
+        project.filename_stem + suffix for suffix in (_PROJECT_SUFFIX, ".kicad_sch", ".kicad_pcb")
+    )
+    return None if any((folder / name).exists() for name in names) else project
+
+
+def release_project_without_folder(stop_previous: Callable[[], bool]) -> None:
+    """Drop the selection of a project whose folder is gone, on the owner's request.
+
+    The caller holds the owner mutex. The markers are archived first, as for a
+    project that was removed in Cloud; nothing in Cloud or in a folder changes.
+    """
+    from kicad_mcp import cloud_windows_connector as connector
+
+    device = selected_device()
+    project = project_without_folder()
+    if (
+        device is None
+        or project is None
+        or WindowsEnrolledDevice(
+            project.record_id,
+            project.origin,
+            project.owner_sub,
+            project.device_id,
+            project.fingerprint,
+        )
+        != device
+        or owner_recovery_pending()
+    ):
+        raise LocalApprovalDeniedError(_DENIED)
+    slots = (
+        (connector._ACTIVE_RECORD_ID, "active", "detached_active"),
+        (connector._SELECTED_RECORD_ID, "selected", "detached_selected"),
+    )
+    saved = {(slot, part): read_credential(slot, part) for slot, part, _ in slots}
+    active = connector._active_marker()
+    if active is not None and active["registrationId"] != project.registration_id:
+        raise LocalApprovalDeniedError(_DENIED)
+    if not stop_previous() or project_without_folder() != project:
+        raise LocalApprovalDeniedError(_DENIED)
+    _archive_detached_markers(project, slots, saved)
+    _remove_detached_markers(device, slots, saved)
+    if connector.selected_registration() is not None:
         raise LocalApprovalDeniedError(_DENIED)
 
 
@@ -878,7 +934,7 @@ def repair_device_only(
     """Replace only the device selection after browser approval.
 
     Caller holds the owner connector mutex. Old project markers are archived,
-    not registered against the replacement. A later Add Project is explicit.
+    not registered against the replacement. A later Add project is explicit.
     """
     from kicad_mcp import cloud_windows_connector as connector
     from kicad_mcp.cloud_windows_enrollment import enroll_windows_device

@@ -14,14 +14,14 @@ export type ConsentView=
 type ScopeInfo=Readonly<{title:string;detail:string;icon:IconName;elevated?:boolean}>;
 // A Map avoids prototype keys ("constructor", "__proto__") ever resolving to a value.
 const scopeDetails=new Map<string,ScopeInfo>([
-  ["openid",{title:"Identify your account",detail:"The app can confirm which account approved access.",icon:"key"}],
-  ["profile",{title:"Basic account profile",detail:"The app can view basic profile information.",icon:"overview"}],
-  ["offline_access",{title:"Stay connected",detail:"The app can request refreshed access without a new sign-in each time.",icon:"activity"}],
-  ["projects:read",{title:"Read approved projects",detail:"The app can list only projects you grant access to separately.",icon:"projects"}],
-  ["projects:write",{title:"Edit approved projects",detail:"The app can request changes only to projects where you choose editing. This does not grant access to other projects.",icon:"warning",elevated:true}]
+  ["openid",{title:"Know which account is yours",detail:"It gets an ID for your account.",icon:"key"}],
+  ["profile",{title:"See your name and email address",detail:"It gets your basic profile.",icon:"overview"}],
+  ["offline_access",{title:"Stay connected",detail:"You do not have to sign in every time.",icon:"activity"}],
+  ["projects:read",{title:"Read projects",detail:"Only the projects you set to Read or Edit.",icon:"projects"}],
+  ["projects:write",{title:"Edit projects",detail:"Only the projects you set to Edit.",icon:"warning",elevated:true}]
 ]);
 const unknownScope:ScopeInfo={title:"Additional permission",
-  detail:"Review this requested permission with the app provider.",icon:"shield"};
+  detail:"Ask the app's provider why it needs this.",icon:"shield"};
 function returnHost(returnTo?:string):string|null{
   if(!returnTo)return null;
   try{
@@ -31,81 +31,80 @@ function returnHost(returnTo?:string):string|null{
 }
 const accessModes=[["off","Off"],["readonly","Read"],["write","Edit"]] as const;
 function ProjectAccess({projects,canEdit}:Readonly<{projects:ConsentProject[];canEdit:boolean}>){
-  if(projects.length===0)return <p className="consent-empty">You have not added a project yet.
-    {" "}<a href="/devices">Add one in Devices</a>, then choose what this app can do in AI connections.</p>;
+  if(projects.length===0)return <p className="consent-empty">You have no projects in Cloud yet. When you add one,
+    you choose there what this app can do with it.</p>;
   return <>
-    <p className="consent-section-title">Projects this app can use</p>
-    <p className="field-help">Read lets the app look at a project. Edit also lets it change the KiCad files,
-      and your computer backs them up before each change.</p>
-    {projects.map(project=>project.enabled?
-      <div key={project.id} className="consent-project" role="radiogroup" aria-labelledby={"project-"+project.id}>
-        <strong id={"project-"+project.id}>{project.alias}</strong>
-        <span className="access-options">{accessModes.map(([mode,label])=>
-          <label key={mode}><input type="radio" name={"project:"+project.id} value={mode}
-            defaultChecked={project.selected===mode} disabled={mode==="write"&&!canEdit}/> {label}</label>)}
-        </span>
-      </div>:
-      <div key={project.id} className="consent-project"><strong>{project.alias}</strong>
-        <span className="field-help">Turned off. Turn it on in <a href="/devices">Devices</a> to share it.</span></div>)}
-    {canEdit?null:<p className="field-help">Edit is unavailable: this app asked only to read.
-      Reconnect it and request edit access to change that.</p>}
+    <h2>What can it do with your projects?</h2>
+    <ul className="access-list">{projects.map(project=><li className="access-row consent-project" key={project.id}>
+      <span className="access-app" id={"project-"+project.id}>{project.alias}
+        {project.enabled?null:<small>Turned off in Projects</small>}</span>
+      {project.enabled?<span className="segmented" role="radiogroup" aria-labelledby={"project-"+project.id}>{accessModes.map(([mode,label])=>
+        <label key={mode}><input type="radio" name={"project:"+project.id} value={mode}
+          defaultChecked={project.selected===mode} disabled={mode==="write"&&!canEdit}/><span>{label}</span></label>)}</span>:null}
+    </li>)}</ul>
+    <p className="hint"><strong>Read</strong> lets it look at the schematic and board. <strong>Edit</strong> also lets it change the KiCad files;
+      your computer saves a backup before every edit.</p>
+    {canEdit?null:<p className="hint">Edit is not available, because this app asked only to read.</p>}
   </>;
+}
+function ScopeList({scopes,claims}:Readonly<{scopes:string[];claims?:string}>){
+  return <details className="disclosure"><summary>Everything this app asks for</summary>
+    <ul className="scope-list">{Array.from(new Set(scopes)).map(scope=>{
+      const info=scopeDetails.get(scope)??unknownScope;
+      return <li key={scope} className={info.elevated?"consent-perm elevated":"consent-perm"}>
+        <Icon name={info.icon} size={18}/>
+        <div><strong>{info.title}</strong><p>{info.detail}</p></div>
+        <code>{scope}</code>
+      </li>;
+    })}</ul>
+    {claims?<p className="hint">Additional claims: {claims}</p>:null}
+  </details>;
+}
+function accountSentence(scopes:string[]):string{
+  return scopes.includes("profile")?"It can also see your name and email address.":"It can also recognize your account.";
 }
 export function renderConsentPage(view:ConsentView):string {
   if(view.kind==="handoff")return renderPage({title:"Returning to the app",kind:"notice",
-    eyebrow:"Connection request",refresh:view.returnTo,children:<section className="card detail-card consent-card consent-notice">
+    refresh:view.returnTo,children:<section className="card consent-card consent-notice">
       <div className="notice-icon"><Icon name="check" size={22}/></div>
       <h2>Your choice was recorded</h2>
       <p>Taking you back to the app. If nothing happens, continue below.</p>
-      <a href={view.returnTo} className="mini-link">Continue to the app <Icon name="arrow" size={15}/></a></section>});
+      <a href={view.returnTo} className="text-link">Continue to the app <Icon name="arrow" size={15}/></a></section>});
   if(view.kind==="unsaved")return renderPage({title:"App connected",kind:"notice",
-    eyebrow:"Connection request",children:<section className="card detail-card consent-card consent-notice">
+    children:<section className="card consent-card consent-notice">
       <div className="notice-icon"><Icon name="warning" size={22}/></div>
       <h2>Some project permissions could not be saved</h2>
       <p>The app is connected, but the permissions could not be saved for every project you chose.
-        Check them in <a href="/connections">AI connections</a>.</p>
-      <a href={view.returnTo} className="mini-link">Continue to the app <Icon name="arrow" size={15}/></a></section>});
+        Check them in <a href="/projects">Projects</a>.</p>
+      <a href={view.returnTo} className="text-link">Continue to the app <Icon name="arrow" size={15}/></a></section>});
   if(view.kind==="notice")return renderPage({title:"Authorization unavailable",kind:"notice",
-    eyebrow:"Connection request",children:<section className="card detail-card consent-card consent-notice">
+    children:<section className="card consent-card consent-notice">
       <div className="notice-icon"><Icon name="warning" size={22}/></div>
       <h2>This request could not be verified</h2>
-      <p>{view.message}</p><a href="/" className="mini-link">Back to overview <Icon name="arrow" size={15}/></a></section>});
+      <p>{view.message}</p><a href="/" className="text-link">Back to overview <Icon name="arrow" size={15}/></a></section>});
   const host=returnHost(view.returnTo);
   const initial=Array.from(view.clientName.trim())[0]??"?";
-  return renderPage({title:"Review app access",kind:"consent",eyebrow:"Connection request",
-    summary:"Check the app and permissions before deciding. No access is granted until you approve.",
-    children:<section className="card detail-card consent-card" aria-labelledby="consent-app">
+  const asksToEdit=view.scopes.includes("projects:write");
+  return renderPage({title:"Connect "+view.clientName+"?",kind:"consent",
+    children:<section className="card consent-card" aria-label="Connection request">
       <div className="consent-hero" aria-hidden="true">
         <span className="consent-app-tile">{initial}</span>
-        <span className="consent-bridge"><i/><i/><i/></span>
-        <img className="consent-brand-tile" src="/assets/icon-64.png" srcSet="/assets/icon-64.png 1x, /assets/icon-192.png 2x" alt="" width={52} height={52}/>
+        <span className="consent-trace"/>
+        <img src="/assets/icon-64.png" srcSet="/assets/icon-64.png 1x, /assets/icon-192.png 2x" alt="" width={48} height={48}/>
       </div>
-      <div className="card-kicker consent-kicker"><Icon name="shield" size={15}/> APPLICATION REQUESTING ACCESS</div>
-      <h2 id="consent-app">{view.clientName}</h2>
-      <p className="consent-lede">wants to connect to your KiCad MCP Cloud account.</p>
-      {host?<p className="consent-return"><Icon name="lock" size={14}/>
-        <span>After you decide, you return to <strong>{host}</strong></span></p>:null}
-      <p className="consent-section-title">This app is requesting permission to</p>
-      <ul className="scope-list consent-perms">{Array.from(new Set(view.scopes)).map(scope=>{
-        const info=scopeDetails.get(scope)??unknownScope;
-        return <li key={scope} className={info.elevated?"consent-perm elevated":"consent-perm"}>
-          <span className="consent-perm-icon"><Icon name={info.icon} size={19}/></span>
-          <div><strong>{info.title}</strong><p>{info.detail}</p></div>
-          <code>{scope}</code>
-        </li>;
-      })}</ul>
-      {view.claims?<p className="field-help">Additional claims requested: {view.claims}</p>:null}
+      <p className="consent-lede"><strong>{view.clientName}</strong> wants to {asksToEdit?"read and edit":"read"} KiCad projects that you choose.
+        {" "}{accountSentence(view.scopes)}</p>
       <form action="/consent" method="post">
         <input type="hidden" name="oauth_query" value={view.query}/><input type="hidden" name="csrf" value={view.csrf}/>
-        {view.projects?<ProjectAccess projects={view.projects} canEdit={view.canEdit===true}/>:null}
-        <div className="security-note consent-assurance"><Icon name="lock" size={17}/>
-          <span>{view.projects?.length?"Only projects you set to Read or Edit are shared with this app.":
-            "Approving account access does not automatically grant access to your KiCad projects. Project grants are separate."}
-            {" "}You can remove this connection at any time in <a href="/connections">AI connections</a>.</span></div>
+        {view.projects?<ProjectAccess projects={view.projects} canEdit={view.canEdit===true}/>:
+          <p className="hint">This does not share any project. You choose projects separately.</p>}
         <div className="form-actions">
-          <button className="button reject" name="decision" value="deny" type="submit">Deny</button>
-          <button className="button primary" name="decision" value="approve" type="submit">Approve access <Icon name="arrow" size={16}/></button>
+          <button className="button secondary" name="decision" value="deny" type="submit">Deny</button>
+          <button className="button primary" name="decision" value="approve" type="submit">Connect</button>
         </div>
       </form>
+      {host?<p className="consent-return"><Icon name="lock" size={15}/> <span>Then you return to <strong>{host}</strong>. Continue only if you started this.</span></p>:null}
+      <ScopeList scopes={view.scopes} claims={view.claims}/>
+      <p className="hint">You can remove the app at any time under <a href="/connections">AI apps</a>.</p>
     </section>});
 }

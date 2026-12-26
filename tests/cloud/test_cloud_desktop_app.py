@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import sys
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -27,13 +28,21 @@ from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunning
 
 @pytest.mark.parametrize(
     ("status", "toggle"),
-    [("online", "Pause"), ("offline", "Pause"), ("paused", "Resume"), ("needs_attention", "Retry")],
+    [
+        ("online", "Pause"),
+        ("offline", "Pause"),
+        ("paused", "Connect"),
+        ("removed", "Connect"),
+        ("folder_missing", "Try again"),
+        ("needs_attention", "Try again"),
+    ],
 )
 def test_the_menu_offers_the_one_action_that_fits(status: str, toggle: str) -> None:
     items = tray.menu_model(status, code=None)
     actions = {item.action: item.label for item in items if item.action}
-    assert actions["toggle"] == toggle
-    assert set(actions) == {"open", "toggle", "editing", "undo", "quit"}
+    action = "pause" if toggle == "Pause" else "connect"
+    assert actions[action] == toggle
+    assert set(actions) == {"window", "open", action, "editing", "undo", "quit"}
     assert items[0].action is None
     assert items[0].label
 
@@ -122,7 +131,7 @@ async def test_editing_is_on_only_for_the_official_cloud(
     monkeypatch.setattr(windows, "_prepare_edit_storage", lambda: None)
     monkeypatch.setattr(windows, "run_connector", run_connector)
 
-    await windows.WindowsPorts(lambda _code: None).run_project(
+    await windows.WindowsPorts(lambda _code, _page: None).run_project(
         SimpleNamespace(origin=origin), asyncio.Event(), lambda _message: None
     )
 
@@ -143,7 +152,7 @@ async def test_a_person_can_turn_editing_off(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(windows, "_prepare_edit_storage", prepare_edit_storage)
     monkeypatch.setattr(windows, "run_connector", run_connector)
 
-    await windows.WindowsPorts(lambda _code: None, lambda: False).run_project(
+    await windows.WindowsPorts(lambda _code, _page: None, lambda: False).run_project(
         SimpleNamespace(origin=windows.DEFAULT_CLOUD_ORIGIN),
         asyncio.Event(),
         lambda _message: None,
@@ -304,22 +313,28 @@ def test_the_menu_and_icon_follow_the_status(
 ) -> None:
     app = tray._Tray()
     app.icon = FakeIcon()
-    status, projects, toggle, editing, *_ = app.menu()
+    status, window, cloud, toggle, editing, *_ = app.menu()
     assert editing.checked(None) is True
     assert toggle.checked is None
 
-    app.show_code("4821")
+    app.show_code("4821", "https://cloud.example/devices#code=4821")
     app.status_changed("pairing")
     assert "4821" in status.label(None)
     assert "4821" in app.icon.notes[0]
-    assert status.enabled is False and projects.default is True
+    assert status.enabled is False and window.default is True
+    app.act("approval")
+    assert desktop.pages.pop() == "https://cloud.example/devices#code=4821"
+    assert app.view()["code"] == "4821"
 
     app.status_changed("needs_attention")
-    assert toggle.label(None) == "Retry"
+    assert toggle.label(None) == "Try again"
+    app.act("approval")
+    assert (app.code, desktop.pages) == (None, []), "a used approval page is forgotten"
     assert app.icon.icon == "error"
     assert "Needs attention" in app.icon.notes[-1]
-    projects.action()
-    assert desktop.pages == [tray._DEVICES_PAGE]
+    cloud.action()
+    app.act("computers")
+    assert desktop.pages == [tray._PROJECTS_PAGE, tray._COMPUTERS_PAGE]
 
 
 def test_menu_actions_reach_the_connector(
@@ -333,20 +348,25 @@ def test_menu_actions_reach_the_connector(
         resume=lambda: calls.append("resume"),
         quit=lambda: calls.append("quit"),
         toggle_editing=lambda: calls.append("editing"),
+        leave_project=lambda: calls.append("leave"),
     )
     app.icon = FakeIcon()
     monkeypatch.setattr(tray, "_undo_last_edit", lambda: calls.append("undo"))
 
+    app.window = SimpleNamespace(show=lambda: calls.append("window"))  # type: ignore[assignment]
     app.status = "online"
-    app.act("toggle")
+    toggle = app.menu()[3]
+    toggle.action()
     app.status = "paused"
-    app.act("toggle")
+    toggle.action()  # the open menu follows the status
+    app.act("leave")
+    app.act("window")
     app.act("editing")
     assert app.icon.menu_updates == 1
     app.act("undo")
     app.act("quit")
 
-    assert calls == ["pause", "resume", "editing", "undo", "quit"]
+    assert calls == ["pause", "resume", "leave", "window", "editing", "undo", "quit"]
     assert app.stopping
 
 
@@ -400,25 +420,97 @@ def test_the_app_waits_while_a_terminal_connector_runs(
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows event and error codes")
 @pytest.mark.parametrize(
-    ("handle", "last_error", "result", "served", "pages"),
-    [(0, 0, 1, 0, 0), (7, 183, 0, 0, 1), (7, 0, 0, 1, 0)],
+    ("handle", "last_error", "background", "result", "served", "shown"),
+    [
+        (0, 0, False, 1, 0, False),
+        (7, 183, False, 0, 0, True),
+        (7, 183, True, 0, 0, False),
+        (7, 0, False, 0, 1, True),
+        (7, 0, True, 0, 1, False),
+    ],
 )
 def test_only_one_app_runs_per_sign_in(
     desktop: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     handle: int,
     last_error: int,
+    background: bool,
     result: int,
     served: int,
-    pages: int,
+    shown: bool,
 ) -> None:
-    runs: list[int] = []
-    monkeypatch.setattr(tray, "_kernel32", lambda: FakeKernel(handle))
-    monkeypatch.setattr(ctypes, "get_last_error", lambda: last_error, raising=False)
-    monkeypatch.setattr(tray._Tray, "serve", lambda self: runs.append(1))
+    kernel = FakeKernel(handle)
+    runs: list[str] = []
 
-    assert tray._run_app() == result
-    assert (len(runs), len(desktop.pages)) == (served, pages)
+    class Window:
+        def __init__(self, *_: object, **__: object) -> None:
+            self.done = threading.Event()
+
+        def show(self) -> None:
+            runs.append("window")
+
+        def stop(self) -> None:
+            self.done.set()
+
+        def run(self) -> None:
+            assert threading.current_thread() is threading.main_thread()
+            assert self.done.wait(5)
+
+    def serve(app: tray._Tray) -> None:
+        runs.append("served")
+        app.window.stop()
+
+    monkeypatch.setattr(tray, "_kernel32", lambda: kernel)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: last_error, raising=False)
+    monkeypatch.setattr(tray, "_name_taskbar_group", lambda: None)
+    monkeypatch.setattr(tray, "_let_other_app_take_focus", lambda: runs.append("focus"))
+    monkeypatch.setattr(tray, "DesktopWindow", Window)
+    monkeypatch.setattr(tray._Tray, "serve", serve)
+
+    assert tray._run_app(show_window=not background) == result
+    assert runs.count("served") == served
+    assert ("window" in runs or kernel.signalled) is shown
+    assert desktop.pages == []
+
+
+def test_a_closed_window_says_once_where_the_app_is(desktop: SimpleNamespace) -> None:
+    app = tray._Tray()
+    app.icon = FakeIcon()
+    app._window_closed()
+    app._window_closed()
+    assert len(app.icon.notes) == 1
+    app._open_projects()
+    assert desktop.pages == [tray._PROJECTS_PAGE]
+
+
+def test_the_window_lists_projects_and_the_last_edit(
+    desktop: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _edit(tmp_path, monkeypatch)
+    board = tmp_path / "amp" / "amp.kicad_pro"
+    monkeypatch.setattr(windows, "local_projects", lambda: [board])
+    app = tray._Tray()
+    app.status = "online"
+    view = app.view()
+    assert view["projects"] == [{"name": "amp", "folder": str(board.parent)}]
+    assert str(view["edit"]).startswith("amp, ")
+    assert view["editing"] is True
+
+
+def test_taskbar_and_focus_calls_reach_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[object] = []
+
+    class Library:
+        def __init__(self, name: str) -> None:
+            self.AllowSetForegroundWindow = calls.append
+            self.SetCurrentProcessExplicitAppUserModelID = lambda text: calls.append(text.value)
+
+    monkeypatch.setattr(ctypes, "WinDLL", Library, raising=False)
+    tray._let_other_app_take_focus()
+    tray._name_taskbar_group()
+    assert calls == [-1, tray._APP_ID]
+    script = Path(__file__).parents[2] / "packaging" / "windows" / "installer.iss"
+    assert f'AppUserModelID: "{tray._APP_ID}"' in script.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -478,7 +570,8 @@ def test_self_check_needs_its_own_packages_and_a_working_worker(
     returncode: int,
     result: int,
 ) -> None:
-    monkeypatch.setitem(sys.modules, "win32api", SimpleNamespace())
+    for name in ("webview", "clr", "win32api"):
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace())
     monkeypatch.setitem(sys.modules, "win32job", SimpleNamespace())
     inside = str(Path(sys.prefix) / "Lib")
     path = [inside, str(desktop.state)] if foreign else [inside]
@@ -497,6 +590,7 @@ def test_self_check_needs_its_own_packages_and_a_working_worker(
         (["--quit"], "nt", 0),
         (["--cleanup"], "nt", 12),
         ([], "nt", 13),
+        (["--background"], "nt", 14),
         ([], "posix", 2),
     ],
 )
@@ -508,7 +602,7 @@ def test_each_installer_task_runs_on_windows_only(
     monkeypatch.setattr(tray, "_self_check", lambda: 10)
     monkeypatch.setattr(tray, "_quit_running_app", lambda: True)
     monkeypatch.setattr(tray, "_cleanup", lambda: 12)
-    monkeypatch.setattr(tray, "_run_app", lambda: 13)
+    monkeypatch.setattr(tray, "_run_app", lambda *, show_window: 13 if show_window else 14)
 
     assert tray.main(argv) == result
 
@@ -554,7 +648,7 @@ def test_messages_and_events_use_the_system_libraries(monkeypatch: pytest.Monkey
 def test_pairing_shows_the_code_and_opens_the_approval_page(
     desktop: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    codes: list[str] = []
+    codes: list[tuple[str, str]] = []
 
     def ensure(origin: str, alias: str, approve: Callable[[str, str, str], None]) -> None:
         approve(f"{origin}/devices", "challenge-value", "4821")
@@ -562,17 +656,17 @@ def test_pairing_shows_the_code_and_opens_the_approval_page(
     monkeypatch.setattr(windows, "ensure_device", ensure)
     monkeypatch.setattr(user_cli, "_resolve_device_alias", lambda _name: "bench")
 
-    windows.WindowsPorts(codes.append).pair()
+    windows.WindowsPorts(lambda code, page: codes.append((code, page))).pair()
 
-    assert codes == ["4821"]
     assert desktop.pages[0].endswith("#challenge=challenge-value&code=4821")
+    assert codes == [("4821", desktop.pages[0])]
 
 
 def test_the_saved_pairing_is_read_through_the_connector(monkeypatch: pytest.MonkeyPatch) -> None:
     device = SimpleNamespace(record_id="a" * 32)
     monkeypatch.setattr(windows, "selected_device", lambda: device)
     monkeypatch.setattr(windows, "selected_project", lambda: None)
-    ports = windows.WindowsPorts(lambda _code: None)
+    ports = windows.WindowsPorts(lambda _code, _page: None)
 
     assert ports.saved_device() is device
     assert ports.saved_project() is None
@@ -592,7 +686,7 @@ async def test_a_device_without_a_project_stays_online(monkeypatch: pytest.Monke
     monkeypatch.setattr(windows, "resume_owner_recovery", lambda origin, stop: calls.append(origin))
     monkeypatch.setattr(windows, "run_device_only", run_device_only)
 
-    await windows.WindowsPorts(lambda _code: None).run_device(
+    await windows.WindowsPorts(lambda _code, _page: None).run_device(
         "device", asyncio.Event(), lambda _message: None
     )
 
@@ -632,3 +726,95 @@ def test_an_unusable_backup_store_stops_editing(monkeypatch: pytest.MonkeyPatch)
 
     with pytest.raises(ValueError, match="not private"):
         windows._prepare_edit_storage()
+
+
+def _identity(**changes: object) -> SimpleNamespace:
+    values = {
+        "record_id": "a" * 32,
+        "origin": windows.DEFAULT_CLOUD_ORIGIN,
+        "owner_sub": "owner",
+        "device_id": "device",
+        "project_id": "project",
+    }
+    return SimpleNamespace(**{**values, **changes})
+
+
+@pytest.mark.parametrize(
+    ("cloud", "finding", "detached"),
+    [
+        ("project_missing", "recovered", True),
+        ("device_revoked", "removed", False),
+        ("unverified", "removed", False),
+        ("unavailable", "offline", False),
+        ("device_disabled", "needs_attention", False),
+        ("active", "needs_attention", False),
+    ],
+)
+def test_a_refusal_is_explained_by_cloud(
+    monkeypatch: pytest.MonkeyPatch, cloud: str, finding: str, detached: bool
+) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(windows, "project_without_folder", lambda: None)
+    monkeypatch.setattr(windows, "selected_device", _identity)
+    monkeypatch.setattr(windows, "selected_project", _identity)
+    monkeypatch.setattr(windows, "verified_device_key", lambda _device: "key")
+    monkeypatch.setattr(
+        windows, "inspect_inventory", lambda *asked: calls.append(asked[3]) or cloud
+    )
+    monkeypatch.setattr(windows, "detach_missing_project", lambda *_: calls.append("detached"))
+
+    assert windows.WindowsPorts(lambda _code, _page: None).diagnose() == finding
+    assert calls == ["project", "detached"] if detached else calls == ["project"]
+
+
+def test_local_reasons_are_found_without_asking_cloud(monkeypatch: pytest.MonkeyPatch) -> None:
+    def ask(*_: object) -> str:
+        raise AssertionError("Cloud cannot answer this")
+
+    monkeypatch.setattr(windows, "inspect_inventory", ask)
+    ports = windows.WindowsPorts(lambda _code, _page: None)
+    monkeypatch.setattr(windows, "project_without_folder", _identity)
+    assert ports.diagnose() == "folder_missing"
+    monkeypatch.setattr(windows, "project_without_folder", lambda: None)
+    monkeypatch.setattr(windows, "selected_project", lambda: None)
+    monkeypatch.setattr(windows, "selected_device", lambda: None)
+    assert ports.diagnose() == "not_approved"
+    monkeypatch.setattr(windows, "selected_device", lambda: _identity(origin="https://x.example"))
+    assert ports.diagnose() == "needs_attention"
+
+
+def test_pairing_again_replaces_only_this_account(
+    desktop: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(windows, "repair_device_only", lambda **options: seen.update(options))
+    monkeypatch.setattr(user_cli, "_resolve_device_alias", lambda _name: "bench")
+    released: list[object] = []
+    monkeypatch.setattr(windows, "release_project_without_folder", released.append)
+
+    ports = windows.WindowsPorts(lambda _code, _page: None)
+    ports.pair_again()
+    ports.leave_project()
+
+    assert (seen["origin"], seen["alias"]) == (windows.DEFAULT_CLOUD_ORIGIN, "bench")
+    assert seen["stop_previous"] is windows._stop_background_task
+    assert released == [windows._stop_background_task]
+
+
+def test_local_projects_come_from_the_saved_selection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def folder(name: str) -> SimpleNamespace:
+        return SimpleNamespace(directory=tmp_path / name, filename_stem=name)
+
+    monkeypatch.setattr(windows, "selected_project", _identity)
+    monkeypatch.setattr(windows, "selected_device", _identity)
+    monkeypatch.setattr(windows, "inspect_owner_selected_project", lambda _project: folder("b"))
+    monkeypatch.setattr(windows, "existing_targets", lambda _device: [folder("b"), folder("A")])
+    assert [file.name for file in windows.local_projects()] == ["A.kicad_pro", "b.kicad_pro"]
+
+    def denied() -> object:
+        raise ValueError("denied")
+
+    monkeypatch.setattr(windows, "selected_project", denied)
+    assert windows.local_projects() == []

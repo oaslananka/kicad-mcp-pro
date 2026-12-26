@@ -174,7 +174,7 @@ def _resume_existing_windows_project(
     if new_device:
         raise typer.BadParameter(
             "An owner-private device is already registered. Review/revoke it in "
-            "Cloud Devices before selecting a distinct new device."
+            "Cloud Computers before selecting a distinct new device."
         )
     selected = inspect_owner_selected_project(existing)
     if (
@@ -232,7 +232,7 @@ def _enroll_selected_windows_project(
                 "Windows device enrollment could not be completed. ("
             ).removesuffix(")")
             msg += f"\nDetails: {clean_detail}\n"
-        msg += "Review your Cloud Devices page before retrying; no Connector was started."
+        msg += "Review your Cloud Computers page before retrying; no Connector was started."
         raise typer.BadParameter(msg) from exc
 
     return project
@@ -396,7 +396,7 @@ def _show_reconnect_guidance() -> None:
 def _show_cloud_registration(cloud_state: str, signed_connected: bool | None) -> None:
     """Keep presence and registration distinct from editing permission."""
     if cloud_state == "registered":
-        typer.echo("Cloud project: Registered (check client permissions in Devices).")
+        typer.echo("Cloud project: Registered (check app access in Cloud Projects).")
         if signed_connected is True:
             connection = "ONLINE"
         elif signed_connected is False:
@@ -410,7 +410,7 @@ def _show_cloud_registration(cloud_state: str, signed_connected: bool | None) ->
     elif cloud_state in {"missing_device", "missing_project"}:
         typer.echo(
             "Cloud project: Not found in this account. Local registration is stale "
-            "or belongs to another account; re-add from Cloud Devices."
+            "or belongs to another account; add it again in Cloud."
         )
     else:
         if cloud_state == "unverified":
@@ -448,7 +448,7 @@ def show_status() -> None:
         )
         typer.echo("The background Connector is read-only.")
         _show_cloud_registration(cloud_state, signed_connected)
-        typer.echo("Cloud owner grants/revocation are managed in the Devices page.")
+        typer.echo("Cloud owner grants/revocation are managed in Cloud Projects.")
         if (
             state == _TASK_UNVERIFIED
             and signed_connected is not True
@@ -471,7 +471,7 @@ def show_status() -> None:
             "Do not re-pair this device to bypass an unavailable project selection."
         )
         typer.echo(
-            "For a different owner-approved project, use Cloud Devices -> Add Project. "
+            "For a different owner-approved project, use Add project on the Cloud Projects page. "
             "This status check does not replace saved keys or change Cloud grants."
         )
         raise typer.Exit(code=1) from None
@@ -517,4 +517,4 @@ def disable_local() -> None:
             err=True,
         )
         raise typer.Exit(code=1)
-    typer.echo("Cloud device/project grants must be revoked separately in Cloud Devices.")
+    typer.echo("Cloud device/project grants must be revoked separately in Cloud Computers.")

@@ -723,20 +723,24 @@ test("an acknowledged signed WSS write releases the sequence for the next write"
       db,false,false,false,false,false,true,false);
     let ws:WebSocket|undefined;
     try{
-      ws=await connect("ws://127.0.0.1:"+port+"/api/v1/connector/ws");
-      const ch=await send(ws,{kind:"device.hello",version:1,
-        ownerSub:owner,deviceId:device,mcpBridge:1,
-        catalog:{schemaVersion:"1.0.0",catalogRevision:"c".repeat(64),
-          operations:["move_footprint","mcp_bridge"]}});
-      const first=sign(null,deviceHandshakeProof(field(ch,"challengeId"),
-        device,field(ch,"nonce")),keys.privateKey).toString("base64url");
-      const session=await send(ws,{kind:"device.proof",version:1,signature:first});
-      const signed=sign(null,connectorSessionProof(
-        field(session,"sessionId"),field(session,"challengeId"),device,
-        field(session,"nonce"),field(session,"binding")),
-      keys.privateKey).toString("base64url");
-      assert.equal((await send(ws,{kind:"connector.session_proof",
-        version:1,signature:signed})).kind,"connector.ready");
+      const open=async():Promise<WebSocket>=>{
+        const socket=await connect("ws://127.0.0.1:"+port+"/api/v1/connector/ws");
+        const ch=await send(socket,{kind:"device.hello",version:1,
+          ownerSub:owner,deviceId:device,mcpBridge:1,
+          catalog:{schemaVersion:"1.0.0",catalogRevision:"c".repeat(64),
+            operations:["move_footprint","mcp_bridge"]}});
+        const first=sign(null,deviceHandshakeProof(field(ch,"challengeId"),
+          device,field(ch,"nonce")),keys.privateKey).toString("base64url");
+        const session=await send(socket,{kind:"device.proof",version:1,signature:first});
+        const signed=sign(null,connectorSessionProof(
+          field(session,"sessionId"),field(session,"challengeId"),device,
+          field(session,"nonce"),field(session,"binding")),
+        keys.privateKey).toString("base64url");
+        assert.equal((await send(socket,{kind:"connector.session_proof",
+          version:1,signature:signed})).kind,"connector.ready");
+        return socket;
+      };
+      ws=await open();
       const oauth={ownerSub:owner,clientId:"test-client",
         accessTokenIssuedAtSeconds:Math.floor(Date.now()/1000)};
       const call=(requestId:string,toolName="pcb_save")=>({requestId,
@@ -788,6 +792,12 @@ test("an acknowledged signed WSS write releases the sequence for the next write"
       assert.equal(attached.isDeviceConnected(owner,device),false);
       assert.equal(await attached.requestMcp(oauth,device,project,call(interruptedId)),null,
         "A disconnected signed session cannot accept a replay");
+      ws=await open();
+      attached.disconnectDevice("another-owner",device);
+      assert.equal(attached.isDeviceConnected(owner,device),true,"another account cannot end it");
+      const ended=waitClose(ws);
+      attached.disconnectDevice(owner,device);
+      assert.equal(await ended,1008,"the app on that computer learns it was refused");
     }finally{
       ws?.terminate();
       await attached.close();

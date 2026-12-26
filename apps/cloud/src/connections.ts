@@ -2,6 +2,8 @@ import {randomBytes, timingSafeEqual} from "node:crypto";
 import {makeSignature} from "better-auth/crypto";
 import type {BrowserIdentity} from "./browser.js";
 import type {GrantManagement} from "./grants.js";
+import {registeredClientName} from "./client-names.js";
+import {clientHostName} from "./workspace-view.js";
 import {renderConnectionsPage, type DisplayConnection} from "./connections-ui.js";
 
 const FIVE_MINUTES=300_000;
@@ -18,8 +20,8 @@ function readCookie(request:Request,origin:string):string|null {
     .find(v=>v.startsWith(name+"="))?.slice(name.length+1)??null;
 }
 function page(connections:DisplayConnection[],status=200,extraCookie?:string,
-  notice?:string,publicOrigin?:string,editingAvailable=false):Response {
-  const response = new Response(renderConnectionsPage(connections,notice,publicOrigin,editingAvailable),{status});
+  notice?:string,publicOrigin?:string,editingAvailable=false,userEmail?:string):Response {
+  const response = new Response(renderConnectionsPage(connections,notice,publicOrigin,editingAvailable,userEmail),{status});
   response.headers.set("Content-Type","text/html; charset=utf-8");
   response.headers.set("Cache-Control","no-store");
   // Same-origin form POSTs must retain the real Origin; no-referrer sends Origin: null.
@@ -27,7 +29,7 @@ function page(connections:DisplayConnection[],status=200,extraCookie?:string,
   response.headers.set("Referrer-Policy","same-origin");
   response.headers.set("X-Content-Type-Options","nosniff");
   response.headers.set("Content-Security-Policy",
-    "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com");
+    "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com");
   if(extraCookie) response.headers.append("Set-Cookie",extraCookie);
   return response;
 }
@@ -73,19 +75,15 @@ async function list(request:Request,identity:BrowserIdentity,origin:string,editi
   const stamp=String(Date.now());
   const nonce=randomBytes(16).toString("base64url");
   const rows:DisplayConnection[]=await Promise.all(eligible.map(async consent=>{
-    // Internal registered client id is the stable displayed fallback.
     const clientId=consent.clientId;
-    const clientResponse=await identity.handler(new Request(origin+"/api/auth/oauth2/public-client?client_id="+encodeURIComponent(clientId),{
-      headers:{"Cookie":request.headers.get("cookie")??""}
-    }));
-    const meta:unknown=clientResponse.ok ? await clientResponse.json() : null;
-    const name=meta && typeof meta==="object" && "client_id" in meta && meta.client_id===clientId &&
-      "client_name" in meta && typeof meta.client_name==="string" && meta.client_name ? meta.client_name : clientId;
+    const name=await registeredClientName(identity,origin,clientId,request.headers.get("cookie")??"")
+      ??clientHostName(clientId);
     return {id:consent.id,clientId,name,scopes:consent.scopes,
       csrf:await token(secret,owner.user,owner.session,consent.id,clientId,stamp,nonce)};
   }));
-  const notice=new URL(request.url).searchParams.has("removed") ? "Connection access was removed. Project grants were disabled." : undefined;
-  return page(rows,200,cookie(stamp+"."+nonce,origin,300),notice,origin,editingAvailable);
+  const notice=new URL(request.url).searchParams.has("removed") ? "The app was removed. It can no longer reach your projects." : undefined;
+  return page(rows,200,cookie(stamp+"."+nonce,origin,300),notice,origin,editingAvailable,
+    session?.user?.email??undefined);
 }
 async function revoke(request:Request,identity:BrowserIdentity,origin:string,grants:Pick<GrantManagement,"revokeClient">):Promise<Response> {
   if(!identity.api || !identity.$context) return failure(503);

@@ -13,15 +13,15 @@ Support is provided by one maintainer on a best-effort basis.
 
 ## Common tasks
 
-**Undo a remote edit.** Stop the agent and close the project in KiCad. In the Windows app, open the tray menu and choose **Undo last edit**. In a terminal, run `kicad-mcp-pro cloud undo`. Check the listed files before confirming. For unsaved changes in an open KiCad window, use KiCad's own Undo (Ctrl+Z).
+**Undo a remote edit.** Stop the agent and close the project in KiCad. In the Windows app, choose **Undo** next to the last edit. In a terminal, run `kicad-mcp-pro cloud undo`. Check the listed files before confirming. For unsaved changes in an open KiCad window, use KiCad's own Undo (Ctrl+Z).
 
-**Stop remote access now.** In the Windows app, choose **Pause** in the tray menu. In a terminal, press Ctrl+C in the Connector window.
+**Stop remote access now.** In the Windows app, choose **Pause**. In a terminal, press Ctrl+C in the Connector window.
 
-**Stay connected without editing.** In the Windows app, turn off **Allow editing** in the tray menu. In a terminal, start the Connector with `--read-only`.
+**Stay connected without editing.** In the Windows app, turn off **Allow editing**. In a terminal, start the Connector with `--read-only`.
 
-**Change what a project allows.** Open [Devices](/devices) and choose Off, Read or Edit for the project.
+**Change what a project allows.** Open [Projects](/projects) and choose Off, Read or Edit for each app.
 
-**Disconnect an AI application.** Open [AI connections](/connections).
+**Disconnect an AI application.** Open [AI apps](/connections).
 
 **See what was called.** Open [Activity](/usage).
 

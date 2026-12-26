@@ -75,7 +75,7 @@ umask 077
 case "$(uname -s)" in
   Darwin) INSTALL_ROOT="$HOME/Library/Application Support/KiCadMCPPro"; os=apple-darwin ;;
   Linux) INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/KiCadMCPPro"; os=unknown-linux-gnu ;;
-  *) die "Use the Windows setup command in Cloud Devices on Windows." ;;
+  *) die "Use the Windows setup command in Cloud on Windows." ;;
 esac
 case "$(uname -m)" in
   x86_64|amd64) arch=x86_64 ;;

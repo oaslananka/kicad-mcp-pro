@@ -1,34 +1,76 @@
-import {renderPage,Landing,SignIn,Account,Notice,SettingsHome} from "./ui-shell.js";
-export function renderLanding(identityEnabled:boolean){
-  return renderPage({title:"KiCad MCP Cloud",kind:"home",navEnabled:identityEnabled,
-    eyebrow:"Cloud workspace",summary:"Connect an AI assistant, pair a computer with your approval and choose the KiCad projects you share.",
-    children:<Landing identityEnabled={identityEnabled}/>});
+import {Icon} from "./ui-icons.js";
+import {adminNavContext} from "./appearance.js";
+import {AppearancePicker,docsUrl,renderPage,sourceUrl} from "./ui-shell.js";
+
+type Provider="google"|"github";
+const providerNames:Readonly<Record<Provider,string>>={google:"Google",github:"GitHub"};
+
+function ProviderLogo({provider}:Readonly<{provider:Provider}>){
+  if(provider==="github")return <Icon name="github" size={19}/>;
+  return <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76Z"/></svg>;
 }
-export function renderSignIn(query:string,providers:ReadonlyArray<"google"|"github">=["google","github"],pairing=false){
-  return renderPage({title:"Sign in",kind:"sign-in",eyebrow:"Account access",
-    summary:"Use an account to manage AI connections and permissions.",
+function SignIn({query,providers,pairing}:Readonly<{query:string;providers:ReadonlyArray<Provider>;pairing:boolean}>){
+  return <section className="card auth-card" aria-label="Sign in">
+    {providers.map(provider=><form key={provider} action={"/auth/start/"+provider} method="post">
+      <input type="hidden" name="oauth_query" value={query}/>
+      <button className="button provider" type="submit"><ProviderLogo provider={provider}/> Continue with {providerNames[provider]}</button>
+    </form>)}
+    {providers.length>0?<p className="hint">By continuing you confirm that you are 18 or over and agree to
+      the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+      :<output>Sign-in is not available right now. KiCad MCP Pro on your own computer still works without an account.</output>}
+    {pairing?<script defer={true} src="/assets/pairing-login-continuation.js"></script>:null}
+  </section>;
+}
+export function renderSignIn(query:string,providers:ReadonlyArray<Provider>=["google","github"],pairing=false):string{
+  let summary="New here? The same buttons create your account.";
+  if(pairing)summary="Then you confirm the code that your computer shows.";
+  else if(query)summary="Then you choose what your AI app can do.";
+  return renderPage({title:pairing?"Sign in to connect your computer":"Sign in",kind:"sign-in",summary,
     children:<SignIn query={query} providers={providers} pairing={pairing}/>});
 }
-export function renderAccount(name:string,
-  providers:ReadonlyArray<"google"|"github">=["google","github"],
-  linked:ReadonlyArray<"google"|"github">=[],
-  snapshot?:{devices:number;projects:number;clients:number;grants:number;onlineDevices?:number;projectsOnConnectedDevices?:number},
-  email?:string,localDevSandbox=false,observedTotal?:number){
-  return renderPage({title:"Workspace overview",kind:"account",eyebrow:"Workspace / Overview",
-    summary:"Your account, connected AI apps, and device availability in one place.",
-    userEmail:email||(name.includes("@")?name:undefined),
-    children:<>{localDevSandbox?<output className="setup-next-step">
-      <strong>Local development workspace</strong>
-      <span>Sandbox account on this computer only. No real Cloud login, OAuth consent, remote access or device pairing is active.</span>
-    </output>:null}<Account name={name} providers={providers} linked={linked} snapshot={snapshot}
-      observedTotal={observedTotal}/></>});
-}
-export function renderNotice(title:string,message:string){
-  return renderPage({title,kind:"notice",eyebrow:"Account access",children:<Notice message={message}/>});
-}
 
-export function renderSettings(identity?:string,deletion?:"available"|"protected",remoteEditing=false){
-  return renderPage({title:"Security settings",kind:"settings",eyebrow:"Workspace / Security",
-    summary:"One place to review your account, connected computers and AI permissions.",
-    userEmail:identity,children:<SettingsHome identity={identity} deletion={deletion} remoteEditing={remoteEditing}/>});
+export type SettingsView=Readonly<{identity?:string;deletion?:"available"|"protected";remoteEditing?:boolean;
+  providers?:ReadonlyArray<Provider>;linked?:ReadonlyArray<Provider>;sandbox?:boolean}>;
+function SignInMethods({providers,linked}:Readonly<{providers:ReadonlyArray<Provider>;linked:ReadonlyArray<Provider>}>){
+  return <ul className="setting-list">{providers.map(provider=><li key={provider}>
+    <span className="setting-name"><ProviderLogo provider={provider}/> {providerNames[provider]}</span>
+    {linked.includes(provider)?<span className="status success">Connected</span>
+      :<form action={"/auth/link/"+provider} method="post"><button className="button secondary" type="submit">Connect {providerNames[provider]}</button></form>}
+  </li>)}</ul>;
+}
+function Settings({identity,deletion,remoteEditing=false,providers=[],linked=[],sandbox=false}:SettingsView){
+  return <div className="stack">
+    {sandbox?<output className="output-notice">Local development workspace. No real sign-in or remote access is active.</output>:null}
+    <section className="card" id="sign-in-methods" aria-labelledby="account-title"><h2 id="account-title">Account</h2>
+      {identity?<p>Signed in as <strong>{identity}</strong></p>:null}
+      {providers.length?<><p className="hint">Connect both, and you can sign in to this account with either one.</p>
+        <SignInMethods providers={providers} linked={linked}/></>:null}
+      <form action="/sign-out" method="post"><button className="button secondary" type="submit">Sign out</button></form>
+    </section>
+    <section className="card" aria-labelledby="appearance-title"><h2 id="appearance-title">Appearance</h2>
+      <AppearancePicker/></section>
+    <section className="card" aria-labelledby="editing-title"><h2 id="editing-title">Editing</h2>
+      <p>{remoteEditing
+        ?"An AI app can edit a project only when you set it to Edit under Projects. The app on your computer has its own switch that stops all edits."
+        :"Editing is not enabled on this server. AI apps can only read."}</p>
+      <a className="text-link" href="/projects">Open Projects</a></section>
+    {adminNavContext.getStore()===true?<section className="card phone-only"><h2>Service</h2>
+      <a className="button secondary" href="/admin">Open Admin</a></section>:null}
+    {deletion?<section className="card" aria-labelledby="delete-title"><h2 id="delete-title">Delete account</h2>
+      {deletion==="available"?<><p>Removes your Cloud account, computers, project list, permissions and activity.
+        Files on your computer are not touched.</p>
+        <a className="button danger" href="/account/delete">Delete account…</a></>
+        :<p>This account runs the service. It cannot be deleted here.</p>}</section>:null}
+    <nav className="inline-links" aria-label="Help and policies">
+      <a href={docsUrl} target="_blank" rel="noopener noreferrer">Documentation</a>
+      <a href="/support">Support</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+      <a href={sourceUrl} target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+  </div>;
+}
+export function renderSettings(view:SettingsView={}):string{
+  return renderPage({title:"Settings",kind:"settings",userEmail:view.identity,children:<Settings {...view}/>});
+}
+export function renderNotice(title:string,message:string):string{
+  return renderPage({title,kind:"notice",children:<section className="card consent-card consent-notice">
+    <p>{message}</p><a href="/" className="button secondary">Go to the home page</a></section>});
 }

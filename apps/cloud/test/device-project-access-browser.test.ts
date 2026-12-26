@@ -3,7 +3,7 @@ import {randomUUID} from "node:crypto";
 import {createServer} from "node:http";
 import {test} from "node:test";
 import {chromium} from "playwright";
-import {renderDevicesPage} from "../src/devices-ui.js";
+import {renderProjectsPage} from "../src/projects-ui.js";
 import {deviceProjectsClient} from "../src/device-projects-client.js";
 import {uiCss} from "../src/ui-styles.js";
 
@@ -18,12 +18,12 @@ test("browser changes one project's app access in one click and refreshes stale 
   const posts:Array<Record<string,string>>=[];
   const server=createServer(async(req,res)=>{
     const url=new URL(req.url??"/","http://127.0.0.1");
-    if(req.method==="GET"&&url.pathname==="/devices"){
+    if(req.method==="GET"&&url.pathname==="/projects"){
       if(url.searchParams.has("csrf-refresh")){
         refreshes++;
         csrf=String(Date.now())+".fixture-"+refreshes;
       }
-      const html=renderDevicesPage([device],undefined,true,{
+      const html=renderProjectsPage([device],undefined,true,{
         projects:[{id:projectId,deviceId,alias:"Scratch PCB",enabled:true,grantCsrf:csrf}],
         clients:[chatgpt,claude],writeClients:writeConsent?[chatgpt]:[],
         savedGrants:saved==="off"?[]:[{projectId,clientId:chatgpt,maxMode:saved}],
@@ -48,7 +48,7 @@ test("browser changes one project's app access in one click and refreshes stale 
         res.writeHead(403);res.end();return;
       }
       saved=fields.access as typeof saved;
-      res.writeHead(303,{location:"/devices"});res.end();return;
+      res.writeHead(303,{location:"/projects"});res.end();return;
     }
     res.writeHead(404);res.end();
   });
@@ -59,9 +59,9 @@ test("browser changes one project's app access in one click and refreshes stale 
     assert.ok(address&&typeof address!=="string");
     browser=await chromium.launch({channel:"chrome",headless:true});
     const page=await browser.newPage({viewport:{width:1440,height:900}});
-    await page.goto("http://127.0.0.1:"+address.port+"/devices");
-    const app=page.getByRole("form",{name:"ChatGPT project access"});
-    const other=page.getByRole("form",{name:"Claude project access"});
+    await page.goto("http://127.0.0.1:"+address.port+"/projects");
+    const app=page.getByRole("form",{name:"ChatGPT access to Scratch PCB"});
+    const other=page.getByRole("form",{name:"Claude access to Scratch PCB"});
     assert.equal(await app.getByRole("button",{name:"Off",exact:true}).getAttribute("aria-pressed"),"true");
     assert.equal(await other.getByRole("button",{name:"Edit",exact:true}).isDisabled(),true);
     for(const [name,access] of [["Edit","write"],["Read","readonly"],["Off","off"]]){

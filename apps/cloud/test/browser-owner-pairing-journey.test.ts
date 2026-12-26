@@ -19,7 +19,7 @@ const migrations=[
   "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql",
   "007_device_pairing.pgsql","008_device_credentials.pgsql","009_device_handshake.pgsql",
   "010_connector_sessions.pgsql","011_pairing_review_budget.pgsql",
-  "012_pairing_device_budget.pgsql"
+  "012_pairing_device_budget.pgsql","019_connector_managed_read_access.pgsql"
 ];
 const secret="isolated-owner-pairing-journey-secret-32-plus-bytes";
 const owner="local-journey-owner",other="local-journey-other",client="journey-oauth-client";
@@ -88,7 +88,7 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
       });
       await new Promise<void>(resolve=>server!.listen(0,"127.0.0.1",resolve));
       const base="http://127.0.0.1:"+(server.address() as AddressInfo).port;
-      type BrowserAction="review"|"enable"|"register"|"grant"|"revoke";
+      type BrowserAction="review"|"enable"|"grant"|"revoke";
       function postForm(action:BrowserAction,fields:Record<string,string>,cookie:string,
         origin=config.publicOrigin):Promise<Response>{
         const init:RequestInit={method:"POST",headers:{
@@ -98,7 +98,6 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
         switch(action){
           case "review":return fetch(base+"/devices/pairing/review",init);
           case "enable":return fetch(base+"/devices/enable",init);
-          case "register":return fetch(base+"/devices/projects/create",init);
           case "grant":return fetch(base+"/devices/projects/grant",init);
           case "revoke":return fetch(base+"/devices/revoke",init);
         }
@@ -154,17 +153,13 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
       assert.deepEqual(await devices.list(other),[]);
       const devicePage=await fetch(base+"/devices",{headers:{Cookie:ownerCookie}});
       const deviceHtml=await devicePage.text();
-      assert.doesNotMatch(deviceHtml,/Enable my device|>Disabled</);
+      assert.doesNotMatch(deviceHtml,/action="\/devices\/enable"|>Disabled</);
       assert.match(deviceHtml,/Owner approved local test/);
-      const projectPage=await fetch(base+"/devices",{headers:{Cookie:ownerCookie}});
-      const projectCsrf=htmlCsrf(await projectPage.text(),"/devices/projects/create");
-      assert.equal((await postForm("register",{
-        device_id:enrolled.deviceId,csrf:projectCsrf,alias:"Test PCB"
-      },pageCookie(projectPage)+"; "+ownerCookie)).status,303);
+      assert.ok(await devices.createProject(owner,enrolled.deviceId,"Test PCB"));
       const projects=await devices.listProjects(owner);
       assert.equal(projects.length,1);
       const projectId=projects[0].id;
-      const withoutConsent=await (await fetch(base+"/devices",{
+      const withoutConsent=await (await fetch(base+"/projects",{
         headers:{Cookie:ownerCookie}
       })).text();
       assert.doesNotMatch(withoutConsent,/value="readonly"[^>]*name="access"/);
@@ -172,13 +167,12 @@ test("real HTTP owner journey: DB pairing, browser consent gates, project grant 
         'INSERT INTO "oauthConsent"("id","clientId","userId","scopes","createdAt","updatedAt") '+
         'VALUES($1,$2,$3,$4,clock_timestamp(),clock_timestamp())',
         [randomUUID(),client,owner,JSON.stringify(["openid","projects:read"])]);
-      const grantPage=await fetch(base+"/devices",{headers:{Cookie:ownerCookie}});
+      const grantPage=await fetch(base+"/projects",{headers:{Cookie:ownerCookie}});
       const grantHtml=await grantPage.text();
       assert.match(grantHtml,/value="readonly"[^>]*name="access"/);
       assert.match(grantHtml,/journey-oauth-client/);
-      assert.match(grantHtml,/Your projects/);
       assert.match(grantHtml,/Test PCB/);
-      assert.match(grantHtml,/On device: Owner approved local test/);
+      assert.match(grantHtml,/Owner approved local test/);
       assert.doesNotMatch(grantHtml,/Credential fingerprint|Registered project IDs/);
       assert.doesNotMatch(grantHtml,new RegExp("<code>"+projectId+"</code>"));
       assert.match(grantHtml,new RegExp('name="project_id" value="'+projectId+'"'));

@@ -30,10 +30,10 @@ from kicad_mcp.services.cloud_onboarding import (
 
 
 def _refuse_duplicate_device() -> None:
-    """A device-only owner identity must use explicit Cloud Add Project."""
+    """A device-only owner identity must use explicit Cloud Add project."""
     if selected_device() is not None:
         raise ExistingCloudDeviceError(
-            "A Cloud device is already paired. Use Add Project in Cloud Devices; "
+            "A Cloud device is already paired. Use Add project in Cloud; "
             "do not pair another device."
         )
 
@@ -133,7 +133,7 @@ class WindowsCloudOnboardingService:
             # Another owner process may have paired a device after start_setup
             # but before this worker acquired its first network approval.
             if selected_device() is not None:
-                raise ValueError("A Cloud device is already paired; use Cloud Devices Add Project.")
+                raise ValueError("A Cloud device is already paired; use Add project in Cloud.")
             device = enroll_windows_device(
                 origin=origin, alias=alias, owner_approval=show_owner_link
             )
@@ -141,9 +141,7 @@ class WindowsCloudOnboardingService:
                 if sid in self._cancelled:
                     self._sessions[
                         sid
-                    ].error = (
-                        "Pairing stopped after device approval. Review/revoke it in Cloud Devices."
-                    )
+                    ].error = "Pairing stopped after device approval. Review it in Cloud Computers."
                     return
                 # Owner or another process may have selected a different device
                 # while waiting for browser approval. Do not grant its project
@@ -156,7 +154,7 @@ class WindowsCloudOnboardingService:
                 if sid in self._cancelled:
                     self._sessions[
                         sid
-                    ].error = "Pairing stopped after project registration. Review Cloud Devices."
+                    ].error = "Pairing stopped after project registration. Review Cloud Computers."
                     return
             bind_owner_selected_project(project, directory, owner_confirm=lambda _path: True)
             remember_selected_project(project)
@@ -172,7 +170,7 @@ class WindowsCloudOnboardingService:
                     self._statuses[sid] = SetupStatus.FAILED
                     self._sessions[sid].error = (
                         "Windows pairing or project registration did not complete. "
-                        "Inspect Cloud Devices before retrying; no Connector was enabled."
+                        "Inspect Cloud Computers before retrying; no Connector was enabled."
                     )
 
     def get_setup_status(self, session_id: str) -> SetupProgress:
@@ -213,5 +211,5 @@ class WindowsCloudOnboardingService:
             self._statuses[session_id] = SetupStatus.CANCELLED
             self._sessions[
                 session_id
-            ].error = "Pairing cancelled locally. If already approved, check Cloud Devices."
+            ].error = "Pairing cancelled locally. If already approved, check Cloud Computers."
             return True

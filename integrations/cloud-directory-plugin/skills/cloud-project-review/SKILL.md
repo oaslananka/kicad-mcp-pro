@@ -22,7 +22,7 @@ through the hosted KiCad MCP Pro connector.
 ## Workflow
 
 1. Call `list_projects`. An empty list means the user has not allowed a
-   project for this AI app yet; point them to the Devices page.
+   project for this AI app yet; point them to the Projects page.
 2. If there are several projects, ask which one. Pass its `project_id`.
 3. Pick the tools that answer the question:
    - Overall state: `project_quality_gate`, `project_get_next_action`

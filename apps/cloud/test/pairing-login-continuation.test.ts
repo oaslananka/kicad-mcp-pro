@@ -9,7 +9,7 @@ import {renderDevicesPage} from "../src/devices-ui.js";
 const challenge="11111111-1111-4111-8111-111111111111";
 const code="ABCDEF-123456";
 const key="kicad-pairing-return-v1";
-function script(path:"/devices/pairing"|"/devices"|"/account"|"/projects",hash:string,store=new Map<string,string>(),
+function script(path:"/devices/pairing"|"/devices"|"/projects",hash:string,store=new Map<string,string>(),
   time=1_800_000,signedInReview=false){
   const redirects:string[]=[];
   const history:string[]=[];
@@ -40,10 +40,10 @@ test("signed-out pairing keeps only a short user code in same-tab temporary stor
   const saved=JSON.parse(store.get(key)??"{}");
   assert.deepEqual(Object.keys(saved).sort(),["challenge","code","created"]);
   assert.equal(saved.code,code);
-  const b=script("/account","",store,1_800_300);
+  const b=script("/projects","",store,1_800_300);
   assert.deepEqual(b.redirects,[`/devices/pairing#challenge=${challenge}&code=${code}`]);
   assert.equal(store.has(key),false);
-  assert.deepEqual(script("/account","",store).redirects,[],"one-time continuation");
+  assert.deepEqual(script("/projects","",store).redirects,[],"one-time continuation");
 });
 
 test("invalid, duplicated or expired pairing fragments are never resumed",()=>{
@@ -60,7 +60,7 @@ test("invalid, duplicated or expired pairing fragments are never resumed",()=>{
     assert.equal(storage.has(key),false);
   }
   const storage=new Map([[key,JSON.stringify({challenge,code,created:0})]]);
-  assert.deepEqual(script("/account","",storage).redirects,[]);
+  assert.deepEqual(script("/projects","",storage).redirects,[]);
   assert.equal(storage.has(key),false);
   assert.deepEqual(script("/devices/pairing","").redirects,[]);
 });

@@ -1,7 +1,7 @@
 """Explicit, local-only handoff from an old Cloud project to a new paired device.
 
 No remote account access, key generation, silent enrollment or Connector startup.
-The owner must copy identity selectors from the authenticated Cloud Devices page,
+The owner must copy identity selectors from the authenticated Cloud Computers page,
 review the selected existing local project and confirm in an interactive terminal.
 """
 

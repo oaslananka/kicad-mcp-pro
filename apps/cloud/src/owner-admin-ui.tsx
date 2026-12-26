@@ -72,12 +72,11 @@ export function renderAdminPage(input:AdminListInput):string{
   return renderPage({
     title:"Admin",
     kind:"admin",
-    eyebrow:"Service owner",
     summary:"Accounts on this deployment. Only service owners can open this page. Tokens, device keys and project files are never shown.",
     userEmail:input.userEmail,
     adminNav:true,
     children:(
-      <div className="page-stack admin-workspace">
+      <div className="stack">
         {input.notice?<output className="admin-notice">{input.notice}</output>:null}
         <section className="admin-stats" aria-label="Service totals">
           <Stat label="Accounts" value={overview.users}
@@ -86,7 +85,7 @@ export function renderAdminPage(input:AdminListInput):string{
           <Stat label="Enrolled devices" value={overview.devices} note="Enabled and not revoked"/>
           <Stat label="Tool calls · 7 days" value={overview.toolCalls7d} note={count(overview.toolCalls)+" all time"}/>
         </section>
-        <section className="card detail-card admin-card" aria-label="Registered accounts">
+        <section className="card" aria-label="Registered accounts">
           <div className="admin-card-head">
             <h2>Registered accounts</h2>
             <form className="admin-search" method="get" action="/admin">
@@ -134,11 +133,11 @@ function ActionForm({action,id,label,danger=false,children}:Readonly<{
 }
 
 function AccountActions({account,owner}:Readonly<{account:OwnerAdminDetail;owner:boolean}>){
-  if(owner)return <section className="card detail-card admin-card" aria-label="Account actions">
+  if(owner)return <section className="card" aria-label="Account actions">
     <h2>Account actions</h2>
     <p>This is a service owner account. It cannot be blocked or deleted.</p>
   </section>;
-  return <section className="card detail-card admin-card admin-danger" aria-label="Account actions">
+  return <section className="card danger-zone" aria-label="Account actions">
     <h2>Account actions</h2>
     {account.blocked?<div className="admin-action-block">
       <h3>Unblock account</h3>
@@ -213,16 +212,15 @@ export function renderAdminAccountPage({userEmail,account,owner,notice,error}:Ad
   return renderPage({
     title:"Account details",
     kind:"admin",
-    eyebrow:"Service owner",
     summary:"Account metadata only. Tokens, device keys, project files and tool contents are never shown.",
     userEmail,
     adminNav:true,
     children:(
-      <div className="page-stack admin-workspace">
+      <div className="stack">
         <a className="text-link admin-back" href="/admin">← All accounts</a>
         {notice?<output className="admin-notice">{notice}</output>:null}
         {error?<p className="admin-notice error" role="alert">{error}</p>:null}
-        <section className="card detail-card admin-card" aria-label="Account">
+        <section className="card" aria-label="Account">
           <div className="admin-card-head">
             <div className="admin-identity"><h2>{account.name||account.email}</h2><p>{account.email}</p></div>
             <Badges user={account} owner={owner}/>
@@ -231,11 +229,11 @@ export function renderAdminAccountPage({userEmail,account,owner,notice,error}:Ad
             {facts.map(([term,value])=><div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}
           </dl>
         </section>
-        <section className="card detail-card admin-card" aria-label="Devices">
+        <section className="card" aria-label="Devices">
           <h2>Devices</h2>
           <DeviceTable devices={account.deviceList}/>
         </section>
-        <section className="card detail-card admin-card" aria-label="AI apps">
+        <section className="card" aria-label="AI apps">
           <h2>Connected AI apps</h2>
           <AppTable apps={account.appList}/>
         </section>
@@ -249,17 +247,16 @@ export function renderAccountDeletionPage(input:{email:string;owner:boolean;erro
   return renderPage({
     title:"Delete account",
     kind:"settings",
-    eyebrow:"Workspace / Security",
     summary:"Remove your Cloud account and the data stored with it.",
     userEmail:input.email,
     children:(
-      <div className="page-stack admin-workspace">
+      <div className="stack">
         <a className="text-link admin-back" href="/settings">← Settings</a>
         {input.error?<p className="admin-notice error" role="alert">{input.error}</p>:null}
-        {input.owner?<section className="card detail-card admin-card" aria-label="Owner account">
+        {input.owner?<section className="card" aria-label="Owner account">
           <h2>Service owner account</h2>
           <p>This account runs the deployment, so it cannot be deleted here.</p>
-        </section>:<section className="card detail-card admin-card admin-danger" aria-label="Delete account">
+        </section>:<section className="card danger-zone" aria-label="Delete account">
           <h2>This cannot be undone</h2>
           <ul>
             <li>You are signed out everywhere and every AI app loses access.</li>
@@ -280,8 +277,7 @@ export function renderAccountDeletedPage():string{
   return renderPage({
     title:"Account deleted",
     kind:"notice",
-    eyebrow:"Account access",
-    children:<section className="card detail-card">
+    children:<section className="card">
       <h2>Your account is gone</h2>
       <p>Your account and its Cloud data were removed. Files on your computer are unchanged.</p>
       <a href="/" className="text-link">Return to the home page</a>

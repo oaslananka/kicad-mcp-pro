@@ -319,7 +319,8 @@ def test_setup_performs_one_command_onboarding(monkeypatch, tmp_path) -> None:
     dev_id = "11111111-1111-4111-8111-111111111111"
     proj_id = "22222222-2222-4222-8222-222222222222"
 
-    def mock_enroll(_origin, _alias, keyfile, approval):
+    def mock_enroll(_origin, _alias, keyfile, approval, *, connect_on_approval):
+        assert connect_on_approval, "Cloud refuses a project of a computer that is off"
         approval("https://kicad-mcp-pro.oaslananka.dev/devices/pairing", "chal-1", "ABCDEF-123456")
         return dev_id, "0" * 64
 
@@ -521,7 +522,7 @@ def test_setup_handles_pairing_error(monkeypatch, tmp_path) -> None:
     )
     monkeypatch.setattr(
         "kicad_mcp.cloud_pair.enroll",
-        lambda *_args: (_ for _ in ()).throw(CloudPairingError("denied")),
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(CloudPairingError("denied")),
     )
     result = CliRunner().invoke(app, ["cloud", "setup", "--no-browser"])
     assert result.exit_code != 0
@@ -765,7 +766,7 @@ def test_cloud_pair_main(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(cloud_pair, "_open_owner_private_dir", lambda path: 999)
     monkeypatch.setattr("os.close", lambda fd: None)
     monkeypatch.setattr(
-        cloud_pair, "enroll", lambda origin, alias, keyfile, approval: ("dev-1", "fp-1")
+        cloud_pair, "enroll", lambda origin, alias, keyfile, approval, **_: ("dev-1", "fp-1")
     )
 
     ret = cloud_pair.main(
@@ -841,7 +842,9 @@ def test_setup_browser_approval_does_not_claim_service_ready_on_failure(
 
     monkeypatch.setattr("webbrowser.open", mock_open)
 
-    def mock_enroll(origin: str, alias: str, keyfile: Path, approval: object) -> tuple[str, str]:
+    def mock_enroll(
+        origin: str, alias: str, keyfile: Path, approval: object, **_: object
+    ) -> tuple[str, str]:
         approval("https://kicad-mcp-pro.oaslananka.dev/devices/pair", "chal-1", "CODE-42")  # type: ignore
         return "dev-uuid-42", "fp-42"
 
@@ -885,7 +888,7 @@ def test_setup_owner_sub_missing_and_pairing_error(tmp_path: Path, monkeypatch) 
     monkeypatch.setattr("kicad_mcp.cloud_pair.default_registry_root", lambda: tmp_path)
     monkeypatch.setattr(
         "kicad_mcp.cloud_pair.enroll",
-        lambda origin, alias, keyfile, approval: ("dev-1", "fp-1"),
+        lambda origin, alias, keyfile, approval, **_: ("dev-1", "fp-1"),
     )
 
     # 1. Missing ownerSub
@@ -1559,7 +1562,7 @@ def test_posix_interactive_setup_uses_foreground_without_background_service(
     monkeypatch.setattr(cloud_user_cli, "_is_macos", lambda: platform == "darwin")
     monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: True)
     monkeypatch.setattr("kicad_mcp.cloud_local_registry.default_registry_root", lambda: registry)
-    monkeypatch.setattr("kicad_mcp.cloud_pair.enroll", lambda *_: (device, "0" * 64))
+    monkeypatch.setattr("kicad_mcp.cloud_pair.enroll", lambda *_, **__: (device, "0" * 64))
     monkeypatch.setattr(
         "kicad_mcp.cloud_pair_keys._read_owner_binding", lambda _: {"ownerSub": "github|test-owner"}
     )
@@ -2235,3 +2238,22 @@ def test_posix_foreground_passes_the_read_only_choice_to_the_runner(
     assert result.exit_code == 0, result.output
     assert calls == [{"allow_edit": allow_edit}]
     assert cloud_user_cli._CLOUD_READ_ONLY.get() is False, "the choice must not outlive the command"
+
+
+def test_a_refused_session_says_why_it_ended(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import typer
+
+    from kicad_mcp import cloud_user_cli
+
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_managed_connector.run_foreground", lambda *_args, **_kwargs: 3
+    )
+    monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: True)
+    with pytest.raises(typer.Exit) as stopped:
+        cloud_user_cli._run_posix_foreground({"cloudOrigin": cloud_user_cli.DEFAULT_CLOUD_ORIGIN})
+    assert stopped.value.exit_code == 3
+    message = capsys.readouterr().err
+    assert "the computer was disconnected or its project was removed" in message
+    assert "run kicad-mcp-pro cloud" in message

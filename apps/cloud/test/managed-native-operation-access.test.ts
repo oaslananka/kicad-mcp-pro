@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import pg from "pg";
 import {PgManagedReadAccess} from "../src/connector-managed-read-access.js";
+import {PgInventory} from "../src/store.js";
 import {inIsolatedDatabase} from "./isolated-db.js";
 
 const device="8b85d574-ce89-458b-8b25-50703cbaec36";
@@ -47,6 +48,18 @@ test("owner native operations require distinct explicit grant, with no resurrect
     await db.query("INSERT INTO project_client_grants(project_id,owner_sub,client_id,enabled,"+
       "max_mode) VALUES($1,$2,$3,true,'readonly')",[project,owner,client]);
     const policy=new PgManagedReadAccess(db);
+    const inventory=Object.assign(Object.create(PgInventory.prototype),{pool:db}) as PgInventory;
+    const visible=async()=>[(await inventory.getProject(owner,client,project))!==null,
+      (await inventory.listProjects(owner,client)).length,(await inventory.listDevices(owner,client)).length];
+    assert.deepEqual(await visible(),[true,1,1],"a project without a saved switch is not paused");
+    assert.equal(await policy.setEnabled(owner,device,project,false),true);
+    assert.deepEqual(await visible(),[false,0,0],"Pause hides the project from every tool of every app");
+    assert.deepEqual(await policy.pausedProjectIds(owner),[project]);
+    assert.deepEqual(await policy.pausedProjectIds("foreign-owner"),[]);
+    assert.equal(await policy.setEnabled(owner,device,project,true),true);
+    assert.deepEqual(await visible(),[true,1,1],"Resume brings back the permissions that were chosen");
+    assert.deepEqual(await policy.pausedProjectIds(owner),[]);
+    await db.query("DELETE FROM connector_managed_read_access WHERE project_id=$1",[project]);
     assert.equal(await policy.isEnabled(oauth,device,project,"run_drc"),false);
     assert.equal(await policy.setNativeOperation(owner,device,project,"run_drc",true),false,
       "A native operation cannot be enabled before the project read switch is on");

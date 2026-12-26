@@ -1,3 +1,4 @@
+import {PROJECT_NOT_PAUSED_SQL} from "./connector-managed-read-access.js";
 import {createHash,createPublicKey,timingSafeEqual,verify} from "node:crypto";
 import type {Pool} from "pg";
 import {parseBoundReadRequest,type ConnectorReadRequest,type ReadOperation} from "./connector-protocol.js";
@@ -122,7 +123,7 @@ export class PgConnectorReadGate{
         "p.max_mode AS project_mode,g.max_mode AS grant_mode FROM projects p "+
         "JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub "+
         "WHERE p.id=$1 AND p.device_id=$2 AND p.owner_sub=$3 AND g.client_id=$4 "+
-        "FOR SHARE OF p,g",
+        "AND "+PROJECT_NOT_PAUSED_SQL+" FOR SHARE OF p,g",
         [projectId,connection.deviceId,oauth.ownerSub,oauth.clientId]);
       const grant=grants.rows[0];
       return !!grant&&grant.project_enabled&&grant.grant_enabled&&
@@ -194,7 +195,7 @@ export class PgConnectorReadGate{
         "p.max_mode AS project_mode,g.max_mode AS grant_mode FROM projects p "+
         "JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub "+
         "WHERE p.id=$1 AND p.device_id=$2 AND p.owner_sub=$3 AND g.client_id=$4 "+
-        "FOR UPDATE OF p,g",
+        "AND "+PROJECT_NOT_PAUSED_SQL+" FOR UPDATE OF p,g",
         [body.projectId,connection.deviceId,oauth.ownerSub,oauth.clientId]);
       const grant=grants.rows[0];
       if(!grant||!grant.project_enabled||!grant.grant_enabled||

@@ -282,7 +282,7 @@ async def api_cloud_setup_start(request: Request) -> JSONResponse:
         return _response(
             {
                 "error": (
-                    "A Cloud device is already paired. Use Add Project in Cloud Devices "
+                    "A Cloud device is already paired. Use Add project in Cloud "
                     "instead of pairing another device."
                 )
             },
@@ -359,7 +359,7 @@ async def api_cloud_setup_cancel(request: Request) -> JSONResponse:
                 return _response(
                     {
                         "error": "Device approval already started. Deny it in the browser or let "
-                        "it expire, then review Cloud Devices. Connector remains off."
+                        "it expire, then review Cloud Computers. Connector remains off."
                     },
                     409,
                 )
