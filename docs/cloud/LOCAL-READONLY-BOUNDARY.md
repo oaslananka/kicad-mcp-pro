@@ -1,5 +1,13 @@
 # KiCad Cloud — owner-controlled local project summary (pre-production)
 
+**Note (earlier stage):** This document records the initial pre-production
+pairing and one-shot `project_summary` stage. Device pairing, the Cloud web
+workspace (**Projects**, **Computers**, **AI apps**) and the foreground/managed
+Connector are now in this repository; see
+[`apps/cloud/README.md`](../../apps/cloud/README.md) and
+[`docs/installation.md`](../installation.md) for current setup and pages.
+`python -m kicad_mcp.cloud_once` still keeps its fail-closed stop gate.
+
 **Status: paired implementation remains DRAFT and production pairing OFF.** The
 local client is [KiCad MCP Pro PR #1513](https://github.com/oaslananka/kicad-mcp-pro/pull/1513)
 and the signed approval-state API is
