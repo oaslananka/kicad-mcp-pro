@@ -4,6 +4,7 @@ import {publicAsset} from "../src/public-assets.js";
 import {renderPublicPage} from "../src/public-pages.js";
 import {renderSignIn,renderSettings} from "../src/browser-ui.js";
 import {renderLanding} from "../src/landing-ui.js";
+import {uiCss} from "../src/ui-styles.js";
 
 const paths=["/privacy","/terms","/support"] as const;
 
@@ -52,4 +53,19 @@ test("policies can be reached before and after signing in",()=>{
     assert.match(html,/href="\/terms"/);
   }
   assert.match(renderSignIn(""),/18 or over and agree to/);
+});
+
+type DeployChecks=Readonly<{
+  assertLandingPage:(page:string,origin:string)=>void;
+  assertStylesheet:(css:string)=>void;
+  assertSignInPage:(page:string,googleExpected:boolean)=>void;
+}>;
+test("the current pages pass the checks that decide whether a deployment stays",async()=>{
+  const checks=await import(new URL("../scripts/production-page-check.mjs",import.meta.url).href) as DeployChecks;
+  checks.assertLandingPage(renderLanding(true),"https://kicad-mcp-pro.oaslananka.dev");
+  checks.assertStylesheet(uiCss);
+  checks.assertSignInPage(renderSignIn(""),true);
+  checks.assertSignInPage(renderSignIn("",["github"]),false);
+  assert.throws(()=>checks.assertStylesheet(".button{}"));
+  assert.throws(()=>checks.assertSignInPage(renderSignIn("",["github"]),true));
 });

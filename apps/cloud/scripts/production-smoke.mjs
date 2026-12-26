@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {assertLandingStructuredData} from "./production-page-check.mjs";
+import {assertLandingPage,assertSignInPage,assertStylesheet} from "./production-page-check.mjs";
 const origin=process.env.PUBLIC_ORIGIN??"https://kicad-mcp-pro.oaslananka.dev";
 const parsedOrigin=new URL(origin);
 assert.equal(parsedOrigin.origin,origin);
@@ -13,17 +13,12 @@ assert.equal(landingResponse.status,200,"Premium overview must be public");
 assert.match(landingResponse.headers.get("content-type")??"",/text\/html/);
 assert.match(landingResponse.headers.get("content-security-policy")??"",/style-src 'self'/);
 const page=await landingResponse.text();
-assert.match(page,/KiCad MCP Cloud/);
-assert.match(page,/href="\/sign-in"/,
-  "Public overview must link to the enabled sign-in route");
-assertLandingStructuredData(page,origin);
-assert.doesNotMatch(page,/Account access pending/,
-  "Public overview must not claim sign-in is disabled");
+assertLandingPage(page,origin);
 
 const stylesheet=await fetch(`${origin}/assets/ui.css`,options);
 assert.equal(stylesheet.status,200);
 assert.match(stylesheet.headers.get("content-type")??"",/text\/css/);
-assert.match(await stylesheet.text(),/\.landing-panel/);
+assertStylesheet(await stylesheet.text());
 
 const health=await fetch(`${origin}/health`,options);
 assert.equal(health.status,200);
@@ -61,14 +56,7 @@ assert.equal(signIn.headers.get("referrer-policy"),"same-origin",
   "Native HTML form POST must retain same-origin Origin in Chrome");
 assert.match(signIn.headers.get("content-security-policy")??"",/form-action 'self' https:\/\/github\.com/,
   "Browser form-action CSP must permit the approved GitHub OAuth redirect");
-const signInBody=await signIn.text();
-assert.match(signInBody,/Continue with GitHub/,
-  "First login must offer configured GitHub OAuth");
-if(process.env.EXPECTED_GOOGLE_OAUTH==="true")
-  assert.match(signInBody,/Continue with Google/,"Configured Google OAuth must be shown");
-else
-  assert.doesNotMatch(signInBody,/Continue with Google/,
-    "Unconfigured Google OAuth must not be shown");
+assertSignInPage(await signIn.text(),process.env.EXPECTED_GOOGLE_OAUTH==="true");
 const directAuthStart=await fetch(`${origin}/auth/start/github`,options);
 assert.equal(directAuthStart.status,303,"Direct OAuth start GET must return to the sign-in form");
 assert.equal(directAuthStart.headers.get("location"),"/sign-in");
