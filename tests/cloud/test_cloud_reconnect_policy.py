@@ -31,3 +31,23 @@ def test_invalid_failure_counts_are_denied(invalid: object) -> None:
 def test_invalid_jitter_is_denied(invalid: object) -> None:
     with pytest.raises(ValueError):
         reconnect_delay_seconds(0, invalid)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("session_seconds", "expected"), [(0.0, 15.0), (5.0, 10.0), (15.0, 0.5), (280.0, 0.5)]
+)
+def test_routine_session_refresh_does_not_leave_the_device_offline(
+    session_seconds: float, expected: float
+) -> None:
+    # Attempts stay at least fifteen seconds apart, counted from the last start.
+    assert reconnect_delay_seconds(0, 0.0, session_seconds) == expected
+
+
+def test_a_long_session_does_not_shorten_the_wait_after_a_failure() -> None:
+    assert reconnect_delay_seconds(1, 0.0, 280.0) == 30.0
+
+
+@pytest.mark.parametrize("invalid", [-1.0, math.nan, math.inf, True, "5"])
+def test_invalid_session_durations_are_denied(invalid: object) -> None:
+    with pytest.raises(ValueError):
+        reconnect_delay_seconds(0, 0.0, invalid)  # type: ignore[arg-type]

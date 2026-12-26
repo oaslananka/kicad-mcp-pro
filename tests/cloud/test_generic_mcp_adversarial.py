@@ -1177,3 +1177,55 @@ def test_text_that_would_become_a_simulator_command_is_refused(value: str) -> No
 
 def test_markdown_headings_stay_usable_in_design_notes() -> None:
     assert _safe_arguments({"text": "Goals\n## Power"}, tool_name="project_set_design_intent")
+
+
+@pytest.mark.asyncio
+async def test_closed_board_is_answered_without_dropping_the_session(tmp_path, monkeypatch) -> None:
+    import kicad_mcp.connection as connection
+
+    project = project_fixture(tmp_path)
+
+    def closed() -> object:
+        raise OSError("Connection refused")
+
+    def no_worker(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a refused edit must not start a worker")
+
+    monkeypatch.setattr(connection, "get_board", closed)
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", no_worker)
+    service = GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+        local_project=lambda _: project,
+        current_authorization=lambda: True,
+        allow_native_write=True,
+        consume_once=lambda *_: True,
+    )
+    reply = await service.dispatch(
+        frame("call", name="pcb_save", args="{}", proof=signed_proof("{}", name="pcb_save"))
+    )
+    assert reply["ok"] is True
+    assert reply["result"]["isError"] is True
+    assert reply["result"]["structuredContent"] == {"success": False, "reason": "board_not_open"}
+    assert "No edit was made" in reply["result"]["content"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "expected"),
+    [
+        ("run_erc", {}, {"detail_limit": 20}),
+        ("run_drc", {"detail_limit": None}, {"detail_limit": 20}),
+        (
+            "run_erc",
+            {"detail_limit": 5, "detail_offset": 5, "report_token": "0" * 32},
+            {"detail_limit": 5, "detail_offset": 5},
+        ),
+        ("run_drc", {"detail_limit": 0}, {"detail_limit": 0}),
+        ("sch_get_symbols", {}, {}),
+    ],
+)
+def test_remote_reports_are_paged_without_a_process_bound_token(name, arguments, expected) -> None:
+    from kicad_mcp.cloud_generic_mcp_bridge import _bounded_report_page
+
+    before = dict(arguments)
+    assert _bounded_report_page(name, arguments) == expected
+    assert arguments == before

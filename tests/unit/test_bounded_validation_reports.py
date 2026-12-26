@@ -226,7 +226,7 @@ def test_continuation_with_saved_inputs_without_native_cli(
     assert page.metadata["next_offset"] is None
     assert page.metadata["returned_findings"] == 2
     assert len(calls) == 1
-    for args in [(21, 0, None), (2, 1, None), (0, 0, token), (2, 6, token)]:
+    for args in [(21, 0, None), (0, 1, None), (0, 0, token), (2, 6, token)]:
         with pytest.raises(ValueError):
             validation._run_report_view(kind, cursor, False, *args)
     project = sample_project / "demo.kicad_pro"
@@ -310,3 +310,26 @@ def test_report_source_refuses_redirected_report_within_project(sample_project: 
     with pytest.raises(ValueError, match="Redirected report path"):
         validation._report_source_state("drc")
     assert other.read_text(encoding="utf-8") == "{}"
+
+
+def test_fresh_check_can_start_at_a_later_page(monkeypatch, tmp_path) -> None:
+    from kicad_mcp.tools import validation
+
+    raw = {
+        "violations": [
+            {"type": "test", "description": f"finding {index}", "severity": "warning"}
+            for index in range(25)
+        ]
+    }
+    path = tmp_path / "erc_report.json"
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.setattr(
+        validation, "_report_source_state", lambda _kind: ReportSource(path, "fingerprint")
+    )
+    monkeypatch.setattr(validation, "_run_erc_report", lambda _name: (path, raw, None))
+    page = validation._run_report_view("erc", ReportCursor(), False, 20, 20, None)
+    assert page.metadata["returned_findings"] == 5
+    assert page.metadata["next_offset"] is None
+    assert [f.description for f in page.findings] == [f"finding {i}" for i in range(20, 25)]
+    with pytest.raises(ValueError, match="positive detail_limit"):
+        validation._run_report_view("erc", ReportCursor(), False, None, 20, None)

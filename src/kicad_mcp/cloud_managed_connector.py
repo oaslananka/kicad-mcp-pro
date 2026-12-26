@@ -813,6 +813,7 @@ async def _wait_before_reconnect(
     failures: int,
     marker: str,
     drain: asyncio.Event | None = None,
+    session_seconds: float = 0.0,
 ) -> None:
     if (
         stop.is_set()
@@ -820,7 +821,7 @@ async def _wait_before_reconnect(
         or not _enabled_record(registry, marker)
     ):
         return
-    delay = reconnect_delay_seconds(failures, secrets.randbelow(1001) / 1000)
+    delay = reconnect_delay_seconds(failures, secrets.randbelow(1001) / 1000, session_seconds)
     _write_status(registry, "unavailable")
     deadline = asyncio.get_running_loop().time() + delay
     while (
@@ -860,6 +861,7 @@ async def _run_registered_loop(
     _write_status(registry, "unavailable")
     failures = 0
     while not stop.is_set() and not _draining(session_drain) and _enabled_record(registry, marker):
+        started = asyncio.get_running_loop().time()
         try:
             connected = await _run_registered_session(
                 registry=registry,
@@ -884,7 +886,8 @@ async def _run_registered_loop(
         if _draining(session_drain):
             break
         _report_foreground(marker, "Disconnected")
-        await _wait_before_reconnect(stop, registry, failures, marker, session_drain)
+        lasted = asyncio.get_running_loop().time() - started
+        await _wait_before_reconnect(stop, registry, failures, marker, session_drain, lasted)
     return 0
 
 

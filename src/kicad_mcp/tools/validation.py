@@ -5163,8 +5163,8 @@ def _check_report_page_arguments(
 ) -> None:
     if detail_limit is not None and not 0 <= detail_limit <= MAX_DETAIL_FINDINGS:
         raise ValueError("detail_limit must be between 0 and 20.")
-    if detail_offset < 0 or (detail_offset and not report_token):
-        raise ValueError("A nonzero detail_offset requires a report_token.")
+    if detail_offset < 0 or (detail_offset and not detail_limit):
+        raise ValueError("A nonzero detail_offset requires a positive detail_limit.")
     if report_token and not detail_limit:
         raise ValueError("A report_token requires a positive detail_limit.")
 
@@ -5203,7 +5203,7 @@ def _run_report_view(
     if path != source.path or _report_source_state(kind) != source:
         raise ValueError("Saved project inputs changed; run a fresh check.")
     token = cursor.issue(source, raw)
-    return bounded_report_view(full, raw, detail_limit or 0, token=token)
+    return bounded_report_view(full, raw, detail_limit or 0, offset=detail_offset, token=token)
 
 
 def _register_schematic_gate_tools(mcp: FastMCP) -> None:
@@ -5224,6 +5224,7 @@ def _register_schematic_gate_tools(mcp: FastMCP) -> None:
         Use the returned report_token and next_offset with a positive detail_limit
         to read the same saved report without rerunning KiCad. Continuations
         expire on another run or changed saved report/local project inputs.
+        A nonzero detail_offset without a report_token runs a fresh check.
         """
         return _run_report_view(
             "erc", cursor, save_report, detail_limit, detail_offset, report_token
@@ -5272,6 +5273,7 @@ def _register_pcb_gate_tools(mcp: FastMCP) -> None:
         Use the returned report_token and next_offset with a positive detail_limit
         to read the same saved report without rerunning KiCad. Continuations
         expire on another run or changed saved report/local project inputs.
+        A nonzero detail_offset without a report_token runs a fresh check.
         """
         return _run_report_view(
             "drc", cursor, save_report, detail_limit, detail_offset, report_token
