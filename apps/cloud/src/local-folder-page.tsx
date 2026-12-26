@@ -39,7 +39,7 @@ export function renderLocalFolderPage(deviceId:string,selection:NativeFolderSele
         <input type="hidden" name="csrf" value={choice.csrf}/>
         <label htmlFor={"alias-"+choice.id}>Name in Cloud</label>
         <input id={"alias-"+choice.id} name="alias" required={true} maxLength={64} autoComplete="off"
-          defaultValue={safeAlias(single?folderName:choice.name)}/>
+          defaultValue={safeAlias(choice.name)}/>
         {apps.length?<><h2>What can your AI apps do with it?</h2>
           <ul className="access-list">{apps.map(app=><AppChoice key={app.clientId} app={app} choiceId={choice.id}/>)}</ul>
           <p className="hint">You can change this at any time. Your computer saves a backup before every edit.</p></>:null}

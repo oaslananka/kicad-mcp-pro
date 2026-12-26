@@ -38,7 +38,8 @@ export const deviceProjectsClient=`"use strict";
   let submitting=false;
   const path=document.querySelector(".path[data-next-step]");
   const waitingFor=path?.getAttribute("data-next-step");
-  if(["computer","offline","app"].includes(waitingFor)){
+  if(["computer","reconnecting","offline","app"].includes(waitingFor)){
+    const wait=waitingFor==="reconnecting"?2000:5000;
     let checksLeft=180;
     const timer=window.setInterval(async()=>{
       if(submitting||document.hidden)return;
@@ -50,7 +51,7 @@ export const deviceProjectsClient=`"use strict";
           .querySelector(".path[data-next-step]")?.getAttribute("data-next-step");
         if(next&&next!==waitingFor&&!submitting)window.location.replace("/projects");
       }catch{/* Offline for a moment: the next check tries again. */}
-    },5000);
+    },wait);
   }
 
   // Forms are tied to a short-lived CSRF cookie. Leaving a page open for

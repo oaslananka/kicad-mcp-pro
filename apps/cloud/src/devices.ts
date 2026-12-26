@@ -13,7 +13,7 @@ import type {GrantManagement,BrowserGrantSummary} from "./grants.js";
 import type {PgManagedReadAccess} from "./connector-managed-read-access.js";
 
 export type ManagedReadPort=Pick<PgManagedReadAccess,
-  "enabledProjectIds"|"setEnabled"|"setNativeOperation"|"nativeOperationsByProject"|"isEnabled">;
+  "enabledProjectIds"|"pausedProjectIds"|"setEnabled"|"setNativeOperation"|"nativeOperationsByProject"|"isEnabled">;
 export type DeviceConnectionLookup=(ownerSub:string,deviceId:string)=>boolean;
 export type DeviceManagementPort=Pick<PgDeviceManagement,"list"|"revokeDevice"> &
   Partial<Pick<PgDeviceManagement,"deleteRevokedDevice"|"deleteProject">> &
@@ -52,13 +52,14 @@ type DeviceReply={
   userEmail?:string;
   names?:ReadonlyMap<string,string>;
   endpoint?:string|null;
+  reconnecting?:boolean;
 };
 function reply({status,devices=[],message,stateCookie,enrollmentAvailable=true,
   projects=[],ownerSub,clients=[],writeClients=[],nativeWriteAvailable=false,
   savedGrants=[],sandboxMode=false,localFolders,
-  projectView=false,userEmail,names,endpoint=null}:DeviceReply):Response{
+  projectView=false,userEmail,names,endpoint=null,reconnecting=false}:DeviceReply):Response{
   const options={projects,ownerSub,clients,clientNames:names,savedGrants,sandboxMode,browseEnabled:Boolean(localFolders),
-    writeClients,nativeWriteAvailable,userEmail,endpoint};
+    writeClients,nativeWriteAvailable,userEmail,endpoint,reconnecting};
   const html=(projectView?renderProjectsPage:renderDevicesPage)(devices,message,enrollmentAvailable,options);
   const response=new Response(html,{status,headers:{
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
@@ -215,19 +216,21 @@ async function projectLocalPaths(req:Request,identity:BrowserIdentity,owner:stri
 }
 async function projectReadAccess(owner:string,{managedRead,nativeReadEnabled=false}:DeviceRequestServices){
   const managedIds=new Set(managedRead?await managedRead.enabledProjectIds(owner):[]);
+  const pausedIds=new Set(managedRead?await managedRead.pausedProjectIds(owner):[]);
   const nativeRows=managedRead&&nativeReadEnabled?await managedRead.nativeOperationsByProject(owner):[];
   const nativeByProject=new Map(nativeRows.map(row=>[row.projectId,row.operations]));
-  return {managedIds,nativeByProject};
+  return {managedIds,pausedIds,nativeByProject};
 }
 async function projectRows(projects:ProjectRows,devices:DeviceManagementPort,context:FormContext,
   services:DeviceRequestServices,localPaths:ReadonlyMap<string,string>,readAccess:Awaited<ReturnType<typeof projectReadAccess>>){
   const {managedRead,nativeReadEnabled=false,grants}=services;
-  const {managedIds,nativeByProject}=readAccess;
+  const {managedIds,pausedIds,nativeByProject}=readAccess;
   return Promise.all(projects.map(async project=>({...project,
     localPath:localPaths.get(project.id),
     deleteCsrf:devices.deleteProject?await formToken(context,project.id,"project-delete-v1"):undefined,
     renameCsrf:devices.renameProject?await formToken(context,project.id,"project-rename-v1"):undefined,
     managedEnabled:managedRead?managedIds.has(project.id):undefined,
+    paused:pausedIds.has(project.id),
     nativeEnabled:nativeReadEnabled?nativeByProject.get(project.id)??[]:undefined,
     nativeCsrf:nativeReadEnabled&&managedRead?await formToken(context,project.id,"project-managed-native-v1"):undefined,
     managedCsrf:managedRead?await formToken(context,project.id,"project-managed-read-v1"):undefined,
@@ -275,7 +278,7 @@ async function list(req:Request,identity:BrowserIdentity,origin:string,
     enrollmentAvailable:services.enrollmentAvailable,projects:scoped,ownerSub:who.user,...access,
     sandboxMode:identity.localDevSandbox===true,localFolders:services.localFolders,projectView,
     nativeWriteAvailable:services.nativeWriteAvailable,names,endpoint:publicEndpoint(origin),
-    userEmail});
+    userEmail,reconnecting:new URL(req.url).searchParams.has("project-added")});
 }
 async function revoke(req:Request,identity:BrowserIdentity,origin:string,
   devices:DeviceManagementPort):Promise<Response>{

@@ -1680,6 +1680,7 @@ test("native DRC browser consent POST reaches HTTP router with owner and CSRF ch
   };
   const managed={
     enabledProjectIds:async()=>[id],
+    pausedProjectIds:async()=>[],
     nativeOperationsByProject:async()=>[],
     setEnabled:async()=>true,
     setNativeOperation:async(owner:string,device:string,project:string,

@@ -8,6 +8,13 @@ const NATIVE_OPERATIONS=[
 ] as const;
 type ManagedNativeOperation=typeof NATIVE_OPERATIONS[number];
 
+/**
+ * True for project p unless its owner paused it. Every query that lets an AI
+ * app list, read or edit a project applies it, so Pause stops all tools.
+ */
+export const PROJECT_NOT_PAUSED_SQL="NOT EXISTS (SELECT 1 FROM connector_managed_read_access pause "+
+  "WHERE pause.project_id=p.id AND pause.enabled=false)";
+
 function validNativeOperation(operation:unknown):operation is ManagedNativeOperation {
   return NATIVE_OPERATIONS.some(candidate=>candidate===operation);
 }
@@ -76,6 +83,15 @@ export class PgManagedReadAccess {
       "AND d.enabled=true AND c.revoked_at IS NULL AND p.max_mode IN ('readonly','write')",
       [ownerSub]
     );
+    return result.rows.map(row=>row.project_id);
+  }
+
+  /** Projects their owner paused. A project without a saved switch is not paused. */
+  async pausedProjectIds(ownerSub:string):Promise<string[]>{
+    if(!ownerSub||ownerSub.length>256)return [];
+    const result=await this.pool.query<{project_id:string}>(
+      "SELECT m.project_id FROM connector_managed_read_access m JOIN projects p ON p.id=m.project_id "+
+      "WHERE p.owner_sub=$1 AND m.enabled=false",[ownerSub]);
     return result.rows.map(row=>row.project_id);
   }
 

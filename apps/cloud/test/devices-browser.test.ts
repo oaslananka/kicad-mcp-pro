@@ -229,6 +229,7 @@ test("owner-managed Connector On/Off stays session-bound and CSRF protected",asy
   };
   const managed={
     enabledProjectIds:async(owner:string)=>owner==="owner-a"&&enabled?[project]:[],
+    pausedProjectIds:async(owner:string)=>owner==="owner-a"&&!enabled?[project]:[],
     isEnabled:async()=>enabled,
     nativeOperationsByProject:async()=>[],
     setNativeOperation:async()=>false,
@@ -336,6 +337,7 @@ test("native Cloud diagnostic consent is explicit, owner-scoped and CSRF protect
   };
   const managed={
     enabledProjectIds:async(owner:string)=>owner==="owner-a"?[project]:[],
+    pausedProjectIds:async()=>[],
     nativeOperationsByProject:async(owner:string)=>owner==="owner-a"?[{
       projectId:project,operations:drcEnabled?["run_drc"]:[] as string[]
     }]:[],

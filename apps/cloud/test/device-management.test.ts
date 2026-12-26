@@ -12,7 +12,7 @@ test("device owner revocation atomically removes credentials, sessions and proje
   await inIsolatedDatabase(process.env.TEST_DATABASE_URL!,[
     "001_inventory.pgsql","002_client_grants.pgsql","007_device_pairing.pgsql",
     "008_device_credentials.pgsql","009_device_handshake.pgsql",
-    "010_connector_sessions.pgsql"
+    "010_connector_sessions.pgsql","019_connector_managed_read_access.pgsql","021_connector_managed_native_operations.pgsql"
   ],async db=>{
     const owner="owner-a",foreign="owner-b";
     const key=generateKeyPairSync("ed25519");
@@ -71,7 +71,7 @@ test("only owner enables an unrevoked enrolled device and registers a read-only 
   {skip:!process.env.TEST_DATABASE_URL},async()=>{
   await inIsolatedDatabase(process.env.TEST_DATABASE_URL!,[
     "001_inventory.pgsql","002_client_grants.pgsql","007_device_pairing.pgsql",
-    "008_device_credentials.pgsql","009_device_handshake.pgsql","010_connector_sessions.pgsql"
+    "008_device_credentials.pgsql","009_device_handshake.pgsql","010_connector_sessions.pgsql","019_connector_managed_read_access.pgsql","021_connector_managed_native_operations.pgsql"
   ],async db=>{
     const owner="owner-device-activation",other="not-owner";
     const key=generateKeyPairSync("ed25519");
@@ -100,6 +100,8 @@ test("only owner enables an unrevoked enrolled device and registers a read-only 
     }]);
     const inDb=await db.query("SELECT max_mode FROM projects WHERE id=$1",[project]);
     assert.equal(inDb.rows[0].max_mode,"readonly");
+    assert.deepEqual((await db.query("SELECT enabled,native_operations FROM connector_managed_read_access "+
+      "WHERE project_id=$1",[project])).rows,[{enabled:true,native_operations:[]}],"a new project is not paused");
     assert.equal((await db.query("SELECT count(*)::integer AS n FROM project_client_grants "+
       "WHERE project_id=$1",[project])).rows[0].n,0);
     assert.equal(await manager.revokeDevice(owner,device),true);
@@ -115,7 +117,7 @@ test("permanent deletion of a revoked device cascades projects, grants and crede
   await inIsolatedDatabase(process.env.TEST_DATABASE_URL!,[
     "001_inventory.pgsql","002_client_grants.pgsql","007_device_pairing.pgsql",
     "008_device_credentials.pgsql","009_device_handshake.pgsql",
-    "010_connector_sessions.pgsql"
+    "010_connector_sessions.pgsql","019_connector_managed_read_access.pgsql","021_connector_managed_native_operations.pgsql"
   ],async db=>{
     const owner="owner-delete",outsider="another-owner";
     const key=generateKeyPairSync("ed25519");

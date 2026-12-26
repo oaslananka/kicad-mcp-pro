@@ -819,7 +819,7 @@ def _display_cloud_status(value: str, origin: str) -> None:
     typer.secho(f"{_cloud_console_glyph(icon, '*')} {category:<8}", fg=color, bold=True, nl=False)
     typer.echo("  " + detail)
     if category == "ONLINE":
-        typer.echo(f"             Manage projects: {origin}/devices")
+        typer.echo(f"             Manage projects: {origin}/projects")
 
 
 def _prepare_edit_replay_storage() -> None:
@@ -1755,6 +1755,8 @@ def _enroll_posix_project_locked(
             device_alias,
             keyfile,
             lambda page, chal, code: _perform_approval(page, chal, code, no_browser),
+            # Cloud registers the project next and refuses a computer that is still off.
+            connect_on_approval=True,
         )
     except CloudPairingError as exc:
         raise typer.BadParameter("Device pairing failed or was denied.") from exc
@@ -1890,7 +1892,7 @@ def setup(
     )
     device_id, project_id = new_record["deviceId"], new_record["projectId"]
     if _owner_terminal():
-        typer.echo(f"Device and project registered. Review access at {origin}/devices.")
+        typer.echo(f"Device and project registered. Review access at {origin}/projects.")
         _run_posix_foreground(new_record)
         return
     connector_state = _start_connector()
@@ -1907,7 +1909,7 @@ def setup(
     typer.echo(f"Project:         {stem} ({project_id})")
     typer.echo(f"Local Directory: {target_dir}")
     typer.echo(f"Connector:       {connector_state}")
-    typer.echo(f"Web Dashboard:   {origin}/devices")
+    typer.echo(f"Web Dashboard:   {origin}/projects")
     typer.echo("AI Client Access: Requires separate Cloud owner approval")
     typer.echo("=" * 60 + "\n")
     if connector_state not in ("Connected", "Connecting"):

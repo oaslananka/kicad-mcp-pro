@@ -13,7 +13,7 @@ const url=process.env.TEST_DATABASE_URL;
 const migrations=[
   "001_inventory.pgsql","002_client_grants.pgsql","005_token_cutoff.pgsql",
   "007_device_pairing.pgsql","008_device_credentials.pgsql",
-  "009_device_handshake.pgsql","010_connector_sessions.pgsql",
+  "009_device_handshake.pgsql","010_connector_sessions.pgsql","019_connector_managed_read_access.pgsql",
   "020_connector_write_proof_reservations.pgsql"
 ];
 
@@ -105,6 +105,11 @@ test("remote write preflight fails closed until owner, project, client, scopes a
     await db.query("UPDATE projects SET max_mode='readonly' WHERE id=$1",[projectId]);
     assert.equal(await check(),false);
     await db.query("UPDATE projects SET max_mode='write' WHERE id=$1",[projectId]);
+    assert.equal(await check(),true);
+    await db.query("INSERT INTO connector_managed_read_access(project_id,enabled) VALUES($1,false)",[projectId]);
+    assert.equal(await check(),false,"a paused project cannot be edited");
+    assert.equal(await reserve(randomUUID()),false);
+    await db.query("UPDATE connector_managed_read_access SET enabled=true WHERE project_id=$1",[projectId]);
     assert.equal(await check(),true);
     await db.query("INSERT INTO client_token_cutoffs(owner_sub,client_id,revoked_at) "+
       "VALUES($1,$2,clock_timestamp()-interval '15 seconds')",[owner,clientId]);

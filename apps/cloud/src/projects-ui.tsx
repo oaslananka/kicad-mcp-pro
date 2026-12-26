@@ -6,7 +6,7 @@ import {activeDevices,clientLabel,deviceState,workspaceView,
   type Device,type Project,type WorkspaceOptions,type WorkspaceView} from "./workspace-view.js";
 
 const NATIVE_DIAGNOSTICS=[{id:"run_drc",label:"Board rule check totals"}] as const;
-type Step="computer"|"offline"|"project"|"app"|"access"|"ready";
+type Step="computer"|"disabled"|"reconnecting"|"offline"|"project"|"app"|"access"|"ready";
 
 function joined(names:ReadonlyArray<string>):string{
   if(names.length<=2)return names.join(" and ");
@@ -18,9 +18,9 @@ function hasAccess(view:WorkspaceView,project:Project):boolean{
 /** The first thing that still stands between the person and a working AI app. */
 export function nextStep(view:WorkspaceView):Step{
   const devices=activeDevices(view.devices);
-  if(devices.length===0)return "computer";
+  if(devices.length===0)return view.devices.some(device=>!device.revoked)?"disabled":"computer";
   const reachable=devices.some(device=>device.connectionState!=="disconnected");
-  if(!reachable)return "offline";
+  if(!reachable)return view.reconnecting?"reconnecting":"offline";
   if(view.projects.length===0)return "project";
   if(view.clients.length===0)return "app";
   return view.projects.some(project=>hasAccess(view,project))?"ready":"access";
@@ -28,9 +28,10 @@ export function nextStep(view:WorkspaceView):Step{
 
 function computerSummary(view:WorkspaceView):string{
   const devices=activeDevices(view.devices);
-  if(devices.length===0)return "Not connected yet";
+  if(devices.length===0)return view.devices.some(device=>!device.revoked)?"Turned off in Cloud":"Not connected yet";
   const online=devices.filter(device=>device.connectionState==="connected");
   if(online.length>0)return joined(online.map(device=>device.alias))+" online";
+  if(view.reconnecting)return "Reconnecting\u2026";
   const [first]=devices;
   if(devices.length>1)return devices.length+" computers, none online";
   return first.alias+(first.connectionState?" is offline":": status unknown");
@@ -42,10 +43,11 @@ function projectSummary(count:number):string{
 
 /** The path a request takes, drawn as one trace. It is also the setup checklist. */
 function SignalPath({view,step}:Readonly<{view:WorkspaceView;step:Step}>){
+  const computerWaits=["computer","disabled","reconnecting","offline"].includes(step);
   const apps=view.clients.map(client=>clientLabel(client,view.clientNames));
   const nodes:ReadonlyArray<Readonly<{id:string;title:string;text:string;icon:IconName;done:boolean;active:boolean}>>=[
     {id:"computer",title:"Your computer",text:computerSummary(view),icon:"devices",
-      done:step!=="computer"&&step!=="offline",active:step==="computer"||step==="offline"},
+      done:!computerWaits,active:computerWaits},
     {id:"project",title:"KiCad projects",text:projectSummary(view.projects.length),icon:"cpu",
       done:view.projects.length>0,active:step==="project"},
     {id:"app",title:"AI app",text:apps.length?joined(apps):"Not connected yet",icon:"spark",
@@ -87,6 +89,11 @@ function NextStepCard({view,step}:Readonly<{view:WorkspaceView;step:Step}>){
   switch(step){
     case "computer":return view.enrollmentAvailable?<SetupCard title="Connect the computer where you use KiCad" id="connect-computer">
       <ComputerSetup/></SetupCard>:<p className="output-notice">New computers cannot be connected right now.</p>;
+    case "disabled":return <SetupCard title="Your computer is turned off in Cloud">
+      <p>AI apps cannot reach it. Turn it on to use your projects again.</p>
+      <a className="button primary" href="/devices">Open Computers</a></SetupCard>;
+    case "reconnecting":return <p className="output-notice">Your computer is loading the new project.
+      This takes a few seconds, and the page continues by itself.</p>;
     case "offline":return <SetupCard title="Your computer is offline">
       <p>Open <strong>KiCad MCP Pro</strong> on it from the Start menu. Your projects and permissions are kept.</p>
       <a className="text-link" href="/devices">Other ways to start it</a></SetupCard>;
@@ -141,7 +148,7 @@ function ProjectAccess({project,view}:Readonly<{project:Project;view:WorkspaceVi
 
 function PauseControl({project}:Readonly<{project:Project}>){
   if(!project.enabled||!project.managedCsrf)return null;
-  const on=project.managedEnabled===true;
+  const on=!project.paused;
   return <form method="post" action="/devices/projects/managed" className="option">
     <input type="hidden" name="project_id" value={project.id}/>
     <input type="hidden" name="device_id" value={project.deviceId}/>
@@ -203,8 +210,9 @@ function ProjectOptions({project}:Readonly<{project:Project}>){
 }
 function ProjectRow({project,view}:Readonly<{project:Project;view:WorkspaceView}>){
   const device=view.devices.find(item=>item.id===project.deviceId);
-  const state=deviceState(device);
-  const paused=!project.enabled||project.managedEnabled===false;
+  const seen=deviceState(device);
+  const state=view.reconnecting&&seen.id==="offline"?{id:"unknown",label:"Reconnecting\u2026"}:seen;
+  const paused=!project.enabled||project.paused;
   return <li className="project" id={"project-"+project.id} data-computer={state.id}>
     <div className="project-head">
       <div><h3>{project.alias}</h3>

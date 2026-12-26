@@ -11,6 +11,7 @@ test("postgres enforces ownership, disabled projects and opaque-only records", {
   const grantsSchema = await readFile(new URL("../db/002_client_grants.pgsql",import.meta.url),"utf8");
   const revokeSchema=await readFile(new URL("../db/004_client_revocation.pgsql",import.meta.url),"utf8");
   const cutoffSchema=await readFile(new URL("../db/005_token_cutoff.pgsql",import.meta.url),"utf8");
+  const switchSchema=await readFile(new URL("../db/019_connector_managed_read_access.pgsql",import.meta.url),"utf8");
   const deviceA = "2e850e45-e34b-4f14-a042-ed7449bf42de";
   const deviceB = "bb4de070-a6f1-45ab-9ad6-62983605d6be";
   const projectA = "6abdd0d3-4665-4db4-bc58-a8aca819a123";
@@ -22,6 +23,7 @@ test("postgres enforces ownership, disabled projects and opaque-only records", {
     await admin.query(grantsSchema);
     await admin.query(revokeSchema);
     await admin.query(cutoffSchema);
+    await admin.query(switchSchema);
     await admin.query("INSERT INTO devices (id,owner_sub,alias,enabled) VALUES ($1,'owner-a','A',true),($2,'owner-b','B',true)",[deviceA,deviceB]);
     await admin.query("INSERT INTO projects (id,device_id,owner_sub,alias,enabled) VALUES ($1,$2,'owner-a','USB-C',true),($3,$2,'owner-a','Disabled',false),($4,$5,'owner-b','Other',true)",[projectA,deviceA,projectDisabled,projectB,deviceB]);
     assert.equal((await inventory.listProjects("owner-a","client-a")).length,0);

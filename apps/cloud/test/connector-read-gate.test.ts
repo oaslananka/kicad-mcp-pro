@@ -15,7 +15,7 @@ test("signed readonly envelopes require current owner, client, session and proje
   await inIsolatedDatabase(url!,[
     "001_inventory.pgsql","002_client_grants.pgsql","005_token_cutoff.pgsql",
     "007_device_pairing.pgsql","008_device_credentials.pgsql",
-    "009_device_handshake.pgsql","010_connector_sessions.pgsql"
+    "009_device_handshake.pgsql","010_connector_sessions.pgsql","019_connector_managed_read_access.pgsql"
   ],async db=>{
     const owner="owner-1", client="approved-ai-client";
     const keys=generateKeyPairSync("ed25519");
@@ -117,6 +117,11 @@ test("signed readonly envelopes require current owner, client, session and proje
     await db.query("UPDATE projects SET enabled=false WHERE id=$1",[project]);
     assert.equal((await attempt(3,packet(project),fresh).run).kind,"unavailable");
     await db.query("UPDATE projects SET enabled=true WHERE id=$1",[project]);
+    await db.query("INSERT INTO connector_managed_read_access(project_id,enabled) VALUES($1,false)",[project]);
+    assert.equal(await gateA.authorizeOutgoingSummary(fresh,connection,project),false,"a paused project is closed");
+    assert.equal((await attempt(3,packet(project),fresh).run).kind,"unavailable");
+    await db.query("UPDATE connector_managed_read_access SET enabled=true WHERE project_id=$1",[project]);
+    assert.equal(await gateA.authorizeOutgoingSummary(fresh,connection,project),true);
     // Re-enabling the project does not broaden the operation whitelist.
     assert.equal((await attempt(3,packet(project,"run_drc"),fresh).run).kind,"unavailable");
     assert.equal((await attempt(3,packet(project,"run_erc"),fresh).run).kind,"unavailable");

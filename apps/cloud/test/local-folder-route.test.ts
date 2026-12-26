@@ -149,7 +149,7 @@ test("signed local device picker supplies a default name, then owner confirms re
   assert.equal(f.chooserCalls(),1);
   const text=await view!.text();
   assert.match(text,/The full folder path stays on your computer/);
-  assert.match(text,new RegExp('value="'+folderName+'"'));
+  assert.match(text,/value="Design"/);
   assert.doesNotMatch(text,/folder-browser-list|C:\\Users\\/);
   const csrf=/name="csrf" value="([^"]+)"/.exec(text)?.[1];
   assert.ok(csrf);

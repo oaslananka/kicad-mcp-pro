@@ -35,7 +35,7 @@ test("every page has one title, a skip link, first-party assets and nothing the 
     assert.match(html,/href="#main-content" class="skip-link"/,name);
     assert.match(html,/href="\/assets\/ui.css"/,name);
     assert.doesNotMatch(html,/\sstyle="/,name+": inline styles are blocked");
-    for(const [,attributes,body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)){
+    for(const [,attributes,body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)){
       if(attributes.includes("application/ld+json"))continue;
       assert.match(attributes,/src="\/assets\/[a-z-]+\.js"/,name);
       assert.equal(body,"",name+": no inline script");

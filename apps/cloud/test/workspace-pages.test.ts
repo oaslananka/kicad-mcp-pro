@@ -28,6 +28,9 @@ test("the page names the first missing step and never reports readiness too earl
   const cases:ReadonlyArray<readonly [string,Device[],WorkspaceOptions]>=[
     ["computer",[],{}],
     ["computer",[{...device,revoked:true,enabled:false}],{}],
+    ["disabled",[{...device,enabled:false}],{projects:[project]}],
+    ["reconnecting",[{...device,connectionState:"disconnected"}],{projects:[project],clients:[chatgpt],reconnecting:true}],
+    ["ready",[device],{projects:[project],clients:[chatgpt],savedGrants:[grant],reconnecting:true}],
     ["offline",[{...device,connectionState:"disconnected"}],{projects:[project],clients:[chatgpt],savedGrants:[grant]}],
     ["project",[device],{clients:[chatgpt]}],
     ["app",[device],{projects:[project]}],
@@ -55,6 +58,22 @@ test("each step offers the action that solves it",()=>{
   assert.match(outdated,/Update KiCad MCP Pro on this computer first/);
   assert.doesNotMatch(outdated,/action="\/devices\/projects\/browse"/);
   assert.match(page({projects:[project],endpoint:"https://cloud.example.test/mcp"}),/https:\/\/cloud\.example\.test\/mcp/);
+});
+
+test("a computer that is off or picks up a new project is not called missing or offline",()=>{
+  const off=page({projects:[project]},[{...device,enabled:false}]);
+  assert.match(off,/Your computer is turned off in Cloud[\s\S]*?href="\/devices"/);
+  assert.doesNotMatch(off,/Download for Windows/);
+  const loading=page({projects:[project],reconnecting:true},[{...device,connectionState:"disconnected"}]);
+  assert.match(loading,/Your computer is loading the new project/);
+  assert.doesNotMatch(loading,/is offline|Offline|Start menu/);
+});
+
+test("only a project its owner paused is called paused",()=>{
+  assert.doesNotMatch(page({projects:[{...project,managedEnabled:false}]}),/Paused/,"no saved switch is not a pause");
+  const paused=page({projects:[{...project,managedEnabled:false,paused:true}]});
+  assert.match(paused,/class="tag">Paused</);
+  assert.match(paused,/Paused for all AI apps[\s\S]*?value="true"[^>]*>Resume</);
 });
 
 test("several computers ask where to add the project",()=>{
@@ -113,7 +132,7 @@ test("project options hold rename, pause, rule totals and removal with their own
     assert.match(dialog,new RegExp('action="/devices/projects/'+action+'"[\\s\\S]*?value="'+token+'"'),action);
   assert.match(dialog,/The KiCad files on your computer are not deleted/);
   assert.match(html,/src="\/assets\/device-projects\.js"/);
-  assert.match(page({projects:[{...project,managedEnabled:false}]}),/Paused for all AI apps[\s\S]*?>Resume</);
+  assert.match(page({projects:[{...project,paused:true}]}),/Paused for all AI apps[\s\S]*?>Resume</);
 });
 
 test("names are escaped, and ids, fingerprints and paths are not shown as text",()=>{

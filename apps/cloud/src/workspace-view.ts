@@ -5,7 +5,7 @@ import type {BrowserGrantSummary} from "./grants.js";
 export type Device=ManagedDevice & {csrf:string;deleteCsrf?:string;enableCsrf?:string;browseCsrf?:string;
   connectionState?:"connected"|"disconnected";browseNeedsUpgrade?:boolean};
 export type Project={id:string;deviceId:string;alias:string;enabled:boolean;localPath?:string;deleteCsrf?:string;renameCsrf?:string;grantCsrf?:string;
-  managedEnabled?:boolean;managedCsrf?:string;nativeEnabled?:ReadonlyArray<string>;nativeCsrf?:string};
+  managedEnabled?:boolean;paused?:boolean;managedCsrf?:string;nativeEnabled?:ReadonlyArray<string>;nativeCsrf?:string};
 export type WorkspaceOptions=Readonly<{
   projects?:ReadonlyArray<Project>;ownerSub?:string;clients?:ReadonlyArray<string>;
   clientNames?:ReadonlyMap<string,string>;
@@ -13,21 +13,23 @@ export type WorkspaceOptions=Readonly<{
   writeClients?:ReadonlyArray<string>;nativeWriteAvailable?:boolean;userEmail?:string;
   /** Public HTTPS address an AI app connects to; null when this server has none. */
   endpoint?:string|null;
+  /** The computer drops its connection for a moment to pick up a project that was just added. */
+  reconnecting?:boolean;
 }>;
 export type WorkspaceView=Readonly<{
   devices:ReadonlyArray<Device>;projects:ReadonlyArray<Project>;enrollmentAvailable:boolean;
   ownerSub?:string;clients:ReadonlyArray<string>;clientNames:ReadonlyMap<string,string>;
   savedGrants:ReadonlyArray<BrowserGrantSummary>;
   sandboxMode:boolean;browseEnabled:boolean;writeClients:ReadonlyArray<string>;
-  nativeWriteAvailable:boolean;endpoint:string|null;
+  nativeWriteAvailable:boolean;endpoint:string|null;reconnecting:boolean;
 }>;
 
 export function workspaceView(devices:ReadonlyArray<Device>,enrollmentAvailable:boolean,
   options:WorkspaceOptions):WorkspaceView{
   const {projects=[],ownerSub,clients=[],clientNames=new Map<string,string>(),savedGrants=[],
-    sandboxMode=false,browseEnabled=false,writeClients=[],nativeWriteAvailable=false,endpoint=null}=options;
+    sandboxMode=false,browseEnabled=false,writeClients=[],nativeWriteAvailable=false,endpoint=null,reconnecting=false}=options;
   return {devices,projects,enrollmentAvailable,ownerSub,clients,clientNames,savedGrants,sandboxMode,
-    browseEnabled,writeClients,nativeWriteAvailable,endpoint};
+    browseEnabled,writeClients,nativeWriteAvailable,endpoint,reconnecting};
 }
 
 const KNOWN_HOSTS:ReadonlyMap<string,string>=new Map([

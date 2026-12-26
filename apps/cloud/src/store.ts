@@ -1,4 +1,5 @@
-﻿import pg from "pg";
+﻿import {PROJECT_NOT_PAUSED_SQL} from "./connector-managed-read-access.js";
+import pg from "pg";
 
 export interface Device {
   id: string;
@@ -48,7 +49,7 @@ export class PgInventory implements Inventory {
   }
   async listDevices(ownerSub: string, clientId: string): Promise<Device[]> {
     const result = await this.pool.query<DeviceRow>(
-      "SELECT DISTINCT d.id,d.alias,d.enabled,d.last_seen_at FROM devices d JOIN projects p ON p.device_id=d.id AND p.owner_sub=d.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE d.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.enabled=true AND d.enabled=true ORDER BY d.alias,d.id LIMIT 100",
+      "SELECT DISTINCT d.id,d.alias,d.enabled,d.last_seen_at FROM devices d JOIN projects p ON p.device_id=d.id AND p.owner_sub=d.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE d.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.enabled=true AND d.enabled=true AND "+PROJECT_NOT_PAUSED_SQL+" ORDER BY d.alias,d.id LIMIT 100",
       [ownerSub,clientId]
     );
     return result.rows.map(d => ({
@@ -59,14 +60,14 @@ export class PgInventory implements Inventory {
   }
   async listProjects(ownerSub: string, clientId: string): Promise<Project[]> {
     const result = await this.pool.query<ProjectRow>(
-      "SELECT p.id,p.device_id,p.alias,p.enabled,"+EFFECTIVE_CLIENT_MODE_SQL+" FROM projects p JOIN devices d ON d.id=p.device_id AND d.owner_sub=p.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE p.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.enabled=true AND d.enabled=true ORDER BY p.alias,p.id LIMIT 100",
+      "SELECT p.id,p.device_id,p.alias,p.enabled,"+EFFECTIVE_CLIENT_MODE_SQL+" FROM projects p JOIN devices d ON d.id=p.device_id AND d.owner_sub=p.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE p.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.enabled=true AND d.enabled=true AND "+PROJECT_NOT_PAUSED_SQL+" ORDER BY p.alias,p.id LIMIT 100",
       [ownerSub,clientId]
     );
     return result.rows.map(toProject);
   }
   async getProject(ownerSub: string, clientId: string, projectId: string): Promise<Project | null> {
     const result = await this.pool.query<ProjectRow>(
-      "SELECT p.id,p.device_id,p.alias,p.enabled,"+EFFECTIVE_CLIENT_MODE_SQL+" FROM projects p JOIN devices d ON d.id=p.device_id AND d.owner_sub=p.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE p.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.id=$3 AND p.enabled=true AND d.enabled=true LIMIT 1",
+      "SELECT p.id,p.device_id,p.alias,p.enabled,"+EFFECTIVE_CLIENT_MODE_SQL+" FROM projects p JOIN devices d ON d.id=p.device_id AND d.owner_sub=p.owner_sub JOIN project_client_grants g ON g.project_id=p.id AND g.owner_sub=p.owner_sub WHERE p.owner_sub=$1 AND g.client_id=$2 AND g.enabled=true AND p.id=$3 AND p.enabled=true AND d.enabled=true AND "+PROJECT_NOT_PAUSED_SQL+" LIMIT 1",
       [ownerSub,clientId,projectId]
     );
     return result.rows[0] ? toProject(result.rows[0]) : null;

@@ -32,7 +32,7 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
     const scoped=uri.toString();
     pool=new pg.Pool({connectionString:scoped});
     for(const file of ["001_inventory.pgsql","002_client_grants.pgsql","003_better_auth.pgsql",
-      "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql"]){
+      "004_client_revocation.pgsql","005_token_cutoff.pgsql","006_oauth_issuance_fence.pgsql","019_connector_managed_read_access.pgsql"]){
       await pool.query(await readFile(new URL("../db/"+file,import.meta.url),"utf8"));
     }
     grants=new PgGrantManagement(scoped,true);

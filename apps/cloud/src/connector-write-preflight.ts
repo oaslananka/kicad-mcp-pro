@@ -1,3 +1,4 @@
+import {PROJECT_NOT_PAUSED_SQL} from "./connector-managed-read-access.js";
 import {createHash,timingSafeEqual} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import type {Actor} from "./auth.js";
@@ -115,7 +116,7 @@ export class PgConnectorWritePreflight{
       "FROM projects p JOIN project_client_grants g "+
       "ON g.project_id=p.id AND g.owner_sub=p.owner_sub "+
       "WHERE p.id=$1 AND p.owner_sub=$2 AND p.device_id=$3 "+
-      "AND g.client_id=$4 FOR SHARE OF p,g",
+      "AND g.client_id=$4 AND "+PROJECT_NOT_PAUSED_SQL+" FOR SHARE OF p,g",
       [projectId,actor.sub,connection.deviceId,actor.clientId]
     );
     const grant=grants.rows[0];

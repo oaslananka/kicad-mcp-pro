@@ -79,6 +79,8 @@ export class PgDeviceManagement {
       await db.query(
         "INSERT INTO projects(id,owner_sub,device_id,alias,enabled,max_mode) "+
         "VALUES($1,$2,$3,$4,true,'readonly')",[projectId,owner,deviceId,alias]);
+      // Adding a project shares it with the apps the owner chooses. It must not start paused.
+      await db.query("INSERT INTO connector_managed_read_access(project_id,enabled) VALUES($1,true)",[projectId]);
       await db.query("COMMIT");
       return projectId;
     }catch(error){
