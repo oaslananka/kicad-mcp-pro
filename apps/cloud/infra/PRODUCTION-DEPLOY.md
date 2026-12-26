@@ -77,7 +77,13 @@ volume are unused afterwards; keep them until no rollback to an older image is
 needed.
 
 To turn editing off, set `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED=false` and
-deploy a new revision.
+deploy a new revision. Turn the named tools off with it; they need this setting.
+
+**Named tools.** `CLOUD_MCP_DIRECT_TOOL_PILOT=true` publishes each reviewed
+KiCad tool under its own name and removes the generic `local_mcp_*` gateway, so
+local tools outside the reviewed set are no longer reachable through Cloud. It
+needs managed reads and writes on. AI apps read the tool list when they connect;
+reconnect them after the change.
 
 ## Recovery
 

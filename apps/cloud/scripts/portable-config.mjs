@@ -104,7 +104,8 @@ else if(kind==="target"){
     ["CONNECTOR_OPERATOR_ONESHOT_ENABLED",process.env.CONNECTOR_OPERATOR_ONESHOT_ENABLED??null],
     ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null],
     ["CONNECTOR_MANAGED_READ_ENABLED",process.env.CONNECTOR_MANAGED_READ_ENABLED??null],
-    ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null]
+    ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null],
+    ["CLOUD_MCP_DIRECT_TOOL_PILOT",process.env.CLOUD_MCP_DIRECT_TOOL_PILOT??null]
   ];
   for(const [,configured] of deviceFlags){
     const value=configured??"false";
@@ -115,6 +116,11 @@ else if(kind==="target"){
   if(process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED==="true"&&
      !(process.env.OWNER_ALLOWED_EMAILS??"").trim())
     throw new Error("NATIVE_WRITE_REQUIRES_OWNER_ALLOWLIST");
+  // The app refuses to start otherwise; say so before anything is deployed.
+  if(process.env.CLOUD_MCP_DIRECT_TOOL_PILOT==="true"&&
+     (process.env.CONNECTOR_MANAGED_READ_ENABLED!=="true"||
+      process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED!=="true"))
+    throw new Error("NAMED_TOOLS_REQUIRE_MANAGED_READ_AND_WRITE");
   if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of

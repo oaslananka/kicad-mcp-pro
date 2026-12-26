@@ -54,6 +54,8 @@ services:
       # Remote editing stays OFF until the owner enables it. See PRODUCTION-DEPLOY.md.
       CONNECTOR_MANAGED_READ_ENABLED: ${CONNECTOR_MANAGED_READ_ENABLED:-false}
       CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED: ${CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:-false}
+      # Publishes each reviewed KiCad tool by name instead of the generic gateway.
+      CLOUD_MCP_DIRECT_TOOL_PILOT: ${CLOUD_MCP_DIRECT_TOOL_PILOT:-false}
     networks:
       database: {}
       tunnel:
