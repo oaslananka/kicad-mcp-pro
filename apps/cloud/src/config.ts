@@ -8,6 +8,17 @@ export interface Config {
   databaseUrl: string;
   allowedOrigins: string[];
   managementClientId: string;
+  /** Public token that proves to OpenAI who controls this address. */
+  openAiAppsChallenge?: string;
+}
+
+function openAiAppsChallenge(env: NodeJS.ProcessEnv): Pick<Config, "openAiAppsChallenge"> {
+  const token = env.OPENAI_APPS_CHALLENGE;
+  if (!token) return {};
+  if (!/^[\w.~+/=-]{8,512}$/.test(token)) {
+    throw new Error("OPENAI_APPS_CHALLENGE must be the exact token shown by OpenAI");
+  }
+  return { openAiAppsChallenge: token };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -47,5 +58,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       throw new Error("ALLOWED_ORIGINS entries must be exact HTTPS origins");
     }
   }
-  return { host, port, publicOrigin: origin.origin, issuer, jwksUrl, audience, databaseUrl, allowedOrigins, managementClientId: env.MANAGEMENT_CLIENT_ID ?? "" };
+  return { host, port, ...openAiAppsChallenge(env), publicOrigin: origin.origin, issuer, jwksUrl, audience, databaseUrl, allowedOrigins, managementClientId: env.MANAGEMENT_CLIENT_ID ?? "" };
 }

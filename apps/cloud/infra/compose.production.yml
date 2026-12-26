@@ -40,6 +40,8 @@ services:
       # Service owners. Only they can sign in unless OPEN_SIGN_UP is true.
       OWNER_ALLOWED_EMAILS: ${OWNER_ALLOWED_EMAILS:-}
       OPEN_SIGN_UP: ${OPEN_SIGN_UP:-false}
+      # Public domain token for the ChatGPT directory. See PORTABLE-DEPLOY.md.
+      OPENAI_APPS_CHALLENGE: ${OPENAI_APPS_CHALLENGE:-}
       HOST: 0.0.0.0
       PORT: "8787"
       NODE_ENV: production

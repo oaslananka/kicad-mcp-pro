@@ -44,6 +44,7 @@ registration or DNS cutover has been independently accepted.
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | New domain's GitHub OAuth app credentials |
 | `OWNER_ALLOWED_EMAILS` | Optional. Comma-separated exact e-mail addresses; these verified accounts are the service owners and, unless `OPEN_SIGN_UP` is `true`, the only ones that can create an account or sign in. A malformed value stops startup. |
 | `OPEN_SIGN_UP` | Optional, `true` or `false` (default). `true` lets everyone sign in while the owner pages stay with `OWNER_ALLOWED_EMAILS`, which must then be set. |
+| `OPENAI_APPS_CHALLENGE` | Optional. The public token that OpenAI shows for domain verification, served as plain text at `/.well-known/openai-apps-challenge`. Without it that address returns 404. |
 | `KICAD_TUNNEL_SUBNET` | Unused private IPv4 /29 for dedicated ingress |
 | `KICAD_TUNNEL_APP_IP` | Fixed usable app IPv4 in that subnet (not gateway or peer) |
 | `TRUSTED_CLOUDFLARED_PEERS` | Exact Cloudflare container IPv4 in that subnet |

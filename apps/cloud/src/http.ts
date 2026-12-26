@@ -360,6 +360,13 @@ async function handleRequest(
           revision: /^[0-9a-f]{40}$/.test(process.env.APP_REVISION ?? "") ? process.env.APP_REVISION : "unknown" });
         return;
       }
+      if (path === "/.well-known/openai-apps-challenge" && config.openAiAppsChallenge &&
+          (req.method === "GET" || req.method === "HEAD")) {
+        // OpenAI reads the exact token as plain text. It is public, not a secret.
+        res.writeHead(200,{...noCache,"Content-Type":"text/plain; charset=utf-8"});
+        res.end(req.method === "HEAD" ? undefined : config.openAiAppsChallenge);
+        return;
+      }
       if ((path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") && req.method === "GET") {
         json(res, 200, {
           resource: config.audience,

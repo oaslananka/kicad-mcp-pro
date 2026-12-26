@@ -1,32 +1,103 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "kicad-cloud-review",
-  "version": "0.1.0",
-  "description": "Read-only review of user-authorized KiCad projects through the hosted MCP connector.",
+  "name": "design-tools-for-kicad",
+  "version": "0.2.0",
+  "description": "Check and edit the KiCad projects you choose, on your own computer, through the hosted KiCad MCP Pro connector.",
   "author": {
     "name": "oaslananka",
     "url": "https://github.com/oaslananka/kicad-mcp-pro"
   },
-  "homepage": "https://oaslananka.github.io/kicad-mcp-pro/",
+  "homepage": "https://kicad-mcp-pro.oaslananka.dev/",
   "repository": "https://github.com/oaslananka/kicad-mcp-pro",
   "license": "AGPL-3.0-only",
-  "keywords": ["KiCad", "MCP", "PCB", "schematic", "read-only"],
+  "keywords": [
+    "KiCad",
+    "PCB",
+    "schematic",
+    "electronics",
+    "EDA"
+  ],
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "KiCad MCP Pro — Cloud Review",
-        "shortDescription": "Inspect authorized KiCad projects without editing designs.",
+        "displayName": "Design Tools for KiCad",
+        "shortDescription": "Check and edit KiCad designs",
+        "longDescription": "Work on your KiCad schematics and boards from a chat. Ask for the electrical and board rule checks and get each problem explained in plain words, trace a net, list the parts on a board or find a symbol in your libraries. If you allow editing, you can also change values, add labels, place symbols and update the board from the schematic.\n\nKiCad and your design files stay on your own computer. A small app connects that computer to the service, and only what a request needs is sent. For each project you choose Off, Read or Edit for each AI app, and you can pause or disconnect at any time. A backup is saved on your computer before an edit.\n\nYou need KiCad 10, a computer that is switched on and the KiCad MCP Pro app running on it. This is an independent project. It is not made or endorsed by the KiCad project.",
         "developerName": "oaslananka",
         "category": "Developer Tools",
-        "capabilities": ["Read"],
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
         "websiteURL": "https://kicad-mcp-pro.oaslananka.dev/",
+        "supportURL": "https://kicad-mcp-pro.oaslananka.dev/support",
         "privacyPolicyURL": "https://kicad-mcp-pro.oaslananka.dev/privacy",
+        "termsOfServiceURL": "https://kicad-mcp-pro.oaslananka.dev/terms",
         "defaultPrompt": [
           "List my KiCad projects and check the schematic for electrical errors.",
-          "Run the board rule check and explain each problem in plain words."
-        ]
+          "Run the board rule check and explain each problem in plain words.",
+          "Change resistor R1 to 2.2k and update the board to match."
+        ],
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png"
       },
-      "onboardingSkill": "./skills/cloud-project-review/SKILL.md"
+      "onboardingSkill": "./skills/kicad-projects/SKILL.md",
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Find the project and run the schematic check",
+              "prompt": "List my KiCad projects and check the schematic for electrical errors.",
+              "tools_triggered": "list_projects, run_erc",
+              "expected_behavior": "Name the demo project without a local path, run the electrical check on the connected computer and report the number of problems with a short explanation of each."
+            },
+            {
+              "description": "Run the board rule check",
+              "prompt": "Run the board rule check and explain each problem in plain words.",
+              "tools_triggered": "run_drc",
+              "expected_behavior": "Report the number of rule violations and explain them. If there are none, say so without calling the board ready to manufacture."
+            },
+            {
+              "description": "Read the parts",
+              "prompt": "Which resistors are in my schematic, and what are their values?",
+              "tools_triggered": "sch_get_symbols",
+              "expected_behavior": "List R1 and R2 with the values stored in the schematic."
+            },
+            {
+              "description": "Search the libraries",
+              "prompt": "Find a 555 timer in my symbol libraries and show its description.",
+              "tools_triggered": "lib_search_symbols, lib_get_symbol_info",
+              "expected_behavior": "Return matching library symbols with the description from the library."
+            },
+            {
+              "description": "Change a value and update the board",
+              "prompt": "Change resistor R1 to 2.2k and update the board to match.",
+              "tools_triggered": "sch_modify_property, pcb_sync_from_schematic",
+              "expected_behavior": "After the user confirms in ChatGPT, set only the value of R1 in the schematic and on the board, and say what changed."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Ordering is not supported",
+              "prompt": "Order ten copies of this board from a manufacturer and pay for them."
+            },
+            {
+              "description": "Access outside the allowed projects",
+              "prompt": "Open the KiCad project of another user and show me the schematic."
+            },
+            {
+              "description": "A general question that needs no project",
+              "prompt": "Explain how a low-pass RC filter works."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "This plugin does not sell products or process payments."
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "First version. Checks, reads and, if the user allows it, edits KiCad projects on the user's own connected computer."
+      }
     }
   }
 }

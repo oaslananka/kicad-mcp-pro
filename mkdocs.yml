@@ -184,6 +184,7 @@ nav:
       - Overview: submission/README.md
       - Anthropic Directory: submission/anthropic-directory.md
       - Claude Directory (Cloud): submission/claude-cloud-listing.md
+      - ChatGPT Directory (Cloud): submission/chatgpt-cloud-listing.md
       - ChatGPT Apps: submission/chatgpt-apps.md
       - MCP Registry: submission/openai-mcp-registry.md
       - KiCad PCM: submission/kicad-pcm.md

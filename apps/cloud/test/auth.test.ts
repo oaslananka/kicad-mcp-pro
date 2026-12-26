@@ -44,4 +44,7 @@ test("startup rejects missing auth and insecure public origin",()=>{
   assert.throws(()=>loadConfig({...base,PUBLIC_ORIGIN:"http://cloud.example",OAUTH_AUDIENCE:"http://cloud.example/mcp"}));
   assert.throws(()=>loadConfig({...base,OAUTH_JWKS_URL:"http://auth.example/jwks"}));
   assert.throws(()=>loadConfig({...base, DATABASE_URL:""}));
+  assert.equal(loadConfig({...base,OPENAI_APPS_CHALLENGE:""}).openAiAppsChallenge,undefined);
+  assert.equal(loadConfig({...base,OPENAI_APPS_CHALLENGE:"example-token-123"}).openAiAppsChallenge,"example-token-123");
+  assert.throws(()=>loadConfig({...base,OPENAI_APPS_CHALLENGE:"two\nlines-of-text"}),/OPENAI_APPS_CHALLENGE/);
 });

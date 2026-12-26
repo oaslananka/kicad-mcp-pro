@@ -1,10 +1,8 @@
 # ChatGPT Apps Submission
 
 > 2026-11-04 update: The public ChatGPT/Codex Plugins Directory uses a
-> portable plugin package with remote MCP and optional skills. Follow
-> [current platform compatibility](platform-compatibility-2026-11-04.md)
-> and the new integrations/cloud-directory-plugin candidate for the hosted
-> read-only connector. The Apps SDK sample described below is a separate
+> portable plugin package with remote MCP and optional skills. For the hosted
+> connector, follow [the ChatGPT directory listing](chatgpt-cloud-listing.md). The Apps SDK sample described below is a separate
 > local/demo UI track; its smoke tests do not prove public remote OAuth
 > or new MCP Apps interoperability. Use the current
 > https://developers.openai.com/plugins/deploy/submission instructions
