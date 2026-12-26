@@ -1,10 +1,12 @@
 import type {UsageSummary,UsageEvent,UsageMonthly} from "./usage.js";
 import {renderPage} from "./ui-shell.js";
-import {clientHostName} from "./workspace-view.js";
+import {clientLabel} from "./workspace-view.js";
 
 export type UsagePageMetrics={
   summary:UsageSummary;
   recent:UsageEvent[];
+  /** Names the apps registered. Without one the host name is shown. */
+  names?:ReadonlyMap<string,string>;
 };
 const statusLabels:Readonly<Record<UsageEvent["status"],string>>={success:"Done",denied:"Refused",error:"Failed"};
 const count=(value:number)=>value.toLocaleString("en-US");
@@ -74,12 +76,12 @@ function Breakdown({id,title,rows}:Readonly<{id:string;title:string;rows:Readonl
       {row.code?<code>{row.label}</code>:<span>{row.label}</span>}<span className="num">{count(row.count)}</span><Bar value={row.count} max={max}/></li>)}</ul>
       :<p className="hint">Nothing in this period.</p>}</section>;
 }
-function Recent({recent}:Readonly<{recent:UsageEvent[]}>){
+function Recent({recent,names}:Readonly<{recent:UsageEvent[];names:ReadonlyMap<string,string>}>){
   return <section className="card" aria-labelledby="recent"><h2 id="recent">Latest requests</h2>
     {recent.length?<table className="table"><thead><tr><th scope="col">Time (UTC)</th><th scope="col">App</th>
       <th scope="col">Tool</th><th scope="col">Result</th></tr></thead>
       <tbody>{recent.map(event=><tr key={event.id}><td data-label="Time (UTC)">{event.at.slice(0,16).replace("T"," ")}</td>
-        <td data-label="App" title={event.clientId}>{clientHostName(event.clientId)}</td><td data-label="Tool"><code>{event.tool}</code></td>
+        <td data-label="App" title={event.clientId}>{clientLabel(event.clientId,names)}</td><td data-label="Tool"><code>{event.tool}</code></td>
         <td data-label="Result"><span className={"status "+event.status}>{statusLabels[event.status]}</span></td></tr>)}</tbody></table>
       :<p className="hint">Nothing in this period.</p>}</section>;
 }
@@ -99,7 +101,7 @@ export function renderUsagePage(metrics:UsagePageMetrics|null=null,userEmail?:st
         <a className="button secondary" href="/projects">Open Projects</a></section>
       <Months monthly={monthly}/></div>});
   }
-  const {summary:data,recent}=metrics;
+  const {summary:data,recent,names=new Map<string,string>()}=metrics;
   const failed=data.byStatus.filter(entry=>entry.status!=="success");
   return renderPage({title:"Activity",kind:"usage",summary,userEmail,children:<div className="stack">
     <Totals monthly={monthly} allTime={allTime}/>
@@ -108,9 +110,9 @@ export function renderUsagePage(metrics:UsagePageMetrics|null=null,userEmail?:st
       <span className={"status "+entry.status}>{statusLabels[entry.status]}</span> {count(entry.count)}</li>)}</ul>:null}
     <div className="columns">
       <Breakdown id="tools" title="Most used tools" rows={data.byTool.map(item=>({key:item.tool,label:item.tool,count:item.count,code:true}))}/>
-      <Breakdown id="apps" title="By app" rows={data.byClient.map(item=>({key:item.clientId,label:clientHostName(item.clientId),count:item.count}))}/>
+      <Breakdown id="apps" title="By app" rows={data.byClient.map(item=>({key:item.clientId,label:clientLabel(item.clientId,names),count:item.count}))}/>
     </div>
-    <Recent recent={recent}/>
+    <Recent recent={recent} names={names}/>
     <Months monthly={monthly}/>
   </div>});
 }

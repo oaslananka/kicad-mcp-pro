@@ -73,7 +73,8 @@ test("only a project its owner paused is called paused",()=>{
   assert.doesNotMatch(page({projects:[{...project,managedEnabled:false}]}),/Paused/,"no saved switch is not a pause");
   const paused=page({projects:[{...project,managedEnabled:false,paused:true}]});
   assert.match(paused,/class="tag">Paused</);
-  assert.match(paused,/Paused for all AI apps[\s\S]*?value="true"[^>]*>Resume</);
+  assert.match(paused,/Paused for all AI apps/);
+  assert.match(paused,/name="enabled" value="true"[\s\S]*?>Resume</);
 });
 
 test("several computers ask where to add the project",()=>{

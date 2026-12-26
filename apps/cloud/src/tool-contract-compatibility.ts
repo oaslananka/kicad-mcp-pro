@@ -20,7 +20,7 @@ function compareText(a:string,b:string):number{
 /** One text for one JSON value, whatever the order of its keys. */
 function canonical(value:unknown):string{
   if(Array.isArray(value))return "["+value.map(canonical).join(",")+"]";
-  if(!isObject(value))return JSON.stringify(value)??"null";
+  if(!isObject(value))return value===undefined?"null":JSON.stringify(value);
   return "{"+Object.entries(value).sort(([a],[b])=>compareText(a,b))
     .map(([key,entry])=>JSON.stringify(key)+":"+canonical(entry)).join(",")+"}";
 }

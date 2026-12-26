@@ -9,7 +9,9 @@ export async function registeredClientName(identity:Pick<BrowserIdentity,"handle
   const meta:unknown=reply.ok?await reply.json():null;
   if(!meta||typeof meta!=="object"||!("client_id" in meta)||meta.client_id!==clientId||
     !("client_name" in meta)||typeof meta.client_name!=="string"||!meta.client_name)return null;
-  return meta.client_name;
+  // Gemini registers as "Google". Say which Google product it is.
+  const known=clientHostName(clientId);
+  return known.startsWith(meta.client_name+" ")?known:meta.client_name;
 }
 /** Names for a page. A failed lookup only costs the nicer name, never the page. */
 export async function clientNames(identity:Pick<BrowserIdentity,"handler">,origin:string,

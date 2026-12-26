@@ -2,6 +2,7 @@ import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { Identity } from "./identity.js";
 import type { UsagePort } from "./usage.js";
 import {renderSignIn,renderNotice,renderSettings} from "./browser-ui.js";
+import {clientNames} from "./client-names.js";
 import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
@@ -121,7 +122,7 @@ async function signOut(request:Request,identity:BrowserIdentity,origin:string):P
   return new Response(null,{status:303,headers});
 }
 
-async function usagePage(request:Request,identity:BrowserIdentity,
+async function usagePage(request:Request,identity:BrowserIdentity,origin:string,
   usage?:UsagePort):Promise<Response>{
   const session=await identity.api?.getSession({headers:request.headers});
   if(!session?.user) return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
@@ -134,7 +135,9 @@ async function usagePage(request:Request,identity:BrowserIdentity,
       usage.monthly?.(session.user.id,6).catch(()=>undefined)
     ]);
     const recent=summary?await usage.recent(session.user.id,20):[];
-    return new Response(renderUsagePage(summary?{summary,recent}:null,email,allTime??undefined,monthly),
+    const names=await clientNames(identity,origin,[...new Set([...summary?.byClient??[],...recent]
+      .map(entry=>entry.clientId))],request.headers.get("cookie")??"");
+    return new Response(renderUsagePage(summary?{summary,recent,names}:null,email,allTime??undefined,monthly),
       {status:200,headers:htmlHeaders});
   }catch{
     return new Response(renderUsagePage(null,email),{status:200,headers:htmlHeaders});
@@ -212,7 +215,7 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/settings");
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountRedirect(request,publicOrigin);
   if(url.pathname==="/sign-out" && request.method==="POST") return signOut(request,identity,publicOrigin);
-  if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
+  if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,publicOrigin,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages);
   return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
 }
