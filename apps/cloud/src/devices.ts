@@ -594,12 +594,12 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
 }
 
 /** Adds the project and returns its id, or the answer for the browser when it was not added. */
-async function addProject(devices:DeviceManagementPort,owner:string,device:string,alias:string):Promise<string|Response>{
-  try{return await devices.createProject?.(owner,device,alias)??error(409);}
-  catch(cause){
+function addProject(devices:DeviceManagementPort,owner:string,device:string,alias:string):Promise<string|Response>{
+  const added=devices.createProject?.(owner,device,alias)??Promise.resolve(null);
+  return added.then(id=>id??error(409),(cause:unknown)=>{
     if(cause instanceof ProjectLimitReached)return limitReached();
     throw cause;
-  }
+  });
 }
 /** Local selection is atomic from the user's perspective: persist Cloud label
  * only after a real signed device has confirmed this actual KiCad folder. */
