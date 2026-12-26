@@ -78,6 +78,7 @@ Each of these works on its own:
 | A check takes long, or the computer is busy | Large boards can take up to a minute. Ask for one check at a time. |
 | `local_mcp_operation_unconfirmed` after an edit | The answer was lost, so the edit may have been made. Look at the project before you ask again. |
 | KiCad was not found | Install KiCad 10, then restart the app on your computer. |
+| `Environment variable HOME is empty` on Linux | KiCad 10 does not start its checks when the path of your home folder has letters such as `ü`. Use an account whose home folder has only plain letters. |
 | The AI app does not show new tools | Disconnect the connector in the AI app and connect it again. |
 
 More help: [support page](https://kicad-mcp-pro.oaslananka.dev/support) or
