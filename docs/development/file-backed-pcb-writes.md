@@ -38,7 +38,7 @@ Out of scope by policy: SWIG `pcbnew` (forbidden, `test_swig_guard.py`) and ad-h
 
 A tool declared `@headless_compatible` edits saved project files or only computes a plan, so it is listed without
 KiCad running. That covers footprint sync and placement (`pcb_sync_from_schematic`, `pcb_auto_place_by_schematic`,
-`pcb_align_footprints`, `pcb_group_by_function`, `pcb_place_decoupling_caps`, `pcb_block_place`), board features
+`pcb_align_footprints`, `pcb_place_footprints_file`, `pcb_group_by_function`, `pcb_place_decoupling_caps`, `pcb_block_place`), board features
 (`pcb_add_mounting_holes`, `pcb_add_fiducial_marks`, `pcb_add_barcode`, `pcb_add_bitmap_board_art`,
 `add_footprint_inner_layer_graphic`), stackup and design rules (`pcb_set_stackup`, `pcb_set_design_rules`), and the
 outline and copper writers below. `tests/unit/test_pcb_runtime_discovery.py` fails when a tool's declaration and its
@@ -64,6 +64,6 @@ above; the older writers validate the board text and publish atomically, without
 ## Known limits
 
 - Only KiCad 10 format `20260206` is verified. Add versions only with CI evidence for that version.
-- Zones, footprint placement and arcs are not file-backed; they still use IPC.
+- Zones and arcs are not file-backed; they still use IPC.
 - Both tools are in the `pcb_write` category; they need no live KiCad, so they are listed headless (unlike the
   IPC-only PCB mutation tools).

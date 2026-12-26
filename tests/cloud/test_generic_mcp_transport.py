@@ -485,7 +485,7 @@ async def test_cloud_oversized_drc_result_survives_signed_ack(tmp_path, monkeypa
             if name == "kicad_set_project":
                 return SimpleNamespace(isError=False, content=[])
             assert name == "run_drc"
-            assert arguments == {"save_report": False}
+            assert arguments == {"save_report": False, "detail_limit": 20}
             assert kwargs == {"read_timeout_seconds": 70.0}
             return SimpleNamespace(model_dump=lambda **_: original["result"])
 
@@ -616,3 +616,42 @@ def test_write_opt_in_needs_a_replay_record() -> None:
             current_authorization=lambda: True,
             allow_native_write=True,
         )
+
+
+@pytest.mark.parametrize("arguments", [{}, {"allow_open_board": False}])
+def test_board_file_sync_works_with_a_closed_board(tmp_path, monkeypatch, arguments) -> None:
+    from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
+
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=tmp_path, filename_stem="temp"
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb",
+        lambda _: pytest.fail("the sync tool guards open boards by itself"),
+    )
+    call = SimpleNamespace(write_approved=True, name="pcb_sync_from_schematic", arguments=arguments)
+    service = SimpleNamespace(recovery_fence=None)
+    assert GenericProjectMcpService._native_instance_for_call(service, project, call) is None
+
+
+def test_overwriting_an_open_board_still_needs_the_owner_board(tmp_path, monkeypatch) -> None:
+    from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
+
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=tmp_path, filename_stem="temp"
+    )
+
+    def other_board() -> object:
+        return SimpleNamespace(
+            name="customer.kicad_pcb", get_project=lambda: SimpleNamespace(path=str(tmp_path))
+        )
+
+    monkeypatch.setattr("kicad_mcp.connection.get_board", other_board)
+    call = SimpleNamespace(
+        write_approved=True,
+        name="pcb_sync_from_schematic",
+        arguments={"allow_open_board": True},
+    )
+    service = SimpleNamespace(recovery_fence=None)
+    with pytest.raises(GenericMcpTransportError):
+        GenericProjectMcpService._native_instance_for_call(service, project, call)

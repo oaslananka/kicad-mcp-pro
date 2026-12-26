@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .model_paths import board_with_installed_models
 from .output_safety import safe_export_file
 
 type GetPcbFile = Callable[[], Path]
@@ -146,6 +148,33 @@ def _build_export_command(
     return cmd
 
 
+# Formats whose parts come from STEP models; VRML needs the original .wrl files.
+_STEP_MODEL_FORMATS = frozenset({"step", "stepz", "xao", "brep", "glb", "stl", "ply", "u3d"})
+_MISSING_MODEL = re.compile(r"Could not add 3D model for ([^\s]+?)\.?(?:\s|$)")
+
+
+def _file_state(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
+
+
+def _missing_model_note(output: str) -> str:
+    """Name the parts kicad-cli left out, or return "" when it reported none."""
+    refs = list(dict.fromkeys(_MISSING_MODEL.findall(output)))
+    notes = []
+    if refs:
+        shown = ", ".join(refs[:20]) + (f" and {len(refs) - 20} more" if len(refs) > 20 else "")
+        notes.append(f"- No 3D model file was found for: {shown}")
+    if "Cannot use VRML models" in output:
+        notes.append("- At least one part only has a VRML (.wrl) model, which this format rejects.")
+    if not notes:
+        return ""
+    return "Incomplete: the board is in the file, but some parts are not.\n" + "\n".join(notes)
+
+
 @dataclass(frozen=True)
 class ExportPcbFileFormatsService:
     """Export single-file PCB formats through injected project and CLI seams."""
@@ -155,6 +184,7 @@ class ExportPcbFileFormatsService:
     resolve_output_file: ResolveOutputFile
     active_variant_args: ActiveVariantArgs
     run_cli: RunCli
+    models_dir: Callable[[], Path | None] = lambda: None
 
     def export(
         self,
@@ -178,8 +208,16 @@ class ExportPcbFileFormatsService:
 
         if not safe_export_file(out_file):
             return f"{spec.label} export failed: unsafe output destination."
-        cmd = _build_export_command(spec, opts, out_file, pcb_file, self.active_variant_args)
-        code, stdout, stderr = self.run_cli(*cmd)
+        before = _file_state(out_file)
+        models_dir = self.models_dir() if format_name in _STEP_MODEL_FORMATS else None
+        with board_with_installed_models(pcb_file, models_dir) as board:
+            cmd = _build_export_command(spec, opts, out_file, board, self.active_variant_args)
+            code, stdout, stderr = self.run_cli(*cmd)
         if code != 0:
+            # kicad-cli exits non-zero for a missing part model even though it wrote the file.
+            after = _file_state(out_file)
+            note = _missing_model_note(f"{stdout}\n{stderr}")
+            if note and after is not None and after != before and after[1] > 0:
+                return f"{spec.label} model exported to {out_file}\n{note}"
             return f"{spec.label} export failed: {stderr or stdout or 'unknown error'}"
         return f"{spec.label} model exported to {out_file}"

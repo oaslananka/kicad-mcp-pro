@@ -443,7 +443,7 @@ async def test_connector_retries_after_disconnect_with_bounded_backoff(
     calls = 0
     key = Ed25519PrivateKey.generate()
     monkeypatch.setattr(connector, "_is_enabled", lambda *_args: True)
-    monkeypatch.setattr(connector, "reconnect_delay_seconds", lambda failures, jitter: 0.0)
+    monkeypatch.setattr(connector, "reconnect_delay_seconds", lambda *_: 0.0)
 
     async def session_runner(
         *,

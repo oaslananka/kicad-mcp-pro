@@ -151,7 +151,7 @@ async def _check_continuation(
         for bad in (
             {**args, "report_token": "0" * 32},
             {**args, "detail_offset": len(full.findings)},
-            {"detail_limit": 5, "detail_offset": 1},
+            {"detail_offset": 1},
             {**args, "detail_limit": 0},
             {**args, "detail_limit": 21},
         ):

@@ -211,9 +211,18 @@ def test_capture_rejects_unverified_symbol_stamp(native_project: Path) -> None:
         _capture(native_project, xml)
 
 
-def test_capture_rejects_unknown_source_version(native_project: Path) -> None:
+@pytest.mark.parametrize("version", ["20231120", "20260101", "20260306"])
+def test_capture_accepts_formats_saved_since_kicad_8(native_project: Path, version: str) -> None:
+    for name in SOURCES:
+        source = native_project / name
+        source.write_text(source.read_text().replace("20250114", version), encoding="utf-8")
+    _capture(native_project)
+
+
+@pytest.mark.parametrize("version", ["20230121", "20260307", "20990101", "202501140"])
+def test_capture_rejects_unknown_source_version(native_project: Path, version: str) -> None:
     child = native_project / SOURCES[1]
-    child.write_text(child.read_text().replace("20250114", "20990101"), encoding="utf-8")
+    child.write_text(child.read_text().replace("20250114", version), encoding="utf-8")
     with pytest.raises(ValueError, match="unsupported native schematic version"):
         _capture(native_project)
 

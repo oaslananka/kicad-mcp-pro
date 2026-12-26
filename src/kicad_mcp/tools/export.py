@@ -249,6 +249,10 @@ def register(mcp: FastMCP, *, include_low_level_exports: bool = True) -> None:
         default_layers=DEFAULT_PCB_PDF_LAYERS,
     )
 
+    def installed_models_dir() -> Path | None:
+        footprints = get_config().footprint_library_dir
+        return None if footprints is None else footprints.parent / "3dmodels"
+
     pcb_file_formats_service = ExportPcbFileFormatsService(
         get_pcb_file=_get_pcb_file,
         is_supported=lambda format_name: bool(
@@ -260,6 +264,7 @@ def register(mcp: FastMCP, *, include_low_level_exports: bool = True) -> None:
         resolve_output_file=_resolve_output_file,
         active_variant_args=_active_variant_args,
         run_cli=_run_cli,
+        models_dir=installed_models_dir,
     )
 
     pcb_manufacturing_outputs_service = ExportPcbManufacturingOutputsService(

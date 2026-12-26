@@ -18,6 +18,7 @@ class GateOutcome:
     summary: str
     details: list[str] = field(default_factory=list)
     refill_recommended: bool = False
+    warnings_only: bool = False
 
 
 class GateOutcomeLike(Protocol):

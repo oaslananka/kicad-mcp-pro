@@ -148,21 +148,28 @@ export type GenericMcpReply=Readonly<{
 }>;
 // Local KiCad checks may include an external CLI run after MCP worker startup.
 // Catalog discovery also starts a fresh local worker; live KiCad and cold
-// Windows startup can exceed 11s. Keep ticket-bearing calls on the short deadline.
+// Windows startup can exceed 11s.
+// The project checks run several of those, so they get the same time. The
+// Connector lists the same tools (LONG_READ_MCP_TOOLS).
+const LONG_CHECK_TOOLS:ReadonlySet<string>=new Set([
+  "run_drc","run_erc","validate_design","project_quality_gate","project_get_next_action"
+]);
 export function mcpRequestBudget(
   request:Readonly<{method:"catalog"|"call";toolName?:string;proof?:object}>
 ):Readonly<{timeoutMs:number;minSessionRemainingMs:number}>{
   const readCall=request.method==="call"&&request.proof===undefined;
-  const validationRead=readCall&&
-    (request.toolName==="run_drc"||request.toolName==="run_erc");
+  const validationRead=readCall&&LONG_CHECK_TOOLS.has(request.toolName??"");
   const discovery=request.method==="catalog"&&request.proof===undefined;
-  // One atomic group has multiple verified mutations but a single signed
-  // admission deadline. Extend only its response budget, never ticket expiry.
-  const atomicGroup=request.method==="call"&&request.proof!==undefined&&
-    request.toolName==="pcb_apply_edit_group";
+  // A signed write must start before its ticket expires, but may finish later:
+  // it opens a worker, backs the project up and then edits. Giving up sooner
+  // reports a failure for an edit that happened. This extends only the wait
+  // for the answer, never ticket expiry.
+  const signedCall=request.method==="call"&&request.proof!==undefined;
+  // A board update runs the electrical check and reads the netlist first.
+  const boardUpdate=signedCall&&request.toolName==="pcb_sync_from_schematic";
   let timeoutMs=11_000;
-  if(validationRead)timeoutMs=75_000;
-  else if(readCall||discovery||atomicGroup)timeoutMs=30_000;
+  if(validationRead||boardUpdate)timeoutMs=75_000;
+  else if(readCall||discovery||signedCall)timeoutMs=30_000;
   return {timeoutMs,minSessionRemainingMs:timeoutMs+1_000};
 }
 

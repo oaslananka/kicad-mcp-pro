@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -59,12 +59,47 @@ def _symbol_search_properties(block: str) -> dict[str, str]:
     return properties
 
 
+# KiCad writes one tab per level, so a library it saved can be split by line. A
+# full parse of the installed libraries takes about a minute.
+_KICAD_LAYOUT = re.compile(r"\(kicad_symbol_lib\n\t\(version ")
+_KICAD_SYMBOL_START = "\n\t(symbol "
+_KICAD_SYMBOL_END = "\n\t)"
+_KICAD_UNIT_START = "\n\t\t(symbol "
+_SYMBOL_ON_OWN_LINE = re.compile(r"\n\t+\(symbol ")
+_SHALLOW_LINE = re.compile(r"\n(?!\t\t)")
+
+
+def _kicad_layout_headers(content: str) -> list[str] | None:
+    """Return each symbol without its drawn units, or None for any other layout."""
+    if _KICAD_LAYOUT.match(content) is None:
+        return None
+    if content.count("(symbol ") != len(_SYMBOL_ON_OWN_LINE.findall(content)):
+        return None
+    preamble, *chunks = content.rstrip().removesuffix("\n)").split(_KICAD_SYMBOL_START)
+    if "(symbol " in preamble:
+        return None
+    headers: list[str] = []
+    for chunk in chunks:
+        if not chunk.endswith(_KICAD_SYMBOL_END) or len(_SHALLOW_LINE.findall(chunk)) != 1:
+            return None
+        header = chunk.removesuffix(_KICAD_SYMBOL_END).split(_KICAD_UNIT_START, 1)[0]
+        headers.append(f"(symbol {header})")
+    return headers
+
+
+def _symbol_blocks(content: str) -> Iterable[tuple[str, str]]:
+    headers = _kicad_layout_headers(content)
+    if headers is None:
+        return iter_root_children(content)
+    return (("symbol", header) for header in headers)
+
+
 def _index_symbol_file(index: dict[str, dict[str, str]], library: str, path: Path) -> None:
     try:
         content = path.read_text(encoding="utf-8", errors="ignore")
     except OSError:
         return
-    for kind, block in iter_root_children(content):
+    for kind, block in _symbol_blocks(content):
         if kind != "symbol":
             continue
         match = re.match(r'\(symbol\s+"((?:\\.|[^"\\])*)"', block)

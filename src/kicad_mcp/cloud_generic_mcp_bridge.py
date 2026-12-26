@@ -33,9 +33,18 @@ _MAX_TOOL_NAME = 128
 _MAX_ARGUMENT_BYTES = 32_768
 _MAX_RESULT_BYTES = 524_288
 _DENIED = "local_mcp_operation_not_authorized"
-# The MCP SDK's default local read timeout is shorter than real KiCad DRC/ ERC.
+# The MCP SDK's default local read timeout is shorter than real KiCad DRC/ ERC,
+# and the project checks run several of them. Cloud lists the same tools.
 # Keep this below the Cloud's 75-second overall deadline, including startup.
-_LONG_READ_MCP_TOOLS = frozenset({"run_drc", "run_erc"})
+LONG_READ_MCP_TOOLS = frozenset(
+    {
+        "run_drc",
+        "run_erc",
+        "validate_design",
+        "project_quality_gate",
+        "project_get_next_action",
+    }
+)
 _LONG_READ_MCP_TIMEOUT_SECONDS = 70.0
 _PROJECT_SWITCH_NAMES = frozenset(
     {
@@ -95,7 +104,11 @@ class _BackupFailedError(Exception):
     """The write was not started because no backup could be taken."""
 
 
-def _refusal(reason: str, message: str, **details: str) -> dict[str, object]:
+_PAGED_REPORTS = frozenset({"run_drc", "run_erc"})
+_REPORT_PAGE_SIZE = 20
+
+
+def refusal_result(reason: str, message: str, **details: str) -> dict[str, object]:
     """Tell the agent why nothing was edited, without dropping the session."""
     return {
         "isError": True,
@@ -391,10 +404,24 @@ def _require_safe_arguments(arguments: dict[str, object], *, tool_name: str) -> 
         raise GenericMcpDeniedError(_DENIED)
 
 
+def _bounded_report_page(name: str, arguments: dict[str, object]) -> dict[str, object]:
+    """Ask for one bounded page of a check report.
+
+    Every remote call runs in a new process that knows no earlier report token,
+    and a complete report can exceed the remote result limit.
+    """
+    if name not in _PAGED_REPORTS:
+        return arguments
+    page = {key: value for key, value in arguments.items() if key != "report_token"}
+    if page.get("detail_limit") is None:
+        page["detail_limit"] = _REPORT_PAGE_SIZE
+    return page
+
+
 async def _call_read(
     session: ClientSession, name: str, arguments: dict[str, object]
 ) -> dict[str, object]:
-    if name in _LONG_READ_MCP_TOOLS:
+    if name in LONG_READ_MCP_TOOLS:
         result = await session.call_tool(
             name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
         )
@@ -650,13 +677,13 @@ class GenericProjectMcpBridge:
         self.assert_current(project_id, session_id)
         self._assert_write_deadline(mode, not_after_unix_ms)
         if name in _CHOOSES_DESTINATION and arguments.get("output_path"):
-            raw_data = _refusal(
+            raw_data = refusal_result(
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "
                 "leave output_path empty.",
             )
         elif mode == "write" and not _admit_write(str(self._project.directory), self._now()):
-            raw_data = _refusal(
+            raw_data = refusal_result(
                 "too_many_changes",
                 "No edit was made. Too many changes in one minute; wait a minute and try again.",
             )
@@ -671,11 +698,11 @@ class GenericProjectMcpBridge:
                     deadline=not_after_unix_ms,
                 )
             except _BackupFailedError as exc:
-                raw_data = _refusal(
+                raw_data = refusal_result(
                     "backup_failed", f"No edit was made. {exc}", backupError=str(exc)
                 )
         else:
-            raw_data = await _call_read(session, name, arguments)
+            raw_data = await _call_read(session, name, _bounded_report_page(name, arguments))
         self.assert_current(project_id, session_id)
         raw_data = _compact_redundant_json_before_redaction(raw_data)
         data = _redact_private_paths(raw_data, str(self._project.directory), str(Path.home()))
