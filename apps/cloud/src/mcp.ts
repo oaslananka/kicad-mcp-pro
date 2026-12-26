@@ -663,7 +663,7 @@ export function createCloudMcpHandler(
             const local=catalog.tools.find(t=>t.name===tool.name);
             if(!local)return {...text({success:false,reason:"local_tool_unavailable",
               guidance:needsWrite
-                ?"Start the owner's Connector with editing on (without --read-only), updating it if needed."
+                ?"Nothing was changed. If this tool works on the open board, such as pcb_save, ask the user to open the project's board in KiCad. Otherwise ask them to turn editing on in KiCad MCP Pro on their computer and to update it."
                 :"Connect the owner device and open the selected project in KiCad; update the Connector if the tool remains unavailable."}),isError:true};
             if(local.accessMode!==tool.accessMode||
                 stableJson(local.inputSchema)!==stableJson(tool.inputSchema))

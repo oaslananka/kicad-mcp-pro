@@ -233,7 +233,7 @@ test("direct tools explain when the local Connector does not expose an operation
       project_id:projectId,reference:"R1",x_mm:10,y_mm:20
     }});
     assert.equal(result.data.result.isError,true);
-    assert.match(JSON.stringify(result.data),/with editing on \(without --read-only\)/);
+    assert.match(JSON.stringify(result.data),/open the project.s board in KiCad.*turn editing on/);
     assert.doesNotMatch(JSON.stringify(result.data),/signed native write/);
     assert.equal(writeUnavailable.calls,0);
   }finally{await writeUnavailable.handler.close();}
