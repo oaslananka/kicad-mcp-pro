@@ -53,3 +53,16 @@ def test_design_text_and_similar_names_stay_as_they_are() -> None:
 def test_an_empty_or_whole_drive_folder_is_never_a_pattern(folder: str) -> None:
     text = "+3V3 / GND, C: 100nF"
     assert hide_local_paths(text, folder, folder) == text
+
+
+def test_words_before_an_escaped_line_break_are_not_drive_letters() -> None:
+    project, home = str(WINDOWS_HOME / "demo"), str(WINDOWS_HOME)
+    for text in ("Diagnostics:\n- Source: file", "Project next action:\n- Status: PASS"):
+        assert hide_local_paths(json.dumps(text), project, home) == json.dumps(text)
+
+
+def test_a_drive_path_after_an_escaped_line_break_stays_hidden() -> None:
+    project, home = str(WINDOWS_HOME / "demo"), str(WINDOWS_HOME)
+    for before in ("\n", "\t", "\r", " ", "=", "(", ""):
+        shown = hide_local_paths(json.dumps(before + r"D:\Work\secret.txt"), project, home)
+        assert "secret" not in shown and "Work" not in shown

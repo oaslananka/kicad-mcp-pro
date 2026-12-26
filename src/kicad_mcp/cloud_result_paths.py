@@ -13,7 +13,10 @@ LOCAL_PATH = "[local-path]"
 _SEPARATOR = r"[\\/]+"
 # "demo" must not match inside "demo2", but a full stop may end a sentence.
 _NAME_END = r"(?![\w-]|\.\w)"
-_ANY_WINDOWS_PATH = re.compile(r"(?i)(?:file://|[a-z]:[\\/]|(?<!\])\\\\[^\s\"<>]+)[^\s\"<>]*")
+# A drive letter stands alone or follows an escaped line break. Without this, the
+# "s:" of "Diagnostics:" followed by an escaped line break looks like a drive.
+_DRIVE = r"(?:(?<![a-z0-9])|(?<=\\[nrt]))[a-z]:[\\/]"
+_ANY_WINDOWS_PATH = re.compile(rf"(?i)(?:file://|{_DRIVE}|(?<!\])\\\\[^\s\"<>]+)[^\s\"<>]*")
 
 
 def _name_pattern(name: str) -> str:
