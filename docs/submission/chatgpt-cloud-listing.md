@@ -27,10 +27,10 @@ until the user picks Off, Read or Edit for ChatGPT.
 
 ## Steps
 
-1. Build the archives in an empty folder:
+1. Build the archives. They go to `dist/cloud-plugin`:
 
     ```bash
-    python scripts/build_cloud_plugin_archives.py --out <empty folder>
+    python scripts/build_cloud_plugin_archives.py
     ```
 
 2. In `platform.openai.com/plugins`, choose the verified developer identity and

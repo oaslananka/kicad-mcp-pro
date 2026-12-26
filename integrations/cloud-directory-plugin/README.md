@@ -14,11 +14,11 @@ Claude can also list the connector alone, which is the simpler first step.
 ## Build the archives
 
 ```bash
-python scripts/build_cloud_plugin_archives.py --out <empty folder>
+python scripts/build_cloud_plugin_archives.py
 ```
 
-The script checks the listing limits, then writes one ZIP for each host. It
-contacts nothing.
+The script checks the listing limits, then writes one ZIP for each host to
+`dist/cloud-plugin`. It contacts nothing.
 
 ## Rules
 

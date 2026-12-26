@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import struct
@@ -14,9 +13,11 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "integrations/cloud-directory-plugin"
+OUTPUT = ROOT / "dist/cloud-plugin"
+MANIFEST = "plugin.json"
 SKILL = "skills/kicad-projects/SKILL.md"
 ARCHIVES = {
-    "chatgpt": ("plugin.json", "mcp.json", "assets/logo.png", SKILL),
+    "chatgpt": (MANIFEST, "mcp.json", "assets/logo.png", SKILL),
     "claude": (".claude-plugin/plugin.json", ".mcp.json", SKILL),
 }
 # https://developers.openai.com/plugins/deploy/submission, read on 2026-12-26.
@@ -72,7 +73,7 @@ def _icon_problems(icon: Path) -> list[str]:
 
 def package_problems(package: Path = PACKAGE) -> list[str]:
     """Return every listing rule that the package breaks."""
-    plugin = json.loads((package / "plugin.json").read_text(encoding="utf-8"))
+    plugin = json.loads((package / MANIFEST).read_text(encoding="utf-8"))
     extension = plugin["extensions"]["com.openai"]
     return [
         *_listing_problems(extension["interface"]),
@@ -81,9 +82,9 @@ def package_problems(package: Path = PACKAGE) -> list[str]:
     ]
 
 
-def write_archives(out: Path, package: Path = PACKAGE) -> list[Path]:
+def write_archives(out: Path = OUTPUT, package: Path = PACKAGE) -> list[Path]:
     """Write the archives with fixed timestamps, so equal files give equal archives."""
-    version = json.loads((package / "plugin.json").read_text(encoding="utf-8"))["version"]
+    version = json.loads((package / MANIFEST).read_text(encoding="utf-8"))["version"]
     out.mkdir(parents=True, exist_ok=True)
     written = []
     for host, names in ARCHIVES.items():
@@ -97,14 +98,11 @@ def write_archives(out: Path, package: Path = PACKAGE) -> list[Path]:
 
 def main() -> int:
     """Check the package, then write the archives."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True, help="folder for the archives")
-    options = parser.parse_args()
     problems = package_problems()
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    for archive in write_archives(options.out):
+    for archive in write_archives():
         print(archive)
     return 0
 
