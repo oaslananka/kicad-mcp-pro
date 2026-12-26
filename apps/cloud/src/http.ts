@@ -947,8 +947,8 @@ async function handleRequest(
       }
       const outBody=Buffer.from(await output.arrayBuffer());
       // Observation-only telemetry: exactly one record per deterministically
-      // attributable tools/call request/response pair. An SSE or unmatchable
-      // body records nothing; a recording failure never affects the response.
+      // attributable tools/call request/response pair, sent as JSON or as an
+      // event stream. An unmatchable body records nothing; a recording failure never affects the response.
       if(services.usage&&actor.sub){
         for(const call of matchToolCalls(bytes.toString("utf8"),outBody.toString("utf8")))
           void services.usage.record(actor.sub,actor.clientId,call.tool,call.status);

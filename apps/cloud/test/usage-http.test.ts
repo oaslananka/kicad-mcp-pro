@@ -104,6 +104,14 @@ test("real MCP tool calls record measured usage on the served HTTP path",
       assert.equal(unknown.status,200);
       const unknownBody=await unknown.json() as Record<string,any>;
       assert.ok("error" in unknownBody,"expected a JSON-RPC refusal");
+      // An AI app on an earlier protocol version is answered with an event stream.
+      const legacy=await fetch(endpoint+"/mcp",{method:"POST",
+        headers:{...headers("tools/call","get_service_status"),"MCP-Protocol-Version":"2025-11-25"},
+        body:JSON.stringify({jsonrpc:"2.0",id:4,method:"tools/call",
+          params:{name:"get_service_status",arguments:{}}})});
+      assert.equal(legacy.status,200);
+      assert.match(legacy.headers.get("content-type")??"",/text\/event-stream/);
+      await legacy.text();
       // Non-tool traffic never appears in telemetry.
       await fetch(endpoint+"/mcp",{method:"POST",
         headers:headers("tools/list"),body:payload("tools/list")});
@@ -111,12 +119,12 @@ test("real MCP tool calls record measured usage on the served HTTP path",
         headers:{"Content-Type":"application/json"}});
       // The HTTP responses precede telemetry completion. Observe the actual
       // write promises, including deliberately slow database recording.
-      assert.equal(pending.length,3);
+      assert.equal(pending.length,4);
       await Promise.all(pending);
-      assert.equal(await usage.allTime("user-a"),3);
+      assert.equal(await usage.allTime("user-a"),4);
       const summary=await usage.summary("user-a");
       assert.ok(summary,"telemetry must exist for the served account");
-      assert.equal(summary.totalCalls,3);
+      assert.equal(summary.totalCalls,4);
       assert.deepEqual([...summary.byTool].sort((a,b)=>a.tool.localeCompare(b.tool))
         .map(t=>t.tool),["get_project","get_service_status","not_a_real_tool"]);
       assert.deepEqual([...summary.byStatus].sort((a,b)=>a.status.localeCompare(b.status))
@@ -125,7 +133,7 @@ test("real MCP tool calls record measured usage on the served HTTP path",
       // No other owner, client or fabricated tool appears.
       assert.equal(await usage.summary("user-b"),null);
       const recent=await usage.recent("user-a");
-      assert.equal(recent.length,3);
+      assert.equal(recent.length,4);
       for(const event of recent){
         assert.ok(["get_service_status","get_project","not_a_real_tool"]
           .includes(event.tool));

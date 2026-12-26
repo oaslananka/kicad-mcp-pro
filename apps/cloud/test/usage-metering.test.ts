@@ -34,6 +34,17 @@ test("metering keeps the single-request contract and never guesses unmatched cal
     "duplicate request ids are ambiguous and record nothing");
 });
 
+test("metering reads the same response from an event stream",()=>{
+  const event=(message:unknown,end="\n")=>"event: message"+end+"data: "+JSON.stringify(message)+end+end;
+  const progress={jsonrpc:"2.0",method:"notifications/progress",params:{progress:1}};
+  const failed={jsonrpc:"2.0",id:7,result:{isError:true,content:[]}};
+  const request=JSON.stringify(req(7,"run_drc"));
+  assert.deepEqual(matchToolCalls(request,event(progress)+event(ok(7))),[{tool:"run_drc",status:"success"}]);
+  assert.deepEqual(matchToolCalls(request,event(failed,"\r\n")),[{tool:"run_drc",status:"error"}]);
+  assert.deepEqual(matchToolCalls(request,": keep-alive\n\n"+event(ok(8))+"data: broken\n\n"),[]);
+  assert.deepEqual(matchToolCalls(request,event(ok(7))+event(ok(7))),[],"two answers to one call are ambiguous");
+});
+
 test("metering bounds the number of calls attributed from one batch",()=>{
   const many=Array.from({length:80},(_,i)=>req(i+1,"list_projects"));
   const out=Array.from({length:80},(_,i)=>ok(i+1));
