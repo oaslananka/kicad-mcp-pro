@@ -10,6 +10,21 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.40.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.39.0...mcp-server-v4.40.0) (2026-12-26)
+
+
+### Features
+
+* **cloud:** give every MCP tool a readable title ([#2294](https://github.com/oaslananka/kicad-mcp-pro/issues/2294)) ([c2572e7](https://github.com/oaslananka/kicad-mcp-pro/commit/c2572e733864fc1ab7584a0fcb83392093aa39e6))
+* **cloud:** public pages, simpler setup, Windows installer and named tools ([#2297](https://github.com/oaslananka/kicad-mcp-pro/issues/2297)) ([97649ee](https://github.com/oaslananka/kicad-mcp-pro/commit/97649ee729a4d4a5499b97af2baad47bf0153b18))
+* **pcb:** sync changed values, place parts exactly and stop Cloud timeouts ([#2296](https://github.com/oaslananka/kicad-mcp-pro/issues/2296)) ([1ca4543](https://github.com/oaslananka/kicad-mcp-pro/commit/1ca4543b1aaa6db613fedb2e7eddc1108e0b029f))
+
+
+### Bug Fixes
+
+* **cloud:** make the first Approve access click reach the app ([#2292](https://github.com/oaslananka/kicad-mcp-pro/issues/2292)) ([7e9b7cb](https://github.com/oaslananka/kicad-mcp-pro/commit/7e9b7cb7ff3bb5c736ecc5e4008983fd02088d3c))
+* **schematic:** keep the file mode when an edit replaces a schematic ([#2293](https://github.com/oaslananka/kicad-mcp-pro/issues/2293)) ([7fff371](https://github.com/oaslananka/kicad-mcp-pro/commit/7fff371af3a1151e164465a1f483d8bddedfd42e))
+
 ## [4.39.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.38.2...mcp-server-v4.39.0) (2026-12-25)
 
 
