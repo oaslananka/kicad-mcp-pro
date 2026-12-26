@@ -10,6 +10,21 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.42.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.41.0...mcp-server-v4.42.0) (2026-12-26)
+
+
+### Features
+
+* **cloud:** add a temporary sign-in for store reviewers, off by default ([#2302](https://github.com/oaslananka/kicad-mcp-pro/issues/2302)) ([f3beeec](https://github.com/oaslananka/kicad-mcp-pro/commit/f3beeec946b2420e79208f7358f86160aeb6c18b))
+* **cloud:** limit plans by monthly requests and explain paid plans ([#2305](https://github.com/oaslananka/kicad-mcp-pro/issues/2305)) ([329f393](https://github.com/oaslananka/kicad-mcp-pro/commit/329f393b0679f13905e53da8517aa3e0e67c0da3))
+* **cloud:** make the hosted connector ready for the Claude and ChatGPT directories ([#2306](https://github.com/oaslananka/kicad-mcp-pro/issues/2306)) ([aed5014](https://github.com/oaslananka/kicad-mcp-pro/commit/aed5014022aab700609e5681342ac0c0cd784137))
+* **cloud:** support account plans with a project limit, off by default ([#2303](https://github.com/oaslananka/kicad-mcp-pro/issues/2303)) ([964610a](https://github.com/oaslananka/kicad-mcp-pro/commit/964610a490762a9aba3e70404d8a3b6c8a6befe0))
+
+
+### Documentation
+
+* **cloud:** match the documents to the current pages and tools ([#2304](https://github.com/oaslananka/kicad-mcp-pro/issues/2304)) ([f7151a9](https://github.com/oaslananka/kicad-mcp-pro/commit/f7151a9166f75e544c83c3cbd49c1e8139a6b7ae))
+
 ## [4.41.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.40.0...mcp-server-v4.41.0) (2026-12-26)
 
 
