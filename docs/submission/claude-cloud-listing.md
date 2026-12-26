@@ -18,7 +18,7 @@ acknowledgments there. Record the result only in
 | Server URL | `https://kicad-mcp-pro.oaslananka.dev/mcp` |
 | Transport | Streamable HTTP |
 | Authentication | OAuth 2.1 with PKCE; sign-in with Google or GitHub |
-| Short description | Check KiCad schematics and boards on your own computer. |
+| Short description | Check and edit KiCad schematics and boards on your own computer. |
 | Category | Electronics design, or Developer tools if that is not offered |
 | Website | `https://kicad-mcp-pro.oaslananka.dev/` |
 | Documentation | `https://oaslananka.github.io/kicad-mcp-pro` |
@@ -31,9 +31,11 @@ Long description:
 
 > KiCad MCP Pro lets Claude look at the KiCad projects you choose. Ask it to
 > run the electrical and board rule checks, explain the results, trace a net,
-> list the parts on a board or find a symbol in your libraries. KiCad and your
-> design files stay on your own computer. A small app connects that computer to
-> Cloud, and you choose which projects each AI app can open.
+> list the parts on a board or find a symbol in your libraries. If you allow
+> editing, it can also change values, add labels and update the board from the
+> schematic. KiCad and your design files stay on your own computer. A small app
+> connects that computer to Cloud. You choose which projects each AI app can
+> read or edit, and you can undo its edits on your computer.
 
 What people need: KiCad 10, a computer that is switched on, and the KiCad MCP
 Pro app running on it.
@@ -45,6 +47,7 @@ Pro app running on it.
 3. "Which parts are connected to the GND net in my schematic?"
 4. "Summarize my board: size, layers, number of parts and tracks."
 5. "Find a 555 timer in my symbol libraries and show its description."
+6. "Change resistor R1 to 22K and update the board to match."
 
 ## Tools
 
@@ -66,6 +69,8 @@ demo project. Never use a private board.
 | Run the board rule check. | `run_drc` | Number of violations with a list |
 | What is connected to GND? | `sch_trace_net` | Pins on the net |
 | Find a 555 timer symbol. | `lib_search_symbols` | Library names and descriptions |
+| Change resistor R1 to 22K and update the board. | `sch_modify_property`, `pcb_sync_from_schematic` | Only the value of R1 changes in both files |
+| The same request with access set to **Read**. | `sch_modify_property` | `project_edit_permission_required`, and no file changes |
 | Open a project I did not allow. | any, with another project ID | `project_not_granted` |
 | Order this board from a manufacturer. | none | The connector has no such tool |
 | Read the schematic while the computer is off. | any read tool | A clear message that the computer is not connected |
