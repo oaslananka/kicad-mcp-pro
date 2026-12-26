@@ -1,11 +1,11 @@
 schema_version: 1
 approved: true
-approved_at: '2026-12-23'
-source_revision: dbe5ed0fb4c957ba3b79529a49dcc61356c13ff4
-agent_contract_digest: fb968852d89d1baff1e4c9a51d42900fc03678df7f39ccc6b0843c33f57409f4
+approved_at: '2026-12-26'
+source_revision: 1ca4543b1aaa6db613fedb2e7eddc1108e0b029f
+agent_contract_digest: 7b54b25eb5dcfed2530f34890038c40a69b63170d08a08b37feaaedb3f3f053f
 evidence:
-  workflow_run_id: 51423426486
-  aggregate_sha256: c19d76e85f5acbcd8a3b3b053203da0524763974cc372878d1d552be65bbbf6b
+  workflow_run_id: 51888980229
+  aggregate_sha256: 297119bad54c0ef704e96238e0b9d99106a2cc7215ff5dc30397362be41d44d1
 minimum_repeats: 2
 required_configurations:
 - nvidia-nemotron-3-5-lightning-30b-a3b
@@ -19,5 +19,5 @@ configurations:
       mean_recall: 1.0
       unnecessary_call_rate: 0.0
       instability_rate: 0.0
-      p95_latency_ms: 10140.09
-      mean_tokens: 3077.1615384615384
+      p95_latency_ms: 6128.263
+      mean_tokens: 3077.4153846153845
