@@ -116,7 +116,11 @@ const usageEnabled=process.env.USAGE_TELEMETRY_ENABLED!=="false";
 const usage=usageEnabled&&connectorPool?new PgUsage(connectorPool):undefined;
 // A plan limits the requests of a month, so without the counter it could not apply.
 if(plans&&!usage)throw new Error("A billing service needs USAGE_TELEMETRY_ENABLED");
-const usedRequests=(owner:string)=>requestsThisMonth(connectorPool!,owner);
+function planServices(active:AccountPlans,db:NonNullable<typeof connectorPool>){
+  const used=(owner:string)=>requestsThisMonth(db,owner);
+  return {billing:{plans:active,requestsThisMonth:used},
+    requestLimit:new RequestLimit(async owner=>(await active.current(owner))?.requestLimit,used)};
+}
 // Browser-approved command-line management needs the same database-backed
 // token store and built-in identity as the approval page. Without identity,
 // no approval can complete, so the surface is not constructed at all.
@@ -152,8 +156,7 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   ...(usage?{usage}:{}),
   ...(ownerApi?{ownerApi}:{}),
   ...(reviewSignIn?{reviewSignIn}:{}),
-  ...(plans?{billing:{plans,requestsThisMonth:usedRequests},
-    requestLimit:new RequestLimit(async owner=>(await plans.current(owner))?.requestLimit,usedRequests)}:{}),
+  ...(plans&&connectorPool?planServices(plans,connectorPool):{}),
   ...(identity&&connectorPool?{ownerAdmin:{
     allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
     store:new PgOwnerAdmin(connectorPool),
