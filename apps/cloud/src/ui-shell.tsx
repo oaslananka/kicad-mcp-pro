@@ -1,27 +1,29 @@
 import type {ReactNode} from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {Icon} from "./ui-icons.js";
+import {Icon,type IconName} from "./ui-icons.js";
 import {adminNavContext,appearanceContext,appearances,type Appearance} from "./appearance.js";
 
-export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin";
+export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin"|"policy";
 type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean;
   /** Sends the browser on as soon as the page loads; for a URL the server has already checked. */
-  refresh?:string}>;
+  refresh?:string;
+  /** Public path of a page that search engines and app directories may show. */
+  canonicalPath?:string}>;
 const workspacePages=new Set<PageKind>(["account","projects","connections","devices","usage","settings","admin"]);
-// The Python Streamable HTTP transport stays; no Tauri desktop binary is required.
+// People who do not need Cloud run the same Python server on their own computer.
 const httpGuideUrl="https://oaslananka.github.io/kicad-mcp-pro/installation/";
 const localHttpCommand="uvx kicad-mcp-pro --transport streamable-http --host 127.0.0.1 --port 3334";
-const publicDescription="KiCad MCP Cloud lets you pair your computer and grant selected AI assistants read-only access to approved KiCad project metadata.";
+const publicDescription="KiCad MCP Cloud connects Claude, ChatGPT and other AI apps to the KiCad projects you choose. KiCad and your files stay on your computer.";
 const publicSchema=JSON.stringify({
   "@context":"https://schema.org",
   "@type":"SoftwareApplication",
   name:"KiCad MCP Cloud",
   description:publicDescription,
   headline:"KiCad MCP Cloud — secure project access",
-  dateModified:"2026-11-04",
+  dateModified:"2026-12-25",
   url:"https://kicad-mcp-pro.oaslananka.dev/",
   applicationCategory:"DeveloperApplication",
-  operatingSystem:"Web",
+  operatingSystem:"Web, Windows, macOS, Linux",
   image:"https://kicad-mcp-pro.oaslananka.dev/assets/icon-512.png",
   author:{"@type":"Organization",name:"KiCad MCP Pro",url:"https://github.com/oaslananka/kicad-mcp-pro"}
 });
@@ -55,6 +57,8 @@ function WorkspaceNav({kind,adminNav=false}:Readonly<{kind:PageKind;adminNav?:bo
     <div className="sidebar-footer-links">
       <a href="https://oaslananka.github.io/kicad-mcp-pro/" target="_blank" rel="noopener noreferrer">Docs</a>
       <span className="footer-dot" aria-hidden="true">·</span>
+      <a href="/support">Support</a>
+      <span className="footer-dot" aria-hidden="true">·</span>
       <a href="https://github.com/oaslananka/kicad-mcp-pro" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </aside>;
@@ -83,13 +87,32 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
     <div className="header-right">
       <span className="release-label"><Icon name="shield" size={15}/> Your projects. Your permissions.</span>
       <nav className="public-nav" aria-label="Primary"><NavLink href="/" current={home}>Overview</NavLink>
-        <a href={home?"#http-setup":httpGuideUrl} target={home?undefined:"_blank"} rel={home?undefined:"noopener noreferrer"}>HTTP setup</a>
+        <a href={home?"#how-it-works":"/#how-it-works"}>How it works</a>
         {navEnabled?<NavLink href="/devices" current={false}>Workspace</NavLink>:null}</nav>
       {home?<AppearancePicker returnTo="/"/>:null}
     </div>
   </div></header>;
 }
-export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh}:Props):string{
+function ThemeMeta({appearance}:Readonly<{appearance:Appearance}>){
+  return <>
+    <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
+    {appearance==="system"?<>
+      <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
+      <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
+    </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
+  </>;
+}
+function SearchMeta({kind,summary,canonicalPath}:Pick<Props,"kind"|"summary"|"canonicalPath">){
+  let description="Manage KiCad MCP Cloud connections and access.";
+  if(kind==="home")description=publicDescription;
+  else if(canonicalPath&&summary)description=summary;
+  return <>
+    <meta name="description" content={description}/>
+    <meta name="robots" content={kind==="home"||canonicalPath?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
+    {canonicalPath?<link rel="canonical" href={"https://kicad-mcp-pro.oaslananka.dev"+canonicalPath}/>:null}
+  </>;
+}
+export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh,canonicalPath}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
   adminNav=adminNav||adminNavContext.getStore()===true;
@@ -97,13 +120,8 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
     <html lang="en" data-theme={appearance}><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
       {refresh?<meta httpEquiv="refresh" content={"0;url="+refresh}/>:null}
-      <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
-      {appearance==="system"?<>
-        <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
-        <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
-      </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
-      <meta name="description" content={kind==="home"?publicDescription:"Manage KiCad MCP Cloud connections and access."}/>
-      <meta name="robots" content={kind==="home"?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
+      <ThemeMeta appearance={appearance}/>
+      <SearchMeta kind={kind} summary={summary} canonicalPath={canonicalPath}/>
       {kind==="home"?<>
         <link rel="canonical" href="https://kicad-mcp-pro.oaslananka.dev/"/>
         <meta property="og:type" content="website"/>
@@ -137,6 +155,7 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
         </div>
       </main>
       {workspace?null:<footer className="site-footer"><div className="footer-inner"><span>© KiCad MCP Cloud <span className="footer-separator">/</span> <a href="https://oaslananka.github.io/kicad-mcp-pro/glossary/">Glossary</a></span>
+        <nav className="footer-links" aria-label="Policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
         <span>Local files <span className="footer-separator">/</span> Explicit project access <span className="footer-separator">/</span> Your control</span></div></footer>}
     </div></body></html>
   );
@@ -190,94 +209,72 @@ export function SettingsHome({identity,deletion,remoteEditing=false}:Readonly<{
         :"Remote project editing is not enabled on this server. AI apps can only read."}</p>
     <nav className="settings-support-links" aria-label="Help and policies">
       <a href="https://oaslananka.github.io/kicad-mcp-pro/" target="_blank" rel="noopener noreferrer">Documentation</a>
-      <a href="https://oaslananka.github.io/kicad-mcp-pro/privacy/" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+      <a href="/privacy">Privacy policy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
       <a href="https://github.com/oaslananka/kicad-mcp-pro" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>;
 }
 
+const exampleRequests=[
+  "What is wrong in this schematic?",
+  "Does my board pass the design rules?",
+  "Which parts have no footprint?",
+  "Change R4 to 22k and update the board."
+] as const;
+const setupSteps:ReadonlyArray<Readonly<{icon:IconName;title:string;text:string}>>=[
+  {icon:"key",title:"Sign in",text:"Use your Google or GitHub account."},
+  {icon:"devices",title:"Connect your computer",text:"Install the app and approve your computer in the browser."},
+  {icon:"projects",title:"Choose a project",text:"Pick a KiCad project folder. Nothing else on your computer is shared."},
+  {icon:"connections",title:"Add it to your AI app",text:"Paste one address into Claude, ChatGPT or another app, then choose Read or Edit."}
+];
+
 export function Landing({identityEnabled}:{readonly identityEnabled:boolean}){
-  const cloudChoice=<>
-    <span className="entry-choice-icon"><Icon name="connections" size={23}/></span>
-    <span className="entry-choice-copy"><small>CLOUD WORKSPACE</small><strong>Connect through Cloud</strong>
-      <span>{identityEnabled?"Sign in. Pair your computer. Approve each project and AI client separately.":
-        "Cloud sign-in is unavailable on this deployment. Pair your computer after account access is enabled."}</span>
-      <b>{identityEnabled?"Open Cloud setup":"Cloud sign-in unavailable"} {identityEnabled?<Icon name="arrow" size={15}/>:null}</b></span>
-    {identityEnabled?<Icon name="arrow" size={19} className="entry-choice-arrow"/>:null}
-  </>;
   return <div className="page-stack">
-    <section className="card landing-panel" aria-label="Cloud capabilities">
+    <section className="card landing-panel" aria-label="What you can do">
       <div className="landing-intro">
-        <span className={identityEnabled?"status-pill neutral":"status-pill pending"}>
-          {identityEnabled?"Account sign-in available":"Account access pending"}
-        </span>
-        <div className="landing-product-label"><Icon name="shield" size={15}/> YOUR COMPUTER · YOUR PROJECTS</div>
-        <h2>Connect KiCad to AI.<br/><span className="landing-accent">Stay in control.</span></h2>
-        <p>Connect your computer, choose a KiCad project and bring your AI assistant. Your files stay local. You decide which apps have access.</p>
+        {identityEnabled?null:<span className="status-pill pending">Account access pending</span>}
+        <h2>Ask AI about your<br/><span className="landing-accent">KiCad project.</span></h2>
+        <p>Let Claude, ChatGPT or another AI app check your schematic, review your board and make the edits you ask for.
+          KiCad and your files stay on your computer.</p>
         <div className="action-row">
-          {identityEnabled?<a className="button primary" href="/sign-in">Connect your computer <Icon name="arrow" size={16}/></a>
-            :<span className="button disabled" aria-disabled="true">Cloud sign-in pending</span>}
-          <a className="button secondary" href="#http-setup">Start local HTTP <Icon name="arrow" size={17}/></a>
+          {identityEnabled?<a className="button primary" href="/sign-in">Get started <Icon name="arrow" size={16}/></a>
+            :<span className="button disabled" aria-disabled="true">Cloud sign-in unavailable</span>}
+          <a className="button secondary" href="#how-it-works">How it works</a>
         </div>
-        <p className="hero-note"><Icon name="shield" size={16}/> Local HTTP requires no Cloud account. Remote project access needs explicit approval.</p>
+        <p className="hero-note"><Icon name="shield" size={16}/> You choose the projects, and whether each app may only read or also edit.</p>
       </div>
-      <div className="topology-panel" aria-label="Current connection availability">
-        <div className="topology-eyebrow">ACCESS ARCHITECTURE <span className="topology-eyebrow-dot"/></div>
-        <div className="topology-node topology-node-client"><span className="topology-icon"><Icon name="connections" size={21}/></span>
-          <span><strong>Your AI assistant</strong><small>{identityEnabled?"Client consent required":"Account access pending"}</small></span>
-          <span className="topology-indicator"/>
-        </div>
-        <div className="topology-link inactive"><span/><small>EXPLICIT PERMISSIONS</small></div>
-        <div className="topology-node topology-node-cloud"><span className="topology-icon"><Icon name="cloud" size={21}/></span>
-          <span><strong>KiCad MCP Cloud</strong><small>Account &amp; project access</small></span>
-          <span className="topology-indicator"/>
-        </div>
-        <div className="topology-link inactive"><span/><small>SEPARATE DEVICE APPROVAL</small></div>
-        <div className="topology-node topology-node-device"><span className="topology-icon"><Icon name="cpu" size={21}/></span>
-          <span><strong>KiCad on your computer</strong><small>Available only after owner pairing and project approval</small></span>
-          <span className="topology-tag">Owner pairing required</span>
-        </div>
-        <div className="topology-foot"><Icon name="lock" size={15}/> No project files are shared by signing in.</div>
+      <div className="example-panel">
+        <h3>Things you can ask</h3>
+        <ul>{exampleRequests.map(text=><li key={text}>{text}</li>)}</ul>
+        <p><Icon name="lock" size={15}/> Your computer saves a backup before every edit made through Cloud.</p>
       </div>
-    </section>
-    <section className="entry-choices" aria-label="Choose how to start">
-      {identityEnabled?
-        <a className="entry-choice entry-choice-cloud" href="/sign-in">{cloudChoice}</a>:
-        <div className="entry-choice entry-choice-cloud unavailable" aria-disabled="true">{cloudChoice}</div>}
-      <a className="entry-choice entry-choice-primary" href="#http-setup">
-        <span className="entry-choice-icon"><Icon name="cpu" size={23}/></span>
-        <span className="entry-choice-copy"><small>LOCAL · NO ACCOUNT NEEDED</small><strong>Use KiCad MCP locally</strong>
-          <span>Keep KiCad projects on your computer. Connect an AI client.</span><b>View the command <Icon name="arrow" size={15}/></b></span>
-        <Icon name="arrow" size={19} className="entry-choice-arrow"/>
-      </a>
-    </section>
-    <section className="card http-setup-callout" id="http-setup" aria-labelledby="http-start-title">
-      <div className="http-setup-heading">
-        <span className="http-setup-icon"><Icon name="cpu" size={22}/></span>
-        <div><span className="card-kicker">LOCAL · STREAMABLE HTTP</span>
-          <h2 id="http-start-title">Start in your terminal</h2>
-          <p>Use the existing Python HTTP server on your machine. Run the Python service directly.</p></div>
-      </div>
-      <code className="http-command">{localHttpCommand}</code>
-      <div className="http-setup-footer"><span>Local endpoint: <code>http://127.0.0.1:3334/mcp</code></span>
-        <a className="text-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide <Icon name="arrow" size={15}/></a></div>
     </section>
     <section className="next-section" aria-labelledby="how-it-works">
-      <div className="section-head"><div><div className="card-kicker">ONLY WHEN NEEDED</div>
-        <h2 id="how-it-works">Need remote AI access?</h2></div>
-        <p>Each permission is independent.</p></div>
-      <details className="home-setup-guide"><summary>See Cloud connection steps <Icon name="arrow" size={15}/></summary>
-        <div className="steps-grid">
-          <div className="step"><div className="step-index"><span className="step-icon"><Icon name="key" size={19}/></span><span>01</span></div><h3>Sign in</h3><p>Use Cloud only if you need remote MCP access.</p></div>
-          <div className="step"><div className="step-index"><span className="step-icon"><Icon name="devices" size={19}/></span><span>02</span></div><h3>Pair a computer</h3><p>Approve a Connector device in your browser. Pairing does not share projects.</p></div>
-          <div className="step"><div className="step-index"><span className="step-icon"><Icon name="connections" size={19}/></span><span>03</span></div><h3>Authorize your AI</h3><p>Review OAuth consent for your client.</p></div>
-          <div className="step"><div className="step-index"><span className="step-icon"><Icon name="shield" size={19}/></span><span>04</span></div><h3>Grant project access</h3><p>Choose exactly which registered project metadata your AI can read.</p></div>
+      <div className="section-head"><h2 id="how-it-works">Set up in four steps</h2>
+        <p>You do this once.</p></div>
+      <ol className="steps-grid">{setupSteps.map((step,index)=><li className="step" key={step.title}>
+        <div className="step-index"><span className="step-icon"><Icon name={step.icon} size={19}/></span><span>{index+1}</span></div>
+        <h3>{step.title}</h3><p>{step.text}</p></li>)}</ol>
+      <details className="setup-faq"><summary>Common questions <Icon name="arrow" size={15}/></summary>
+        <div className="setup-help">
+          <p><strong>Are my design files uploaded?</strong> No. Your computer answers each request. The answer passes through
+            Cloud to your AI app and is not stored here. The <a href="/privacy">Privacy Policy</a> has the details.</p>
+          <p><strong>What if an edit is wrong?</strong> Choose <strong>Undo last edit</strong> in the app, or
+            run <code>kicad-mcp-pro cloud undo</code>.</p>
+          <p><strong>No projects listed?</strong> Check that your computer is online and has a project
+            in <a href="/devices">Devices</a>.</p>
+          <p><strong>Want to stop sharing?</strong> Remove the app in <a href="/connections">AI connections</a>, or pause
+            the app on your computer.</p>
         </div>
       </details>
-      <details className="setup-faq"><summary>Troubleshooting &amp; permissions <Icon name="arrow" size={15}/></summary>
+      <details className="setup-faq" id="http-setup"><summary>Use it on your computer without an account <Icon name="arrow" size={15}/></summary>
         <div className="setup-help">
-          <p><strong>No projects listed?</strong> Check that your local Connector is running and that your paired computer appears under <a href="/devices">Devices &amp; projects</a>; then authorize a project for your AI client.</p>
-          <p><strong>Want to stop sharing?</strong> Open <a href="/connections">AI connections</a> to revoke authorization. Signing in never shares files by itself.</p>
+          <p>For AI apps that run on the same computer. Start the server in a terminal:</p>
+          <code className="http-command">{localHttpCommand}</code>
+          <p>Then add <code>http://127.0.0.1:3334/mcp</code> to your AI app.
+            {" "}<a className="text-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Setup guide <Icon name="arrow" size={15}/></a></p>
         </div>
       </details>
     </section>
@@ -294,20 +291,20 @@ export function SignIn({query,providers,pairing=false}:{
     <div className="auth-intro">
       <div className="card-kicker">KICAD MCP CLOUD</div>
       <h2>Your projects. Your control.</h2>
-      <p className="auth-lead">Connect your AI tools to the KiCad projects you choose. Your design files remain on your own computer.</p>
+      <p className="auth-lead">Connect your AI app to the KiCad projects you choose. Your design files stay on your own computer.</p>
       <div className="auth-journey" aria-label="How Cloud access works">
         <div className="auth-journey-step"><span>01</span><div><strong>Sign in</strong><p>Continue with an available account.</p></div></div>
-        <div className="auth-journey-step"><span>02</span><div><strong>Pair your computer</strong><p>Approve the matching device code in your browser.</p></div></div>
-        <div className="auth-journey-step"><span>03</span><div><strong>Choose project access</strong><p>Grant each AI client access separately. Nothing is shared automatically.</p></div></div>
+        <div className="auth-journey-step"><span>02</span><div><strong>Connect your computer</strong><p>Approve the matching device code in your browser.</p></div></div>
+        <div className="auth-journey-step"><span>03</span><div><strong>Choose project access</strong><p>Choose Read or Edit for each AI app. Nothing is shared automatically.</p></div></div>
       </div>
-      <p className="auth-mobile-journey">Next: sign in → pair your computer → approve project access.</p>
+      <p className="auth-mobile-journey">Next: sign in → connect your computer → choose project access.</p>
       <div className="auth-local-note"><Icon name="lock" size={17}/><span>Using KiCad locally never requires a Cloud account.</span></div>
     </div>
     <div className="card auth-card">
       <div className="panel-heading"><div className="panel-icon"><Icon name="shield" size={21}/></div>
         <div><div className="card-kicker">{pairing?"DEVICE APPROVAL":"SECURE ACCOUNT ACCESS"}</div>
           <h2>{pairing?"Approve your computer":"Welcome back"}</h2>
-          <p>{pairing?"Sign in to continue the device approval you started locally.":"Choose a provider to open your Cloud workspace."}</p></div>
+          <p>{pairing?"Sign in to continue the device approval you started locally.":"Choose how to sign in."}</p></div>
       </div>
       <div className="providers">{providers.includes("google")&&<form action="/auth/start/google" method="post">
         <input type="hidden" name="oauth_query" value={query}/><button className="button provider" type="submit">
@@ -316,24 +313,26 @@ export function SignIn({query,providers,pairing=false}:{
         <input type="hidden" name="oauth_query" value={query}/><button className="button provider" type="submit">
           <span className="provider-logo github"><Icon name="github" size={21}/></span> Continue with GitHub <Icon name="arrow" size={17} className="provider-arrow"/></button>
       </form>}</div>
+      {providers.length>0?<p className="auth-terms">By continuing you confirm that you are 18 or over and agree to
+        the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>:null}
       {providers.length===0?<output className="auth-unavailable">Account sign-in is temporarily unavailable. Your local KiCad workspace continues to work without Cloud.</output>:null}
       {pairing?<script defer={true} src="/assets/pairing-login-continuation.js"></script>:null}
-      <div className="auth-footnote"><Icon name="shield" size={19}/><p>Signing in does not pair a device or share a project. Access requires independent, explicit approval.</p></div>
-      <a className="auth-download-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Prefer local use? Set up HTTP without Cloud <Icon name="arrow" size={15}/></a>
+      <div className="auth-footnote"><Icon name="shield" size={19}/><p>Signing in does not connect a computer or share a project.</p></div>
+      <a className="auth-download-link" href={httpGuideUrl} target="_blank" rel="noopener noreferrer">Use it on your computer without an account <Icon name="arrow" size={15}/></a>
     </div>
   </section>;
 }
 type WorkspaceSnapshot={devices:number;projects:number;clients:number;grants:number;onlineDevices?:number;projectsOnConnectedDevices?:number};
 function workspaceNextAction(snapshot?:WorkspaceSnapshot){
   if(!snapshot)return {id:"review-devices",title:"See what's connected",detail:"Review your computers and project access.",href:"/devices",label:"Open devices"};
-  if(snapshot.devices===0)return {id:"pair-device",title:"Connect your first computer",detail:"Start with your KiCad device. Signing in shares nothing.",href:"/devices",label:"Review devices"};
-  if(snapshot.onlineDevices===undefined)return {id:"check-device-status",title:"Check your computer connection",detail:"Live Connector status is unavailable. Review your devices before relying on saved project access.",href:"/devices",label:"Check device status"};
-  if(snapshot.onlineDevices===0)return {id:"reconnect-device",title:"Reconnect a computer",detail:"Your paired computers are offline. Restart the owner Connector on a paired computer; existing project permissions do not change.",href:"/devices#reconnect-computer",label:"View reconnect steps"};
-  if(snapshot.projects===0)return {id:"add-project",title:"Choose a KiCad project",detail:"Register only a project you wish to authorize.",href:"/devices#registered-projects",label:"Review projects"};
-  if(snapshot.projectsOnConnectedDevices===0)return {id:"reconnect-project-device",title:"Reconnect the computer with your project",detail:"A computer is online, but your registered projects are on offline computers. Reconnect the computer that owns your project or register one on an online computer.",href:"/devices#reconnect-computer",label:"Review project devices"};
-  if(snapshot.clients===0)return {id:"connect-client",title:"Connect an AI tool",detail:"Choose an assistant and review its access request.",href:"/connections",label:"Manage AI connections"};
-  if(snapshot.grants===0)return {id:"grant-access",title:"Decide what AI can see",detail:"Project access is separate from account consent.",href:"/devices#registered-projects",label:"Review permissions"};
-  return {id:"review-access",title:"Review your connections",detail:"Saved permissions and current device status are separate.",href:"/devices",label:"Review access"};
+  if(snapshot.devices===0)return {id:"pair-device",title:"Connect your first computer",detail:"Install the app on the computer where you use KiCad.",href:"/devices",label:"Review devices"};
+  if(snapshot.onlineDevices===undefined)return {id:"check-device-status",title:"Check your computer connection",detail:"We cannot see right now whether your computer is online.",href:"/devices",label:"Check device status"};
+  if(snapshot.onlineDevices===0)return {id:"reconnect-device",title:"Reconnect a computer",detail:"Your computer is offline. Start the KiCad MCP Pro app on it. Your permissions stay as they are.",href:"/devices#reconnect-computer",label:"View reconnect steps"};
+  if(snapshot.projects===0)return {id:"add-project",title:"Choose a KiCad project",detail:"Pick the folder of a project you want to use with AI.",href:"/devices#registered-projects",label:"Review projects"};
+  if(snapshot.projectsOnConnectedDevices===0)return {id:"reconnect-project-device",title:"Reconnect the computer with your project",detail:"A computer is online, but your projects are on another one. Start the app there, or add a project on the online computer.",href:"/devices#reconnect-computer",label:"Review project devices"};
+  if(snapshot.clients===0)return {id:"connect-client",title:"Connect an AI tool",detail:"Add KiCad MCP Cloud to Claude, ChatGPT or another app.",href:"/connections",label:"Manage AI connections"};
+  if(snapshot.grants===0)return {id:"grant-access",title:"Decide what AI can see",detail:"Choose Read or Edit for each project.",href:"/devices#registered-projects",label:"Review permissions"};
+  return {id:"review-access",title:"Review your connections",detail:"See your computers, projects and AI apps.",href:"/devices",label:"Review access"};
 }
 export function Account({name,providers=["google","github"],linked=[],snapshot,observedTotal}:{
   readonly name:string;

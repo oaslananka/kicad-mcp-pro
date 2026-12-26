@@ -220,6 +220,7 @@ def test_legacy_workflow_attachments_use_pinned_helper_checkout() -> None:
         "publish-protocol-schemas.yml",
         "publish-mcpb.yml",
         "publish-kicad-pcm.yml",
+        "publish-windows-installer.yml",
     ):
         data = yaml.safe_load((root / ".github/workflows" / filename).read_text())
         jobs = data["jobs"]

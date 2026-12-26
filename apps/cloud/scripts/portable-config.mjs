@@ -104,17 +104,29 @@ else if(kind==="target"){
     ["CONNECTOR_OPERATOR_ONESHOT_ENABLED",process.env.CONNECTOR_OPERATOR_ONESHOT_ENABLED??null],
     ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null],
     ["CONNECTOR_MANAGED_READ_ENABLED",process.env.CONNECTOR_MANAGED_READ_ENABLED??null],
-    ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null]
+    ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null],
+    ["CLOUD_MCP_DIRECT_TOOL_PILOT",process.env.CLOUD_MCP_DIRECT_TOOL_PILOT??null]
   ];
   for(const [,configured] of deviceFlags){
     const value=configured??"false";
     if(!["true","false"].includes(value))throw new Error("INVALID_DEVICE_FLAG");
     if(kind!=="runtime-fingerprint"&&value==="true")throw new Error("DEVICE_ROLLOUT_REQUIRES_SEPARATE_SECURITY_ACCEPTANCE");
   }
-  // Remote editing is deployment-wide, so sign-in must be limited to listed owners.
+  if(!["","true","false"].includes(process.env.OPEN_SIGN_UP??""))
+    throw new Error("INVALID_OPEN_SIGN_UP");
+  // Somebody must be able to block an account once everyone can sign in.
+  if(process.env.OPEN_SIGN_UP==="true"&&!(process.env.OWNER_ALLOWED_EMAILS??"").trim())
+    throw new Error("OPEN_SIGN_UP_REQUIRES_OWNER_ALLOWLIST");
+  // Remote editing is deployment-wide. Opening it to everyone is a separate,
+  // explicit choice (OPEN_SIGN_UP), never the result of an empty owner list.
   if(process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED==="true"&&
      !(process.env.OWNER_ALLOWED_EMAILS??"").trim())
     throw new Error("NATIVE_WRITE_REQUIRES_OWNER_ALLOWLIST");
+  // The app refuses to start otherwise; say so before anything is deployed.
+  if(process.env.CLOUD_MCP_DIRECT_TOOL_PILOT==="true"&&
+     (process.env.CONNECTOR_MANAGED_READ_ENABLED!=="true"||
+      process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED!=="true"))
+    throw new Error("NAMED_TOOLS_REQUIRE_MANAGED_READ_AND_WRITE");
   if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of
@@ -131,6 +143,7 @@ else if(kind==="target"){
       ["GITHUB_CLIENT_ID",githubId],["GITHUB_CLIENT_SECRET",githubSecret],
       ["GOOGLE_CLIENT_ID",googleId],["GOOGLE_CLIENT_SECRET",googleSecret],
       ["OWNER_ALLOWED_EMAILS",process.env.OWNER_ALLOWED_EMAILS??null],
+      ["OPEN_SIGN_UP",process.env.OPEN_SIGN_UP??null],
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],

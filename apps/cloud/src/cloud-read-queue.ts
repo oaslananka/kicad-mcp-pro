@@ -10,10 +10,10 @@ type Waiter={
   timer:ReturnType<typeof setTimeout>;
 };
 type Lane={waiters:Waiter[]};
-// Typical signed KiCad live-GUI reads take around seven seconds, so two
-// queued reads need more than the old four-second tolerance.
-const DEFAULT_WAIT_MS=16_000;
-const DEFAULT_MAX_WAITERS=3;
+// AI apps send six or more reads at once and each takes around six seconds.
+// Waiting stays below the usual one-minute client timeout.
+const DEFAULT_WAIT_MS=45_000;
+const DEFAULT_MAX_WAITERS=8;
 
 export function createCloudReadLane(
   waitMs=DEFAULT_WAIT_MS,maxWaiters=DEFAULT_MAX_WAITERS

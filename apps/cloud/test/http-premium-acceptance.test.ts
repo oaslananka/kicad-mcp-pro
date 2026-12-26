@@ -5,13 +5,14 @@ import {renderDevicesPage} from "../src/devices-ui.js";
 import {renderConnectionsPage} from "../src/connections-ui.js";
 import {uiCss} from "../src/ui-styles.js";
 
-test("HTTP replaces desktop download but Cloud /mcp and authorization remain visible",()=>{
+test("home explains Cloud first and keeps the local server one click away",()=>{
  const landing=renderLanding(true);
  const signin=renderSignIn("",["google","github"]);
  const connections=renderConnectionsPage([],undefined,"https://cloud.example.test");
- assert.match(landing,/href="#http-setup"/);
+ assert.match(landing,/<details class="setup-faq" id="http-setup">/);
+ assert.match(landing,/Set up in four steps/);
  assert.match(landing,/127\.0\.0\.1:3334\/mcp/);
- assert.doesNotMatch(landing+signin,/Tauri|desktop app|\.dmg|AppImage|setup\.exe/i);
+ assert.doesNotMatch(landing+signin,/Tauri|\.dmg|AppImage/i);
  assert.match(signin,/action="\/auth\/start\/github"/);
  assert.match(connections,/https:\/\/cloud\.example\.test\/mcp/);
 });
@@ -35,12 +36,10 @@ test("next action guides true state without manufacturing connectivity",()=>{
  }
 });
 
-test("Cloud choice never sends people to HTTP when Cloud sign-in is unavailable",()=>{
+test("home never links to sign-in while Cloud sign-in is unavailable",()=>{
  const available=renderLanding(true);
  const pending=renderLanding(false);
- assert.match(available,/<a class="entry-choice entry-choice-cloud" href="\/sign-in">/);
- assert.match(pending,/<div class="entry-choice entry-choice-cloud unavailable" aria-disabled="true">/);
- assert.doesNotMatch(pending,/<a class="entry-choice entry-choice-cloud"/);
+ assert.match(available,/<a class="button primary" href="\/sign-in">Get started/);
+ assert.doesNotMatch(pending,/href="\/sign-in"/);
  assert.match(pending,/Cloud sign-in unavailable/);
- assert.match(pending,/Pair your computer/);
 });

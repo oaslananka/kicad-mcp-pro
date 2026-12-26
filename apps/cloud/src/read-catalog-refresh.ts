@@ -3,8 +3,8 @@
  * READ journeys. Discovery is safe to repeat; an executed native tool is not
  * repeated here. The bridge performs fresh signed authorization every attempt.
  */
-const READ_CATALOG_RETRY_DELAYS_MS=[450,1_100,2_600] as const;
-const MAX_READ_CATALOG_RETRY_ELAPSED_MS=6_000;
+const READ_CATALOG_RETRY_DELAYS_MS=[450,1_100,2_600,4_000] as const;
+const MAX_READ_CATALOG_RETRY_ELAPSED_MS=10_000;
 
 export async function retryReadOnlyCatalog<T>(
   fetchCatalog:()=>Promise<T|null>,

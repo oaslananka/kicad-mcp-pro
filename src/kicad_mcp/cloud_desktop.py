@@ -15,7 +15,13 @@ from typing import Protocol
 from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
 
 _PAUSED_MARKER = "paused"
+_READ_ONLY_MARKER = "read-only"
 _ONLINE = ("Connected", "Cloud acknowledged this device's signed session")
+
+
+def editing_allowed(state_dir: Path) -> bool:
+    """Whether apps may edit projects here; on until the person turns it off."""
+    return not (state_dir / _READ_ONLY_MARKER).exists()
 
 
 class DesktopPorts(Protocol):
@@ -44,7 +50,7 @@ class DesktopPorts(Protocol):
 class DesktopConnector:
     """Keep the Connector running unless the person paused it or it was refused.
 
-    ``serve``, ``pause``, ``resume`` and ``quit`` belong to one event loop.
+    ``serve``, ``pause``, ``resume``, ``toggle_editing`` and ``quit`` belong to one event loop.
     """
 
     def __init__(
@@ -58,6 +64,7 @@ class DesktopConnector:
         """Remember where the pause choice is kept and who wants status changes."""
         self._ports = ports
         self._paused_marker = state_dir / _PAUSED_MARKER
+        self._read_only_marker = state_dir / _READ_ONLY_MARKER
         self._on_status = on_status
         self._retry_seconds = retry_seconds
         self._wake = asyncio.Event()
@@ -79,6 +86,15 @@ class DesktopConnector:
     def resume(self) -> None:
         """Connect again, or retry after a refusal."""
         self._paused_marker.unlink(missing_ok=True)
+        self._interrupt()
+
+    def toggle_editing(self) -> None:
+        """Turn editing on or off and reconnect, so the change applies at once."""
+        if self._read_only_marker.exists():
+            self._read_only_marker.unlink(missing_ok=True)
+        else:
+            self._read_only_marker.parent.mkdir(parents=True, exist_ok=True)
+            self._read_only_marker.touch()
         self._interrupt()
 
     def quit(self) -> None:

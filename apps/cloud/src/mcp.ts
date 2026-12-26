@@ -179,21 +179,29 @@ export function createCloudMcpHandler(
         ?"unverified" as const
         :claim.operations.includes("move_footprint")
         ?"advertised" as const:"not_advertised" as const;
+      let legacyReason="cloud_read_not_enabled";
+      if(localReadEnabled)legacyReason=connectorConnected?"owner_operation_required":"device_not_connected";
+      let guidance:string|undefined;
+      if(readAttemptReady)guidance=directToolsEnabled
+        ?"Call the KiCad tools by name. access shows whether you may edit this project."
+        :"Legacy presence may be unavailable while signed MCP tools work. "+
+          "Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write."+
+          " A connected device alone does not confirm KiCad Editor or editing access.";
+      else if(directToolsEnabled&&!connectorConnected)guidance=
+        "The user's computer is not connected. Ask them to start KiCad MCP Pro there. "+
+        "If it is already running, try again in a few seconds.";
       return {
-        ...project,available:false,
-        reason:!localReadEnabled?"cloud_read_not_enabled":
-          !connectorConnected?"device_not_connected":"owner_operation_required",
+        ...project,
+        // Named tools use only the signed bridge, so its state is the answer.
+        ...(directToolsEnabled?{available:readAttemptReady,reason:state}:{
+          available:false,reason:legacyReason
+        }),
         connectorConnected,
         // What this app may actually do: the saved mode narrowed by its scopes.
         access:actor.scopes.has("projects:write")&&project.maxMode==="write"?"edit":"read",
         // A live signed MCP bridge is distinct from the optional legacy
         // presence reader; neither state proves an open KiCad GUI or WRITE.
-        ...(readAttemptReady?{guidance:
-          "Legacy presence may be unavailable while signed MCP tools work. "+(directToolsEnabled
-            ?"Call the KiCad tools by name."
-            :"Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write.")+
-          " A connected device alone does not confirm KiCad Editor or editing access."
-        }:{}),
+        ...(guidance?{guidance}:{}),
         localMcp:{
           bridgeConfigured,readAttemptReady,state,sessionNativeWriteMode,
           nativeWriteAuthorization:"unverified" as const
@@ -236,8 +244,9 @@ export function createCloudMcpHandler(
       description: "List your granted projects, online device status and signed MCP readiness. "+
         (directToolsEnabled
           ?"Call the KiCad tools by name with the project_id."
-          :"Discover real installed tools with local_mcp_catalog; run with local_mcp_read or local_mcp_write according to accessMode.")+
-        " A legacy available:false result does not prove the device is offline. No local paths or design contents.",
+          :"Discover real installed tools with local_mcp_catalog; run with local_mcp_read or local_mcp_write according to accessMode. "+
+            "A legacy available:false result does not prove the device is offline.")+
+        " No local paths or design contents.",
       inputSchema: z.object({}), annotations: readonly,
       _meta: { ui: { resourceUri: "ui://project-review" } }
     }, async () => text({ projects: (await inventory.listProjects(actor.sub,actor.clientId))
@@ -639,20 +648,23 @@ export function createCloudMcpHandler(
             guidance:"Choose Edit for this application's access to the project."}),isError:true};
         const execute=async()=>{
           try{
-            const catalog=needsWrite
-              ?await genericMcpCatalog(project.deviceId,project.id,0,tool.name)
-              :await retryReadOnlyCatalog(()=>
-                genericMcpCatalog(project.deviceId,project.id,0,tool.name));
+            // Discovery changes nothing, so it may be repeated while the
+            // Connector refreshes its session. The edit itself runs only once.
+            const catalog=await retryReadOnlyCatalog(()=>
+              genericMcpCatalog(project.deviceId,project.id,0,tool.name));
             // Reconfirm authorization, including when catalog discovery fails.
             const currentGrant=await inventory.getProject(actor.sub,actor.clientId,project.id);
             if(!currentGrant||currentGrant.deviceId!==project.deviceId)
               return {...text({success:false,reason:"project_not_granted"}),isError:true};
             if(needsWrite&&currentGrant.maxMode!=="write")
               return {...text({success:false,reason:"project_edit_permission_required"}),isError:true};
-            const local=catalog?.tools.find(t=>t.name===tool.name);
+            if(!catalog)return {...text({success:false,reason:"device_not_connected",
+              retrySafe:true,guidance:"Nothing ran. The user's computer did not answer. Try again in a few seconds; if it still fails, ask them to check that KiCad MCP Pro is running there."}),
+              isError:true};
+            const local=catalog.tools.find(t=>t.name===tool.name);
             if(!local)return {...text({success:false,reason:"local_tool_unavailable",
               guidance:needsWrite
-                ?"Start the owner's Connector with editing on (without --read-only), updating it if needed."
+                ?"Nothing was changed. If this tool works on the open board, such as pcb_save, ask the user to open the project's board in KiCad. Otherwise ask them to turn editing on in KiCad MCP Pro on their computer and to update it."
                 :"Connect the owner device and open the selected project in KiCad; update the Connector if the tool remains unavailable."}),isError:true};
             if(local.accessMode!==tool.accessMode||
                 stableJson(local.inputSchema)!==stableJson(tool.inputSchema))

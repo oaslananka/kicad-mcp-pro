@@ -165,18 +165,6 @@ code.http-command,.http-command,.local-setup-command code{box-shadow:inset 0 1px
 }
 .landing-intro h2{letter-spacing:-.055em}
 .landing-accent{background:linear-gradient(95deg,var(--accent),color-mix(in srgb,var(--accent) 55%,var(--copper)));-webkit-background-clip:text;background-clip:text;color:transparent}
-.topology-panel{background:color-mix(in srgb,var(--surface-soft) 72%,transparent);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.topology-node{background:var(--surface-grad),var(--surface);box-shadow:var(--hl),0 10px 24px -18px rgba(0,0,0,.6);transition:transform .28s var(--ease),border-color var(--transition)}
-.topology-node:hover{transform:translateX(3px);border-color:var(--accent-border)}
-.topology-node-cloud{background:linear-gradient(135deg,var(--accent-soft),transparent 70%),var(--surface)}
-.topology-link>span{border-left-color:var(--accent-border)}
-.topology-indicator{animation:kmc-pulse 3s ease-in-out infinite;color:var(--accent);background:var(--accent)}
-.topology-node-device .topology-indicator{background:var(--copper);color:var(--copper)}
-.entry-choice{background:var(--surface-grad),var(--surface);box-shadow:var(--hl),var(--elev);transition:border-color var(--transition),background var(--transition),transform .28s var(--ease),box-shadow .28s var(--ease)}
-.entry-choice:hover{transform:translateY(-3px);box-shadow:var(--hl),var(--elev-hover)}
-.entry-choice-arrow{transition:transform var(--transition),color var(--transition)}
-.entry-choice:hover .entry-choice-arrow{transform:translateX(4px);color:var(--accent)}
-.entry-choice.unavailable:hover{transform:none}
 .step{background:var(--surface-grad),var(--surface);transition:border-color var(--transition),transform .28s var(--ease)}
 .step:hover{transform:translateY(-2px);border-color:var(--accent-border)}
 
@@ -311,7 +299,6 @@ code.http-command,.http-command,.local-setup-command code{box-shadow:inset 0 1px
 .security-note{border-radius:12px}
 .output-notice{border-radius:10px;box-shadow:var(--hl)}
 .permission-tag::before{background:var(--green-soft)}
-.http-setup-callout{background:var(--surface-grad),var(--surface-soft);box-shadow:var(--hl)}
 .appearance-picker>form{box-shadow:var(--hl),var(--elev-hover);border-radius:14px}
 
 /* ═══════════ Footer & motion ═══════════ */
@@ -331,8 +318,8 @@ code.http-command,.http-command,.local-setup-command code{box-shadow:inset 0 1px
 @media(max-width:960px){.usage-stats-grid:has(>:nth-child(3)){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){
   .main-content{animation:none}
-  .status-pill.ready::before,.topology-indicator{animation:none}
-  .card.card,.button,.entry-choice,.step,.project-work-card,.topology-node{transition:none}
+  .status-pill.ready::before{animation:none}
+  .card.card,.button,.step,.project-work-card{transition:none}
 }
 @media(prefers-contrast:more){
   .card.card,.overview-tiles{border-color:var(--line-strong)}

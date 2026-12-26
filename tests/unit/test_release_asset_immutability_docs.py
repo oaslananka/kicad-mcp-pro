@@ -52,6 +52,7 @@ def test_doc_names_every_release_family_tag_prefix() -> None:
         "publish-mcpb.yml",
         "publish-protocol-schemas.yml",
         "publish-kicad-pcm.yml",
+        "publish-windows-installer.yml",
         "publish-mcp-container.yml",
         "publish-mcp-registry.yml",
         "gui-release.yml",

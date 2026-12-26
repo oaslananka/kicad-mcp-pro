@@ -1636,6 +1636,7 @@ def test_external_release_workflows_fail_closed_on_live_model_readiness() -> Non
         "publish-mcp-registry.yml",
         "publish-mcpb.yml",
         "publish-kicad-pcm.yml",
+        "publish-windows-installer.yml",
     ]
 
     for name in workflows:

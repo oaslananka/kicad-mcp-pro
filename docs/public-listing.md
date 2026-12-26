@@ -39,7 +39,7 @@ snapshot in a dated `release-readiness-<date>.md` document.
 | Target | Status | Submitted UTC | Approved UTC | Listing URL | Notes |
 |---|---|---:|---:|---|---|
 | OpenAI Plugins Directory — hosted Cloud | Not submitted | — | — | — | Read-only remote candidate under integrations/cloud-directory-plugin; real OAuth/fixture review and provider import pending. |
-| Claude Directory — hosted Cloud | Not submitted | — | — | — | Remote connector/plugin candidate packaged separately from local stdio; client OAuth and reviewer acceptance pending. |
+| Claude Directory — hosted Cloud | Not submitted | — | — | — | Fields, prompts and open items are in [`claude-cloud-listing.md`](submission/claude-cloud-listing.md). |
 | Anthropic Connector Directory | Not submitted | — | — | — | Run the full checklist in `docs/submission/anthropic-directory.md` first. |
 | ChatGPT Apps | Not submitted | — | — | — | Requires platform domain verification before final form submission. |
 | Official MCP Registry | Published (verified 2026-11-17) | 2026-11-15 00:09 UTC | n/a | https://registry.modelcontextprotocol.io/ | `io.github.oaslananka/kicad-mcp-pro` version `4.16.0` is active/latest; separate from OpenAI's Plugins Directory. |

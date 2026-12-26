@@ -107,6 +107,35 @@ test("remote editing deploys only when sign-in is limited to listed owners",()=>
   const owned=cli("runtime-fingerprint",{...editing,OWNER_ALLOWED_EMAILS:"owner@example.com"});
   assert.equal(owned.status,0,owned.stderr);
 });
+test("open sign-up is an explicit choice that keeps the service owners",()=>{
+  const editing={CONNECTOR_WS_ENABLED:"true",PAIRING_DEVICE_API_ENABLED:"true",
+    CONNECTOR_MANAGED_READ_ENABLED:"true",CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"};
+  const ownerless=cli("runtime-fingerprint",{...editing,OPEN_SIGN_UP:"true"});
+  assert.notEqual(ownerless.status,0);
+  assert.match(ownerless.stderr,/OPEN_SIGN_UP_REQUIRES_OWNER_ALLOWLIST/);
+  const owner={...editing,OWNER_ALLOWED_EMAILS:"owner@example.com"};
+  const typo=cli("runtime-fingerprint",{...owner,OPEN_SIGN_UP:"yes"});
+  assert.notEqual(typo.status,0);
+  assert.match(typo.stderr,/INVALID_OPEN_SIGN_UP/);
+  const open=cli("runtime-fingerprint",{...owner,OPEN_SIGN_UP:"true"});
+  assert.equal(open.status,0,open.stderr);
+  assert.notEqual(open.stdout,cli("runtime-fingerprint",owner).stdout);
+});
+test("named tools deploy only with the settings the app needs to start",()=>{
+  const owner={OWNER_ALLOWED_EMAILS:"owner@example.com",CLOUD_MCP_DIRECT_TOOL_PILOT:"true"};
+  for(const missing of [{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},
+    {CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"}]){
+    const result=cli("runtime-fingerprint",{...owner,...missing});
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,/NAMED_TOOLS_REQUIRE_MANAGED_READ_AND_WRITE/);
+  }
+  const both={CONNECTOR_MANAGED_READ_ENABLED:"true",CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"};
+  const on=cli("runtime-fingerprint",{...owner,...both});
+  assert.equal(on.status,0,on.stderr);
+  const off=cli("runtime-fingerprint",{...owner,...both,CLOUD_MCP_DIRECT_TOOL_PILOT:"false"});
+  assert.equal(off.status,0,off.stderr);
+  assert.notEqual(on.stdout,off.stdout);
+});
 test("editing settings change the deployment fingerprint",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com"};
   const print=delta=>cli("runtime-fingerprint",{...owner,...delta}).stdout.trim();

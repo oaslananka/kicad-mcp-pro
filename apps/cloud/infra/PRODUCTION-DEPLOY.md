@@ -59,6 +59,12 @@ configured on the server or on the computer.
    to every account that can sign in, so deployment is refused while that list
    is empty.
 
+   To let everyone sign in, also set `OPEN_SIGN_UP=true` and keep the owner in
+   `OWNER_ALLOWED_EMAILS`. Each person can then edit only projects on computers
+   they paired themselves and allowed for editing. Set it back to `false` and
+   deploy to close sign-in again; accounts that are not listed can then no longer
+   start a session.
+
 3. **Deploy.** A Doppler change alone does not redeploy: the watcher exits when
    the running revision already matches `main`. Set the values before the merge
    that should carry them.
@@ -77,7 +83,13 @@ volume are unused afterwards; keep them until no rollback to an older image is
 needed.
 
 To turn editing off, set `CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED=false` and
-deploy a new revision.
+deploy a new revision. Turn the named tools off with it; they need this setting.
+
+**Named tools.** `CLOUD_MCP_DIRECT_TOOL_PILOT=true` publishes each reviewed
+KiCad tool under its own name and removes the generic `local_mcp_*` gateway, so
+local tools outside the reviewed set are no longer reachable through Cloud. It
+needs managed reads and writes on. AI apps read the tool list when they connect;
+reconnect them after the change.
 
 ## Recovery
 

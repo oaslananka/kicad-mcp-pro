@@ -66,9 +66,14 @@ def _prepare_project_session(project: WindowsRegisteredProject) -> None:
 class WindowsPorts:
     """The real Connector, as the controller drives it."""
 
-    def __init__(self, show_code: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        show_code: Callable[[str], None],
+        editing_allowed: Callable[[], bool] = lambda: True,
+    ) -> None:
         """``show_code`` displays the pairing code the browser page must match."""
         self._show_code = show_code
+        self._editing_allowed = editing_allowed
 
     def saved_device(self) -> object | None:
         """Return the paired device, if this computer has one."""
@@ -100,10 +105,10 @@ class WindowsPorts:
     async def run_project(
         self, project: object, stop: asyncio.Event, status: Callable[[str], None]
     ) -> None:
-        """Serve the selected project; editing only for the official Cloud."""
+        """Serve the selected project; editing needs the official Cloud and the person's OK."""
         chosen = cast("WindowsRegisteredProject", project)
         _prepare_project_session(chosen)
-        editing = chosen.origin == DEFAULT_CLOUD_ORIGIN
+        editing = chosen.origin == DEFAULT_CLOUD_ORIGIN and self._editing_allowed()
         if editing:
             _prepare_edit_storage()
         await run_connector(stop=stop, status_callback=status, allow_native_write=editing)

@@ -1,28 +1,30 @@
 ---
 title: KiCad MCP Cloud
-description: Owner-approved KiCad project review from compatible AI assistants using remote MCP.
+description: Ask Claude, ChatGPT and other AI apps about the KiCad projects you choose.
 url: https://kicad-mcp-pro.oaslananka.dev/
-last_updated: 2026-11-04
+last_updated: 2026-12-25
 ---
 
 # KiCad MCP Cloud
 
-> Connect AI tools to selected local KiCad project summaries without uploading entire designs to the Cloud.
+> Connect AI apps to the KiCad projects you choose. KiCad and your files stay on your computer.
 
 ## How it works
 
-1. Sign in to your Cloud account.
-2. Pair your own computer from the local Connector, with browser approval.
-3. Add a compatible AI assistant using the protected HTTPS MCP endpoint.
-4. Grant each AI assistant permission to read a specifically registered project.
+1. Sign in with Google or GitHub.
+2. Connect your computer: install the Windows app, or run one command on macOS or Linux, and approve it in the browser.
+3. Choose a KiCad project folder.
+4. Add the HTTPS MCP address to your AI app, sign in, and choose Read or Edit for each project.
 
-Device pairing alone does not authorize project access. Cloud MCP currently supports read-only summaries and bounded project inspection, not remote PCB edits.
+Connecting a computer does not share a project. Edits need the Edit choice for that project, and the computer saves a backup before each edit. Manufacturing files are not available through Cloud.
 
 ## Start here
 
 - [Cloud workspace](https://kicad-mcp-pro.oaslananka.dev/)
 - [Documentation](https://oaslananka.github.io/kicad-mcp-pro/)
-- [Privacy](https://oaslananka.github.io/kicad-mcp-pro/privacy/)
+- [Privacy Policy](https://kicad-mcp-pro.oaslananka.dev/privacy)
+- [Terms of Service](https://kicad-mcp-pro.oaslananka.dev/terms)
+- [Support](https://kicad-mcp-pro.oaslananka.dev/support)
 - [Complete public agent summary](https://kicad-mcp-pro.oaslananka.dev/llms-full.txt)
 - [Electronics and agent terminology](https://oaslananka.github.io/kicad-mcp-pro/glossary/)
 

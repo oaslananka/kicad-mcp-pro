@@ -23,6 +23,7 @@ _PUBLISHERS = (
     "publish-mcpb.yml",
     "publish-protocol-schemas.yml",
     "publish-kicad-pcm.yml",
+    "publish-windows-installer.yml",
     "publish-mcp-container.yml",
     "publish-mcp-registry.yml",
 )

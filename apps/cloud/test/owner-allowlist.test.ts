@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import { createIdentity, identityFromEnvironment } from "../src/identity.js";
 import { isOwnerAllowed, parseOwnerAllowlist } from "../src/owner-allowlist.js";
+import { isCloudServiceOwner } from "../src/owner-admin.js";
 
 const config = {
   publicOrigin: "https://cloud.example",
@@ -105,4 +106,23 @@ test("environment wiring enables the allowlist and rejects a malformed value at 
   const id = identityFromEnvironment(config, env);
   assert.equal(typeof id.options.databaseHooks?.user?.create?.before, "function");
   assert.throws(() => identityFromEnvironment(config, { ...env, OWNER_ALLOWED_EMAILS: "bad" }));
+});
+
+test("open sign-up admits everyone but keeps the owner list valid and limited", () => {
+  const env = {
+    BETTER_AUTH_SECRET: randomBytes(48).toString("hex"),
+    GOOGLE_CLIENT_ID: "fixture-google", GOOGLE_CLIENT_SECRET: "fixture-google-secret",
+    OWNER_ALLOWED_EMAILS: "owner@example.com"
+  };
+  const open = identityFromEnvironment(config, { ...env, OPEN_SIGN_UP: "true" });
+  assert.equal(open.options.databaseHooks?.user?.create?.before, undefined);
+  for (const closed of ["false", "", "TRUE", "yes", undefined]) {
+    const limited = identityFromEnvironment(config, { ...env, OPEN_SIGN_UP: closed });
+    assert.equal(typeof limited.options.databaseHooks?.user?.create?.before, "function");
+  }
+  assert.throws(() => identityFromEnvironment(config,
+    { ...env, OPEN_SIGN_UP: "true", OWNER_ALLOWED_EMAILS: "bad" }));
+  const owners = parseOwnerAllowlist(env.OWNER_ALLOWED_EMAILS);
+  assert.equal(isCloudServiceOwner(owners, "owner@example.com", true), true);
+  assert.equal(isCloudServiceOwner(owners, "stranger@example.com", true), false);
 });

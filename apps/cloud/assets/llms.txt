@@ -1,24 +1,26 @@
 # KiCad MCP Cloud
 
-> Secure, owner-controlled remote MCP access to selected KiCad project metadata. Project files stay on the owner's computer; client access and device access require separate authorization.
+> Remote MCP access to the KiCad projects an owner chooses. Project files stay on the owner's computer; client access and device access require separate authorization.
 
 ## Official product resources
 
-- [Cloud service overview](https://kicad-mcp-pro.oaslananka.dev/): current read-only Cloud capabilities and setup workflow
+- [Cloud service overview](https://kicad-mcp-pro.oaslananka.dev/): what Cloud does and how to set it up
 - [Getting started](https://oaslananka.github.io/kicad-mcp-pro/): installation, setup, and local KiCad engineering tools
 - [Cloud agent integration](https://oaslananka.github.io/kicad-mcp-pro/agents/): guidance for compatible agent hosts
-- [Privacy policy](https://oaslananka.github.io/kicad-mcp-pro/privacy/): permission boundaries and data handling
+- [Privacy Policy](https://kicad-mcp-pro.oaslananka.dev/privacy): what Cloud stores and what only passes through
+- [Terms of Service](https://kicad-mcp-pro.oaslananka.dev/terms): rules for using Cloud
+- [Support](https://kicad-mcp-pro.oaslananka.dev/support): help and common tasks
 - [Source repository](https://github.com/oaslananka/kicad-mcp-pro): implementation, changelog and issue tracker
 
 ## Operational boundaries
 
 Only clients with valid OAuth, an approved device and an explicitly granted
-project can read project metadata. Device registration does not imply a live
+project can use that project. Device registration does not imply a live
 KiCad session or permission to edit a board.
 
-Remote write operations are not available through the currently deployed Cloud
-MCP surface. Local KiCad editing requires separate trusted local tools and
-explicit approval.
+Editing needs the projects:write scope and the owner's Edit choice for that
+project. The owner's computer saves a backup before each edit. Manufacturing
+files and switching projects are not available through Cloud.
 
 ## Optional
 

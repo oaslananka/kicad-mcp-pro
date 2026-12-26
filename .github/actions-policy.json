@@ -83,6 +83,14 @@
         "id-token"
       ]
     },
+    "publish-windows-installer.yml": {
+      "publish": [
+        "artifact-metadata",
+        "attestations",
+        "contents",
+        "id-token"
+      ]
+    },
     "publish-kicad-pcm.yml": {
       "publish": [
         "artifact-metadata",
@@ -310,6 +318,15 @@
       "workflow": "publish-protocol-schemas.yml",
       "job": "publish",
       "step": "Attach evidence to GitHub Release",
+      "kind": "upload_asset",
+      "clobber": false,
+      "issue": "#1179",
+      "reason": "Legacy published-release attachment: independently verify existing bytes, upload missing assets only, and verify readback. Still incompatible with immutable releases when an asset is missing."
+    },
+    {
+      "workflow": "publish-windows-installer.yml",
+      "job": "publish",
+      "step": "Attach Windows installer to GitHub Release",
       "kind": "upload_asset",
       "clobber": false,
       "issue": "#1179",

@@ -30,6 +30,16 @@ export function parseOwnerAllowlist(raw: string | undefined): ReadonlySet<string
   return new Set(entries);
 }
 
+/**
+ * Who may sign in. OPEN_SIGN_UP=true admits everyone
+ * while OWNER_ALLOWED_EMAILS keeps naming the service owners. Any other value
+ * keeps sign-in limited to that list.
+ */
+export function signInAllowlist(env: NodeJS.ProcessEnv): ReadonlySet<string> | undefined {
+  const owners = parseOwnerAllowlist(env.OWNER_ALLOWED_EMAILS);
+  return env.OPEN_SIGN_UP === "true" ? undefined : owners;
+}
+
 /** Without an allowlist everyone is allowed; with one only a verified, listed address is. */
 export function isOwnerAllowed(
   allowlist: ReadonlySet<string> | undefined,

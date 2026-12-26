@@ -26,6 +26,6 @@ test("account security and help links remain accessible with a compact mobile pr
   assert.match(html,/aria-label="Account overview"/);
   const settings=renderSettings("someone@example.invalid");
   assert.match(settings,/href="https:\/\/oaslananka.github.io\/kicad-mcp-pro\/"/);
-  assert.match(settings,/href="https:\/\/oaslananka.github.io\/kicad-mcp-pro\/privacy\/"/);
+  assert.match(settings,/href="\/privacy"/);
   assert.match(settings,/href="https:\/\/github.com\/oaslananka\/kicad-mcp-pro"/);
 });

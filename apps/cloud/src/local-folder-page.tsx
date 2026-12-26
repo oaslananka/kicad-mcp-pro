@@ -30,7 +30,7 @@ export function renderLocalFolderPage(
         <p className="field-help">
           Folder: <strong>{selection.name}</strong>. Your computer found
           {single?" one KiCad project.":" "+choices.length+" KiCad projects."}
-          The absolute path stays on your computer.
+          {" "}The absolute path stays on your computer.
         </p>
         {choices.map(choice=><form className="folder-select-form"
           action="/devices/projects/select" method="post" key={choice.id}>

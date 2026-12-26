@@ -55,9 +55,10 @@ class MenuEntry:
 
     label: str
     action: str | None = None
+    checked: bool | None = None
 
 
-def menu_model(status: str, *, code: str | None) -> list[MenuEntry]:
+def menu_model(status: str, *, code: str | None, editing: bool = True) -> list[MenuEntry]:
     """Return the menu for a Connector status."""
     line = _STATUS.get(status, _STATUS["starting"])
     if status == "pairing" and code:
@@ -72,6 +73,7 @@ def menu_model(status: str, *, code: str | None) -> list[MenuEntry]:
         MenuEntry(line),
         MenuEntry("Projects and devices…", "open"),
         MenuEntry(toggle, "toggle"),
+        MenuEntry("Allow editing", "editing", checked=editing),
         MenuEntry("Undo last edit…", "undo"),
         MenuEntry("Quit", "quit"),
     ]
@@ -189,6 +191,11 @@ class _Tray:
         if self.icon is not None and self.icon.HAS_NOTIFICATION:
             self.icon.notify(text, _TITLE)
 
+    def _menu(self) -> list[MenuEntry]:
+        from kicad_mcp.cloud_desktop import editing_allowed
+
+        return menu_model(self.status, code=self.code, editing=editing_allowed(_state_dir()))
+
     def _post(self, name: str) -> None:
         if self.loop is not None and self.app is not None:
             self.loop.call_soon_threadsafe(getattr(self.app, name))
@@ -198,6 +205,10 @@ class _Tray:
             webbrowser.open(_DEVICES_PAGE, new=2)
         elif action == "toggle":
             self._post("resume" if self.status in ("paused", *_RETRYABLE) else "pause")
+        elif action == "editing":
+            self._post("toggle_editing")
+            if self.loop is not None:  # while paused no status change redraws the check mark
+                self.loop.call_soon_threadsafe(self._refresh)
         elif action == "undo":
             _undo_last_edit()
         elif action == "quit":
@@ -209,7 +220,7 @@ class _Tray:
 
     def serve(self) -> None:
         """Run the controller in its own thread until quit."""
-        from kicad_mcp.cloud_desktop import DesktopConnector
+        from kicad_mcp.cloud_desktop import DesktopConnector, editing_allowed
         from kicad_mcp.cloud_desktop_windows import WindowsPorts
         from kicad_mcp.cloud_windows_single_instance import (
             CloudConnectorAlreadyRunningError,
@@ -219,7 +230,9 @@ class _Tray:
         async def main() -> None:
             self.loop = asyncio.get_running_loop()
             self.app = DesktopConnector(
-                WindowsPorts(self.show_code), _state_dir(), on_status=self.status_changed
+                WindowsPorts(self.show_code, lambda: editing_allowed(_state_dir())),
+                _state_dir(),
+                on_status=self.status_changed,
             )
             if not self.stopping:
                 await self.app.serve()
@@ -241,10 +254,14 @@ class _Tray:
         import pystray  # type: ignore[import-not-found, import-untyped, unused-ignore]
 
         def entry(index: int) -> Any:  # noqa: ANN401
-            action = menu_model(self.status, code=self.code)[index].action
+            model = self._menu()[index]
+            action = model.action
             return pystray.MenuItem(
-                lambda _item: menu_model(self.status, code=self.code)[index].label,
+                lambda _item: self._menu()[index].label,
                 (lambda: self.act(action)) if action else None,
+                checked=None
+                if model.checked is None
+                else (lambda _item: bool(self._menu()[index].checked)),
                 enabled=action is not None,
                 default=action == "open",
             )

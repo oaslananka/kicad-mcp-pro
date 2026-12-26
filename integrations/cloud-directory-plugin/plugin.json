@@ -19,11 +19,11 @@
         "developerName": "oaslananka",
         "category": "Developer Tools",
         "capabilities": ["Read"],
-        "websiteURL": "https://oaslananka.github.io/kicad-mcp-pro/",
-        "privacyPolicyURL": "https://oaslananka.github.io/kicad-mcp-pro/privacy/",
+        "websiteURL": "https://kicad-mcp-pro.oaslananka.dev/",
+        "privacyPolicyURL": "https://kicad-mcp-pro.oaslananka.dev/privacy",
         "defaultPrompt": [
-          "Check which of my approved KiCad projects can be inspected.",
-          "Summarize the board and schematic counts of my authorized project."
+          "List my KiCad projects and check the schematic for electrical errors.",
+          "Run the board rule check and explain each problem in plain words."
         ]
       },
       "onboardingSkill": "./skills/cloud-project-review/SKILL.md"

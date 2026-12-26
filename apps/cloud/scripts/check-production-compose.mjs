@@ -40,8 +40,10 @@ assert.equal(config.services.app.environment.GITHUB_CLIENT_SECRET,"");
 assert.equal(config.services.app.environment.GOOGLE_CLIENT_ID,"");
 assert.equal(config.services.app.environment.GOOGLE_CLIENT_SECRET,"");
 assert.equal(config.services.app.environment.OWNER_ALLOWED_EMAILS,"");
+assert.equal(config.services.app.environment.OPEN_SIGN_UP,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"false");
+assert.equal(config.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"false");
 // Write tickets need no signing key, so no key material is configured or mounted.
 assert.deepEqual(Object.keys(config.services.app.environment).filter(key=>key.startsWith("OFFLINE_")),[]);
 assert.deepEqual(config.services.app.volumes??[],[]);
@@ -64,8 +66,9 @@ assert.equal(configured.services.app.environment.GOOGLE_CLIENT_SECRET,"");
 assert.equal(configured.services.app.environment.BETTER_AUTH_SECRET,githubOnlyEnv.BETTER_AUTH_SECRET);
 const allowlisted=JSON.parse(execFileSync("/usr/bin/docker",
   ["compose","-f","infra/compose.production.yml","config","--format","json"],
-  {env:{...githubOnlyEnv,OWNER_ALLOWED_EMAILS:"owner@example.com"},encoding:"utf8"}));
+  {env:{...githubOnlyEnv,OWNER_ALLOWED_EMAILS:"owner@example.com",OPEN_SIGN_UP:"true"},encoding:"utf8"}));
 assert.equal(allowlisted.services.app.environment.OWNER_ALLOWED_EMAILS,"owner@example.com");
+assert.equal(allowlisted.services.app.environment.OPEN_SIGN_UP,"true");
 const pilotEnv={
   ...githubOnlyEnv,
   CONNECTOR_WS_ENABLED:"true",
@@ -75,7 +78,8 @@ const pilotEnv={
   CONNECTOR_INGRESS_MODE:"cloudflare",
   TRUSTED_CLOUDFLARED_PEERS:addresses.peer,
   CONNECTOR_MANAGED_READ_ENABLED:"true",
-  CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true"
+  CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:"true",
+  CLOUD_MCP_DIRECT_TOOL_PILOT:"true"
 };
 const pilot=JSON.parse(execFileSync("/usr/bin/docker",
   ["compose","-f","infra/compose.production.yml","config","--format","json"],
@@ -89,6 +93,7 @@ assert.equal(pilot.services.app.environment.TRUSTED_CLOUDFLARED_PEERS,
 assert.equal(pilot.services.app.environment.AUTH_MODE,"builtin");
 assert.equal(pilot.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"true");
 assert.equal(pilot.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"true");
+assert.equal(pilot.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"true");
 assert.equal(config.services.app.environment.PGPASSWORD,fixturePassword);
 assert.equal(config.services.app.environment.DATABASE_URL,"postgresql://kicad_cloud@db:5432/kicad_cloud");
 assert.equal(config.services.db.environment.POSTGRES_PASSWORD,fixturePassword);

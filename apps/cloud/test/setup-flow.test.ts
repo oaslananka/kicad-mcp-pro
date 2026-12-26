@@ -46,9 +46,9 @@ test("AI setup precedes the empty app list and leads back to project access",()=
   const empty=renderConnectionsPage([],undefined,"https://cloud.example.test");
   assert.ok(empty.indexOf('id="mcp-setup"')<empty.indexOf('id="connected-clients"'));
   assert.match(empty,/Copy MCP endpoint/);
-  assert.match(empty,/Authorize your account/);
-  assert.match(empty,/Choose project access/);
-  assert.match(empty,/href="\/projects"[^>]*>Choose projects/);
+  assert.match(empty,/Sign in and approve/);
+  assert.match(empty,/choose Read or Edit for each project/);
+  assert.match(empty,/href="\/projects"[^>]*>Project access/);
   assert.doesNotMatch(empty,/authorize it below/);
   const connected=renderConnectionsPage([{id:"app",clientId:"client",name:"AI app",scopes:["projects:read"],csrf:"fixture"}],undefined,"https://cloud.example.test");
   assert.ok(connected.indexOf('id="connected-clients"')<connected.indexOf('id="mcp-setup"'),"returning users see their apps first");

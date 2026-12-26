@@ -11,7 +11,6 @@ test("cloud console presents available features without overstating local KiCad 
   assert.match(page,/KiCad MCP Cloud/);
   assert.match(page,/Account access pending/);
   assert.doesNotMatch(page,/href="\/sign-in"/);
-  assert.match(page,/pair a computer with your approval/);
   assert.doesNotMatch(page,/Device pairing and local KiCad control are not enabled yet/);
   assert.doesNotMatch(page,/Connection not enabled/);
   assert.doesNotMatch(page,/Device pairing and local project actions aren't available yet/);
@@ -60,8 +59,8 @@ test("mobile Cloud sign-in prioritizes real providers over long setup copy",()=>
   const page=renderSignIn("opaque",["google","github"]);
   assert.match(page,/class="auth-mobile-journey"/);
   assert.match(page,/Next: sign in/);
-  assert.match(page,/pair your computer/);
-  assert.match(page,/approve project access/);
+  assert.match(page,/connect your computer/);
+  assert.match(page,/choose project access/);
   assert.match(uiCss,/\.auth-mobile-journey\{display:none\}/);
   assert.match(uiCss,/@media\(max-width:560px\)/);
   assert.match(uiCss,/\.auth-journey\{display:none\}/);
@@ -166,8 +165,8 @@ test("remote MCP host guidance uses configured HTTPS origin and never implies a 
   assert.match(html,/Setup guides by app/);
   assert.match(html,/Add a custom remote connector/);
   assert.match(html,/href="\/devices"/);
-  assert.match(html,/endpoint alone does not grant project access/);
-  assert.match(html,/not imply a running KiCad engine/);
+  assert.match(html,/choose Read or Edit for each project/);
+  assert.match(html,/computer must be online while the AI app works/);
   assert.match(html,/help\.openai\.com\/en\/articles\/12584461-connecting-custom-mcp-servers-in-chatgpt/);
   assert.match(html,/support\.claude\.com\/en\/articles\/11175166-get-started-with-custom-connectors-using-remote-mcp/);
   const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)];

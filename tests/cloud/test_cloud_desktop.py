@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from kicad_mcp.cloud_desktop import DesktopConnector
+from kicad_mcp.cloud_desktop import DesktopConnector, editing_allowed
 from kicad_mcp.cloud_windows_connector import CloudOwnerReapprovalRequiredError
 from kicad_mcp.cloud_windows_single_instance import CloudConnectorAlreadyRunningError
 
@@ -173,5 +173,24 @@ async def test_a_lost_connection_is_not_shown_as_online(tmp_path: Path, message:
     )
     task = asyncio.create_task(app.serve())
     await until(lambda: "online" in seen and app.status == "offline")
+    app.quit()
+    await task
+
+
+@pytest.mark.anyio
+async def test_editing_starts_on_and_a_change_reconnects_and_is_remembered(tmp_path: Path) -> None:
+    ports = FakePorts(device="device", project="project")
+    app = DesktopConnector(ports, tmp_path)
+    assert editing_allowed(tmp_path)
+    task = asyncio.create_task(app.serve())
+    await until(lambda: app.status == "online")
+
+    app.toggle_editing()
+    await until(lambda: ports.calls == ["project", "project stopped", "project"])
+    assert not editing_allowed(tmp_path)
+
+    app.toggle_editing()
+    await until(lambda: ports.calls.count("project") == 3)
+    assert editing_allowed(tmp_path)
     app.quit()
     await task
