@@ -52,6 +52,8 @@ cloud_app = typer.Typer(
 )
 
 
+# Exit code of a session that Cloud refused; only a new approval can restore it.
+_CLOUD_REFUSED = 3
 _CLOUD_READ_ONLY: ContextVar[bool] = ContextVar("cloud_read_only", default=False)
 
 
@@ -1345,7 +1347,7 @@ def _connect_registered_posix_device(
         try:
             _run_posix_foreground(existing)
         except typer.Exit as exc:
-            if exc.exit_code != 3:
+            if exc.exit_code != _CLOUD_REFUSED:
                 raise
             if _recover_registered_posix_device(root, origin, alias, approval, existing):
                 return False
@@ -1570,6 +1572,12 @@ def _run_posix_foreground(record: dict[str, str]) -> None:
         typer.echo("Editing is off for this session; apps can only read.")
     typer.echo("Press Ctrl+C to disconnect. Cloud owner grants still apply.")
     result = run_foreground(record, allow_edit=allow_edit)
+    if result == _CLOUD_REFUSED:
+        typer.echo(
+            "Cloud ended this connection: the computer was disconnected or its project "
+            "was removed there. To connect again, run kicad-mcp-pro cloud.",
+            err=True,
+        )
     if result:
         raise typer.Exit(result)
 

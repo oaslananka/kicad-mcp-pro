@@ -2238,3 +2238,22 @@ def test_posix_foreground_passes_the_read_only_choice_to_the_runner(
     assert result.exit_code == 0, result.output
     assert calls == [{"allow_edit": allow_edit}]
     assert cloud_user_cli._CLOUD_READ_ONLY.get() is False, "the choice must not outlive the command"
+
+
+def test_a_refused_session_says_why_it_ended(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import typer
+
+    from kicad_mcp import cloud_user_cli
+
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_managed_connector.run_foreground", lambda *_args, **_kwargs: 3
+    )
+    monkeypatch.setattr(cloud_user_cli, "_owner_terminal", lambda: True)
+    with pytest.raises(typer.Exit) as stopped:
+        cloud_user_cli._run_posix_foreground({"cloudOrigin": cloud_user_cli.DEFAULT_CLOUD_ORIGIN})
+    assert stopped.value.exit_code == 3
+    message = capsys.readouterr().err
+    assert "the computer was disconnected or its project was removed" in message
+    assert "run kicad-mcp-pro cloud" in message
