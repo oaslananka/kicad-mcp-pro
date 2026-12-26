@@ -536,6 +536,24 @@ def test_native_sync_rejects_duplicate_placed_uuid_across_files(tmp_path: Path) 
         schematic_transfer._native_sync_placed_symbols(revisions)
 
 
+@pytest.mark.parametrize(("reference", "virtual"), [("#PWR122", True), ("R1", False)])
+def test_native_sync_treats_hash_references_as_virtual(
+    tmp_path: Path, reference: str, virtual: bool
+) -> None:
+    from kicad_mcp.tools.schematic import SchematicFileRevision
+
+    # Older projects carry power symbols whose library entry lacks the power flag.
+    path = tmp_path / "a.kicad_sch"
+    path.write_text(
+        '(kicad_sch (version 20260306) (symbol (lib_id "demo:VPP") '
+        '(at 10 20 0) (unit 1) (uuid "00000000-0000-4000-8000-000000000001") '
+        f'(property "Reference" "{reference}") (property "Value" "VPP")))',
+        encoding="utf-8",
+    )
+    placed = schematic_transfer._native_sync_placed_symbols([SchematicFileRevision.capture(path)])
+    assert [symbol["is_power"] for symbol in placed.values()] == [virtual]
+
+
 @pytest.mark.parametrize("omitted", [None, "channel", "unit"])
 def test_native_sync_coverage_requires_each_physical_instance(omitted: str | None) -> None:
     from kicad_mcp.ir.circuit_ir import IRCircuit, NativeSymbolInstance

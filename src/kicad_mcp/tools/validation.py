@@ -1049,7 +1049,8 @@ def _check_pad_net_match(
         )
     if not actual_net:
         return False, f"{reference}.{pad_number}: missing net '{expected_net}' on PCB."
-    if actual_net != expected_net:
+    # The board keeps a "/" from a label as "{slash}"; the netlist export does not.
+    if actual_net.replace("{slash}", "/") != expected_net.replace("{slash}", "/"):
         return (
             False,
             f"{reference}.{pad_number}: PCB has '{actual_net}', expected '{expected_net}'.",
@@ -1217,6 +1218,7 @@ def _evaluate_schematic_gate_report() -> GateOutcome:
         status=status,
         summary="ERC is clean." if status == "PASS" else "ERC reported blocking issues.",
         details=details,
+        warnings_only=set(_erc_severity_summary(violations)) == {"warning"},
     )
 
 
@@ -1808,7 +1810,11 @@ def _evaluate_schematic_design_rule_gate() -> GateOutcome:
 def _evaluate_pre_sync_gate() -> GateOutcome:
     """Validate that schematic state is safe to transfer into PCB footprints."""
     outcomes = [_evaluate_schematic_gate(), _evaluate_schematic_connectivity_gate()]
-    blocking = [outcome for outcome in outcomes if outcome.status != "PASS"]
+    # ERC warnings, such as a missing library entry, do not make the netlist wrong.
+    # They still fail the schematic quality gate and every release gate.
+    blocking = [
+        outcome for outcome in outcomes if outcome.status != "PASS" and not outcome.warnings_only
+    ]
     if blocking:
         details: list[str] = []
         for outcome in blocking:

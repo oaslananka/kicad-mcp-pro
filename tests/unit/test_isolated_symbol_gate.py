@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -63,3 +64,28 @@ def test_pre_sync_report_shows_the_reason_before_the_counters(
         lambda: GateOutcome(name="Connectivity", status="FAIL", summary="no", details=details),
     )
     assert "FAIL: R9 is not connected." in validation._evaluate_pre_sync_gate().details
+
+
+@pytest.mark.parametrize(
+    ("severities", "pre_sync"),
+    [(["warning", "warning"], "PASS"), (["warning", "error"], "FAIL"), ([None], "FAIL")],
+)
+def test_only_erc_errors_block_the_pre_sync_gate(
+    monkeypatch: pytest.MonkeyPatch, severities: list[str | None], pre_sync: str
+) -> None:
+    violations = [
+        {"type": "footprint_link_issues", **({"severity": severity} if severity else {})}
+        for severity in severities
+    ]
+    report = {"sheets": [{"path": "/", "violations": violations}]}
+    monkeypatch.setattr(validation, "_run_erc_report", lambda _name: ("", report, None))
+    monkeypatch.setattr(
+        validation,
+        "_evaluate_schematic_connectivity_gate",
+        lambda: GateOutcome(name="Connectivity", status="PASS", summary="ok"),
+    )
+    monkeypatch.setattr(
+        validation, "get_config", lambda: SimpleNamespace(sch_file=None), raising=True
+    )
+    assert validation._evaluate_schematic_gate().status == "FAIL"
+    assert validation._evaluate_pre_sync_gate().status == pre_sync

@@ -271,9 +271,12 @@ def _native_sync_placed_symbols(
             symbol["on_board"] = (
                 re.fullmatch(r"\(on_board\s+no\s*\)", fields.get("on_board", "")) is None
             )
-            # Native power symbols are not physical PCB components.
+            # Native power symbols are not physical PCB components. KiCad also keeps
+            # every symbol whose reference starts with "#" out of netlist and board.
             lib_id = str(symbol["lib_id"])
-            symbol["is_power"] = power_flags.get(lib_id, lib_id.startswith("power:"))
+            symbol["is_power"] = str(symbol["reference"]).startswith("#") or power_flags.get(
+                lib_id, lib_id.startswith("power:")
+            )
             placed[stamp.group(1)] = symbol
     return placed
 

@@ -5521,6 +5521,30 @@ def _build_sync_additions(
     return additions
 
 
+def _with_board_net_spelling(
+    net_map: dict[tuple[str, str], str], board_content: str
+) -> dict[tuple[str, str], str]:
+    """Use the board's own spelling for nets it already has.
+
+    KiCad saves a "/" inside a label as ``{slash}`` but exports the netlist with a
+    plain "/", so the same net would look renamed and be written back wrongly.
+    """
+    on_board = {
+        _unescape_sexpr_string(match.group(1))
+        for match in re.finditer(rf"\(net\s+(?:\d+\s+)?{STRING_PATTERN}\s*\)", board_content)
+    }
+    escaped: dict[str, set[str]] = {}
+    for name in on_board:
+        if "{slash}" in name:
+            escaped.setdefault(name.replace("{slash}", "/"), set()).add(name)
+
+    def spelled(name: str) -> str:
+        candidates = escaped.get(name, set())
+        return next(iter(candidates)) if name not in on_board and len(candidates) == 1 else name
+
+    return {pad: spelled(name) for pad, name in net_map.items()}
+
+
 def _build_sync_pad_net_updates(
     existing: dict[str, dict[str, Any]],
     replaced: set[str],
@@ -5856,6 +5880,7 @@ def _sync_pcb_from_saved_sources(
         return f"PCB sync aborted: {exc}"
     mismatched_references, mismatches = _pcb_sync_mismatched_assignments(components, existing)
     net_map, net_note, pad_summary = _pcb_sync_net_data(components, payload, hierarchy)
+    net_map = _with_board_net_spelling(net_map, board_content)
     additions = _pcb_sync_additions_for_board(components, existing, payload, net_map)
     replacements = _pcb_sync_replacements(
         components, mismatched_references, existing, net_map, payload
