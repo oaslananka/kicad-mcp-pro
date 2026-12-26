@@ -35,6 +35,7 @@ Community connector, and it appears in the directory once the owner chooses
 | URL slug (cannot be changed later) | `oaslananka-kicad` |
 | One-liner | Check and edit the KiCad schematics and boards on your own computer. You choose the projects and whether each may be edited. Unofficial and open source. |
 | Categories | Development tools, Productivity, Education |
+| Author | oaslananka, `https://github.com/oaslananka` |
 | Documentation | `https://oaslananka.github.io/kicad-mcp-pro/cloud/getting-started/` |
 | Privacy policy | `https://kicad-mcp-pro.oaslananka.dev/privacy` |
 | Support | `https://kicad-mcp-pro.oaslananka.dev/support` |
@@ -69,13 +70,20 @@ Description:
 - **Make small, reviewed changes.** Change a value, add a label or place a symbol,
   then update the board and run the checks again.
 
+Example prompts, in the same order:
+
+1. Run the electrical and board rule checks on my LED indicator project and explain each problem.
+2. What is connected to GND in my LED indicator project, and which parts are on the board?
+3. Change resistor R1 to 2.2k, update the board to match and run the checks again.
+
 What people need before they connect: KiCad 10, a Google or GitHub account, and
 the KiCad MCP Pro app on the computer that holds the project.
 Reads or writes: both. Writing is off for a project until the user chooses Edit.
 
 ## Screenshots
 
-PNG, 1200 pixels wide, only the card. `node scripts/render-listing-screenshots.mjs`
+The form had no field for pictures on 2026-12-27. They are ready in case a
+reviewer asks for them. PNG, 1200 pixels wide, only the card. `node scripts/render-listing-screenshots.mjs`
 in `apps/cloud` renders them again from the built card.
 
 | File in `docs/assets/cloud-listing/` | Prompt |
@@ -97,6 +105,10 @@ in `apps/cloud` renders them again from the built card.
 | Generates images, video or audio with AI | No |
 | Collects conversation data | No. Cloud receives tool calls only and does not store their arguments or results. |
 | Links opened by the card | None |
+
+Additional notes for the reviewer: the server is our own service and passes each
+call to the companion app on the user's computer. Tools need a computer that is
+switched on and connected; without one they answer with a clear message.
 
 The seven acknowledgments under **Compliance** are legal statements. The owner
 reads and answers them personally.
@@ -138,7 +150,11 @@ never a private board.
 - [ ] `CLOUD_MCP_DIRECT_TOOL_PILOT=true` and `OPEN_SIGN_UP=true` in production, and
       Claude shows the named tools.
 - [ ] The documentation, privacy, terms and support pages open without signing in.
-- [ ] Every published tool was called once from Claude or MCP Inspector against
-      the demo project. The portal asks for this confirmation.
+- [ ] The form was opened again after the release, so that it captured the new
+      tool texts. **Content** shows no suggestion.
+- [ ] Optional: every published tool was called once from Claude or MCP Inspector.
+      The portal has a separate box for this. On 2026-12-27 all 45 tools ran on
+      staging with KiCad 10.0.9 through a scripted MCP client, which is not the
+      same statement.
 - [ ] Removing the project permission and disconnecting the app both stop access
       at once.
