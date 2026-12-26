@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "1812ce01d59ae09415b4f9152022e2f739d52bc90b70ca2fd98d3797f54377f2";
+export const CLOUD_DIRECT_TOOL_REVISION = "0fd601c4863aaca5031c37d6a8d691f874e8acd2442e3fde4957e6cac11cc5ed";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -24,7 +24,7 @@ const VALIDATION_REPORT_PROPERTIES = {
   },
   "detail_offset": {
     "default": 0,
-    "description": "Number of findings to skip. To see more findings, call again with the next_offset value of the last answer and the same detail_limit.",
+    "description": "Number of findings to skip. The next_offset value of an answer gives the findings that follow it, with the same detail_limit.",
     "minimum": 0,
     "title": "Detail Offset",
     "type": "integer"
@@ -94,7 +94,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Assign a footprint to a symbol"
     },
-    "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board changes only after pcb_sync_from_schematic.",
+    "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board itself does not change.",
     "inputSchema": {
       "properties": {
         "footprint": {
@@ -640,7 +640,7 @@ export const CLOUD_DIRECT_TOOLS = [
         },
         "force": {
           "default": false,
-          "description": "Continue even if the schematic checks fail. Use this only when the user asks for it.",
+          "description": "Continue even if the schematic checks fail. This can copy an unfinished circuit to the board.",
           "title": "Force",
           "type": "boolean"
         },
@@ -785,7 +785,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run board design rule check"
     },
-    "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. Set detail_limit to 20 or less for a short answer.",
+    "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. A detail_limit of 20 or less gives a short answer.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_drcArguments",
@@ -812,7 +812,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run schematic electrical check"
     },
-    "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. Set detail_limit to 20 or less for a short answer.",
+    "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. A detail_limit of 20 or less gives a short answer.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_ercArguments",
@@ -883,7 +883,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -946,7 +946,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Mark a pin as not connected"
     },
-    "description": "Mark a pin as intentionally not connected. Place the marker exactly on the pin end; sch_get_pin_positions shows where that is.",
+    "description": "Mark a pin as intentionally not connected. The marker has an effect only exactly on the pin end.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -959,7 +959,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1045,7 +1045,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1108,7 +1108,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Add a schematic symbol"
     },
-    "description": "Add one symbol from an installed library to the schematic at a given position. Check for free space with sch_get_bounding_boxes first.",
+    "description": "Add one symbol from an installed library to the schematic at a given position.",
     "inputSchema": {
       "properties": {
         "footprint": {
@@ -1143,7 +1143,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1238,7 +1238,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1353,7 +1353,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Delete a net label"
     },
-    "description": "Delete the net labels with a given name at a given position. This can disconnect a net. sch_get_labels shows names and positions.",
+    "description": "Delete the net labels with a given name at a given position. This can disconnect a net.",
     "inputSchema": {
       "properties": {
         "name": {
@@ -1439,7 +1439,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Delete a schematic wire"
     },
-    "description": "Delete one wire segment from the schematic. sch_get_wires shows the wire ids.",
+    "description": "Delete one wire segment, given by its wire id, from the schematic.",
     "inputSchema": {
       "properties": {
         "wire_id": {
@@ -1476,7 +1476,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show schematic item areas"
     },
-    "description": "Show the estimated area that each symbol covers on the main sheet. Use it to find free space before adding a symbol.",
+    "description": "Show the estimated area that each symbol covers on the main sheet, and so where there is free space.",
     "inputSchema": {
       "properties": {},
       "title": "sch_get_bounding_boxesArguments",
@@ -1543,7 +1543,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1597,7 +1597,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1638,7 +1638,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show symbol pin positions"
     },
-    "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Use it to connect wires to exact pin ends. Nothing is placed.",
+    "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Nothing is placed.",
     "inputSchema": {
       "properties": {
         "library": {
@@ -1717,7 +1717,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1771,7 +1771,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1888,7 +1888,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Move a schematic symbol"
     },
-    "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so check the connections afterwards.",
+    "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so a move can break connections.",
     "inputSchema": {
       "properties": {
         "reference": {
@@ -2053,7 +2053,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
-          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+          "description": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
           "title": "Sheet"
         },
         "sheet_file": {

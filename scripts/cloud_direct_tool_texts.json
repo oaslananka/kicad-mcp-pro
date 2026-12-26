@@ -1,6 +1,6 @@
 {
   "shared_parameters": {
-    "sheet": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
+    "sheet": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
     "sheet_file": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
     "snap_to_grid": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
     "rotation": "Rotation in degrees: 0, 90, 180 or 270.",
@@ -17,7 +17,7 @@
       "description": "Show the versions of KiCad MCP Pro and KiCad on the connected computer, and whether the KiCad editor can be reached."
     },
     "lib_assign_footprint": {
-      "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board changes only after pcb_sync_from_schematic.",
+      "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board itself does not change.",
       "parameters": {
         "reference": "Reference of the symbol, for example R1.",
         "library": "Footprint library name, for example Resistor_SMD.",
@@ -93,7 +93,7 @@
       "parameters": {
         "allow_open_board": "Change the file even if the board is open in KiCad, and make KiCad reload it. Unsaved work in the editor can be lost.",
         "auto_place": "Try to improve the placement after footprints are added.",
-        "force": "Continue even if the schematic checks fail. Use this only when the user asks for it.",
+        "force": "Continue even if the schematic checks fail. This can copy an unfinished circuit to the board.",
         "grid_mm": "Placement grid for new footprints in millimetres.",
         "origin_x_mm": "Left edge of the area for new footprints in millimetres.",
         "origin_y_mm": "Top edge of the area for new footprints in millimetres.",
@@ -115,19 +115,19 @@
       }
     },
     "run_drc": {
-      "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. Set detail_limit to 20 or less for a short answer.",
+      "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. A detail_limit of 20 or less gives a short answer.",
       "omit": ["report_token", "save_report"],
       "parameters": {
         "detail_limit": "Largest number of findings to return, from 0 to 20. 0 returns only the counts. Leave out for the full report.",
-        "detail_offset": "Number of findings to skip. To see more findings, call again with the next_offset value of the last answer and the same detail_limit."
+        "detail_offset": "Number of findings to skip. The next_offset value of an answer gives the findings that follow it, with the same detail_limit."
       }
     },
     "run_erc": {
-      "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. Set detail_limit to 20 or less for a short answer.",
+      "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. A detail_limit of 20 or less gives a short answer.",
       "omit": ["report_token", "save_report"],
       "parameters": {
         "detail_limit": "Largest number of findings to return, from 0 to 20. 0 returns only the counts. Leave out for the full report.",
-        "detail_offset": "Number of findings to skip. To see more findings, call again with the next_offset value of the last answer and the same detail_limit."
+        "detail_offset": "Number of findings to skip. The next_offset value of an answer gives the findings that follow it, with the same detail_limit."
       }
     },
     "sch_add_label": {
@@ -140,7 +140,7 @@
       }
     },
     "sch_add_no_connect": {
-      "description": "Mark a pin as intentionally not connected. Place the marker exactly on the pin end; sch_get_pin_positions shows where that is."
+      "description": "Mark a pin as intentionally not connected. The marker has an effect only exactly on the pin end."
     },
     "sch_add_power_symbol": {
       "description": "Add a power symbol such as GND or +3V3 to the schematic.",
@@ -149,7 +149,7 @@
       }
     },
     "sch_add_symbol": {
-      "description": "Add one symbol from an installed library to the schematic at a given position. Check for free space with sch_get_bounding_boxes first.",
+      "description": "Add one symbol from an installed library to the schematic at a given position.",
       "parameters": {
         "library": "Symbol library name, for example Device.",
         "symbol_name": "Symbol name without the library, for example R.",
@@ -176,7 +176,7 @@
       }
     },
     "sch_delete_label": {
-      "description": "Delete the net labels with a given name at a given position. This can disconnect a net. sch_get_labels shows names and positions.",
+      "description": "Delete the net labels with a given name at a given position. This can disconnect a net.",
       "parameters": {
         "name": "Exact text of the label.",
         "x_mm": "Horizontal position of the label in millimetres.",
@@ -190,13 +190,13 @@
       }
     },
     "sch_delete_wire": {
-      "description": "Delete one wire segment from the schematic. sch_get_wires shows the wire ids.",
+      "description": "Delete one wire segment, given by its wire id, from the schematic.",
       "parameters": {
         "wire_id": "Id of the wire, or the first characters of the id if they match only one wire."
       }
     },
     "sch_get_bounding_boxes": {
-      "description": "Show the estimated area that each symbol covers on the main sheet. Use it to find free space before adding a symbol."
+      "description": "Show the estimated area that each symbol covers on the main sheet, and so where there is free space."
     },
     "sch_get_connectivity_graph": {
       "description": "Summarize which symbols and pins are connected to each other in the schematic."
@@ -208,7 +208,7 @@
       "description": "List the net names that are given by labels in the schematic."
     },
     "sch_get_pin_positions": {
-      "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Use it to connect wires to exact pin ends. Nothing is placed.",
+      "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Nothing is placed.",
       "parameters": {
         "library": "Symbol library name, for example Device.",
         "symbol_name": "Symbol name without the library, for example R.",
@@ -233,7 +233,7 @@
       }
     },
     "sch_move_symbol": {
-      "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so check the connections afterwards.",
+      "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so a move can break connections.",
       "parameters": {
         "reference": "Reference of the symbol to move, for example R1."
       }

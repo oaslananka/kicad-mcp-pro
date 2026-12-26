@@ -233,7 +233,7 @@ export function createCloudMcpHandler(
       title: "List your KiCad projects",
       description: "List the KiCad projects the user allowed, whether each computer is online and whether this app may edit. "+
         (directToolsEnabled
-          ?"Call the KiCad tools by name with the project_id."
+          ?"Gives the project_id of each project."
           :"Discover real installed tools with local_mcp_catalog; run with local_mcp_read or local_mcp_write according to accessMode. "+
             "A legacy available:false result does not prove the device is offline.")+
         " No local paths or design contents.",
