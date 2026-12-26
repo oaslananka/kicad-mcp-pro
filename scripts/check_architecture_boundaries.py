@@ -1267,6 +1267,7 @@ REVIEWED_RAW_WRITES: dict[str, int] = {
     "export/board_stats.py": 1,
     "export/bom.py": 1,
     "export/manufacturing_package.py": 2,
+    "export/model_paths.py": 1,
     "export/output_safety.py": 2,
     "file_formats.py": 3,
     "library/footprint_engineering.py": 2,

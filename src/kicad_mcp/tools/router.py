@@ -229,6 +229,7 @@ TOOL_CATEGORIES: dict[str, ToolCategory] = {
             "pcb_place_decoupling_caps",
             "pcb_group_by_function",
             "pcb_align_footprints",
+            "pcb_place_footprints_file",
             "pcb_set_keepout_zone",
             "pcb_add_mounting_holes",
             "pcb_add_fiducial_marks",

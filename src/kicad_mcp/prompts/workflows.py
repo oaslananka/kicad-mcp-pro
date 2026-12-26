@@ -518,6 +518,7 @@ Review component placement quality.
 5. Optimize:
    - `pcb_place_decoupling_caps()` — place decoupling near ICs.
    - `pcb_align_footprints()` — align components.
+   - `pcb_place_footprints_file()` — put parts at exact positions without KiCad running.
    - `pcb_group_by_function()` — group related parts.
 6. Re-score after each optimization.
 7. Run `pcb_check_creepage_clearance()` for safety clearance.

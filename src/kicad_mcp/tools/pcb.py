@@ -66,12 +66,14 @@ from ..models.pcb import (
     AutoPlaceBySchematicInput,
     BulkTrackItem,
     CreepageCheckInput,
+    FootprintPlacementInput,
     GroupFootprintsInput,
     ImpedanceForTraceInput,
     KeepoutLayerIntents,
     KeepoutZoneInput,
     LayerViaInput,
     PlaceDecouplingCapsInput,
+    PlaceFootprintsInput,
     SetBoardOutlineInput,
     SetDesignRulesInput,
     StackupLayerSpec,
@@ -148,7 +150,12 @@ from ..utils.placement import (
     force_directed_placement,
     generate_bga_fanout_plan,
 )
-from ..utils.sexpr import _extract_block, _sexpr_string, iter_root_children
+from ..utils.sexpr import (
+    _extract_block,
+    _sexpr_string,
+    _unescape_sexpr_string,
+    iter_root_children,
+)
 from ..utils.units import _coord_nm, mm_to_nm, nm_to_mm
 from . import (
     pcb_basic_inspection,
@@ -5546,6 +5553,37 @@ def _build_sync_pad_net_updates(
     return updates, changes
 
 
+def _footprint_value(block: str) -> str | None:
+    match = re.search(rf'\(property\s+"Value"\s+{STRING_PATTERN}', block)
+    return _unescape_sexpr_string(match.group(1)) if match else None
+
+
+def _apply_sync_value_updates(
+    components: list[dict[str, Any]],
+    existing: dict[str, dict[str, Any]],
+    replaced: set[str],
+    updates: dict[str, str],
+) -> list[str]:
+    """Carry changed values to placed footprints, as KiCad's own update does.
+
+    Only the text of the Value field is rewritten. A footprint in the old
+    ``fp_text`` format has no such field and is left alone.
+    """
+    changes: list[str] = []
+    for component in components:
+        reference = str(component["reference"])
+        if reference not in existing or reference in replaced:
+            continue
+        block = updates.get(reference, str(existing[reference]["block"]))
+        current = _footprint_value(block)
+        wanted = str(component["value"])
+        if current is None or current == wanted:
+            continue
+        updates[reference] = _replace_property_value(block, "Value", wanted)
+        changes.append(f"{reference}: {current} -> {wanted}")
+    return changes
+
+
 def _apply_sync_population_updates(
     components: list[dict[str, Any]],
     existing: dict[str, dict[str, Any]],
@@ -5631,6 +5669,7 @@ def _format_pcb_sync_report(
     payload: SyncPcbFromSchematicInput,
     notes: tuple[str, ...],
     pad_net_changes: list[str] | None = None,
+    value_changes: list[str] | None = None,
     population_changes: list[str] | None = None,
     variant_changes: list[str] | None = None,
 ) -> str:
@@ -5661,6 +5700,11 @@ def _format_pcb_sync_report(
         if not payload.replace_mismatched:
             lines.append("Rerun with replace_mismatched=True to replace those footprints in place.")
     _append_sync_pad_net_changes(lines, pad_net_changes, payload.update_pad_nets)
+    if value_changes:
+        lines.append(f"Values updated on existing footprints: {len(value_changes)}")
+        lines.extend(f"- {change}" for change in value_changes[:20])
+        if len(value_changes) > 20:
+            lines.append(f"... and {len(value_changes) - 20} more")
     if population_changes:
         lines.append(f"Default DNP state updated on existing footprints: {len(population_changes)}")
         lines.extend(f"- {change}" for change in population_changes[:20])
@@ -5822,6 +5866,7 @@ def _sync_pcb_from_saved_sources(
     )
 
     updates = pad_net_updates if payload.update_pad_nets else {}
+    value_changes = _apply_sync_value_updates(components, existing, set(replacements), updates)
     population_changes = _apply_sync_population_updates(
         components, existing, set(replacements), updates
     )
@@ -5832,7 +5877,14 @@ def _sync_pcb_from_saved_sources(
         )
     if error := _pcb_sync_source_error(source_revisions, hierarchical=hierarchy is not None):
         return error
-    if not (additions or mismatches or pad_net_changes or population_changes or variant_updates):
+    if not (
+        additions
+        or mismatches
+        or pad_net_changes
+        or value_changes
+        or population_changes
+        or variant_updates
+    ):
         return "The PCB already contains all schematic footprint assignments."
     auto_place_note, reload_note = _apply_pcb_sync_changes(
         payload,
@@ -5853,6 +5905,7 @@ def _sync_pcb_from_saved_sources(
         payload=payload,
         notes=(net_note, force_note, auto_place_note, reload_note),
         pad_net_changes=pad_net_changes,
+        value_changes=value_changes,
         population_changes=population_changes,
         variant_changes=list(variant_updates),
     )
@@ -5883,6 +5936,8 @@ def _register_schematic_sync_tools(mcp: FastMCP) -> None:
         references, values, rotations, and assigned `Library:Footprint` names.
         When `replace_mismatched=True`, existing footprints with the same
         reference but the wrong footprint name are replaced in place.
+        A value changed in the schematic is written to the placed footprint; its
+        position, pads and other fields stay as they are.
         Pads of existing footprints whose net differs from the schematic (for
         example after a pin swap) are reported; with `update_pad_nets=True` only
         those pads' nets are rewritten, leaving placement and fields untouched.
@@ -6284,6 +6339,113 @@ def _register_footprint_alignment_tools(mcp: FastMCP) -> None:
         return "\n".join(lines)
 
 
+def _exact_placement_replacements(
+    existing: dict[str, dict[str, Any]], payload: PlaceFootprintsInput
+) -> tuple[dict[str, str], str | None]:
+    """Return every moved block, or a refusal; a request is applied whole or not at all."""
+    references = [item.reference for item in payload.placements]
+    repeated = sorted({ref for ref in references if references.count(ref) > 1})
+    missing = [ref for ref in references if ref not in existing]
+    if repeated:
+        return {}, f"Listed more than once: {', '.join(repeated)}. No changes were made."
+    if missing:
+        return {}, f"Not on the board: {', '.join(missing[:20])}. No changes were made."
+    locked = [ref for ref in references if _footprint_placement_locked(str(existing[ref]["block"]))]
+    if locked:
+        return {}, f"Placement is locked for: {', '.join(locked[:20])}. No changes were made."
+    return {
+        item.reference: _replace_root_at(
+            str(existing[item.reference]["block"]),
+            x_mm=item.x_mm,
+            y_mm=item.y_mm,
+            rotation=int(existing[item.reference]["rotation"])
+            if item.rotation_deg is None
+            else item.rotation_deg % 360,
+        )
+        for item in payload.placements
+    }, None
+
+
+def _exact_placement_report(content: str, references: list[str]) -> list[str]:
+    """List routable pad centres and the placement problems of the written board."""
+    from .validation import _placement_analysis_from_content
+
+    placed = _parse_board_footprint_blocks(content)
+    pads = [
+        f"- {ref}.{pad['number']} [{pad['net']}] ({pad['x_mm']:.4f}, {pad['y_mm']:.4f})"
+        for ref in references
+        for pad in placed[ref]["pad_positions_mm"]
+    ]
+    lines = []
+    if pads:
+        lines.append("Pad centres in board mm (front-side parts):")
+        lines.extend(pads[:200])
+        if len(pads) > 200:
+            lines.append(f"- {len(pads) - 200} more pads not shown")
+    analysis = _placement_analysis_from_content(content)
+    problems = [] if analysis is None else analysis.hard_failures
+    if problems:
+        lines.append("Placement problems:")
+        lines.extend(f"- {problem}" for problem in problems[:20])
+    else:
+        lines.append("Placement problems: none")
+    return lines
+
+
+def _register_exact_placement_tools(mcp: FastMCP) -> None:
+    """Register the exact file-based placement tool."""
+
+    @mcp.tool()
+    @headless_compatible
+    def pcb_place_footprints_file(
+        placements: list[FootprintPlacementInput],
+        allow_open_board: bool = False,
+    ) -> str:
+        """Put footprints at exact positions directly in the .kicad_pcb file.
+
+        File-backed and headless: needs no KiCad GUI or IPC. All placements are applied together
+        or none are. Unknown, repeated or locked references are refused. Parts keep their board
+        side, and existing tracks do not follow a moved part, so review the result with run_drc.
+        The answer lists the pad centres to route to with pcb_add_copper_file.
+
+        Args:
+            placements: Items with reference, x_mm, y_mm and optional whole-degree rotation_deg.
+            allow_open_board: Write even if the board is open in KiCad, then reload it.
+
+        Returns:
+            Placed footprints, pad centres, and overlap or outside-board problems.
+        """
+        payload = PlaceFootprintsInput(placements=placements, allow_open_board=allow_open_board)
+        if refusal := _guard_file_based_board_edit("footprint placement", payload.allow_open_board):
+            return refusal
+        references = [item.reference for item in payload.placements]
+        problem: str | None = None
+
+        def place(current: str) -> str:
+            nonlocal problem
+            replacements, problem = _exact_placement_replacements(
+                _parse_unique_board_footprints(current), payload
+            )
+            if problem is not None:
+                raise ValueError(problem)
+            return _replace_board_blocks(current, replacements, [], unique_identity=True)
+
+        try:
+            board_file = Path(_transactional_board_write(place))
+        except ValueError:
+            if problem is None:
+                raise
+            return problem
+        written = _normalize_board_content(board_file.read_text(encoding="utf-8"))
+        return "\n".join(
+            [
+                f"Placed {len(references)} footprint(s): {', '.join(references[:20])}",
+                *_exact_placement_report(written, references),
+                _finalize_file_based_board_edit(payload.allow_open_board),
+            ]
+        )
+
+
 def _unique_copper_zone_points(corners: Sequence[ZoneCornerInput]) -> list[tuple[float, float]]:
     unique_points: list[tuple[float, float]] = []
     seen_points: set[tuple[float, float]] = set()
@@ -6466,6 +6628,7 @@ def _register_zone_authoring_tools(mcp: FastMCP) -> None:
     """Register alignment and zone authoring tools."""
 
     _register_footprint_alignment_tools(mcp)
+    _register_exact_placement_tools(mcp)
     _register_copper_zone_tools(mcp)
     _register_keepout_zone_tools(mcp)
 

@@ -1486,6 +1486,19 @@ def _check_connectivity_group_smells(
     return len(label_only_groups), len(unnamed_groups)
 
 
+def _intentionally_unconnected(lib_id: str, groups: list[dict[str, Any]]) -> bool:
+    """Whether a part is mechanical, or its designer marked every pin as not connected."""
+    from .schematic import symbol_has_no_pins
+
+    if not groups:
+        return symbol_has_no_pins(lib_id)
+    return all(
+        group.get("no_connect")
+        or all(str(pin.get("etype", "")).lower() == "no_connect" for pin in group["pins"])
+        for group in groups
+    )
+
+
 def _check_symbol_connectivity_and_contracts(
     page_name: str,
     symbols: list[dict[str, Any]],
@@ -1513,7 +1526,7 @@ def _check_symbol_connectivity_and_contracts(
             )
         ]
         meaningful = any(group["names"] or len(group["pins"]) > 1 for group in relevant_groups)
-        if not meaningful:
+        if not meaningful and not _intentionally_unconnected(lib_id, relevant_groups):
             isolated_symbols += 1
             failures.append(
                 f"{page_name}: {reference} has footprint '{footprint}' but no meaningful "
@@ -1801,7 +1814,9 @@ def _evaluate_pre_sync_gate() -> GateOutcome:
         for outcome in blocking:
             details.append(f"{outcome.name} quality gate: {outcome.status}")
             details.append(outcome.summary)
-            details.extend(outcome.details[:6])
+            # The reasons come after the counters; a cut-off list must not hide them.
+            reasons = [line for line in outcome.details if line.startswith(("FAIL:", "BLOCKED:"))]
+            details.extend((reasons or outcome.details)[:6])
         return GateOutcome(
             name="Pre-sync",
             status="FAIL",

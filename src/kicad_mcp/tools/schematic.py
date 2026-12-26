@@ -4310,6 +4310,16 @@ def get_pin_positions(
     return pins
 
 
+def symbol_has_no_pins(lib_id: str) -> bool:
+    """Whether the library symbol was found and has no pins, like a mounting hole."""
+    if ":" not in lib_id:
+        return False
+    library, symbol_name = _split_lib_id(lib_id)
+    sym_file = _symbol_library_file(library)
+    blocks = _read_symbol_blocks(sym_file, symbol_name) if sym_file is not None else []
+    return bool(blocks) and not any("(pin " in block for block in blocks)
+
+
 def _load_symbol_blocks_for_unit(
     library: str,
     symbol_name: str,

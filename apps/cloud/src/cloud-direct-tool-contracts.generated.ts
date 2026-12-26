@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "0d0f0c6198a3397abe7dae873aef7ae92121aefd39b5bb956ff5dfd9cfc044fb";
+export const CLOUD_DIRECT_TOOL_REVISION = "0d0507db5a67ed6b16a7f0190d62ac278ccb0013000491dd34fd307276ff6201";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -617,7 +617,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Update the board from the schematic"
     },
-    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
+    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nA value changed in the schematic is written to the placed footprint; its\nposition, pads and other fields stay as they are.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
     "inputSchema": {
       "properties": {
         "allow_open_board": {

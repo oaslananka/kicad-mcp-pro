@@ -64,7 +64,13 @@ class _ToolCollector:
         ),
         (
             pcb._register_zone_authoring_tools,
-            ["pcb_align_footprints", "pcb_add_zone", "pcb_add_copper_zone", "pcb_set_keepout_zone"],
+            [
+                "pcb_align_footprints",
+                "pcb_place_footprints_file",
+                "pcb_add_zone",
+                "pcb_add_copper_zone",
+                "pcb_set_keepout_zone",
+            ],
         ),
         (
             pcb._register_mechanical_and_block_tools,

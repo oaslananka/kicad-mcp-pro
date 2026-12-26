@@ -469,6 +469,7 @@ _HEADLESS_PCB_WRITE_TOOLS = frozenset(
         "pcb_block_place",
         "pcb_group_by_function",
         "pcb_place_decoupling_caps",
+        "pcb_place_footprints_file",
         "pcb_set_board_outline_file",
         "pcb_set_design_rules",
         "pcb_set_stackup",

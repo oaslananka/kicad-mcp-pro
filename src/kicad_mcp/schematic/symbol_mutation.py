@@ -55,7 +55,13 @@ class SchematicSymbolMutationService:
     def update_properties(self, reference: str, field: str, value: str) -> str:
         """Update one symbol property and reload the schematic."""
         result = self.update_symbol_property(reference, field, value)
-        return f"{result}\n{self.reload_schematic()}"
+        lines = [result, self.reload_schematic()]
+        if field == "Value" and result.startswith("Updated"):
+            lines.append(
+                "If this part is already on the board, run pcb_sync_from_schematic() so the "
+                "board shows the same value."
+            )
+        return "\n".join(lines)
 
     def set_dnp(self, reference: str, enabled: bool, reason: str | None) -> str:
         """Update native DNP state and reload the schematic."""

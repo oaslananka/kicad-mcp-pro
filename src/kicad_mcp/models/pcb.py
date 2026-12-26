@@ -252,6 +252,24 @@ class AlignFootprintsInput(BaseModel):
     allow_open_board: bool = Field(default=False)
 
 
+class FootprintPlacementInput(BaseModel):
+    """Exact board position of one footprint; omit the rotation to keep it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reference: str = Field(min_length=1, max_length=80)
+    x_mm: CoordMM
+    y_mm: CoordMM
+    rotation_deg: int | None = Field(default=None, ge=-360, le=360)
+
+
+class PlaceFootprintsInput(BaseModel):
+    """Exact placement parameters for one or more footprints."""
+
+    placements: list[FootprintPlacementInput] = Field(min_length=1, max_length=200)
+    allow_open_board: bool = Field(default=False)
+
+
 class KeepoutZoneInput(BaseModel):
     """Keepout zone placement parameters."""
 
