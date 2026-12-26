@@ -105,16 +105,10 @@ export function reviewSignInPlugin(publicOrigin:string,review?:ReviewSignIn){
   } satisfies BetterAuthPlugin;
 }
 
-/** Ends every session and app connection of the demo account; its computer stays paired. */
-async function endReviewAccess(pool:Pool,lifecycle:PgAccountLifecycle,email:string):Promise<void>{
-  const found=await pool.query<{id:string}>('SELECT "id" FROM users WHERE "email"=$1',[email]);
-  const userId=found.rows[0]?.id;
-  if(userId)await lifecycle.signOutEverywhere(userId);
-}
-
 /**
  * Keeps "closed" true for access that was given earlier: checked at startup and
- * every minute, so a passed end date also ends running sessions.
+ * every minute, so a passed end date also ends every session and app connection
+ * of the demo account. Its computer stays paired.
  */
 export function watchReviewClosing(pool:Pool,lifecycle:PgAccountLifecycle,
   publicOrigin:string,review?:ReviewSignIn):{check:()=>Promise<void>;stop:()=>void}{
@@ -123,7 +117,10 @@ export function watchReviewClosing(pool:Pool,lifecycle:PgAccountLifecycle,
     if(closed||running||isReviewOpen(review))return;
     running=true;
     try{
-      await endReviewAccess(pool,lifecycle,reviewEmail(publicOrigin));
+      const found=await pool.query<{id:string}>('SELECT "id" FROM users WHERE "email"=$1',
+        [reviewEmail(publicOrigin)]);
+      const userId=found.rows[0]?.id;
+      if(userId)await lifecycle.signOutEverywhere(userId);
       closed=true;
     }catch{
       process.stderr.write("Review access could not be closed; trying again in a minute\n");
@@ -131,5 +128,5 @@ export function watchReviewClosing(pool:Pool,lifecycle:PgAccountLifecycle,
   };
   const timer=setInterval(()=>{void check();},60_000);
   timer.unref();
-  return {check,stop:()=>clearInterval(timer)};
+  return {check,stop:()=>{clearInterval(timer);}};
 }

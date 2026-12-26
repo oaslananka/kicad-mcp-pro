@@ -19,6 +19,7 @@ const DAY=86_400_000;
 const hash="a".repeat(32)+":"+"b".repeat(128);
 const day=(offset:number)=>new Date(Date.now()+offset*DAY).toISOString().slice(0,10);
 const secret=randomBytes(48).toString("hex");
+const password=randomBytes(12).toString("base64url");
 const social={googleId:"id",googleSecret:"secret",githubId:"",githubSecret:""};
 
 function build(review?:ReviewSignIn,pool?:pg.Pool,allowed?:ReadonlySet<string>){
@@ -28,10 +29,10 @@ function build(review?:ReviewSignIn,pool?:pg.Pool,allowed?:ReadonlySet<string>){
     connectionString:connectionString??"postgresql://127.0.0.1:65432/unused"}),allowed);
 }
 const open=(passwordHash=hash):ReviewSignIn=>({email,passwordHash,closesAt:Date.now()+DAY});
-function submit(password:string,extra:{email?:string;query?:string;origin?:string;body?:string}={}):Request{
+function submit(attempt:string,extra:{email?:string;query?:string;origin?:string;body?:string}={}):Request{
   return new Request(origin+"/sign-in/review",{method:"POST",
     headers:{Origin:extra.origin??origin,"Content-Type":"application/x-www-form-urlencoded"},
-    body:extra.body??new URLSearchParams({oauth_query:extra.query??"",email:extra.email??email,password}).toString()});
+    body:extra.body??new URLSearchParams({oauth_query:extra.query??"",email:extra.email??email,password:attempt}).toString()});
 }
 const cookieOf=(response:Response)=>response.headers.getSetCookie().map(item=>item.split(";")[0]).join("; ");
 
@@ -68,9 +69,9 @@ test("while closed, nothing shows or answers the review sign-in",async()=>{
 
 test("the review sign-in is never a public API route",{skip},async()=>{
   await withDatabase(async pool=>{
-    const reply=await build(open(await hashPassword("right-password")),pool).handler(
+    const reply=await build(open(await hashPassword(password)),pool).handler(
       new Request(origin+"/api/auth/review-sign-in",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},
-        body:JSON.stringify({email,password:"right-password"})}));
+        body:JSON.stringify({email,password})}));
     assert.equal(reply.status,404);
     assert.equal(await rows(pool,"users"),0);
   });
@@ -93,14 +94,14 @@ test("the open form refuses other sites, extra fields and unsigned requests",asy
 
 test("wrong details are refused, and repeated attempts are slowed down",{skip},async()=>{
   await withDatabase(async pool=>{
-    const review=open(await hashPassword("right-password")),identity=build(review,pool);
-    const send=async(password:string,address=email)=>
-      browserResponse(submit(password,{email:address}),identity,origin,undefined,{review});
+    const review=open(await hashPassword(password)),identity=build(review,pool);
+    const send=async(attempt:string,address=email)=>
+      browserResponse(submit(attempt,{email:address}),identity,origin,undefined,{review});
     const wrong=await send("wrong-password");
     assert.equal(wrong?.status,401);
     assert.equal(wrong?.headers.getSetCookie().length,0);
     // The right password opens no other account.
-    assert.equal((await send("right-password","owner@example.com"))?.status,401);
+    assert.equal((await send(password,"owner@example.com"))?.status,401);
     const statuses=[];
     for(let attempt=0;attempt<20;attempt+=1)statuses.push((await send("wrong-password"))?.status);
     assert.equal(statuses.at(0),401);
@@ -131,7 +132,6 @@ const rows=async(pool:pg.Pool,table:string)=>
 
 test("a reviewer connects an app; closing ends that access and keeps the computer",{skip},async()=>{
   await withDatabase(async pool=>{
-    const password="right-password";
     const review=open(await hashPassword(password)),identity=build(review,pool);
     const clientId="review-client",callback="https://client.example/cb";
     await pool.query('INSERT INTO "oauthClient"("id","clientId","redirectUris","name","tokenEndpointAuthMethod",'+
@@ -209,10 +209,10 @@ test("a reviewer connects an app; closing ends that access and keeps the compute
 
 test("the review sign-in never opens an account that belongs to a provider",{skip},async()=>{
   await withDatabase(async pool=>{
-    const review=open(await hashPassword("right-password")),identity=build(review,pool);
+    const review=open(await hashPassword(password)),identity=build(review,pool);
     await pool.query("INSERT INTO users(id,name,email,\"emailVerified\") VALUES('taken','Taken',$1,true)",[email]);
     await pool.query('INSERT INTO account("id","accountId","providerId","userId","updatedAt") VALUES(\'a\',\'a\',\'google\',\'taken\',now())');
-    const reply=await browserResponse(submit("right-password"),identity,origin,undefined,{review});
+    const reply=await browserResponse(submit(password),identity,origin,undefined,{review});
     assert.equal(reply?.status,401);
     assert.equal(await rows(pool,"session"),0);
   });
@@ -220,14 +220,14 @@ test("the review sign-in never opens an account that belongs to a provider",{ski
 
 test("a private service admits the demo account next to its owners only while configured",{skip},async()=>{
   await withDatabase(async pool=>{
-    const passwordHash=await hashPassword("right-password");
+    const passwordHash=await hashPassword(password);
     const url=new URL(connectionString!);
     url.searchParams.set("options","-c search_path="+(await pool.query("SELECT current_schema() AS s")).rows[0].s);
     const env={BETTER_AUTH_SECRET:secret,GOOGLE_CLIENT_ID:"id",GOOGLE_CLIENT_SECRET:"secret",
       OWNER_ALLOWED_EMAILS:"owner@example.com",REVIEW_SIGN_IN_PASSWORD_HASH:passwordHash,REVIEW_SIGN_IN_UNTIL:day(5)};
     const identity=identityFromEnvironment({publicOrigin:origin,audience:origin+"/mcp",databaseUrl:url.toString()},env);
     try{
-      const reply=await browserResponse(submit("right-password"),identity,origin,undefined,
+      const reply=await browserResponse(submit(password),identity,origin,undefined,
         {review:reviewSignInFromEnvironment(env,origin)});
       assert.equal(reply?.status,303);
       assert.equal(reviewEmail(origin),email);

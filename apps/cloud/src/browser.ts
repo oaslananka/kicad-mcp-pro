@@ -20,8 +20,13 @@ export function availableProviders(identity:BrowserIdentity):SocialName[]{
 }
 export {htmlHeaders};
 
+// Bodies are server-rendered React markup; React escapes every value.
+function html(body:string,status=200):Response {
+  // eslint-disable-next-line xss/no-mixed-html
+  return new Response(body,{status,headers:htmlHeaders});
+}
 function page(title:string,message:string,status=200):Response {
-  return new Response(renderNotice(title,message),{status,headers:htmlHeaders});
+  return html(renderNotice(title,message),status);
 }
 async function checkedOAuthQuery(identity:BrowserIdentity,signed:string):Promise<boolean> {
   if (!identity.$context || signed.length>8192) return false;
@@ -49,9 +54,9 @@ async function signInPage(url:URL,identity:BrowserIdentity,review?:ReviewSignIn)
   if(signed && !(await checkedOAuthQuery(identity,signed))) {
     return page("Invalid or expired authorization request","Restart the connection from your AI client.",400);
   }
-  if(url.pathname===REVIEW_PATH)return new Response(renderReviewSignIn(signed),{status:200,headers:htmlHeaders});
+  if(url.pathname===REVIEW_PATH)return html(renderReviewSignIn(signed));
   const reviewLink=isReviewOpen(review)?REVIEW_PATH+(signed?"?"+signed:""):undefined;
-  return new Response(renderSignIn(signed,availableProviders(identity),false,reviewLink),{status:200,headers:htmlHeaders});
+  return html(renderSignIn(signed,availableProviders(identity),false,reviewLink));
 }
 
 const REVIEW_PATH="/sign-in/review";
@@ -75,8 +80,8 @@ async function submitReviewSignIn(request:Request,identity:BrowserIdentity,publi
     headers:request.headers,asResponse:true});
   if(!reply?.ok){
     const busy=reply?.status===429;
-    return new Response(renderReviewSignIn(signed,busy?"Too many attempts. Wait a minute and try again."
-      :"These sign-in details do not work."),{status:busy?429:401,headers:htmlHeaders});
+    return html(renderReviewSignIn(signed,busy?"Too many attempts. Wait a minute and try again."
+      :"These sign-in details do not work."),busy?429:401);
   }
   // The consent page verifies the signed request again before it shows anything.
   const headers=new Headers({Location:signed?"/consent?"+signed:"/projects","Cache-Control":"no-store"});
