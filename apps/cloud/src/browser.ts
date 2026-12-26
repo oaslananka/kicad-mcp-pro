@@ -22,9 +22,9 @@ export function availableProviders(identity:BrowserIdentity):SocialName[]{
 export {htmlHeaders};
 
 // Bodies are server-rendered React markup; React escapes every value.
-function html(body:string,status=200):Response {
+function html(body:string,status=200,headers:Record<string,string>=htmlHeaders):Response {
   // eslint-disable-next-line xss/no-mixed-html
-  return new Response(body,{status,headers:htmlHeaders});
+  return new Response(body,{status,headers});
 }
 function page(title:string,message:string,status=200):Response {
   return html(renderNotice(title,message),status);
@@ -247,9 +247,9 @@ async function settingsPage(request:Request,identity:BrowserIdentity,origin:stri
   const linked=accounts?.map(account=>account.providerId)
     .filter((provider):provider is SocialName=>provider==="google"||provider==="github");
   const demo=email===reviewEmail(origin);
-  return new Response(renderSettings({identity:email??session.user.name??undefined,deletion,
+  return html(renderSettings({identity:email??session.user.name??undefined,deletion,
     remoteEditing:nativeWriteAvailable,providers:linked&&!demo?availableProviders(identity):[],linked,
-    sandbox:identity.localDevSandbox===true,plan}),{status:200,headers:plan?planPageHeaders:htmlHeaders});
+    sandbox:identity.localDevSandbox===true,plan}),200,plan?planPageHeaders:htmlHeaders);
 }
 export type BrowserPageServices={
   admin?:OwnerAdminServices;
