@@ -1,6 +1,7 @@
 """Fail-closed generation from registered tools into reviewed Cloud pilot metadata."""
 
 import json
+import re
 import runpy
 from pathlib import Path
 
@@ -179,3 +180,47 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(candidate):
             candidate()
     print("Cloud direct tool generator tests passed")
+
+
+def test_published_texts_are_complete_and_name_only_published_tools() -> None:
+    source = json.loads(generator["LOCAL"].read_text("utf-8"))
+    texts = json.loads(generator["TEXTS"].read_text("utf-8"))
+    local = {tool["name"]: tool["inputSchema"].get("properties", {}) for tool in source["tools"]}
+    assert set(texts["tools"]) == set(PILOT_NAMES)
+    used_shared = set()
+    for tool in build(source):
+        name, text = tool["name"], texts["tools"][tool["name"]]
+        properties = tool["inputSchema"]["properties"]
+        own = set(text.get("parameters", {}))
+        omitted = set(text.get("omit", []))
+        assert own <= set(properties), name
+        assert omitted <= set(local[name]), name
+        assert set(properties) == set(local[name]) - omitted, name
+        assert set(tool["inputSchema"].get("required", [])) <= set(properties), name
+        used_shared |= set(properties) - own
+        shown = [tool["description"], *(item["description"] for item in properties.values())]
+        for sentence in shown:
+            assert sentence.endswith("."), sentence
+            assert "``" not in sentence and "EDA automation workflows" not in sentence
+            named = set(re.findall(r"\b[a-z]+(?:_[a-z0-9]+)+\b", sentence))
+            other = {"next_offset", "left_to_right", "kicad_sch"}
+            assert named <= {*PILOT_NAMES, *properties, *other}, sentence
+    assert used_shared == set(texts["shared_parameters"])
+
+
+def test_options_that_need_a_kept_report_are_not_published() -> None:
+    source = json.loads(generator["LOCAL"].read_text("utf-8"))
+    for tool in build(source):
+        assert not {"save_report", "report_token"} & set(tool["inputSchema"]["properties"])
+
+
+def test_a_parameter_without_reviewed_text_stops_generation() -> None:
+    source = fixture()
+    schema = next(t for t in source["tools"] if t["name"] == "sch_get_symbols")["inputSchema"]
+    schema["properties"]["surprise"] = {"type": "string"}
+    try:
+        build(source)
+    except ValueError as error:
+        assert "sch_get_symbols.surprise" in str(error)
+    else:
+        raise AssertionError("An undescribed parameter must fail")

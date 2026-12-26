@@ -15,6 +15,9 @@ from textwrap import indent
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "integrations/common/capability-catalog.json"
+# What a person or an AI model reads about each tool and parameter. The local
+# server's own texts also name tools and options that Cloud does not offer.
+TEXTS = ROOT / "scripts/cloud_direct_tool_texts.json"
 OUTPUT = ROOT / "apps/cloud/src/cloud-direct-tool-contracts.generated.ts"
 
 # New local tools remain private until an explicit review adds them here, with
@@ -132,7 +135,32 @@ def _index_catalog_tools(catalog: dict[str, object]) -> dict[str, dict[str, obje
     return indexed
 
 
-def _build_pilot_tool(name: str, indexed: dict[str, dict[str, object]]) -> dict[str, object]:
+def _published_schema(
+    name: str, schema: dict[str, object], text: dict[str, object], shared: dict[str, str]
+) -> dict[str, object]:
+    """Describe every parameter, and leave out those that cannot work over Cloud."""
+    omitted = set(text.get("omit", []))
+    required = text.get("required", schema.get("required", []))
+    own = text.get("parameters", {})
+    properties = {}
+    for key, value in schema.get("properties", {}).items():
+        if key in omitted:
+            continue
+        described = own.get(key) or shared.get(key)
+        if not described:
+            raise ValueError(f"Parameter has no reviewed text: {name}.{key}")
+        properties[key] = {**value, "description": described}
+        if key in required:
+            properties[key].pop("default", None)
+    if omitted & set(schema.get("required", [])):
+        raise ValueError(f"A required parameter cannot be left out: {name}")
+    published = {**schema, "properties": properties}
+    return {**published, "required": required} if required else published
+
+
+def _build_pilot_tool(
+    name: str, indexed: dict[str, dict[str, object]], texts: dict[str, dict]
+) -> dict[str, object]:
     item = indexed.get(name)
     if item is None:
         raise ValueError(f"Selected pilot tool is missing: {name}")
@@ -143,14 +171,17 @@ def _build_pilot_tool(name: str, indexed: dict[str, dict[str, object]]) -> dict[
     if not _is_reviewable_pilot_tool(name, item, capability, schema):
         raise ValueError(f"Tool requires a separate security review: {name}")
 
+    text = texts["tools"].get(name)
+    if text is None:
+        raise ValueError(f"Tool has no reviewed text: {name}")
     is_read = capability["tier"] == "read"
     return {
         "name": name,
         "title": TITLES[name],
-        "description": item.get("description") or "",
+        "description": text["description"],
         "accessMode": "readonly" if is_read else "write",
         "maturity": capability["maturity"],
-        "inputSchema": schema,
+        "inputSchema": _published_schema(name, schema, text, texts["shared_parameters"]),
         "annotations": {
             "title": TITLES[name],
             "readOnlyHint": is_read,
@@ -169,7 +200,8 @@ def _build_pilot_tool(name: str, indexed: dict[str, dict[str, object]]) -> dict[
 
 def build(catalog: dict[str, object]) -> list[dict[str, object]]:
     indexed = _index_catalog_tools(catalog)
-    tools = (_build_pilot_tool(name, indexed) for name in PILOT_NAMES)
+    texts = json.loads(TEXTS.read_text(encoding="utf-8"))
+    tools = (_build_pilot_tool(name, indexed, texts) for name in PILOT_NAMES)
     return sorted(tools, key=lambda entry: entry["name"])
 
 

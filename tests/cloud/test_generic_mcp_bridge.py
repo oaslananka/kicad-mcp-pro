@@ -314,9 +314,13 @@ async def test_reviewed_cloud_pilot_matches_expert_write_worker_schemas(tmp_path
         name = expected["name"]
         assert name in runtime_tools, f"{name} is not registered in the expert/write worker"
         assert name in visible_by_name, f"{name} is filtered by the local Cloud bridge"
-        assert canonical(runtime_tools[name].input_schema) == canonical(expected["inputSchema"])
         exposed = visible_by_name[name]
-        assert canonical(exposed["inputSchema"]) == canonical(expected["inputSchema"])
+        # Cloud words the parameters for people; what each accepts stays the same.
+        for schema in (runtime_tools[name].input_schema, exposed["inputSchema"]):
+            for key, value in expected["inputSchema"]["properties"].items():
+                accepted = {k: v for k, v in value.items() if k not in {"description", "default"}}
+                local_value = {k: v for k, v in schema["properties"][key].items() if k != "default"}
+                assert canonical(accepted) == canonical(local_value), f"{name}.{key}"
         assert exposed["accessMode"] == expected["accessMode"]
 
 
