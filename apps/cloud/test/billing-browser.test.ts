@@ -7,8 +7,8 @@ import type {OwnerAdminServices} from "../src/owner-admin.js";
 import {parseOwnerAllowlist} from "../src/owner-allowlist.js";
 
 const origin="https://cloud.example";
-const free:AccountPlan={tier:"free",projectLimit:2,expiresAt:null,cancelled:false,upgradeLimit:50};
-const pro:AccountPlan={tier:"pro",projectLimit:50,expiresAt:"2027-01-26T10:00:00Z",cancelled:false,upgradeLimit:null};
+const free:AccountPlan={tier:"free",requestLimit:200,expiresAt:null,cancelled:false,upgradeLimit:3000};
+const pro:AccountPlan={tier:"pro",requestLimit:3000,expiresAt:"2027-01-26T10:00:00Z",cancelled:false,upgradeLimit:null};
 const email="member@example.com";
 
 function identity(signedIn=true):BrowserIdentity{
@@ -18,7 +18,7 @@ function identity(signedIn=true):BrowserIdentity{
 }
 function billing(plan:AccountPlan|undefined,used=1,page:()=>Promise<string>=async()=>"https://sandbox.polar.sh/checkout/x"){
   const calls:string[]=[];
-  const services:BillingServices={connectedProjects:async()=>used,plans:{
+  const services:BillingServices={requestsThisMonth:async()=>used,plans:{
     current:async()=>plan,
     paymentPage:(kind,user)=>{calls.push(kind+":"+user);return page();},
     expectChange:user=>{calls.push("change:"+user);}
@@ -49,15 +49,15 @@ test("without billing there are no plans and no billing pages",async()=>{
 
 test("Settings shows the plan, its use and only the actions that are possible",async()=>{
   const {html,policy}=await settings(billing(free).services);
-  assert.match(html,/<strong>Free<\/strong>, with 1 of 2 projects connected/);
-  assert.match(html,/Pro connects up to 50 projects/);
+  assert.match(html,/<strong>Free<\/strong>, with 1 of 200 requests used this month/);
+  assert.match(html,/Pro includes 3,000 requests a month/);
   assert.match(html,/action="\/billing\/checkout"/);
-  assert.doesNotMatch(html,/Manage billing|cannot add another|\$\d/);
+  assert.doesNotMatch(html,/Manage billing|cannot use KiCad|\$\d/);
   assert.match(policy,/form-action 'self' https:\/\/polar\.sh https:\/\/\*\.polar\.sh/);
 
-  const closed=await settings(billing({...free,upgradeLimit:null},3).services);
-  assert.match(closed.html,/3 of 2 projects connected/);
-  assert.match(closed.html,/The ones you have keep working/);
+  const closed=await settings(billing({...free,upgradeLimit:null},201).services);
+  assert.match(closed.html,/201 of 200 requests used/);
+  assert.match(closed.html,/cannot use KiCad through Cloud until 1 \w+ \d{4}/);
   assert.doesNotMatch(closed.html,/Upgrade/);
 
   const paid=await settings(billing(pro).services);

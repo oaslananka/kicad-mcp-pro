@@ -131,7 +131,7 @@ function sameId(a: unknown, b: unknown): boolean {
   return String(a) === String(b);
 }
 
-/** Aggregated, observation-only usage. No quota or allowance exists here. */
+/** Aggregated usage. Recording decides nothing; a plan limit reads the same rows in request-limit.ts. */
 export type UsageSummary = {
   windowDays: number;
   totalCalls: number;

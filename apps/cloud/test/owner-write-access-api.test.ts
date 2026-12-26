@@ -3,7 +3,6 @@ import {test} from "node:test";
 import {ownerApiResponse} from "../src/owner-api.js";
 import type {PgOwnerApiAccess} from "../src/owner-api.js";
 import type {GrantManagement} from "../src/grants.js";
-import {ProjectLimitReached} from "../src/project-limit.js";
 
 const origin="https://cloud.example.test";
 const projectId="22222222-2222-4222-8222-222222222222";
@@ -55,16 +54,4 @@ test("owner management API explicitly stores readonly or write, never inferring 
   assert.equal((await post({...base,arbitrary:"field"}))?.status,400);
   assert.equal((await post({...base,maxMode:"write"},"bad-token"))?.status,401);
   assert.equal(calls.length,3,"invalid/unauthorized inputs must not call the grant store");
-});
-
-test("the command line learns that the plan of its account is full",async()=>{
-  const ownerApi={verifyToken:async()=>"owner-fixture"} as unknown as PgOwnerApiAccess;
-  const devices={list:async()=>[],revokeDevice:async()=>false,
-    createProject:async()=>{throw new ProjectLimitReached(2);}};
-  const answer=await ownerApiResponse(new Request(origin+"/api/owner/v1/projects",{
-    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer owner-token"},
-    body:JSON.stringify({deviceId:projectId,alias:"Board"})
-  }),origin,{ownerApi,devices});
-  assert.equal(answer?.status,409);
-  assert.deepEqual(await answer?.json(),{error:"project_limit_reached",limit:2});
 });

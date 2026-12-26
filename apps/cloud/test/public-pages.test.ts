@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {renderToStaticMarkup} from "react-dom/server";
+import {PolicyNotice} from "../src/policy-notice.js";
 import {publicAsset} from "../src/public-assets.js";
 import {renderPublicPage} from "../src/public-pages.js";
 import {renderSignIn,renderSettings} from "../src/browser-ui.js";
@@ -37,7 +39,7 @@ test("the policies state the decided terms and no unproven promise",()=>{
   const privacy=renderPublicPage("/privacy")??"";
   const terms=renderPublicPage("/terms")??"";
   for(const html of [privacy,terms]){
-    assert.match(html,/25 December 2026/);
+    assert.match(html,/26 December 2026/);
     assert.match(html,/18 or over/);
   }
   assert.match(terms,/governed by the law of Türkiye/);
@@ -45,6 +47,27 @@ test("the policies state the decided terms and no unproven promise",()=>{
   assert.match(privacy,/Cloudflare Web Analytics/);
   assert.doesNotMatch(privacy,/no [^.<]*(analytics|tracking)/i);
   assert.doesNotMatch(renderPublicPage("/support")??"",/within \d+ (day|hour)/i);
+});
+
+test("the policies name the payment provider and state no price, plan name or limit",()=>{
+  const privacy=renderPublicPage("/privacy")??"",terms=renderPublicPage("/terms")??"";
+  for(const html of [privacy,terms]){
+    assert.match(html,/Polar Software, Inc\./);
+    assert.doesNotMatch(html,/[$€]\s?\d|\bPro\b plan|\d+ projects/);
+  }
+  assert.match(privacy,/href="https:\/\/polar\.sh\/legal\/privacy"/);
+  assert.match(terms,/href="https:\/\/polar\.sh\/legal\/checkout-buyer-terms"/);
+  assert.match(terms,/renews for the same period/);
+  assert.doesNotMatch(terms,/currently free of charge/);
+});
+
+test("a changed policy is announced for a limited time, with the date that the policies show",()=>{
+  const shown=renderToStaticMarkup(PolicyNotice({now:Date.UTC(2026,11,27)}));
+  const date=/changed\s+on (\d+ \w+ \d{4})/.exec(shown)?.[1]??"missing";
+  assert.ok((renderPublicPage("/privacy")??"").includes(date),date);
+  assert.ok((renderPublicPage("/terms")??"").includes(date),date);
+  assert.match(shown,/href="\/terms".*href="\/privacy"/s);
+  assert.equal(PolicyNotice({now:Date.UTC(2027,0,26)}),null);
 });
 
 test("policies can be reached before and after signing in",()=>{

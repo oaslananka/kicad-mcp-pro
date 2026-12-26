@@ -1,7 +1,6 @@
 import {createPublicKey, randomUUID, verify} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import {PgDeviceManagement} from "./device-management.js";
-import {ProjectLimitReached,requireProjectRoom,type ProjectLimitLookup} from "./project-limit.js";
 import {issuePairing,reviewPairing,redeemPairing,pairingApprovalState,verifyFinishedRecovery,verifyFinishedInitial,
   type PairingRecord,type PairingStatus,type RecoveryIdentity} from "./device-pairing.js";
 
@@ -47,7 +46,7 @@ function validProjectProof(publicKeyDer:string,deviceId:string,alias:string,sign
 /** Isolation only: NO browser authentication, CSRF, device credentials or live routes. */
 export class PgPairingChallenges {
   private readonly key:Buffer;
-  constructor(private readonly pool:Pool,secret:Buffer,private readonly projectLimit?:ProjectLimitLookup){
+  constructor(private readonly pool:Pool,secret:Buffer){
     if(!Buffer.isBuffer(secret)||secret.length<32)throw new Error("PAIRING_KEY_TOO_SHORT");
     this.key=Buffer.from(secret);
   }
@@ -233,11 +232,10 @@ export class PgPairingChallenges {
    */
   async registerProject(deviceId:string,alias:string,signature:Buffer):Promise<{
     kind:"ok";projectId:string;alias:string;ownerSub:string;enabled:boolean;
-  }|{kind:"unavailable"}|{kind:"limit_reached";limit:number}>{
+  }|{kind:"unavailable"}>{
     if(!UUID.test(deviceId)||typeof alias!=="string"||
        !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/.test(alias)||
        !Buffer.isBuffer(signature)||signature.length!==64)return {kind:"unavailable"};
-    const limit=await this.provenLimit(deviceId,alias,signature);
     const db=await this.pool.connect();
     try{
       await db.query("BEGIN");
@@ -262,7 +260,6 @@ export class PgPairingChallenges {
         await db.query("COMMIT");
         return {kind:"ok",projectId:existing.rows[0].id,alias,ownerSub:owner_sub,enabled:existing.rows[0].enabled};
       }else{
-        await requireProjectRoom(db,owner_sub,limit);
         projectId=randomUUID();
         await db.query(
           "INSERT INTO projects(id,owner_sub,device_id,alias,enabled,max_mode) VALUES($1,$2,$3,$4,true,'readonly')",[projectId,owner_sub,deviceId,alias]);
@@ -273,21 +270,10 @@ export class PgPairingChallenges {
       return {kind:"ok",projectId,alias,ownerSub:owner_sub,enabled:true};
     }catch(e){
       try{await db.query("ROLLBACK");}catch{}
-      if(e instanceof ProjectLimitReached)return {kind:"limit_reached",limit:e.limit};
       throw e;
     }finally{
       db.release();
     }
-  }
-
-  /** Looks the plan up before the transaction, and only for a request signed by the device. */
-  private async provenLimit(deviceId:string,alias:string,signature:Buffer):Promise<number|undefined>{
-    if(!this.projectLimit)return undefined;
-    const rows=await this.pool.query<{public_key_der:string;owner_sub:string}>(
-      "SELECT public_key_der,owner_sub FROM device_credentials WHERE device_id=$1 AND revoked_at IS NULL",[deviceId]);
-    const row=rows.rows[0];
-    return row&&validProjectProof(row.public_key_der,deviceId,alias,signature)?
-      this.projectLimit(row.owner_sub):undefined;
   }
 
   /** Read-only; no public state enumeration without 256-bit code AND private-key proof. */

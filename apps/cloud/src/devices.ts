@@ -10,7 +10,6 @@ import {clientNames} from "./client-names.js";
 import {validProjectAlias} from "./device-management.js";
 import type {LocalFolderPort} from "./connector-ws.js";
 import type {GrantManagement,BrowserGrantSummary} from "./grants.js";
-import {ProjectLimitReached} from "./project-limit.js";
 import type {PgManagedReadAccess} from "./connector-managed-read-access.js";
 
 export type ManagedReadPort=Pick<PgManagedReadAccess,
@@ -18,7 +17,7 @@ export type ManagedReadPort=Pick<PgManagedReadAccess,
 export type DeviceConnectionLookup=(ownerSub:string,deviceId:string)=>boolean;
 export type DeviceManagementPort=Pick<PgDeviceManagement,"list"|"revokeDevice"> &
   Partial<Pick<PgDeviceManagement,"deleteRevokedDevice"|"deleteProject">> &
-  Partial<Pick<PgDeviceManagement,"enableDevice"|"hasProjectRoom"|"createProject"|"listProjects"|"renameProject">>;
+  Partial<Pick<PgDeviceManagement,"enableDevice"|"createProject"|"listProjects"|"renameProject">>;
 const FIVE_MINUTES=300_000;
 const ACCESS_FIELD="access:";
 const MAX_PROJECT_APPS=20;
@@ -179,14 +178,8 @@ const accessNotices=new Map([
   ["native-on","AI apps that can read may now ask for board rule totals."],
   ["native-off","Board rule totals are turned off."]
 ]);
-const LIMIT_NOTICE="No project was added, because your plan has no room for another one. "+
-  "Remove a project you no longer use, or open Settings to see your plan.";
-function limitReached():Response{
-  return new Response(null,{status:303,headers:{Location:"/projects?limit=reached","Cache-Control":"no-store"}});
-}
 function deviceNotice(url:URL):string|undefined{
   if(url.searchParams.get("csrf")==="expired")return "The page was open for too long, so nothing was changed. Try again.";
-  if(url.searchParams.get("limit")==="reached")return LIMIT_NOTICE;
   const picker=pickerNotices.get(url.searchParams.get("picker")??"");
   if(picker)return picker;
   for(const [key,message] of actionNotices){if(url.searchParams.has(key))return message;}
@@ -565,7 +558,6 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   if(csrfIssue)return csrfIssue;
   const own=await devices.list(who.user);
   if(!own.some(d=>d.id===device&&d.enabled&&!d.revoked))return error(404);
-  if(await devices.hasProjectRoom?.(who.user)===false)return limitReached();
 
   // A native folder picker runs ONLY on the explicitly connected owner's
   // computer. The server receives opaque tokens, never a local file path or
@@ -593,14 +585,6 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   });
 }
 
-/** Adds the project and returns its id, or the answer for the browser when it was not added. */
-function addProject(devices:DeviceManagementPort,owner:string,device:string,alias:string):Promise<string|Response>{
-  const added=devices.createProject?.(owner,device,alias)??Promise.resolve(null);
-  return added.then(id=>id??error(409),(cause:unknown)=>{
-    if(cause instanceof ProjectLimitReached)return limitReached();
-    throw cause;
-  });
-}
 /** Local selection is atomic from the user's perspective: persist Cloud label
  * only after a real signed device has confirmed this actual KiCad folder. */
 async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
@@ -631,8 +615,8 @@ async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
   if(!own.some(d=>d.id===device&&d.enabled&&!d.revoked))return error(404);
   const listing=await folders.listFolder(who.user,device,folder);
   if(!listing?.project)return error(422);
-  const newId=await addProject(devices,who.user,device,alias);
-  if(newId instanceof Response)return newId;
+  const newId=await devices.createProject(who.user,device,alias);
+  if(!newId)return error(409);
   let accepted=false;
   try{accepted=await folders.bindFolder(who.user,device,folder,newId);}
   catch{accepted=false;}

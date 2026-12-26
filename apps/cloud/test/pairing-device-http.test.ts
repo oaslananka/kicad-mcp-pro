@@ -306,17 +306,3 @@ test("resumable initial receipt requires the explicit initial protocol",async()=
     assert.equal(calls,2);
   }finally{await l.close();}
 });
-test("a computer learns that the plan of its account is full",async()=>{
-  const api:PairingDevicePort={
-    approved:async()=>({kind:"unavailable"}),issue:async()=>({kind:"unavailable"}),enroll:async()=>({kind:"unavailable"}),
-    registerProject:async()=>({kind:"limit_reached",limit:2})
-  };
-  const l=await listener(createHttpServer(config,inventory,async()=>{throw Error("not called");},
-    {pairingDevice:api,deviceSource:req=>req.socket.remoteAddress??null}));
-  try{
-    const answer=await fetch(l.origin+"/api/v1/pairing/device/project",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({deviceId:id,alias:"Board",signature:randomBytes(64).toString("base64url")})});
-    assert.equal(answer.status,409);
-    assert.deepEqual(await answer.json(),{error:"project_limit_reached",limit:2});
-  }finally{await l.close();}
-});

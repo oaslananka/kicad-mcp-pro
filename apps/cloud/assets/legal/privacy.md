@@ -1,4 +1,4 @@
-**Effective date:** 25 December 2026
+**Effective date:** 26 December 2026
 **Operator:** Osman Aslan (oaslananka)
 **Contact:** [info@oaslananka.dev](mailto:info@oaslananka.dev)
 
@@ -19,7 +19,8 @@ This policy covers the hosted service at kicad-mcp-pro.oaslananka.dev ("Cloud") 
 | Sessions | Session token, IP address, browser type, times | Keep you signed in and protect the account |
 | Devices and projects | Device name, device public key, project names, last-seen time, the access you chose for each project | Reach the right computer and enforce your choice |
 | AI connections | Applications you authorised, their permissions, access and refresh tokens, a record of permission changes | Let the application act for you and let you revoke it |
-| Activity | For each tool call: application, tool name, result status and time. No arguments and no results. Monthly totals. | Show your usage and investigate abuse |
+| Activity | For each tool call: application, tool name, result status and time. No arguments and no results. Monthly totals. | Show your usage, apply the limit of your plan and investigate abuse |
+| Plan, only if you buy one | Your internal account identifier, the plan, its limit and its renewal or end date. We can also see the purchase details that our payment provider shows sellers, such as name, email address, billing address, amount and date. We never receive your full card number. | Apply your plan and help with billing questions |
 | Security records | Pairing and connection challenges, rate-limit counters, one-use write records, and, if you register them, passkey public keys and command-line tokens (as hashes) | Prevent replay and abuse |
 
 Your local folder paths are not part of the project record.
@@ -38,9 +39,16 @@ Your project files, the device private key (in the operating system credential s
 |---|---|
 | Cloudflare | Carries all traffic to Cloud and provides the visit statistics. Encryption from your side ends at Cloudflare's network, so Cloudflare can process request content. |
 | Google or GitHub | Sign-in, depending on which you choose |
+| Polar Software, Inc. ("Polar") | Sells paid plans, if Cloud offers them, as our reseller and merchant of record. See "If paid plans are offered". |
 | A commercial virtual server provider; the provider and country can change and may be in Türkiye or elsewhere | Runs the server and database |
 
 Your AI application (for example Claude or ChatGPT) is a service you choose and connect yourself.
+
+## If paid plans are offered
+
+To know which plan applies, our billing service looks up your internal account identifier in Polar's records. We do not send Polar your name, email address, project names or designs.
+
+If you open a payment or billing page, you leave Cloud and are on Polar's website. There you enter your email address, billing details and payment details yourself. Polar and its payment processor handle them under [Polar's privacy policy](https://polar.sh/legal/privacy).
 
 ## Visit statistics
 
@@ -58,7 +66,7 @@ The operator can see your name, email address, sign-in provider, last sign-in, d
 
 ## Deleting your data
 
-Sign in and use [Delete account](/account/delete). This removes your account, sessions, tokens, devices, projects, permissions and activity. We keep one record holding only your former internal account identifier, so that tokens issued before deletion stay refused. A few technical records without your name or email address, such as one-use identifiers and rate-limit counters, may also remain. Deleted data stays in the encrypted backups until newer backups replace them. Backups on your own computer are yours to delete.
+Sign in and use [Delete account](/account/delete). This removes your account, sessions, tokens, devices, projects, permissions and activity. We keep one record holding only your former internal account identifier, so that tokens issued before deletion stay refused. A few technical records without your name or email address, such as one-use identifiers and rate-limit counters, may also remain. Deleted data stays in the encrypted backups until newer backups replace them. Backups on your own computer are yours to delete. If you bought a plan, Polar keeps its own purchase records after you delete your account; ask Polar about those.
 
 ## Your rights
 
@@ -66,7 +74,7 @@ Depending on where you live, you may ask for access to your data, a copy of it, 
 
 ## International transfers
 
-The server runs on a rented virtual server that may be in Türkiye or another country, and we may move it. Cloudflare and Google or GitHub operate worldwide. Your data can therefore be processed outside the country you live in.
+The server runs on a rented virtual server that may be in Türkiye or another country, and we may move it. Cloudflare and Google or GitHub operate worldwide, and Polar is based in the United States. Your data can therefore be processed outside the country you live in.
 
 ## Cookies and browser storage
 

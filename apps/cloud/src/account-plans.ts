@@ -1,11 +1,12 @@
 /** What the billing service says about one account. The numbers are managed there, never here. */
 export type AccountPlan=Readonly<{
   tier:"free"|"pro";
-  projectLimit:number;
+  /** Requests in one calendar month. */
+  requestLimit:number;
   expiresAt:string|null;
   /** The buyer cancelled: the plan ends at expiresAt instead of renewing. */
   cancelled:boolean;
-  /** Project limit after an upgrade; null while no upgrade can be bought. */
+  /** Request limit after an upgrade; null while no upgrade can be bought. */
   upgradeLimit:number|null;
 }>;
 export type BillingSettings=Readonly<{url:string;token:string}>;
@@ -47,13 +48,13 @@ function positiveInteger(value:unknown):number|null{
 function parsePlan(body:Record<string,unknown>):AccountPlan|undefined{
   const {tier}=body;
   if(tier!=="free"&&tier!=="pro")throw new Error("Unexpected billing answer");
-  const projectLimit=positiveInteger(body.limit);
-  if(projectLimit===null)return undefined;
+  const requestLimit=positiveInteger(body.limit);
+  if(requestLimit===null)return undefined;
   const upgrade=tier==="free"?positiveInteger(body.upgrade_limit):null;
-  return {tier,projectLimit,
+  return {tier,requestLimit,
     expiresAt:typeof body.expires_at==="string"?body.expires_at:null,
     cancelled:tier==="pro"&&body.cancelled===true,
-    upgradeLimit:upgrade!==null&&upgrade>projectLimit?upgrade:null};
+    upgradeLimit:upgrade!==null&&upgrade>requestLimit?upgrade:null};
 }
 /** Only the payment provider's own pages may be opened from a billing answer. */
 function paymentPageUrl(value:unknown):string{

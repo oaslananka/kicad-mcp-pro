@@ -24,6 +24,7 @@ import {PgAccountLifecycle} from "./account-lifecycle.js";
 import {parseOwnerAllowlist} from "./owner-allowlist.js";
 import {reviewSignInFromEnvironment,watchReviewClosing} from "./review-sign-in.js";
 import {AccountPlans,billingFromEnvironment} from "./account-plans.js";
+import {RequestLimit,requestsThisMonth} from "./request-limit.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
 
@@ -70,8 +71,7 @@ const ownerIntentDelivery=await openConfiguredOwnerIntentDelivery(
 // Plans belong to the hosted service only: off, without any limit, unless both settings are present.
 const billing=identity&&connectorPool&&!localDevWorkspace?billingFromEnvironment(process.env):undefined;
 const plans=billing?new AccountPlans(billing):undefined;
-const projectLimit=plans?async(owner:string)=>(await plans.current(owner))?.projectLimit:undefined;
-const deviceManagement=identity&&connectorPool?new PgDeviceManagement(connectorPool,projectLimit):undefined;
+const deviceManagement=identity&&connectorPool?new PgDeviceManagement(connectorPool):undefined;
 const pairingReview=identity&&connectorPool?
   new PgPairingReview(connectorPool,process.env.BETTER_AUTH_SECRET??""):undefined;
 const pairingDeviceEnabled=process.env.PAIRING_DEVICE_API_ENABLED==="true";
@@ -108,12 +108,19 @@ if(pairingDeviceEnabled&&(!identity||(!localDevWorkspace&&!config.publicOrigin.s
   throw new Error("Device pairing API requires built-in identity and trusted HTTPS ingress");
 }
 const pairingDevice=pairingDeviceEnabled&&connectorPool?
-  new PgPairingDeviceAPI(connectorPool,process.env.BETTER_AUTH_SECRET??"",projectLimit):undefined;
-// Observation-only tool-call telemetry, ON for database-backed deployments.
-// Recorded values are counts per client/tool/status; no quota, allowance or
+  new PgPairingDeviceAPI(connectorPool,process.env.BETTER_AUTH_SECRET??""):undefined;
+// Tool-call telemetry, ON for database-backed deployments.
+// Recorded values are client, tool, status and time; no arguments or
 // content. Set USAGE_TELEMETRY_ENABLED=false to disable the insert path.
 const usageEnabled=process.env.USAGE_TELEMETRY_ENABLED!=="false";
 const usage=usageEnabled&&connectorPool?new PgUsage(connectorPool):undefined;
+// A plan limits the requests of a month, so without the counter it could not apply.
+if(plans&&!usage)throw new Error("A billing service needs USAGE_TELEMETRY_ENABLED");
+function planServices(active:AccountPlans,db:NonNullable<typeof connectorPool>){
+  const used=(owner:string)=>requestsThisMonth(db,owner);
+  return {billing:{plans:active,requestsThisMonth:used},
+    requestLimit:new RequestLimit(async owner=>(await active.current(owner))?.requestLimit,used)};
+}
 // Browser-approved command-line management needs the same database-backed
 // token store and built-in identity as the approval page. Without identity,
 // no approval can complete, so the surface is not constructed at all.
@@ -149,7 +156,7 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   ...(usage?{usage}:{}),
   ...(ownerApi?{ownerApi}:{}),
   ...(reviewSignIn?{reviewSignIn}:{}),
-  ...(plans&&deviceManagement?{billing:{plans,connectedProjects:deviceManagement.connectedProjects.bind(deviceManagement)}}:{}),
+  ...(plans&&connectorPool?planServices(plans,connectorPool):{}),
   ...(identity&&connectorPool?{ownerAdmin:{
     allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
     store:new PgOwnerAdmin(connectorPool),

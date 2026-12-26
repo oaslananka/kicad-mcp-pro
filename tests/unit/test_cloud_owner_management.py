@@ -87,29 +87,6 @@ def test_owner_api_refuses_http_redirect_and_oversized_body(
         CloudOwnerApi("http://untrusted.invalid")
 
 
-def test_owner_api_explains_a_full_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    class FakeReply:
-        status = 409
-
-        def release_conn(self) -> None:
-            pass
-
-    class FakePool:
-        def request(self, *_args: object, **_kw: object) -> FakeReply:
-            return FakeReply()
-
-        def clear(self) -> None:
-            pass
-
-    monkeypatch.setattr(cloud_owner_management.urllib3, "PoolManager", lambda **_: FakePool())
-    owner_api = CloudOwnerApi(_ORIGIN)
-    body: dict[str, object] = {"deviceId": "d", "alias": "Board"}
-    with pytest.raises(CloudManagementError, match="no room for another project"):
-        owner_api.request("POST", "/api/owner/v1/projects", token=_TOKEN, payload=body)
-    with pytest.raises(CloudManagementError, match="HTTP 409"):
-        owner_api.request("POST", "/api/owner/cli/start", payload=body)
-
-
 def test_approve_browser_once_then_store_only_valid_management_token(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
