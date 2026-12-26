@@ -123,6 +123,7 @@ export type DeviceRequestServices=Readonly<{
   enrollmentAvailable?:boolean;
   grants?:Pick<GrantManagement,"setBrowserGrant"|"listBrowserGrants">;
   deviceConnection?:DeviceConnectionLookup;
+  disconnectDevice?:(ownerSub:string,deviceId:string)=>void;
   managedRead?:ManagedReadPort;
   localFolders?:LocalFolderPort;
   nativeReadEnabled?:boolean;
@@ -281,7 +282,7 @@ async function list(req:Request,identity:BrowserIdentity,origin:string,
     userEmail,reconnecting:new URL(req.url).searchParams.has("project-added")});
 }
 async function revoke(req:Request,identity:BrowserIdentity,origin:string,
-  devices:DeviceManagementPort):Promise<Response>{
+  devices:DeviceManagementPort,disconnectDevice:DeviceRequestServices["disconnectDevice"]):Promise<Response>{
   if(!identity.api||!identity.$context)return error(503);
   if(req.headers.get("origin")!==origin)return error(403);
   if(req.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
@@ -302,6 +303,8 @@ async function revoke(req:Request,identity:BrowserIdentity,origin:string,
   try{success=await devices.revokeDevice(who.user,id);}
   catch{return error(503);}
   if(!success)return error(404);
+  // Access already ended above. This only lets the app on that computer notice at once.
+  disconnectDevice?.(who.user,id);
   return new Response(null,{status:303,headers:{
     "Location":"/devices?revoked=1","Cache-Control":"no-store",
     "Set-Cookie":cookie("",origin,0)
@@ -728,7 +731,7 @@ function enrollmentPost(req:Request,identity:BrowserIdentity,origin:string,
 function devicePost(req:Request,identity:BrowserIdentity,origin:string,
   devices:DeviceManagementPort,services:DeviceRequestServices):Promise<Response>|Response{
   switch(new URL(req.url).pathname){
-    case "/devices/revoke":return revoke(req,identity,origin,devices);
+    case "/devices/revoke":return revoke(req,identity,origin,devices,services.disconnectDevice);
     case "/devices/delete":return deleteRevoked(req,identity,origin,devices);
     case "/devices/projects/delete":return deleteProject(req,identity,origin,devices);
     case "/devices/projects/browse":return folderBrowse(req,identity,origin,devices,services);

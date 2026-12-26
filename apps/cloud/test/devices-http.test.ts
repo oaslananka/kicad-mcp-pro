@@ -75,9 +75,12 @@ test("HTTP device routes are absent without builtin identity",async()=>{
   }finally{await s.close();}
 });
 test("HTTP device revocation uses verified browser session plus CSRF",async()=>{
+  const disconnected:string[]=[];
+  const relay={isDeviceConnected:()=>true,prepareOwnerSummary:()=>null,requestSummary:async()=>null,
+    disconnectDevice:(owner:string,device:string)=>{disconnected.push(owner+":"+device);}};
   const s=await startServer(createHttpServer(config, inventory, async()=>{
     throw Error("unused");
-  }, {identity:identity, devices:devices}));
+  }, {identity:identity, devices:devices, summaryRelay:()=>relay as never}));
   try{
     const view=await fetch(s.origin+"/devices");
     assert.equal(view.status,200);
@@ -117,6 +120,7 @@ test("HTTP device revocation uses verified browser session plus CSRF",async()=>{
     assert.equal(success.status,303);
     assert.equal(success.headers.get("location"),"/devices?revoked=1");
     assert.deepEqual(calls,["owner-1:"+id]);
+    assert.deepEqual(disconnected,["owner-1:"+id],"only the accepted request ends the live connection");
   }finally{await s.close();}
 });
 

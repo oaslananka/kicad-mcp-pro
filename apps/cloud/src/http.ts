@@ -42,6 +42,7 @@ import {createGenericMcpWriteTicket} from "./connector-generic-mcp-proof.js";
 type SummaryRelay={
   localFolders?:import("./connector-ws.js").LocalFolderPort;
   isDeviceConnected?:(ownerSub:string,deviceId:string)=>boolean;
+  disconnectDevice?:(ownerSub:string,deviceId:string)=>void;
   getDeviceCapabilityClaim?:(ownerSub:string,deviceId:string)=>ConnectorCapabilityClaim|null;
   prepareOwnerSummary:(oauth:TrustedOAuthReadIdentity,deviceId:string,
     projectId:string)=>PreparedOwnerSummary|null;
@@ -322,6 +323,7 @@ async function handleRequest(
           answer=await devicesResponse(browserRequest,identity,config.publicOrigin,devices,{
             enrollmentAvailable:Boolean(pairingDevice),grants,
             deviceConnection:summaryRelay?.()?.isDeviceConnected,
+            disconnectDevice:summaryRelay?.()?.disconnectDevice,
             managedRead:services.managedRead,localFolders:summaryRelay?.()?.localFolders,
             nativeReadEnabled:services.managedNativeReadEnabled===true,
             nativeWriteAvailable:nativeWriteReady(services)});

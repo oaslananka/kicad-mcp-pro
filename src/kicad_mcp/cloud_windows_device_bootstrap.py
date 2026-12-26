@@ -45,6 +45,7 @@ from kicad_mcp.cloud_windows_project_path import read_windows_project_presence
 from kicad_mcp.cloud_windows_project_record import inspect_project_reference
 from kicad_mcp.cloud_windows_single_instance import owner_connector_instance
 
+_PROJECT_SUFFIX = ".kicad_pro"
 _DEVICE_SELECTION_SLOT = "2" * 32
 _MARKER_FIELDS = frozenset({"recordId", "origin", "ownerSub", "deviceId", "fingerprint"})
 _DENIED = "Saved Cloud device identity is unavailable."
@@ -290,7 +291,7 @@ def adopt_browser_project(
         or not selected_file.is_absolute()
         or selected_file.is_symlink()
         or selected_file.is_junction()
-        or selected_file.suffix.lower() != ".kicad_pro"
+        or selected_file.suffix.lower() != _PROJECT_SUFFIX
         or _STEM.fullmatch(selected_file.stem) is None
         or not any(read_windows_project_presence(selected_file.parent, selected_file.stem).values())
     ):
@@ -367,7 +368,7 @@ def restore_existing_project(device: WindowsEnrolledDevice) -> bool:
         if selected_device() != device or resolve(device, target.project_id) != target:
             raise LocalApprovalDeniedError(_DENIED)
         return adopt_browser_project(
-            device, target.project_id, target.directory / (target.filename_stem + ".kicad_pro")
+            device, target.project_id, target.directory / (target.filename_stem + _PROJECT_SUFFIX)
         )
     return False
 
@@ -570,7 +571,7 @@ def project_without_folder() -> WindowsRegisteredProject | None:
         return None
     folder = owner_selected_folder(project)
     names = (
-        project.filename_stem + suffix for suffix in (".kicad_pro", ".kicad_sch", ".kicad_pcb")
+        project.filename_stem + suffix for suffix in (_PROJECT_SUFFIX, ".kicad_sch", ".kicad_pcb")
     )
     return None if any((folder / name).exists() for name in names) else project
 

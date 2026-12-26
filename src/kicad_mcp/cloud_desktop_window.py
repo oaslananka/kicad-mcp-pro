@@ -25,6 +25,7 @@ ACTIONS = frozenset(
 )
 
 _PAUSE = ("Pause", "pause")
+_RETRY = ("Try again", "connect")
 # status: tone, title, detail, main button, second button
 _VIEWS: dict[str, tuple[str, str, str, tuple[str, str] | None, tuple[str, str] | None]] = {
     "starting": ("busy", "Starting…", "", None, None),
@@ -68,7 +69,7 @@ _VIEWS: dict[str, tuple[str, str, str, tuple[str, str] | None, tuple[str, str] |
         "bad",
         "Not connected yet",
         "The request was refused or it expired. Try again to get a new code.",
-        ("Try again", "connect"),
+        _RETRY,
         None,
     ),
     "removed": (
@@ -84,21 +85,21 @@ _VIEWS: dict[str, tuple[str, str, str, tuple[str, str] | None, tuple[str, str] |
         "A project folder was not found",
         "It was moved, renamed or is on a drive that is not connected. "
         "Put it back and try again, or go on without this project.",
-        ("Try again", "connect"),
+        _RETRY,
         ("Go on without it", "leave"),
     ),
     "needs_attention": (
         "bad",
         "Cloud refused the connection",
         "Check this computer in Cloud, then try again.",
-        ("Try again", "connect"),
+        _RETRY,
         ("Open Cloud", "computers"),
     ),
     "already_running": (
         "bad",
         "Already running in a terminal",
         "Another KiCad Connector is open on this computer. Close it, then try again.",
-        ("Try again", "connect"),
+        _RETRY,
         None,
     ),
 }

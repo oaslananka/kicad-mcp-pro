@@ -1,4 +1,3 @@
-import {Icon} from "./ui-icons.js";
 import {docsUrl,renderPage} from "./ui-shell.js";
 
 // People who do not need Cloud run the same Python server on their own computer.

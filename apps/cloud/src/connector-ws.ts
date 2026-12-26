@@ -395,6 +395,8 @@ export function attachConnectorWebSocket(
   requestSchematicCounts:(oauth:TrustedOAuthReadIdentity,deviceId:string,
     projectId:string,prepared?:PreparedOwnerSchematicCounts)=>Promise<SchematicCountsReadResult|null>;
   isDeviceConnected:(ownerSub:string,deviceId:string)=>boolean;
+  /** Ends the live connection of a computer its owner disconnected. */
+  disconnectDevice:(ownerSub:string,deviceId:string)=>void;
   /** Authenticated claim only; an advertised operation is not a grant. */
   getDeviceCapabilityClaim:(ownerSub:string,deviceId:string)=>ConnectorCapabilityClaim|null;
   requestMcp:(oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
@@ -1078,6 +1080,10 @@ export function attachConnectorWebSocket(
       ready.socket.readyState===WebSocket.OPEN&&
       (ready.entry.sessionDeadline??0)>performance.now());
   }
+  function disconnectDevice(ownerSub:string,deviceId:string):void{
+    const active=readyDevices.get(socketKey(ownerSub,deviceId));
+    if(active)reject(active.socket);
+  }
   function getDeviceCapabilityClaim(ownerSub:string,deviceId:string):
     ConnectorCapabilityClaim|null{
     if(!isDeviceConnected(ownerSub,deviceId))return null;
@@ -1167,7 +1173,7 @@ export function attachConnectorWebSocket(
     prepareOwnerInspection,requestInspection,prepareOwnerBoardCounts,requestBoardCounts,
     prepareOwnerSchematicCounts,requestSchematicCounts,
     requestMcp,
-    getTrustedContext,isDeviceConnected,
+    getTrustedContext,isDeviceConnected,disconnectDevice,
     getDeviceCapabilityClaim,localFolders,
     close:async()=>{
     if(stopped)return;
