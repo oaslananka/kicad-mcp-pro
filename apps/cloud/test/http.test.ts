@@ -1462,6 +1462,17 @@ test("only allowlisted static brand and agent-discovery assets are served",async
   }
 });
 
+test("policy pages need no account and answer directory checks",async()=>{
+  for(const path of ["/privacy","/terms","/support"]){
+    const reply=await fetch(endpoint+path,{redirect:"manual"});
+    assert.equal(reply.status,200,path);
+    assert.match(reply.headers.get("content-type")??"",/text\/html/);
+    assert.match(reply.headers.get("content-security-policy")??"",/default-src 'none'/);
+    assert.equal((await fetch(endpoint+path,{method:"HEAD"})).status,200,path);
+    assert.notEqual((await fetch(endpoint+path,{method:"POST"})).status,200,path);
+  }
+});
+
 test("public homepage supports safe markdown discovery, canonical and privacy",async()=>{
   const htmlReply=await fetch(endpoint+"/",{headers:{"Accept":"text/html"}});
   assert.equal(htmlReply.status,200);
@@ -1491,7 +1502,7 @@ test("AI discovery exposes canonical HTML only while retaining separate machine-
   assert.equal(xmlResponse.status,200);
   const sitemap=await xmlResponse.text();
   assert.match(sitemap,/<loc>https:\/\/kicad-mcp-pro\.oaslananka\.dev\/<\/loc>/);
-  assert.equal((sitemap.match(/<url>/g)??[]).length,1);
+  assert.equal((sitemap.match(/<url>/g)??[]).length,4);
   assert.doesNotMatch(sitemap,/\/index\.md|\/llms\.txt/);
 
   const agentResponse=await fetch(endpoint+"/AGENTS.md");

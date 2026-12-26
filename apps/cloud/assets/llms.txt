@@ -7,7 +7,9 @@
 - [Cloud service overview](https://kicad-mcp-pro.oaslananka.dev/): current read-only Cloud capabilities and setup workflow
 - [Getting started](https://oaslananka.github.io/kicad-mcp-pro/): installation, setup, and local KiCad engineering tools
 - [Cloud agent integration](https://oaslananka.github.io/kicad-mcp-pro/agents/): guidance for compatible agent hosts
-- [Privacy policy](https://oaslananka.github.io/kicad-mcp-pro/privacy/): permission boundaries and data handling
+- [Privacy Policy](https://kicad-mcp-pro.oaslananka.dev/privacy): what Cloud stores and what only passes through
+- [Terms of Service](https://kicad-mcp-pro.oaslananka.dev/terms): rules for using Cloud
+- [Support](https://kicad-mcp-pro.oaslananka.dev/support): help and common tasks
 - [Source repository](https://github.com/oaslananka/kicad-mcp-pro): implementation, changelog and issue tracker
 
 ## Operational boundaries

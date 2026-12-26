@@ -3,10 +3,12 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {Icon} from "./ui-icons.js";
 import {adminNavContext,appearanceContext,appearances,type Appearance} from "./appearance.js";
 
-export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin";
+export type PageKind="home"|"sign-in"|"account"|"projects"|"consent"|"connections"|"devices"|"notice"|"usage"|"settings"|"admin"|"policy";
 type Props=Readonly<{title:string;eyebrow?:string;summary?:string;kind:PageKind;children:ReactNode;navEnabled?:boolean;actions?:ReactNode;userEmail?:string;adminNav?:boolean;
   /** Sends the browser on as soon as the page loads; for a URL the server has already checked. */
-  refresh?:string}>;
+  refresh?:string;
+  /** Public path of a page that search engines and app directories may show. */
+  canonicalPath?:string}>;
 const workspacePages=new Set<PageKind>(["account","projects","connections","devices","usage","settings","admin"]);
 // The Python Streamable HTTP transport stays; no Tauri desktop binary is required.
 const httpGuideUrl="https://oaslananka.github.io/kicad-mcp-pro/installation/";
@@ -55,6 +57,8 @@ function WorkspaceNav({kind,adminNav=false}:Readonly<{kind:PageKind;adminNav?:bo
     <div className="sidebar-footer-links">
       <a href="https://oaslananka.github.io/kicad-mcp-pro/" target="_blank" rel="noopener noreferrer">Docs</a>
       <span className="footer-dot" aria-hidden="true">·</span>
+      <a href="/support">Support</a>
+      <span className="footer-dot" aria-hidden="true">·</span>
       <a href="https://github.com/oaslananka/kicad-mcp-pro" target="_blank" rel="noopener noreferrer">GitHub</a>
     </div>
   </aside>;
@@ -89,7 +93,7 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
     </div>
   </div></header>;
 }
-export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh}:Props):string{
+export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh,canonicalPath}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
   adminNav=adminNav||adminNavContext.getStore()===true;
@@ -102,8 +106,9 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
         <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
         <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
       </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
-      <meta name="description" content={kind==="home"?publicDescription:"Manage KiCad MCP Cloud connections and access."}/>
-      <meta name="robots" content={kind==="home"?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
+      <meta name="description" content={kind==="home"?publicDescription:canonicalPath&&summary?summary:"Manage KiCad MCP Cloud connections and access."}/>
+      <meta name="robots" content={kind==="home"||canonicalPath?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
+      {canonicalPath?<link rel="canonical" href={"https://kicad-mcp-pro.oaslananka.dev"+canonicalPath}/>:null}
       {kind==="home"?<>
         <link rel="canonical" href="https://kicad-mcp-pro.oaslananka.dev/"/>
         <meta property="og:type" content="website"/>
@@ -137,6 +142,7 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
         </div>
       </main>
       {workspace?null:<footer className="site-footer"><div className="footer-inner"><span>© KiCad MCP Cloud <span className="footer-separator">/</span> <a href="https://oaslananka.github.io/kicad-mcp-pro/glossary/">Glossary</a></span>
+        <nav className="footer-links" aria-label="Policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></nav>
         <span>Local files <span className="footer-separator">/</span> Explicit project access <span className="footer-separator">/</span> Your control</span></div></footer>}
     </div></body></html>
   );
@@ -190,7 +196,9 @@ export function SettingsHome({identity,deletion,remoteEditing=false}:Readonly<{
         :"Remote project editing is not enabled on this server. AI apps can only read."}</p>
     <nav className="settings-support-links" aria-label="Help and policies">
       <a href="https://oaslananka.github.io/kicad-mcp-pro/" target="_blank" rel="noopener noreferrer">Documentation</a>
-      <a href="https://oaslananka.github.io/kicad-mcp-pro/privacy/" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+      <a href="/privacy">Privacy policy</a>
+      <a href="/terms">Terms</a>
+      <a href="/support">Support</a>
       <a href="https://github.com/oaslananka/kicad-mcp-pro" target="_blank" rel="noopener noreferrer">GitHub</a>
     </nav>
   </div>;
@@ -316,6 +324,8 @@ export function SignIn({query,providers,pairing=false}:{
         <input type="hidden" name="oauth_query" value={query}/><button className="button provider" type="submit">
           <span className="provider-logo github"><Icon name="github" size={21}/></span> Continue with GitHub <Icon name="arrow" size={17} className="provider-arrow"/></button>
       </form>}</div>
+      {providers.length>0?<p className="auth-terms">By continuing you confirm that you are 18 or over and agree to
+        the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>:null}
       {providers.length===0?<output className="auth-unavailable">Account sign-in is temporarily unavailable. Your local KiCad workspace continues to work without Cloud.</output>:null}
       {pairing?<script defer={true} src="/assets/pairing-login-continuation.js"></script>:null}
       <div className="auth-footnote"><Icon name="shield" size={19}/><p>Signing in does not pair a device or share a project. Access requires independent, explicit approval.</p></div>

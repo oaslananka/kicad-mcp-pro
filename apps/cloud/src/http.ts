@@ -17,6 +17,8 @@ import type {PairingDevicePort} from "./pairing-device-api.js";
 import type {RequestSourceResolver} from "./trusted-ingress.js";
 import { browserAuthorizationError, oauthProviderResponse } from "./oauth-error.js";
 import { renderLanding } from "./browser-ui.js";
+import { renderPublicPage } from "./public-pages.js";
+import { pageHeaders } from "./page-headers.js";
 import { uiCss } from "./ui-styles.js";
 import {adminNavContext,appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
 import {isCloudServiceOwner} from "./owner-admin.js";
@@ -389,6 +391,14 @@ async function handleRequest(
         });
         res.end(renderLanding(Boolean(identity)));
         return;
+      }
+      if(req.method==="GET"||req.method==="HEAD"){
+        const publicPage=renderPublicPage(path);
+        if(publicPage!==null){
+          res.writeHead(200,pageHeaders);
+          res.end(req.method==="HEAD"?undefined:publicPage);
+          return;
+        }
       }
       const authPath = path === "/api/auth" || path.startsWith("/api/auth/") ||
         path === "/.well-known/oauth-authorization-server" ||

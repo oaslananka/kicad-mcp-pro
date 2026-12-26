@@ -1327,6 +1327,26 @@ body{line-height:1.5;letter-spacing:-.007em}
 .appearance-picker button{justify-content:flex-start;width:100%;min-height:44px;padding:8px 12px;font-size:13px}
 .appearance-picker button[aria-pressed="true"]{border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
 .appearance-settings{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+
+/* Policy and support pages. */
+.policy{max-width:860px;padding:32px clamp(20px,4vw,44px)}
+.policy>:first-child{margin-top:0}
+.policy h2{margin:32px 0 10px;font-size:19px}
+.policy p,.policy li{color:var(--text-secondary);font-size:15px;line-height:1.7}
+.policy p{margin:0 0 14px}
+.policy ul{margin:0 0 14px;padding-left:22px}
+.policy a,.auth-terms a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.policy code{overflow-wrap:anywhere}
+.policy-table{overflow-x:auto;margin:0 0 14px}
+.policy-table table{width:100%;min-width:520px;border-collapse:collapse;font-size:14px;line-height:1.6}
+.policy-table th,.policy-table td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.policy-table td{color:var(--text-secondary)}
+.policy-table td:first-child{color:var(--text);font-weight:600}
+.auth-terms{margin:16px 0 0;color:var(--muted);font-size:13px;line-height:1.6}
+.footer-links{display:flex;flex-wrap:wrap;gap:18px}
+.footer-links a{color:var(--text-secondary);padding:4px 0}
+.footer-links a:hover{color:var(--accent);text-decoration:underline}
+.site-footer .footer-inner{flex-wrap:wrap}
 @media(max-width:560px){
   .header-inner:has(.appearance-picker){flex-wrap:wrap}
   .header-inner:has(.appearance-picker) .header-right{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}

@@ -22,7 +22,9 @@ Device pairing alone does not authorize project access. Cloud MCP currently supp
 
 - [Cloud workspace](https://kicad-mcp-pro.oaslananka.dev/)
 - [Documentation](https://oaslananka.github.io/kicad-mcp-pro/)
-- [Privacy](https://oaslananka.github.io/kicad-mcp-pro/privacy/)
+- [Privacy Policy](https://kicad-mcp-pro.oaslananka.dev/privacy)
+- [Terms of Service](https://kicad-mcp-pro.oaslananka.dev/terms)
+- [Support](https://kicad-mcp-pro.oaslananka.dev/support)
 - [Complete public agent summary](https://kicad-mcp-pro.oaslananka.dev/llms-full.txt)
 - [Electronics and agent terminology](https://oaslananka.github.io/kicad-mcp-pro/glossary/)
 
