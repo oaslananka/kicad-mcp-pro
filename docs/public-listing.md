@@ -39,7 +39,7 @@ snapshot in a dated `release-readiness-<date>.md` document.
 | Target | Status | Submitted UTC | Approved UTC | Listing URL | Notes |
 |---|---|---:|---:|---|---|
 | OpenAI Plugins Directory — hosted Cloud | Not submitted | — | — | — | Package, test cases and open items are in [`chatgpt-cloud-listing.md`](submission/chatgpt-cloud-listing.md). |
-| Claude Directory — hosted Cloud | Not submitted | — | — | — | Fields, prompts and open items are in [`claude-cloud-listing.md`](submission/claude-cloud-listing.md). |
+| Claude Directory — hosted Cloud | In review | 2026-12-26 23:51 UTC | — | — | Submitted with release 4.42.0 as `oaslananka-kicad`. Publishing after approval is the owner's step. Fields and prompts are in [`claude-cloud-listing.md`](submission/claude-cloud-listing.md). |
 | Anthropic Connector Directory | Not submitted | — | — | — | Run the full checklist in `docs/submission/anthropic-directory.md` first. |
 | ChatGPT Apps | Not submitted | — | — | — | Requires platform domain verification before final form submission. |
 | Official MCP Registry | Published (verified 2026-11-17) | 2026-11-15 00:09 UTC | n/a | https://registry.modelcontextprotocol.io/ | `io.github.oaslananka/kicad-mcp-pro` version `4.16.0` is active/latest; separate from OpenAI's Plugins Directory. |
