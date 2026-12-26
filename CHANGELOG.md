@@ -10,6 +10,14 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.41.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.40.0...mcp-server-v4.41.0) (2026-12-26)
+
+
+### Features
+
+* **cloud:** prepare the directory packages and fix the deployment check ([#2300](https://github.com/oaslananka/kicad-mcp-pro/issues/2300)) ([73babbd](https://github.com/oaslananka/kicad-mcp-pro/commit/73babbd62e5769af1c3b07bda15e91623ec8258e))
+* **cloud:** rebuild the web interface and add a window to the Windows app ([#2299](https://github.com/oaslananka/kicad-mcp-pro/issues/2299)) ([214003b](https://github.com/oaslananka/kicad-mcp-pro/commit/214003b99d1172934a1ecdec96611a5bafe2d9b7))
+
 ## [4.40.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.39.0...mcp-server-v4.40.0) (2026-12-26)
 
 
