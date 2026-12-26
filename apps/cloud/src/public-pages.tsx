@@ -1,19 +1,16 @@
-import {readFileSync} from "node:fs";
 import type {ReactNode} from "react";
+import {publicAsset} from "./public-assets.js";
 import {renderPage} from "./ui-shell.js";
 
-type PublicPage=Readonly<{title:string;summary:string;text:string}>;
+type PublicPage=Readonly<{title:string;summary:string}>;
 /** Policy pages by exact path. The texts are Markdown so that a change is easy to review. */
 const pages:ReadonlyMap<string,PublicPage>=new Map([
   ["/privacy",{title:"Privacy Policy",
-    summary:"What Cloud stores, what only passes through, and how to delete it.",
-    text:readFileSync(new URL("../assets/legal/privacy.md",import.meta.url),"utf8")}],
+    summary:"What Cloud stores, what only passes through, and how to delete it."}],
   ["/terms",{title:"Terms of Service",
-    summary:"The rules for using KiCad MCP Cloud.",
-    text:readFileSync(new URL("../assets/legal/terms.md",import.meta.url),"utf8")}],
+    summary:"The rules for using KiCad MCP Cloud."}],
   ["/support",{title:"Support",
-    summary:"Where to get help, and the most common tasks.",
-    text:readFileSync(new URL("../assets/legal/support.md",import.meta.url),"utf8")}]
+    summary:"Where to get help, and the most common tasks."}]
 ]);
 const inlinePattern=/\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
@@ -54,7 +51,8 @@ function blocks(text:string):string[]{
 /** The finished page for an exact public path, or null for any other path. */
 export function renderPublicPage(path:string):string|null{
   const page=pages.get(path);
-  if(!page)return null;
+  const source=publicAsset(path+".md");
+  if(!page||!source)return null;
   return renderPage({title:page.title,kind:"policy",canonicalPath:path,summary:page.summary,
-    children:<article className="card policy">{blocks(page.text).map(block)}</article>});
+    children:<article className="card policy">{blocks(source.body.toString("utf8")).map(block)}</article>});
 }

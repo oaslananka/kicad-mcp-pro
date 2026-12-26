@@ -24,6 +24,9 @@ const types:Readonly<Record<string,{file:string;contentType:string}>>={
   "/sitemap.md":{file:"sitemap.md",contentType:"text/markdown; charset=utf-8"},
   "/AGENTS.md":{file:"AGENTS.md",contentType:"text/markdown; charset=utf-8"},
   "/index.md":{file:"index.md",contentType:"text/markdown; charset=utf-8"},
+  "/privacy.md":{file:"legal/privacy.md",contentType:"text/markdown; charset=utf-8"},
+  "/terms.md":{file:"legal/terms.md",contentType:"text/markdown; charset=utf-8"},
+  "/support.md":{file:"legal/support.md",contentType:"text/markdown; charset=utf-8"},
 };
 const publicBodies=new Map(
   Object.entries(types).map(([url,entry])=>[

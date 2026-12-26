@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {publicAsset} from "../src/public-assets.js";
 import {renderPublicPage} from "../src/public-pages.js";
 import {renderLanding,renderSignIn,renderSettings} from "../src/browser-ui.js";
 
@@ -13,7 +14,15 @@ test("policy pages are finished texts that search engines and directories may re
     const article=/<article[^>]*>(.*)<\/article>/s.exec(html)?.[1]??"";
     assert.ok(article.length>1000,path);
     // No draft placeholder and no Markdown that the renderer did not understand.
-    assert.doesNotMatch(article.replace(/<[^>]+>/g,""),/\[|\]|\*\*|`|^\||Draft|@@/m,path);
+    assert.doesNotMatch(article,/\[|\]|\*\*|`|^\||Draft|@@/m,path);
+  }
+});
+
+test("each policy is also served as the Markdown it is written in",()=>{
+  for(const path of paths){
+    const asset=publicAsset(path+".md");
+    assert.equal(asset?.contentType,"text/markdown; charset=utf-8",path);
+    assert.ok((asset?.body.length??0)>1000,path);
   }
 });
 
