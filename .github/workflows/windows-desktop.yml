@@ -1,8 +1,14 @@
 name: Windows Desktop App
 
 # Builds the installer and proves install and uninstall on a clean Windows.
-# Nothing is published or signed here.
+# Nothing is published or signed here; publish-windows-installer.yml calls it for a release.
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Released source to build.
+        required: true
+        type: string
   workflow_dispatch:
   pull_request:
     paths:
@@ -15,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-desktop-${{ github.ref }}
+  group: windows-desktop-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,14 +33,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Install project pinned uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version-file: uv.toml
-          enable-cache: true
-          prune-cache: true
+          # A released installer must not contain anything another run left in a cache.
+          enable-cache: false
 
       - name: Stage Python and the wheel
         shell: pwsh

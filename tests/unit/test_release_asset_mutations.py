@@ -60,6 +60,13 @@ def _entry(**overrides: object) -> dict[str, Any]:
 
 EXPECTED_REPOSITORY_INVENTORY = {
     (
+        "publish-windows-installer.yml",
+        "publish",
+        "Attach Windows installer to GitHub Release",
+        "upload_asset",
+        False,
+    ),
+    (
         "publish-kicad-pcm.yml",
         "publish",
         "Attach KiCad PCM package and evidence to GitHub Release",

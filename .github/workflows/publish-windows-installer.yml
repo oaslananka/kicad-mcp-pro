@@ -1,0 +1,131 @@
+name: Publish Windows Installer
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing mcp-server release tag to backfill.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-windows-installer-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  # Builds, installs and uninstalls the released source without any write permission.
+  installer:
+    if: >-
+      github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID &&
+      ((github.event_name == 'release' && startsWith(github.event.release.tag_name, 'mcp-server-v')) ||
+       (github.event_name == 'workflow_dispatch' && startsWith(inputs.tag, 'mcp-server-v')))
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows-desktop.yml
+    with:
+      ref: refs/tags/${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+
+  publish:
+    needs: installer
+    if: github.repository_id == vars.RELEASE_AUTOMATION_REPOSITORY_ID
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      artifact-metadata: write
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - name: Resolve release tag
+        id: release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^mcp-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unsupported Windows installer release tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#mcp-server-v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          ref: ${{ steps.release.outputs.tag }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+          version-file: uv.toml
+      - run: uv sync --all-extras --frozen
+      - name: Enforce live-model release readiness
+        run: uv run --all-extras python scripts/check_live_model_release_policy.py --require-ready release --ref HEAD
+
+      - name: Verify release source and package version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          release_tag="$RELEASE_TAG"
+          source_commit="$(git rev-parse HEAD)"
+          tag_commit="$(git rev-list -n 1 "$release_tag")"
+          release_target="$(gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json targetCommitish --jq .targetCommitish)"
+          package_version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          test "$source_commit" = "$tag_commit"
+          test "$release_target" = "$source_commit"
+          test "$package_version" = "$VERSION"
+
+      - name: Load the installer built by this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-installer
+          path: release-assets/windows
+
+      - name: Record the installer checksum
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release-assets/windows
+          test "$(ls -A)" = "KiCadMcpPro-Setup-${VERSION}.exe"
+          sha256sum "KiCadMcpPro-Setup-${VERSION}.exe" > KiCadMcpPro-Setup-SHA256SUMS.txt
+
+      - name: Attest Windows installer
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-checksums: release-assets/windows/KiCadMcpPro-Setup-SHA256SUMS.txt
+
+      # Recovery may build from an older tag. Run the safety helper from the
+      # exact workflow revision, not the historical package checkout.
+      - name: Load reviewed release attachment helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Attach Windows installer to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: ${{ github.workspace }}/.release-tools
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          release_tag="$RELEASE_TAG"
+          python3 -P -m scripts.attach_published_release_assets \
+            --repo "$GITHUB_REPOSITORY" --tag "$release_tag" \
+            --source-commit "$(git rev-parse HEAD)" --source-root "$GITHUB_WORKSPACE" \
+            --execute release-assets/windows/*

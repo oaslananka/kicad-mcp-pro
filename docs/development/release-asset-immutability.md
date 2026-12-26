@@ -45,7 +45,7 @@ plugin). `protocol-schemas` is versioned on its own.
 
 | Family | Tag prefix | Release created by | Publisher workflows and trigger |
 | --- | --- | --- | --- |
-| MCP server (Python, MCPB, KiCad PCM, container, MCP Registry) | `mcp-server-v` | `publish-release.yml` (Release Please) | `publish-python.yml`, `publish-mcpb.yml`, `publish-kicad-pcm.yml`, `publish-mcp-container.yml`, `publish-mcp-registry.yml`, `release.yml` (`release: published`); other publishers also have `workflow_dispatch` recovery; Python manual main dispatch is TestPyPI only |
+| MCP server (Python, MCPB, KiCad PCM, Windows installer, container, MCP Registry) | `mcp-server-v` | `publish-release.yml` (Release Please) | `publish-python.yml`, `publish-mcpb.yml`, `publish-kicad-pcm.yml`, `publish-windows-installer.yml`, `publish-mcp-container.yml`, `publish-mcp-registry.yml`, `release.yml` (`release: published`); other publishers also have `workflow_dispatch` recovery; Python manual main dispatch is TestPyPI only |
 | npm launcher | `mcp-npm-v` | `publish-release.yml` (Release Please) | `publish-npm.yml` (`release: published`, `workflow_dispatch` backfill) |
 | Protocol schemas | `protocol-schemas-v` | `publish-release.yml` (Release Please) | `publish-protocol-schemas.yml` (`release: published`, `workflow_dispatch` backfill) |
 | Desktop GUI (retired; historical) | `kicad-mcp-gui-v` | Historical Release Please / `gui-release.yml` | Retired Tauri workflow; no active publisher |
@@ -67,16 +67,18 @@ keys entries by workflow, job and step name, not by line number.
 | `publish-mcpb.yml` : `publish` | Attach MCPB bundle and evidence to GitHub Release | `kicad-mcp-pro-<version>.mcpb`, `kicad-mcp-pro-mcpb-SHA256SUMS.txt`, `kicad-mcp-pro-mcpb-release-evidence.json` | `scripts.attach_published_release_assets --execute` | after publication | no | `targetCommitish` source check (86); `actions/attest` (164-166) | **yes** |
 | `publish-protocol-schemas.yml` : `publish` | Attach evidence to GitHub Release | schemas `.tgz`, `protocol-schemas-SHA256SUMS.txt`, `protocol-schemas-sbom.cdx.json` | `scripts.attach_published_release_assets --execute` | after publication; before `npm publish` (141) | no | `isDraft == false` source check (59); `scripts/verify-npm-release.mjs` (144-153); `actions/attest` (99-100) | **yes** |
 | `publish-kicad-pcm.yml` : `publish` | Attach KiCad PCM package and evidence to GitHub Release | `kicad-mcp-pro-pcm-<version>.zip`, `kicad-mcp-pro-pcm-SHA256SUMS.txt`, PCM evidence | `scripts.attach_published_release_assets --execute` | after publication | no | downloads the published zip and checks SHA256SUMS (124-150); `actions/attest` (100-102) | **yes** |
+| `publish-windows-installer.yml` : `publish` | Attach Windows installer to GitHub Release | `KiCadMcpPro-Setup-<version>.exe`, `KiCadMcpPro-Setup-SHA256SUMS.txt` | `scripts.attach_published_release_assets --execute` | after publication; after `windows-desktop.yml` installed and uninstalled the same file | no | `targetCommitish` source check; `actions/attest`; the installer is not code signed | **yes** |
 
 The two retired Tauri GUI mutation rows are historical only. The active
-ratchet retains seven entries: one release creation and six missing-only
-attachment steps. All six still count as post-publication mutations.
+ratchet retains eight entries: one release creation and seven missing-only
+attachment steps. All seven still count as post-publication mutations.
 
 Workflows that read a release but do not change it:
 
 - `publish-npm.yml`, `publish-protocol-schemas.yml`, `publish-mcp-container.yml`
   and `publish-mcp-registry.yml` check `isDraft == false` with `gh release view`.
-- `publish-mcpb.yml` and `publish-kicad-pcm.yml` read `targetCommitish`.
+- `publish-mcpb.yml`, `publish-kicad-pcm.yml` and `publish-windows-installer.yml`
+  read `targetCommitish`.
 - `gui-release.yml` (`Verify published GUI release inventory`) and
   `publish-kicad-pcm.yml` (`Verify published PCM digest`) run
   `gh release download --clobber`. Here `--clobber` only overwrites local files.

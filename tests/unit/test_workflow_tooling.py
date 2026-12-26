@@ -605,6 +605,7 @@ def test_publication_requires_explicit_repository_configuration() -> None:
         "publish-npm.yml": ("publish",),
         "publish-protocol-schemas.yml": ("publish",),
         "publish-kicad-pcm.yml": ("publish",),
+        "publish-windows-installer.yml": ("installer", "publish"),
         "publish-mcpb.yml": ("publish",),
         "publish-mcp-container.yml": ("publish",),
         "publish-mcp-registry.yml": ("publish",),
