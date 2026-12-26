@@ -44,6 +44,8 @@ assert.equal(config.services.app.environment.OPEN_SIGN_UP,"false");
 // The temporary review sign-in stays off unless the operator sets it.
 assert.equal(config.services.app.environment.REVIEW_SIGN_IN_PASSWORD_HASH,"");
 assert.equal(config.services.app.environment.REVIEW_SIGN_IN_UNTIL,"");
+assert.equal(config.services.app.environment.BILLING_SERVICE_URL,"");
+assert.equal(config.services.app.environment.BILLING_SERVICE_TOKEN,"");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"false");
 assert.equal(config.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"false");

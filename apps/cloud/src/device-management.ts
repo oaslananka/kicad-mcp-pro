@@ -1,5 +1,6 @@
 import type {Pool} from "pg";
 import {randomUUID} from "node:crypto";
+import {connectedProjects,requireProjectRoom,type ProjectLimitLookup} from "./project-limit.js";
 
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** Labels only. Paths and KiCad files are never stored in Cloud. */
@@ -20,7 +21,17 @@ export interface ManagedDevice {
 
 /** No device credentials, private keys or local project paths are returned. */
 export class PgDeviceManagement {
-  constructor(private readonly pool:Pool){}
+  constructor(private readonly pool:Pool,private readonly projectLimit?:ProjectLimitLookup){}
+
+  async connectedProjects(owner:string):Promise<number>{
+    return connectedProjects(this.pool,owner);
+  }
+
+  /** For a friendly answer before a folder is chosen. createProject checks again under a lock. */
+  async hasProjectRoom(owner:string):Promise<boolean>{
+    const limit=await this.projectLimit?.(owner);
+    return limit===undefined||await connectedProjects(this.pool,owner)<limit;
+  }
 
   async list(owner:string):Promise<ManagedDevice[]> {
     if(!owner||owner.length>256)return [];
@@ -58,10 +69,14 @@ export class PgDeviceManagement {
     }finally{db.release();}
   }
 
-  /** Register metadata only; a local path is never accepted or stored. */
+  /**
+   * Register metadata only; a local path is never accepted or stored.
+   * Throws ProjectLimitReached when the plan of this account has no room left.
+   */
   async createProject(owner:string,deviceId:string,alias:string):Promise<string|null>{
     if(!owner||owner.length>256||!ID.test(deviceId)||
       !validProjectAlias(alias))return null;
+    const limit=await this.projectLimit?.(owner);
     const db=await this.pool.connect();
     try{
       await db.query("BEGIN");
@@ -75,6 +90,7 @@ export class PgDeviceManagement {
         "SELECT count(*)::integer AS n FROM projects WHERE device_id=$1 AND owner_sub=$2",
         [deviceId,owner]);
       if((count.rows[0]?.n??100)>=50){await db.query("ROLLBACK");return null;}
+      await requireProjectRoom(db,owner,limit);
       const projectId=randomUUID();
       await db.query(
         "INSERT INTO projects(id,owner_sub,device_id,alias,enabled,max_mode) "+

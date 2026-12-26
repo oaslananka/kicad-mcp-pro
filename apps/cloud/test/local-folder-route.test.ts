@@ -7,6 +7,7 @@ import {devicesResponse} from "../src/devices.js";
 import type {LocalFolderPort,NativeFolderSelection} from "../src/connector-ws.js";
 import {renderLocalFolderPage} from "../src/local-folder-page.js";
 import {validProjectAlias} from "../src/device-management.js";
+import {ProjectLimitReached} from "../src/project-limit.js";
 
 const origin="http://127.0.0.1:8787";
 const deviceId=randomUUID();
@@ -162,6 +163,25 @@ test("signed local device picker supplies a default name, then owner confirms re
   assert.equal(f.getName(),folderName);
   assert.equal(f.bindings(),1);
   assert.equal(f.removed(),0);
+});
+
+test("a full plan is explained before a folder window opens, and again if the last place was just taken",async()=>{
+  const full=fixture();
+  full.devices.hasProjectRoom=async()=>false;
+  const stopped=await beginSelection(full);
+  assert.equal(stopped?.headers.get("location"),"/projects?limit=reached");
+  assert.equal(full.chooserCalls(),0);
+  assert.match(await (await full.route("/projects?limit=reached"))!.text(),/your plan has no room for another one/);
+
+  const late=fixture();
+  late.devices.hasProjectRoom=async()=>true;
+  late.devices.createProject=async()=>{throw new ProjectLimitReached(2);};
+  const view=await beginSelection(late);
+  const csrf=/name="csrf" value="([^"]+)"/.exec(await view!.text())?.[1]??"";
+  const refused=await late.route("/devices/projects/select",ownerPost("/devices/projects/select",
+    {device_id:deviceId,folder_id:folderToken,alias:"Design",csrf},view!.headers.get("set-cookie")?.split(";")[0]??""));
+  assert.equal(refused?.headers.get("location"),"/projects?limit=reached");
+  assert.equal(late.bindings(),0);
 });
 
 test("only same-origin CSRF-proven POST may open the native picker",async()=>{

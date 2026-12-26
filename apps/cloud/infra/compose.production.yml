@@ -45,6 +45,11 @@ services:
       # Temporary store-review sign-in, OFF unless both are set. See PORTABLE-DEPLOY.md.
       REVIEW_SIGN_IN_PASSWORD_HASH: ${REVIEW_SIGN_IN_PASSWORD_HASH:-}
       REVIEW_SIGN_IN_UNTIL: ${REVIEW_SIGN_IN_UNTIL:-}
+      # Plans of the hosted service, OFF unless both are set. See PORTABLE-DEPLOY.md.
+      BILLING_SERVICE_URL: ${BILLING_SERVICE_URL:-}
+      # Not a token: the value comes from the environment and is empty by default.
+      # nosemgrep: codacy.yaml.security.hard-coded-tokens, Semgrep_codacy.yaml.security.hard-coded-tokens
+      BILLING_SERVICE_TOKEN: ${BILLING_SERVICE_TOKEN:-}
       HOST: 0.0.0.0
       PORT: "8787"
       NODE_ENV: production
