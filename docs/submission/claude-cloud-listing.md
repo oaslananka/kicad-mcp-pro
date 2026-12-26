@@ -77,10 +77,10 @@ demo project. Never use a private board.
 - [ ] `CLOUD_MCP_DIRECT_TOOL_PILOT=true` in production, and `tools/list` in
       Claude shows the named tools.
 - [ ] The privacy, terms and support pages open without signing in.
-- [ ] The reviewer can sign in. While `OWNER_ALLOWED_EMAILS` is set, an account
-      that is not listed cannot, and neither can a new user from the directory.
-- [ ] Reviewer accounts and new users cannot edit, if the first listing is to
-      be read-only. Editing is a deployment-wide setting today.
+- [ ] `OPEN_SIGN_UP=true` in production, so that the reviewer and new users from
+      the directory can sign in. Without it only `OWNER_ALLOWED_EMAILS` can.
+- [ ] A new account can edit only a project on its own paired computer, and only
+      after choosing **Edit** for the app.
 - [ ] Every published tool was called once from Claude against the demo
       project. The portal asks for this confirmation.
 - [ ] Removing the project permission and disconnecting the app both stop

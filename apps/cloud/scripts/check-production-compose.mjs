@@ -40,6 +40,7 @@ assert.equal(config.services.app.environment.GITHUB_CLIENT_SECRET,"");
 assert.equal(config.services.app.environment.GOOGLE_CLIENT_ID,"");
 assert.equal(config.services.app.environment.GOOGLE_CLIENT_SECRET,"");
 assert.equal(config.services.app.environment.OWNER_ALLOWED_EMAILS,"");
+assert.equal(config.services.app.environment.OPEN_SIGN_UP,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"false");
 assert.equal(config.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"false");
@@ -65,8 +66,9 @@ assert.equal(configured.services.app.environment.GOOGLE_CLIENT_SECRET,"");
 assert.equal(configured.services.app.environment.BETTER_AUTH_SECRET,githubOnlyEnv.BETTER_AUTH_SECRET);
 const allowlisted=JSON.parse(execFileSync("/usr/bin/docker",
   ["compose","-f","infra/compose.production.yml","config","--format","json"],
-  {env:{...githubOnlyEnv,OWNER_ALLOWED_EMAILS:"owner@example.com"},encoding:"utf8"}));
+  {env:{...githubOnlyEnv,OWNER_ALLOWED_EMAILS:"owner@example.com",OPEN_SIGN_UP:"true"},encoding:"utf8"}));
 assert.equal(allowlisted.services.app.environment.OWNER_ALLOWED_EMAILS,"owner@example.com");
+assert.equal(allowlisted.services.app.environment.OPEN_SIGN_UP,"true");
 const pilotEnv={
   ...githubOnlyEnv,
   CONNECTOR_WS_ENABLED:"true",

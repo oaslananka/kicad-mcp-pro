@@ -297,7 +297,8 @@ continue to be required.
 ## Account deletion and blocking
 
 Signed-in users can delete their own account at `/account/delete`. Service
-owners (the verified addresses in `OWNER_ALLOWED_EMAILS`) can list, block,
+owners (the verified addresses in `OWNER_ALLOWED_EMAILS`, also when
+`OPEN_SIGN_UP=true` lets everyone sign in) can list, block,
 unblock and delete other accounts under `/admin`; owner accounts are never a
 target. Every check is server side, and blocking or deleting requires typing the
 account e-mail.

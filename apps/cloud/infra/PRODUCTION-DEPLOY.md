@@ -59,6 +59,12 @@ configured on the server or on the computer.
    to every account that can sign in, so deployment is refused while that list
    is empty.
 
+   To let everyone sign in, also set `OPEN_SIGN_UP=true` and keep the owner in
+   `OWNER_ALLOWED_EMAILS`. Each person can then edit only projects on computers
+   they paired themselves and allowed for editing. Set it back to `false` and
+   deploy to close sign-in again; accounts that are not listed can then no longer
+   start a session.
+
 3. **Deploy.** A Doppler change alone does not redeploy: the watcher exits when
    the running revision already matches `main`. Set the values before the merge
    that should carry them.

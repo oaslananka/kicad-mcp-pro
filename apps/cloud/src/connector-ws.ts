@@ -286,7 +286,8 @@ export function mcpTimeoutDisposition(
     ?{code:1013,reason:"read_timeout"}
     :{code:CLOSE_POLICY,reason:"policy"};
 }
-const MAX_SOCKETS=96;
+// Every connected computer holds one mostly idle socket.
+const MAX_SOCKETS=512;
 const MAX_PER_IP=6;
 const MAX_PER_MINUTE=12;
 const MINUTE=60_000;

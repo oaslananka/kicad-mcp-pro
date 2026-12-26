@@ -6,7 +6,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import pg from "pg";
 import {captureOAuthProviderError} from "./oauth-error.js";
 import type { Config } from "./config.js";
-import { ownerAllowlistHooks, parseOwnerAllowlist } from "./owner-allowlist.js";
+import { ownerAllowlistHooks, signInAllowlist } from "./owner-allowlist.js";
 import { accountBlockSessionHooks, PgAccountLifecycle } from "./account-lifecycle.js";
 
 export type IdentitySecrets = {
@@ -138,7 +138,7 @@ export function identityFromEnvironment(
     googleSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     githubId: env.GITHUB_CLIENT_ID ?? "",
     githubSecret: env.GITHUB_CLIENT_SECRET ?? ""
-  }, undefined, parseOwnerAllowlist(env.OWNER_ALLOWED_EMAILS));
+  }, undefined, signInAllowlist(env));
 }
 
 
