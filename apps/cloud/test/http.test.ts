@@ -1462,6 +1462,17 @@ test("only allowlisted static brand and agent-discovery assets are served",async
   }
 });
 
+test("the Windows download redirects without an account",async()=>{
+  const where="https://github.com/oaslananka/kicad-mcp-pro/releases";
+  const site=createHttpServer(config,inventory,verify,{windowsInstaller:()=>Promise.resolve(where)});
+  await new Promise<void>(resolve=>site.listen(0,"127.0.0.1",resolve));
+  try{
+    const reply=await fetch(`http://127.0.0.1:${(site.address() as AddressInfo).port}/download/windows`,{redirect:"manual"});
+    assert.equal(reply.status,302);
+    assert.equal(reply.headers.get("location"),where);
+  }finally{await new Promise(resolve=>site.close(resolve));}
+});
+
 test("policy pages need no account and answer directory checks",async()=>{
   for(const path of ["/privacy","/terms","/support"]){
     const reply=await fetch(endpoint+path,{redirect:"manual"});
@@ -1485,15 +1496,15 @@ test("public homepage supports safe markdown discovery, canonical and privacy",a
   assert.match(html,/rel="manifest" href="\/site.webmanifest"/);
   assert.match(htmlReply.headers.get("content-security-policy")??"",/manifest-src 'self'/);
   assert.match(html,/type="application\/ld\+json"/);
-  assert.match(html,/Pair your computer/);
+  assert.match(html,/Connect your computer/);
   assert.doesNotMatch(html,/Device pairing and local KiCad control are not enabled yet/);
   const mirror=await fetch(endpoint+"/",{headers:{"Accept":"text/markdown"}});
   assert.equal(mirror.status,200);
   assert.match(mirror.headers.get("content-type")??"",/text\/markdown/);
   const content=await mirror.text();
   assert.match(content,/^---\ntitle:/);
-  assert.match(content,/\nlast_updated: 2026-11-04\n/);
-  assert.match(content,/explicitly grant each connected AI client|Grant each AI assistant permission/);
+  assert.match(content,/\nlast_updated: 2026-12-25\n/);
+  assert.match(content,/choose Read or Edit for each project/);
   assert.doesNotMatch(content,/device_credentials|DATABASE_URL|secret value/);
 });
 
@@ -1518,7 +1529,11 @@ test("AI discovery exposes canonical HTML only while retaining separate machine-
   assert.match(llms,/## Operational boundaries/);
   const boundaries=llms.split("## Operational boundaries")[1]?.split("## Optional")[0]??"";
   assert.doesNotMatch(boundaries,/^\s*-\s/m);
-  assert.match(boundaries,/Remote write operations are not available/);
+  assert.match(boundaries,/projects:write scope and the owner's Edit choice/);
+  // Editing is live: no public text may still call Cloud read-only.
+  for(const path of ["/llms.txt","/llms-full.txt","/index.md","/AGENTS.md"]){
+    assert.doesNotMatch(await (await fetch(endpoint+path)).text(),/read-only|not available through the currently/i,path);
+  }
 
   const html=await (await fetch(endpoint+"/")).text();
   assert.match(html,/aria-label="KiCad MCP Cloud workspace home"/);
@@ -1527,7 +1542,7 @@ test("AI discovery exposes canonical HTML only while retaining separate machine-
   const ld=html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/);
   assert.ok(ld);
   const schema=JSON.parse(ld[1]);
-  assert.equal(schema.dateModified,"2026-11-04");
+  assert.equal(schema.dateModified,"2026-12-25");
   assert.equal(schema.name,"KiCad MCP Cloud");
   assert.match(schema.headline,/secure project access/);
 
@@ -1535,7 +1550,7 @@ test("AI discovery exposes canonical HTML only while retaining separate machine-
   assert.equal(mirror.status,200);
   assert.match(mirror.headers.get("link")??"",/rel="canonical"/);
   const mirrorText=await mirror.text();
-  assert.match(mirrorText,/\nlast_updated: 2026-11-04\n/);
+  assert.match(mirrorText,/\nlast_updated: 2026-12-25\n/);
   assert.match(mirrorText,/## Sitemap/);
   assert.match(mirrorText,/\/glossary\//);
   const negotiated=await fetch(endpoint+"/",{headers:{Accept:"text/markdown"}});

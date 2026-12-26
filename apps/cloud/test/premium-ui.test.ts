@@ -17,18 +17,17 @@ test("premium visual language is first-party, consistent and responsive",()=>{
   assert.match(uiCss,/@media\(max-width:560px\)/);
   assert.match(uiCss,/prefers-reduced-motion/);
   assert.match(uiCss,/:focus-visible/);
-  assert.match(uiCss,/\.topology-panel/);
+  assert.match(uiCss,/\.example-panel/);
   assert.doesNotMatch(uiCss,/@import|url\(https?:|animation:\s*infinite/i);
 });
-test("landing topology shows Cloud availability but no active KiCad connection",()=>{
+test("home tells people what they can do without claiming an active connection",()=>{
   const enabled=renderLanding(true);
-  assert.match(enabled,/ACCESS ARCHITECTURE/);
-  assert.match(enabled,/EXPLICIT PERMISSIONS/);
-  assert.match(enabled,/Owner pairing required/);
-  assert.match(enabled,/Pair a computer/);
+  assert.match(enabled,/Things you can ask/);
+  assert.match(enabled,/Connect your computer/);
+  assert.match(enabled,/files stay on your computer/);
   assert.doesNotMatch(enabled,/Connection not enabled/);
   assert.doesNotMatch(enabled,/Not enabled/);
-  assert.match(enabled,/Remote project access needs explicit approval/);
+  assert.match(enabled,/You choose the projects, and whether each app may only read or also edit/);
   assert.match(enabled,/No projects listed\?/);
   assert.match(enabled,/Want to stop sharing\?/);
   assert.match(enabled,/href="\/devices"/);
@@ -41,7 +40,6 @@ test("landing topology shows Cloud availability but no active KiCad connection",
   const disabled=renderLanding(false);
   assert.match(disabled,/Account access pending/);
   assert.doesNotMatch(disabled,/href="\/sign-in"/);
-  assert.match(disabled,/Owner pairing required/);
   assert.doesNotMatch(disabled,/Connection not enabled/);
   assert.doesNotMatch(disabled,/Not enabled/);
 });
@@ -77,14 +75,13 @@ test("security pages share brand/navigation while preserving authorization forms
 });
 
 
-test("HTTP-first landing offers a working local transport and optional Cloud",()=>{
+test("home offers a working local transport next to Cloud",()=>{
   const html=renderLanding(true);
   assert.match(html,/uvx kicad-mcp-pro --transport streamable-http --host 127\.0\.0\.1 --port 3334/);
   assert.match(html,/http:\/\/127\.0\.0\.1:3334\/mcp/);
-  assert.match(html,/href="#http-setup"/);
+  assert.match(html,/without an account/);
   assert.match(html,/href="\/sign-in"/);
-  assert.match(html,/Your files stay yours|Stay in control/);
-  assert.doesNotMatch(html,/Get desktop app|AppImage|\.dmg|_x64-setup\.exe|tauri/i);
+  assert.doesNotMatch(html,/AppImage|\.dmg|tauri/i);
 });
 
 test("usage page never invents plan limits, activity or account identity",()=>{

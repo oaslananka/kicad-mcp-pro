@@ -76,6 +76,10 @@
         {
           "type": "generic",
           "path": "sonar-project.properties"
+        },
+        {
+          "type": "generic",
+          "path": "apps/cloud/src/windows-installer.ts"
         }
       ]
     },

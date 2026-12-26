@@ -18,6 +18,7 @@ import type {RequestSourceResolver} from "./trusted-ingress.js";
 import { browserAuthorizationError, oauthProviderResponse } from "./oauth-error.js";
 import { renderLanding } from "./browser-ui.js";
 import { renderPublicPage } from "./public-pages.js";
+import { createWindowsInstallerLocation } from "./windows-installer.js";
 import { pageHeaders } from "./page-headers.js";
 import { uiCss } from "./ui-styles.js";
 import {adminNavContext,appearanceContext,readAppearance,appearanceSelection,appearanceCookie} from "./appearance.js";
@@ -134,6 +135,8 @@ export type CloudWriteBlockStage=
   "ticket_refused"|"transport_no_result"|"response_mismatch"|
   "local_refused"|"postgrant_revoked";
 export type CloudHttpServices={
+  /** Where the Windows download button leads. */
+  windowsInstaller?:()=>Promise<string>;
   grants?:GrantManagement;
   identity?:Pick<Identity,"handler"> & Partial<Pick<Identity,"api">>;
   /** Only passed from strictly loopback-gated local sandbox identity. */
@@ -184,8 +187,9 @@ function nativeWriteReady(services:CloudHttpServices):boolean{
 
 /** Named optional services prevent misleading positional dependency wiring. */
 export function createHttpServer(
-  config:Config,inventory:Inventory,verify:Verifier,services:CloudHttpServices={}
+  config:Config,inventory:Inventory,verify:Verifier,options:CloudHttpServices={}
 ):Server{
+  const services={windowsInstaller:createWindowsInstallerLocation(),...options};
   const preparations=new OwnerSummaryHttpPreparations();
   return createServer((req,res)=>{
     void (async()=>{
@@ -224,7 +228,7 @@ async function ownerAdminNavVisible(req:IncomingMessage,services:CloudHttpServic
 
 async function handleRequest(
   req:IncomingMessage,res:ServerResponse,config:Config,inventory:Inventory,
-  verify:Verifier,services:CloudHttpServices,
+  verify:Verifier,services:CloudHttpServices & Required<Pick<CloudHttpServices,"windowsInstaller">>,
   preparations:OwnerSummaryHttpPreparations
 ):Promise<void>{
     const {grants,identity,devices,pairings,pairingDevice,deviceSource,summaryRelay}=services;
@@ -390,6 +394,11 @@ async function handleRequest(
           "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'"
         });
         res.end(renderLanding(Boolean(identity)));
+        return;
+      }
+      if(path==="/download/windows"&&(req.method==="GET"||req.method==="HEAD")){
+        res.writeHead(302,{...noCache,Location:await services.windowsInstaller(),"Referrer-Policy":"no-referrer"});
+        res.end();
         return;
       }
       if(req.method==="GET"||req.method==="HEAD"){

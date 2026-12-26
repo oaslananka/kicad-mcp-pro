@@ -15,19 +15,19 @@ const scopesInfo=new Map<string,string>([
 function ConnectionSetup({endpoint}:Readonly<{endpoint:string|null}>){
   return <section className="card detail-card" aria-labelledby="mcp-setup">
     <div className="card-kicker">CONNECT AN AI APP</div>
-    <h2 id="mcp-setup">Connect your AI client</h2>
+    <h2 id="mcp-setup">Connect your AI app</h2>
     {endpoint?<>
       <ol className="connection-setup-steps">
-        <li><h3>Add the Cloud endpoint</h3>
-          <p>In your AI app, add a custom remote MCP connection using this URL.</p>
+        <li><h3>Copy this address</h3>
+          <p>In your AI app, add a custom connector (also called an MCP server or app) and paste this address.</p>
           <CopyValue value={endpoint} label="MCP endpoint"/></li>
-        <li><h3>Authorize your account</h3>
-          <p>Start the connection in your AI app. Sign in to KiCad MCP Cloud and review the requested account permissions.</p></li>
-        <li><h3>Choose project access</h3>
-          <p>Return here after authorizing. Choose a project and approve the AI app in its access settings.</p>
-          <a className="button secondary" href="/projects">Choose projects <Icon name="arrow" size={15}/></a></li>
+        <li><h3>Sign in and approve</h3>
+          <p>Your AI app opens this site. Sign in, then choose Read or Edit for each project.</p></li>
+        <li><h3>Ask your first question</h3>
+          <p>For example: “List my KiCad projects and check the schematic.” You can change project access at any time.</p>
+          <a className="button secondary" href="/projects">Project access <Icon name="arrow" size={15}/></a></li>
       </ol>
-      <p className="endpoint-subtext">The endpoint alone does not grant project access. Review permissions on the <a href="/devices" className="text-link">Devices</a> page. A connected Cloud account does not imply a running KiCad engine.</p>
+      <p className="endpoint-subtext">Your computer must be online while the AI app works. Check it on the <a href="/devices" className="text-link">Devices</a> page.</p>
       <details className="mcp-client-help"><summary>Setup guides by app</summary>
         <div className="mcp-client-guides">
           <div className="client-guide-card">
@@ -67,7 +67,7 @@ export function renderConnectionsPage(
     :"This app can only read. Editing is not enabled on this server.";
 
   return renderPage({title:"AI connections",kind:"connections",eyebrow:"Workspace / Connections",
-    summary:"Review apps with access to your cloud account. A connection does not automatically share any KiCad project.",
+    summary:"The AI apps that can use your KiCad projects.",
     children:<div className="page-stack">
       {notice?<output className="output-notice">{notice}</output>:null}
       {connections.length===0?setup:null}
@@ -77,7 +77,7 @@ export function renderConnectionsPage(
         <div className="card-kicker">AUTHORIZED APPLICATIONS</div>
         <h2 id="connected-clients">{connections.length===1?"1 connected app":`${connections.length} connected apps`}</h2>
         <p className="section-description">
-          Connected applications can identify your Cloud account and query explicitly granted projects. Choose what to share from your <a href="/devices#registered-projects" className="text-link">Devices &amp; projects</a> page.
+          Each app can use only the projects you choose for it on your <a href="/devices#registered-projects" className="text-link">Devices &amp; projects</a> page.
         </p>
 
         {connections.length===0?<div className="empty-state">

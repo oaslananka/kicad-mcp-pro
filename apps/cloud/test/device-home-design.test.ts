@@ -57,7 +57,7 @@ test("disabled enrollment does not present a fake Add a device action",()=>{
   assert.doesNotMatch(html,/class="device-add-button"|Copy PowerShell setup command|Copy macOS and Linux setup command|id="connect-computer"/);
   assert.match(html,/not enabled on this deployment/);
   assert.match(html,/Reinstalling the Connector will not enable device enrollment/);
-  assert.match(html,/one-command setup/);
+  assert.match(html,/setup steps appear here when enrollment is enabled/);
   assert.equal((html.match(/id="registered-projects"/g)??[]).length,1);
   if(devices.length){
    assert.match(html,/Previously paired computer/);
@@ -65,7 +65,7 @@ test("disabled enrollment does not present a fake Add a device action",()=>{
   }
  }
 });
-test("first and returning devices offer one setup command per platform",()=>{
+test("first and returning devices offer the Windows app and one command per platform",()=>{
  for(const devices of [[],[device("Paired computer","connected")]]){
   const html=renderDevicesPage(devices,undefined,true,{sandboxMode:false});
   assert.match(html,/scripts\/install-cloud\.ps1/);
@@ -73,8 +73,8 @@ test("first and returning devices offer one setup command per platform",()=>{
   assert.match(html,/Copy PowerShell setup command/);
   assert.match(html,/Copy macOS and Linux setup command/);
   assert.match(html,/Keep the terminal open/);
-  assert.match(html,/live connection and tool activity logs/);
-  assert.match(html,/Editing depends on/);
+  assert.match(html,/<a class="button primary" href="\/download\/windows">Download for Windows<\/a>/);
+  assert.match(html,/More info<\/strong>, then <strong>Run anyway/);
   assert.doesNotMatch(html,/cloud setup --browse|cloud connect --|--project-dir/);
  }
 });
@@ -84,7 +84,8 @@ test("paired offline devices reuse the same install/update command and device id
  assert.match(offline,/href="#reconnect-computer"/);
  assert.match(offline,/id="reconnect-computer"/);
  assert.match(offline,/scripts\/install-cloud\.sh/);
- assert.match(offline,/existing registered device/i);
+ assert.match(offline,/pairing and permissions are kept/);
+ assert.match(offline,/from the Start menu/);
  assert.match(offline,/irm https:\/\/raw\.githubusercontent\.com\/oaslananka\/kicad-mcp-pro\/main\/scripts\/install-cloud\.ps1 \| iex/);
  assert.doesNotMatch(offline,/kicad-mcp-pro cloud status|kicad-mcp-pro cloud reconnect|read-only background Connector/);
  const connected=renderDevicesPage([device("Workbench","connected")]);

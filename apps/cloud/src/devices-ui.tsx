@@ -148,7 +148,7 @@ function deviceStatus(device:Device,sandboxMode:boolean){
   if(!device.enabled)return {label:"Disabled",description:"Disabled",ariaLabel:"Disabled",tone:"neutral",online:false};
   if(device.connectionState==="connected")return {label:"Online",description:"Cloud session active",ariaLabel:"Connected",tone:"ready",online:true};
   if(device.connectionState==="disconnected"){
-    const description=sandboxMode?"Local Connector disconnected":"Connector offline. Reconnect from this computer; your pairing stays saved.";
+    const description=sandboxMode?"Local Connector disconnected":"Start KiCad MCP Pro on this computer. Your pairing stays saved.";
     return {label:"Offline",description,ariaLabel:"Offline",tone:"neutral",online:false};
   }
   return {label:"Status unknown",description:"Cloud status unknown",ariaLabel:"Status unknown",tone:"neutral",online:false};
@@ -284,9 +284,8 @@ function DeviceProjects({device:d,context}:Readonly<{device:Device;context:ViewC
                     </button>
                   </form>:null}
                   {d.browseNeedsUpgrade?<p className="field-help">
-                    Update the KiCad MCP Pro Connector on this computer if needed,
-                    then reconnect from an interactive owner terminal to enable local folder selection on
-                    Windows, macOS, or Linux. The folder path stays private on your computer.
+                    To add a project, update KiCad MCP Pro on this computer and start it again.
+                    The folder path stays private on your computer.
                   </p>:null}
                 </div>
               </details>);
@@ -314,7 +313,7 @@ function DeviceList({context}:Readonly<{context:ViewContext}>){
           <div>
             <h3>No devices yet</h3>
             <p>{sandboxMode?"Connect this computer with the local development Connector.":
-              "Run kicad-mcp-pro cloud on your computer to connect."}</p>
+              "Connect the computer where you use KiCad. The steps are below."}</p>
           </div>
         </div>:
           <ul className="connections-list device-list">{devices.map(device=><DeviceRow key={device.id} device={device} context={context}/>)}</ul>}
@@ -330,25 +329,33 @@ const CLOUD_WINDOWS_INSTALL =
 const CLOUD_POSIX_INSTALL =
   "curl -fsSL https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.sh | bash";
 
-function PlatformSetupCommands(){
+/** Setup for one computer. Windows has an app; the other systems use one command. */
+function PlatformSetup({returning=false}:Readonly<{returning?:boolean}>){
   return <>
     <h3>Windows</h3>
-    <CopyValue value={CLOUD_WINDOWS_INSTALL} label="PowerShell setup command"/>
+    {returning?<p>Open <strong>KiCad MCP Pro</strong> from the Start menu. If it is not installed, install it first.</p>:null}
+    <a className={returning?"button secondary":"button primary"} href="/download/windows">Download for Windows</a>
+    {returning?null:<ol className="setup-steps">
+      <li>Open the downloaded file. The app is not signed yet, so Windows may warn you first.
+        Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+      <li>Your browser opens. Check that it shows the same code as the app, then approve.</li>
+      <li>Come back to this page and choose <strong>Add project</strong>.</li>
+    </ol>}
+    <p className="field-help">The app runs next to the clock and starts with Windows.</p>
+    <details className="device-setup-alternative">
+      <summary>Use PowerShell instead</summary>
+      <CopyValue value={CLOUD_WINDOWS_INSTALL} label="PowerShell setup command"/>
+      <p className="field-help">This also repairs an older <code>kicad-mcp-pro.exe</code> that does not start.
+        {" "}<a className="text-link" href="https://github.com/oaslananka/kicad-mcp-pro/blob/main/scripts/install-cloud.ps1"
+          target="_blank" rel="noopener noreferrer">Review Windows script</a></p>
+    </details>
     <h3>macOS / Linux</h3>
+    <p>Run this in a terminal. It installs or updates the program and connects this computer.</p>
     <CopyValue value={CLOUD_POSIX_INSTALL} label="macOS and Linux setup command"/>
-    <p className="field-help">Updated Connector releases pair before project selection. Editing depends on
-      the connected version, project Edit grant and available local KiCad tools.</p>
+    <p className="field-help">Keep the terminal open while you work.
+      {" "}<a className="text-link" href="https://github.com/oaslananka/kicad-mcp-pro/blob/main/scripts/install-cloud.sh"
+        target="_blank" rel="noopener noreferrer">Review macOS / Linux script</a></p>
   </>;
-}
-function WindowsBrokenLauncherHelp(){
-  return <details className="device-setup-alternative">
-    <summary>Existing CLI does not start</summary>
-    <p className="field-help">If an older <code>kicad-mcp-pro.exe</code> already on
-      PATH fails with <code>No module named kicad_mcp</code>, use the PowerShell
-      setup command on this page. It checks or repairs a separate managed installation;
-      it does not remove or overwrite your old launcher or a running Connector.
-      Do not delete a device or reset project permissions to fix a local executable.</p>
-  </details>;
 }
 function OfflineRecovery({context}:Readonly<{context:ViewContext}>){
   if(context.sandboxMode||!context.enrollmentAvailable||
@@ -356,32 +363,9 @@ function OfflineRecovery({context}:Readonly<{context:ViewContext}>){
   return <section className="card device-recovery-card" id="reconnect-computer"
       aria-labelledby="reconnect-computer-title">
     <h2 id="reconnect-computer-title"><Icon name="cpu" size={16}/> Start your paired computer</h2>
-    <p>Run the setup command for your computer. It checks the installation and reconnects
-      an existing registered device without pairing it again.</p>
-    <PlatformSetupCommands/>
-    <WindowsBrokenLauncherHelp/>
-    <p className="field-help">Keep the terminal open to remain Online.
-      Closing it disconnects your device, not your pairing.</p>
+    <p>Your computer is offline. Its pairing and permissions are kept.</p>
+    <PlatformSetup returning={true}/>
   </section>;
-}
-function CloudQuickStart({existing}:Readonly<{existing:boolean}>){
-  return <>
-    <p>Run one setup command in a local terminal. It installs or updates the CLI,
-      repairs a broken installation, and starts the Connector.</p>
-    <PlatformSetupCommands/>
-    <WindowsBrokenLauncherHelp/>
-    <p className="field-help">First pairing opens your browser for device approval.
-      {existing?" Existing paired computers retain their identities.":""}
-      {" "}On an Online device with a compatible Connector, Add Project opens the local folder picker.
-      Keep the terminal open while working for the live connection and tool activity logs.</p>
-    <a className="text-link"
-       href="https://github.com/oaslananka/kicad-mcp-pro/blob/main/scripts/install-cloud.ps1"
-       target="_blank" rel="noopener noreferrer">Review Windows script</a>
-    {" · "}
-    <a className="text-link"
-       href="https://github.com/oaslananka/kicad-mcp-pro/blob/main/scripts/install-cloud.sh"
-       target="_blank" rel="noopener noreferrer">Review macOS / Linux script</a>
-  </>;
 }
 function PairingSetup({context}:Readonly<{context:ViewContext}>){
   const {devices,sandboxMode}=context;
@@ -391,7 +375,7 @@ function PairingSetup({context}:Readonly<{context:ViewContext}>){
         {sandboxMode?<><p>Local development only. This workspace only accepts
           connections from this computer. Its existing Connector is configured locally.</p>
           <a className="text-link" href="/devices">Review connected devices</a></>:
-          <CloudQuickStart existing={false}/>}
+          <PlatformSetup/>}
       </section>:
       <section className="card pair-another-card" id="connect-computer">
         <h2><Icon name="cpu" size={16}/> Connect another computer</h2>
@@ -399,7 +383,7 @@ function PairingSetup({context}:Readonly<{context:ViewContext}>){
           {sandboxMode?<p>Local development only. This Cloud instance accepts connections
             from this computer (127.0.0.1). Additional computers need a separate
             network-enabled Cloud setup; remote pairing is unavailable here.</p>:
-          <CloudQuickStart existing={true}/>}
+          <PlatformSetup/>}
         </div>
       </section>);
 }
@@ -456,15 +440,13 @@ function RegisteredProjects({context}:Readonly<{context:ViewContext}>){
             :<div className="project-empty">
               <h3>No KiCad projects yet</h3>
               <p>{sandboxMode?"Project selection comes next. No local project is shared yet.":
-                <>Start <code>kicad-mcp-pro cloud</code> on this computer.
-                  Keep the terminal open, then choose a project using Add Project on its Online card.</>}</p>
+                "Connect your computer first. When it is online, choose Add project on its card."}</p>
             </div>}
 
           </section>);
 }
 function EnrollmentSetupExplanation(){
-  return <p>Reinstalling the Connector will not enable device enrollment. The one-command setup for
-    Windows, macOS and Linux becomes available here when enrollment is enabled.</p>;
+  return <p>Reinstalling the Connector will not enable device enrollment. The setup steps appear here when enrollment is enabled.</p>;
 }
 function UnavailableDevices(){
   return (<section className="card status-card" id="registered-projects"><div className="status-message">
@@ -492,19 +474,19 @@ function DeviceContents({context}:Readonly<{context:ViewContext}>){
 function ClientShortcuts(){
   return (      <section className="card client-shortcuts">
         <h2>Where you use it</h2>
-        <p>Connect your preferred AI client, then grant it access to a registered project.</p>
+        <p>Add KiCad MCP Cloud to your AI app, then choose what it can use.</p>
         <ul>
           <li><a className="client-shortcut-link" href="/connections" aria-label="Set up ChatGPT">
             <span className="client-icon"><Icon name="connections" size={20}/></span>
-            <span><strong>ChatGPT</strong><small>Review remote MCP connection settings.</small></span>
+            <span><strong>ChatGPT</strong><small>See the setup steps.</small></span>
             <b>Set up <Icon name="arrow" size={14}/></b></a></li>
           <li><a className="client-shortcut-link" href="/connections" aria-label="Set up Claude">
             <span className="client-icon"><Icon name="spark" size={20}/></span>
-            <span><strong>Claude</strong><small>Review connector permissions and setup.</small></span>
+            <span><strong>Claude</strong><small>See the setup steps.</small></span>
             <b>Set up <Icon name="arrow" size={14}/></b></a></li>
           <li><a className="client-shortcut-link" href="/connections" aria-label="Set up another MCP client">
             <span className="client-icon"><Icon name="cpu" size={20}/></span>
-            <span><strong>Other MCP clients</strong><small>Check endpoint details and authentication.</small></span>
+            <span><strong>Other MCP clients</strong><small>See the address and sign-in details.</small></span>
             <b>Details <Icon name="arrow" size={14}/></b></a></li>
         </ul>
       </section>);
@@ -536,7 +518,7 @@ export function renderDevicesPage(devices:ReadonlyArray<Device>,notice?:string,e
 ):string{
   const context={devices,projects,enrollmentAvailable,ownerSub,clients,savedGrants,sandboxMode,browseEnabled,writeClients,nativeWriteAvailable};
   return renderPage({title:"Devices",kind:"devices",eyebrow:"Workspace / Devices",userEmail,
-    summary:"Machines your AI clients can reach through KiCad MCP Cloud.",
+    summary:"The computers and KiCad projects your AI apps can use.",
     actions:enrollmentAvailable?<a className="button primary device-add-button" href="#connect-computer">
       <span className="device-add-plus" aria-hidden="true">+</span> Add a device
     </a>:null,

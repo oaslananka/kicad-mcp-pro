@@ -28,12 +28,9 @@ test("workspace overview uses full-width operational navigation, not a centered 
 
 test("Cloud availability never implies consent, pairing or a running device",()=>{
   const html=renderLanding(true);
-  assert.match(html,/Account sign-in available/);
-  assert.match(html,/Client consent required/);
-  assert.match(html,/Owner pairing required/);
-  assert.equal((html.match(/topology-indicator on/g)||[]).length,0);
-  assert.match(html,/<details class="home-setup-guide">/);
-  assert.match(html,/Start local HTTP/);
+  assert.match(html,/approve your computer in the browser/);
+  assert.match(html,/Nothing else on your computer is shared/);
+  assert.doesNotMatch(html,/Online|Connected/);
   assert.doesNotMatch(html,/Enterprise SSO|PRO Tier|FIDO2 required/);
 });
 
