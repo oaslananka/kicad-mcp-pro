@@ -1,8 +1,9 @@
 # Claude directory listing for the hosted Cloud connector
 
-**Status: prepared, not submitted.** These are the values for listing the hosted
-connector as a single remote MCP server. The local stdio server has its own page,
-[`anthropic-directory.md`](anthropic-directory.md).
+These are the values for listing the hosted connector as a single remote MCP
+server. The current status is only in
+[`docs/public-listing.md`](../public-listing.md). The local stdio server has its own
+page, [`anthropic-directory.md`](anthropic-directory.md).
 
 Rules read on 2026-12-27:
 [submission](https://claude.com/docs/connectors/building/submission),
@@ -150,8 +151,12 @@ never a private board.
 - [ ] `CLOUD_MCP_DIRECT_TOOL_PILOT=true` and `OPEN_SIGN_UP=true` in production, and
       Claude shows the named tools.
 - [ ] The documentation, privacy, terms and support pages open without signing in.
-- [ ] The form was opened again after the release, so that it captured the new
-      tool texts. **Content** shows no suggestion.
+- [ ] The form captured the tool texts of the release. Claude keeps the old list
+      until the connector is disconnected and connected again under **Plugins**;
+      then reload the form and choose the connector again under **Source**.
+      **Content** shows no suggestion.
+- [ ] **Source** still says **Client ID Metadata Document**. Choosing the connector
+      again can reset it to Dynamic Client Registration.
 - [ ] Optional: every published tool was called once from Claude or MCP Inspector.
       The portal has a separate box for this. On 2026-12-27 all 45 tools ran on
       staging with KiCad 10.0.9 through a scripted MCP client, which is not the
