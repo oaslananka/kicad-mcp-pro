@@ -20,6 +20,7 @@ from pydantic import TypeAdapter, ValidationError
 from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
 from kicad_mcp.cloud_pcb_instance import NativePcbInstance
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
+from kicad_mcp.cloud_result_paths import hide_local_paths
 from kicad_mcp.cloud_write_snapshots import (
     SnapshotError,
     begin_snapshot,
@@ -254,12 +255,7 @@ def _redact_private_paths(value: object, project_dir: str, home: str, depth: int
             str(k): _redact_private_paths(v, project_dir, home, depth + 1) for k, v in value.items()
         }
     if isinstance(value, str):
-        for prefix in (project_dir, project_dir.replace("\\", "/"), home, home.replace("\\", "/")):
-            if prefix:
-                value = value.replace(prefix, "[local-path]")
-        return re.sub(
-            r"(?i)(?:file://|[a-z]:[\\/]|\\\\[^\s\"<>]+)[^\s\"<>]*", "[local-path]", value
-        )
+        return hide_local_paths(value, project_dir, home)
     return value
 
 
