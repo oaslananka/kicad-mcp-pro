@@ -12,7 +12,8 @@ const pages:ReadonlyMap<string,PublicPage>=new Map([
   ["/support",{title:"Support",
     summary:"Where to get help, and the most common tasks."}]
 ]);
-const inlinePattern=/\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+// No part may match its own opening mark, so the search stays linear.
+const inlinePattern=/\*\*([^*]+)\*\*|`([^`]+)`|\[([^[\]]+)\]\(([^()\s]+)\)/g;
 
 function inline(text:string):ReactNode[]{
   const nodes:ReactNode[]=[];
@@ -54,5 +55,5 @@ export function renderPublicPage(path:string):string|null{
   const source=publicAsset(path+".md");
   if(!page||!source)return null;
   return renderPage({title:page.title,kind:"policy",canonicalPath:path,summary:page.summary,
-    children:<article className="card policy">{blocks(source.body.toString("utf8")).map(block)}</article>});
+    children:<article className="card policy">{blocks(source.body.toString("utf8")).map((text,index)=>block(text,index))}</article>});
 }

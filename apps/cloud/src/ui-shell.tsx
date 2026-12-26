@@ -93,6 +93,25 @@ function PublicHeader({kind,navEnabled}:Pick<Props,"kind"|"navEnabled">){
     </div>
   </div></header>;
 }
+function ThemeMeta({appearance}:Readonly<{appearance:Appearance}>){
+  return <>
+    <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
+    {appearance==="system"?<>
+      <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
+      <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
+    </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
+  </>;
+}
+function SearchMeta({kind,summary,canonicalPath}:Pick<Props,"kind"|"summary"|"canonicalPath">){
+  let description="Manage KiCad MCP Cloud connections and access.";
+  if(kind==="home")description=publicDescription;
+  else if(canonicalPath&&summary)description=summary;
+  return <>
+    <meta name="description" content={description}/>
+    <meta name="robots" content={kind==="home"||canonicalPath?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
+    {canonicalPath?<link rel="canonical" href={"https://kicad-mcp-pro.oaslananka.dev"+canonicalPath}/>:null}
+  </>;
+}
 export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,actions,adminNav=false,refresh,canonicalPath}:Props):string{
   const workspace=workspacePages.has(kind);
   const appearance=appearanceContext.getStore()??"dark";
@@ -101,14 +120,8 @@ export function renderPage({title,eyebrow,summary,kind,children,navEnabled=true,
     <html lang="en" data-theme={appearance}><head>
       <meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
       {refresh?<meta httpEquiv="refresh" content={"0;url="+refresh}/>:null}
-      <meta name="color-scheme" content={appearance==="system"?"dark light":appearance}/>
-      {appearance==="system"?<>
-        <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)"/>
-        <meta name="theme-color" content="#faf6ef" media="(prefers-color-scheme: light)"/>
-      </>:<meta name="theme-color" content={appearance==="light"?"#faf6ef":"#0e0d0b"}/>}
-      <meta name="description" content={kind==="home"?publicDescription:canonicalPath&&summary?summary:"Manage KiCad MCP Cloud connections and access."}/>
-      <meta name="robots" content={kind==="home"||canonicalPath?"index, follow, max-snippet:-1, max-image-preview:large":"noindex, nofollow"}/>
-      {canonicalPath?<link rel="canonical" href={"https://kicad-mcp-pro.oaslananka.dev"+canonicalPath}/>:null}
+      <ThemeMeta appearance={appearance}/>
+      <SearchMeta kind={kind} summary={summary} canonicalPath={canonicalPath}/>
       {kind==="home"?<>
         <link rel="canonical" href="https://kicad-mcp-pro.oaslananka.dev/"/>
         <meta property="og:type" content="website"/>

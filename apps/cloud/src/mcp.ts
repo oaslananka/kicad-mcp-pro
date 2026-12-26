@@ -179,28 +179,29 @@ export function createCloudMcpHandler(
         ?"unverified" as const
         :claim.operations.includes("move_footprint")
         ?"advertised" as const:"not_advertised" as const;
+      let legacyReason="cloud_read_not_enabled";
+      if(localReadEnabled)legacyReason=connectorConnected?"owner_operation_required":"device_not_connected";
+      let guidance:string|undefined;
+      if(readAttemptReady)guidance=directToolsEnabled
+        ?"Call the KiCad tools by name. access shows whether you may edit this project."
+        :"Legacy presence may be unavailable while signed MCP tools work. "+
+          "Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write."+
+          " A connected device alone does not confirm KiCad Editor or editing access.";
+      else if(directToolsEnabled&&!connectorConnected)guidance=
+        "The user's computer is not connected. Ask them to start KiCad MCP Pro there. "+
+        "If it is already running, try again in a few seconds.";
       return {
         ...project,
         // Named tools use only the signed bridge, so its state is the answer.
         ...(directToolsEnabled?{available:readAttemptReady,reason:state}:{
-          available:false,
-          reason:!localReadEnabled?"cloud_read_not_enabled":
-            !connectorConnected?"device_not_connected":"owner_operation_required"
+          available:false,reason:legacyReason
         }),
         connectorConnected,
         // What this app may actually do: the saved mode narrowed by its scopes.
         access:actor.scopes.has("projects:write")&&project.maxMode==="write"?"edit":"read",
         // A live signed MCP bridge is distinct from the optional legacy
         // presence reader; neither state proves an open KiCad GUI or WRITE.
-        ...(readAttemptReady?{guidance:directToolsEnabled
-          ?"Call the KiCad tools by name. access shows whether you may edit this project."
-          :"Legacy presence may be unavailable while signed MCP tools work. "+
-            "Use local_mcp_catalog to find actual tools, then local_mcp_read or local_mcp_write."+
-            " A connected device alone does not confirm KiCad Editor or editing access."
-        }:directToolsEnabled&&!connectorConnected?{guidance:
-          "The user's computer is not connected. Ask them to start KiCad MCP Pro there. "+
-          "If it is already running, try again in a few seconds."
-        }:{}),
+        ...(guidance?{guidance}:{}),
         localMcp:{
           bridgeConfigured,readAttemptReady,state,sessionNativeWriteMode,
           nativeWriteAuthorization:"unverified" as const
