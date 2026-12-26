@@ -185,7 +185,6 @@ export async function handlePairingDeviceRequest(
   if(!signature){reply(res,400,{error:"invalid_request"});return true;}
   if(!api.registerProject){reply(res,400,{error:"unavailable"});return true;}
   const result=await api.registerProject(source,fields.data.deviceId,fields.data.alias,signature);
-  if(result.kind==="limit_reached"){reply(res,409,{error:"project_limit_reached",limit:result.limit});return true;}
   if(result.kind==="throttled"){reply(res,429,{error:"rate_limited"});return true;}
   if(result.kind!=="ok"){reply(res,400,{error:"unavailable"});return true;}
   reply(res,200,{

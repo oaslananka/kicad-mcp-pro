@@ -5,7 +5,6 @@ import {type RecoveryIdentity,validRecoveryIdentity} from "./device-pairing.js";
 import {readDeviceInventory,validInventoryRequest,type InventoryRequest,type InventoryStatus} from "./device-inventory-status.js";
 import {pairingServerKey} from "./pairing-review.js";
 import {PgPairingBudget} from "./pairing-budget.js";
-import type {ProjectLimitLookup} from "./project-limit.js";
 
 type IssueResult=Awaited<ReturnType<PgPairingChallenges["issue"]>>;
 export type PairingDeviceOutcome<T>={kind:"ok";data:T}|{kind:"throttled"}|{kind:"unavailable"};
@@ -18,7 +17,7 @@ export interface PairingDevicePort {
     Promise<PairingDeviceOutcome<{approved:boolean;denied?:true}>>;
   inventoryStatus?(source:string,request:InventoryRequest,signature:Buffer):Promise<PairingDeviceOutcome<InventoryStatus>>;
   registerProject?(source:string,deviceId:string,alias:string,signature:Buffer):
-    Promise<PairingDeviceOutcome<RegisteredProject>|{kind:"limit_reached";limit:number}>;
+    Promise<PairingDeviceOutcome<RegisteredProject>>;
 }
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Keep all counters saturated inside the schema's 1..41 bound.
@@ -32,9 +31,9 @@ const WINDOW_MINUTES=15;
 export class PgPairingDeviceAPI implements PairingDevicePort {
   private readonly store:PgPairingChallenges;
   private readonly budget:PgPairingBudget;
-  constructor(private readonly pool:Pool,authSecret:string,projectLimit?:ProjectLimitLookup){
+  constructor(private readonly pool:Pool,authSecret:string){
     const base=pairingServerKey(authSecret);
-    this.store=new PgPairingChallenges(pool,base,projectLimit);
+    this.store=new PgPairingChallenges(pool,base);
     this.budget=new PgPairingBudget(pool,authSecret);
   }
   async issue(source:string,alias:string,publicKeyDer:Buffer):
@@ -88,7 +87,7 @@ export class PgPairingDeviceAPI implements PairingDevicePort {
     return {kind:"ok",data:await readDeviceInventory(this.pool,request,signature)};
   }
   async registerProject(source:string,deviceId:string,alias:string,signature:Buffer):
-    Promise<PairingDeviceOutcome<RegisteredProject>|{kind:"limit_reached";limit:number}>{
+    Promise<PairingDeviceOutcome<RegisteredProject>>{
     if(!source||source.length>256||typeof deviceId!=="string"||!UUID.test(deviceId)||
        typeof alias!=="string"||alias.length<1||alias.length>64||
        !Buffer.isBuffer(signature)||signature.length!==64)
@@ -96,7 +95,7 @@ export class PgPairingDeviceAPI implements PairingDevicePort {
     if(!await this.budget.take("project-source",source,40))return {kind:"throttled"};
     if(!await this.budget.take("project-device",deviceId,20))return {kind:"throttled"};
     const result=await this.store.registerProject(deviceId,alias,signature);
-    return result.kind==="ok"?{kind:"ok",data:result}:result;
+    return result.kind==="ok"?{kind:"ok",data:result}:{kind:"unavailable"};
   }
 }
 

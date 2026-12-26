@@ -30,6 +30,7 @@ import {pairingLoginContinuationClient} from "./pairing-login-continuation.js";
 import {copyValueClient} from "./copy-value.js";
 import {ownerApiResponse,cliApproveResponse,type PgOwnerApiAccess} from "./owner-api.js";
 import {matchToolCalls,type PgUsage} from "./usage.js";
+import {limitCalls,type RequestLimit} from "./request-limit.js";
 import type {TrustedOAuthReadIdentity} from "./connector-read-gate.js";
 import type {PreparedOwnerSummary,SummaryReadResult,PreparedOwnerDrc,DrcReadResult,
   PreparedOwnerInspection,InspectionReadResult,
@@ -159,6 +160,8 @@ export type CloudHttpServices={
   reviewSignIn?:import("./review-sign-in.js").ReviewSignIn;
   /** Plans of a hosted installation. Absent means no plans, no limits and no billing pages. */
   billing?:import("./billing-browser.js").BillingServices;
+  /** Monthly request limit of each plan. Absent means that nothing is limited. */
+  requestLimit?:Pick<RequestLimit,"refuse">;
   // Metadata-only, owner-granted + manually started local one-shot pilot.
   // Never enable this from an untrusted request or merely from WS presence.
   mcpProjectPresenceEnabled?:boolean;
@@ -951,7 +954,7 @@ async function handleRequest(
         inventory,actor,presenceReader,drcReader,inspectionReader,boardReader,schematicReader,
         signedRelay?.isDeviceConnected,signedRelay?.getDeviceCapabilityClaim,
         config.publicOrigin+"/.well-known/oauth-protected-resource",
-        genericCatalog,genericCall,services.mcpDirectToolPilotEnabled===true);
+        genericCatalog,limitCalls(genericCall,services.requestLimit,actor.sub),services.mcpDirectToolPilotEnabled===true);
       let output: Response;
       try {
         output = await handler.fetch(request);

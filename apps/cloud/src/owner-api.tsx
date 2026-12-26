@@ -10,7 +10,6 @@ import type {GrantManagement,BrowserGrantSummary} from "./grants.js";
 import type {PgUsage,UsageEvent} from "./usage.js";
 import {hashToken} from "./usage.js";
 import {PgPairingBudget} from "./pairing-budget.js";
-import {ProjectLimitReached} from "./project-limit.js";
 
 const OPAQUE_CHARS="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 function validRequestId(value:unknown):value is string{
@@ -371,10 +370,7 @@ export async function ownerApiResponse(request:Request,origin:string,
     if(typeof alias!=="string")return apiError(400,"invalid_request");
     let created:string|null;
     try{created=await devices.createProject(owner,deviceId,alias);}
-    catch(cause){
-      return cause instanceof ProjectLimitReached?
-        jsonBody({error:"project_limit_reached",limit:cause.limit},409):apiError(503,"unavailable");
-    }
+    catch{return apiError(503,"unavailable");}
     if(!created)return apiError(404,"not_found");
     return jsonBody({id:created,alias},201);
   }

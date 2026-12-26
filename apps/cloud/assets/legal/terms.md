@@ -55,7 +55,7 @@ Cloud may offer paid plans. **Settings** shows whether a plan applies to your ac
 - **Renewal.** A subscription renews for the same period, and you are charged again, until you cancel.
 - **Cancelling.** Cancel at any time under **Manage billing** in Settings. The plan stays active until the end of the period you paid for.
 - **Refunds.** Write to us or to Polar ([support@polar.sh](mailto:support@polar.sh)). Requests are decided under the law that applies to you and Polar's Buyer Terms. Your legal rights as a consumer, including any right to withdraw from a purchase, stay unchanged.
-- **Limits.** If a plan ends or a limit becomes lower, projects you already connected stay connected. You cannot add another one until you are below the limit.
+- **Limits.** A plan can limit how many requests your AI applications make through Cloud in a calendar month (UTC). When the limit is reached, Cloud refuses further requests until the next month. Your account, projects and settings stay as they are, and the local server has no such limit.
 - **Changes.** We may change plans, prices and limits. We will tell you before a higher price applies to a subscription you already have, so that you can cancel first.
 
 ## 11. Suspension and ending

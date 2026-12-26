@@ -3,6 +3,7 @@ import {adminNavContext} from "./appearance.js";
 import {AppearancePicker,docsUrl,renderPage,sourceUrl} from "./ui-shell.js";
 
 import type {PlanView} from "./billing-browser.js";
+import {nextMonth} from "./request-limit.js";
 
 type Provider="google"|"github";
 const providerNames:Readonly<Record<Provider,string>>={google:"Google",github:"GitHub"};
@@ -60,19 +61,21 @@ function SignInMethods({providers,linked}:Readonly<{providers:ReadonlyArray<Prov
   </li>)}</ul>;
 }
 const day=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
-function projects(count:number):string{return count===1?"1 project":count+" projects";}
+const amount=(count:number)=>count.toLocaleString("en-US");
 /** Prices and what is on sale live on the payment page, never here. */
 function PlanCard({plan,used,confirming}:PlanView){
-  const {tier,projectLimit,cancelled,expiresAt,upgradeLimit}=plan;
+  const {tier,requestLimit,cancelled,expiresAt,upgradeLimit}=plan;
   const ends=cancelled&&expiresAt&&Number.isFinite(Date.parse(expiresAt))?day.format(new Date(expiresAt)):null;
   return <section className="card" id="plan" aria-labelledby="plan-title"><h2 id="plan-title">Plan</h2>
     {confirming?<output className="output-notice">Your payment is being confirmed. This can take a few seconds.
       {" "}<a className="text-link" href="/settings?billing=returned">Check again</a></output>:null}
-    <p><strong>{tier==="pro"?"Pro":"Free"}</strong>, with {used} of {projects(projectLimit)} connected</p>
-    {used>=projectLimit?<p className="hint">You cannot add another project now. The ones you have keep working,
-      and removing one makes room.</p>:null}
+    <p><strong>{tier==="pro"?"Pro":"Free"}</strong>, with {amount(used)} of {amount(requestLimit)} requests used this month</p>
+    {used>=requestLimit?<p>Your AI apps cannot use KiCad through Cloud until {nextMonth()}. Your projects stay as they are,
+      and KiCad MCP Pro used directly on your computer has no limit.</p>:null}
+    <p className="hint">A request is one tool that an AI app runs in KiCad on your computer, such as a rule check or an edit.
+      Failed requests and looking up your projects do not count. Counting starts again on {nextMonth()}.</p>
     {ends?<p className="hint">Cancelled. It stays active until {ends} and does not renew.</p>:null}
-    {upgradeLimit===null?null:<><p className="hint">Pro connects up to {projects(upgradeLimit)}. You see the prices before you pay.</p>
+    {upgradeLimit===null?null:<><p className="hint">Pro includes {amount(upgradeLimit)} requests a month. You see the prices before you pay.</p>
       <form action="/billing/checkout" method="post">
         <button className="button primary" type="submit">Upgrade to Pro</button></form></>}
     {tier==="pro"?<form action="/billing/portal" method="post">

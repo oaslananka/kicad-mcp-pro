@@ -19,7 +19,7 @@ This policy covers the hosted service at kicad-mcp-pro.oaslananka.dev ("Cloud") 
 | Sessions | Session token, IP address, browser type, times | Keep you signed in and protect the account |
 | Devices and projects | Device name, device public key, project names, last-seen time, the access you chose for each project | Reach the right computer and enforce your choice |
 | AI connections | Applications you authorised, their permissions, access and refresh tokens, a record of permission changes | Let the application act for you and let you revoke it |
-| Activity | For each tool call: application, tool name, result status and time. No arguments and no results. Monthly totals. | Show your usage and investigate abuse |
+| Activity | For each tool call: application, tool name, result status and time. No arguments and no results. Monthly totals. | Show your usage, apply the limit of your plan and investigate abuse |
 | Plan, only if you buy one | Your internal account identifier, the plan, its limit and its renewal or end date. We can also see the purchase details that our payment provider shows sellers, such as name, email address, billing address, amount and date. We never receive your full card number. | Apply your plan and help with billing questions |
 | Security records | Pairing and connection challenges, rate-limit counters, one-use write records, and, if you register them, passkey public keys and command-line tokens (as hashes) | Prevent replay and abuse |
 

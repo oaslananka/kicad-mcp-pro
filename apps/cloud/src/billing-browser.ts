@@ -6,7 +6,7 @@ import {pageHeaders} from "./page-headers.js";
 /** Present only on a hosted installation that is connected to the billing service. */
 export type BillingServices=Readonly<{
   plans:Pick<AccountPlans,"current"|"paymentPage"|"expectChange">;
-  connectedProjects:(ownerSub:string)=>Promise<number>;
+  requestsThisMonth:(ownerSub:string)=>Promise<number>;
 }>;
 export type PlanView=Readonly<{plan:AccountPlan;used:number;confirming:boolean}>;
 
@@ -56,6 +56,6 @@ export function returnFromPayment(url:URL,userId:string,billing?:BillingServices
 export async function planView(url:URL,userId:string,billing?:BillingServices):Promise<PlanView|undefined>{
   const plan=await billing?.plans.current(userId);
   if(!billing||!plan)return undefined;
-  const used=await billing.connectedProjects(userId);
+  const used=await billing.requestsThisMonth(userId);
   return {plan,used,confirming:plan.tier==="free"&&url.searchParams.get("billing")==="returned"};
 }

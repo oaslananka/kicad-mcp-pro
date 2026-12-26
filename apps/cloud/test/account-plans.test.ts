@@ -35,7 +35,7 @@ test("billing is off without its settings and refuses half or unsafe ones",()=>{
 
 test("a plan is read with the internal account id and kept for a minute",async()=>{
   const {plans,calls,wait}=service(free);
-  assert.deepEqual(await plans.current("user-1"),{tier:"free",projectLimit:2,expiresAt:null,cancelled:false,upgradeLimit:50});
+  assert.deepEqual(await plans.current("user-1"),{tier:"free",requestLimit:2,expiresAt:null,cancelled:false,upgradeLimit:50});
   wait(MINUTE-1);
   await plans.current("user-1");
   assert.equal(calls.length,1);
@@ -62,7 +62,7 @@ test("an outage keeps the last known plan for 72 hours and then lifts the limit"
   for(const failure of [new Error("offline"),503,{tier:"gold",limit:9}]){
     answer(failure);
     wait(MINUTE);
-    assert.equal((await plans.current("u"))?.projectLimit,50);
+    assert.equal((await plans.current("u"))?.requestLimit,50);
   }
   const asked=calls.length;
   await plans.current("u");
