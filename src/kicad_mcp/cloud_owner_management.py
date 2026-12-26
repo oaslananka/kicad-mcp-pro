@@ -133,6 +133,13 @@ def forget_token(origin: str) -> None:
         raise CloudManagementError("Could not remove private Cloud credentials.") from exc
 
 
+def _require_success(status: int, path: str) -> None:
+    if status == 409 and path == _PROJECTS_PATH:
+        raise CloudManagementError(_PROJECT_LIMIT)
+    if status < 200 or status >= 300:
+        raise CloudManagementError("Cloud management request failed (HTTP " + str(status) + ").")
+
+
 class CloudOwnerApi:
     """Bound, no-redirect HTTPS JSON access to one verified Cloud origin."""
 
@@ -185,12 +192,7 @@ class CloudOwnerApi:
                 preload_content=False,
             )
             try:
-                if response.status == 409 and path == _PROJECTS_PATH:
-                    raise CloudManagementError(_PROJECT_LIMIT)
-                if response.status < 200 or response.status >= 300:
-                    raise CloudManagementError(
-                        "Cloud management request failed (HTTP " + str(response.status) + ")."
-                    )
+                _require_success(response.status, path)
                 content = response.read(_MAX_RESPONSE + 1)
                 if len(content) > _MAX_RESPONSE:
                     raise CloudManagementError("Cloud management response is too large.")

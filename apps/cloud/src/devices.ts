@@ -539,6 +539,9 @@ async function saveChosenAccess(req:Request,identity:BrowserIdentity,owner:strin
   }catch{return false;}
 }
 
+function pickerReturn(outcome:"unavailable"|"cancelled"|"invalid"):Response{
+  return new Response(null,{status:303,headers:{Location:"/projects?picker="+outcome,"Cache-Control":"no-store"}});
+}
 /** Signed owner action asks the foreground Connector to open its native folder dialog. */
 async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   devices:DeviceManagementPort,services:DeviceRequestServices):Promise<Response>{
@@ -568,20 +571,10 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   // computer. The server receives opaque tokens, never a local file path or
   // uploaded project files. The device advertises Browse only in an
   // interactive foreground session.
-  if(!folders.supportsBrowse?.(who.user,device))
-    return new Response(null,{status:303,headers:{
-      Location:"/projects?picker=unavailable","Cache-Control":"no-store"
-    }});
+  if(!folders.supportsBrowse?.(who.user,device))return pickerReturn("unavailable");
   const selection=await folders.chooseFolder(who.user,device);
-  if(!selection)return new Response(null,{status:303,headers:{
-    Location:"/projects?picker=unavailable","Cache-Control":"no-store"
-  }});
-  if(selection.status==="cancelled"||selection.status==="invalid"){
-    return new Response(null,{status:303,headers:{
-      "Location":selection.status==="cancelled"?"/projects?picker=cancelled":
-        "/projects?picker=invalid","Cache-Control":"no-store"
-    }});
-  }
+  if(!selection)return pickerReturn("unavailable");
+  if(selection.status==="cancelled"||selection.status==="invalid")return pickerReturn(selection.status);
   if(selection.status!=="selected"||!selection.folderId||!selection.name||
      !selection.projects?.length)return error(503);
   const stamp=String(Date.now()),nonce=randomBytes(16).toString("base64url");
@@ -600,6 +593,14 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   });
 }
 
+/** Adds the project and returns its id, or the answer for the browser when it was not added. */
+async function addProject(devices:DeviceManagementPort,owner:string,device:string,alias:string):Promise<string|Response>{
+  try{return await devices.createProject?.(owner,device,alias)??error(409);}
+  catch(cause){
+    if(cause instanceof ProjectLimitReached)return limitReached();
+    throw cause;
+  }
+}
 /** Local selection is atomic from the user's perspective: persist Cloud label
  * only after a real signed device has confirmed this actual KiCad folder. */
 async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
@@ -630,13 +631,8 @@ async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
   if(!own.some(d=>d.id===device&&d.enabled&&!d.revoked))return error(404);
   const listing=await folders.listFolder(who.user,device,folder);
   if(!listing?.project)return error(422);
-  let newId:string|null;
-  try{newId=await devices.createProject(who.user,device,alias);}
-  catch(cause){
-    if(cause instanceof ProjectLimitReached)return limitReached();
-    throw cause;
-  }
-  if(!newId)return error(409);
+  const newId=await addProject(devices,who.user,device,alias);
+  if(newId instanceof Response)return newId;
   let accepted=false;
   try{accepted=await folders.bindFolder(who.user,device,folder,newId);}
   catch{accepted=false;}
