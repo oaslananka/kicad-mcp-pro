@@ -64,6 +64,7 @@ nav:
       - Accessibility: accessibility.md
       - Internationalization: internationalization.md
       - Installation: installation.md
+      - Use from Claude and ChatGPT: cloud/getting-started.md
       - Client Configuration: client-configuration.md
       - Configuration: configuration.md
       - Troubleshooting: troubleshooting.md

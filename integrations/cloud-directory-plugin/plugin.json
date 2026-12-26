@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "design-tools-for-kicad",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Check and edit the KiCad projects you choose, on your own computer, through the hosted KiCad MCP Pro connector.",
   "author": {
     "name": "oaslananka",
@@ -49,19 +49,19 @@
               "description": "Find the project and run the schematic check",
               "prompt": "List my KiCad projects and check the schematic for electrical errors.",
               "tools_triggered": "list_projects, run_erc",
-              "expected_behavior": "Name the demo project without a local path, run the electrical check on the connected computer and report the number of problems with a short explanation of each."
+              "expected_behavior": "Name the demo project without a local path, run the electrical check on the connected computer and report that it found no violations."
             },
             {
               "description": "Run the board rule check",
               "prompt": "Run the board rule check and explain each problem in plain words.",
               "tools_triggered": "run_drc",
-              "expected_behavior": "Report the number of rule violations and explain them. If there are none, say so without calling the board ready to manufacture."
+              "expected_behavior": "Report one warning, a silkscreen text that lies on a solder pad of C1, and explain it. Do not call the board ready to manufacture."
             },
             {
               "description": "Read the parts",
-              "prompt": "Which resistors are in my schematic, and what are their values?",
+              "prompt": "Which parts are in my schematic, and what are their values?",
               "tools_triggered": "sch_get_symbols",
-              "expected_behavior": "List R1 and R2 with the values stored in the schematic."
+              "expected_behavior": "List J1, C1, R1 and D1 with the values stored in the schematic. R1 is 1k."
             },
             {
               "description": "Search the libraries",
