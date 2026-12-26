@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import type {BillingServices} from "./billing-browser.js";
 import type {BrowserIdentity} from "./browser.js";
 import {renderNotice} from "./browser-ui.js";
 import {isCloudServiceOwner,isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
@@ -11,6 +12,7 @@ import {pageHeaders} from "./page-headers.js";
 /** Account administration and self-service deletion. Every check is server side. */
 type Context={
   request:Request;identity:BrowserIdentity;origin:string;url:URL;admin:OwnerAdminServices;
+  billing?:BillingServices;
 };
 type Viewer={id:string;email:string;owner:boolean};
 
@@ -62,6 +64,12 @@ async function formFields({request,origin}:Context,
   return fields;
 }
 
+/** Deleting such an account would leave its owner paying for something they can no longer reach. */
+async function planRenews({billing}:Context,userId:string):Promise<boolean>{
+  const plan=await billing?.plans.current(userId);
+  return plan?.tier==="pro"&&!plan.cancelled&&plan.expiresAt!==null;
+}
+
 function confirmed(value:string|null,email:string):boolean{
   return value!==null&&value.trim().toLowerCase()===email.trim().toLowerCase();
 }
@@ -110,6 +118,8 @@ async function accountAction(context:Context,me:Viewer,action:string):Promise<Re
     return notice("Not allowed","Service owner accounts cannot be blocked or deleted.",409);
   if(action!=="unblock"&&!confirmed(fields.get("confirm"),target.email))
     return accountDetail(context,me,id,{error:CONFIRM_ERROR,status:400});
+  if(action==="delete"&&await planRenews(context,id))
+    return accountDetail(context,me,id,{error:"This account pays for a plan that renews. Cancel the plan first.",status:409});
   let done:boolean;
   if(action==="block")done=await admin.lifecycle.block(id);
   else if(action==="unblock")done=await admin.lifecycle.unblock(id);
@@ -150,12 +160,13 @@ async function selfDeletion(context:Context):Promise<Response|null>{
   const me=await viewer(context);
   if(!me)return redirect("/sign-in");
   const owner=isProtectedAccount(admin.allowlist,me.email);
+  const renewing=!owner&&await planRenews(context,me.id);
   if(request.method==="GET")
-    return html(renderAccountDeletionPage({email:me.email,owner}));
+    return html(renderAccountDeletionPage({email:me.email,owner,renewing}));
   // No account id is accepted: this form can only delete the signed-in account.
   const fields=await formFields(context,["confirm"]);
   if(!(fields instanceof URLSearchParams))return notice("Request refused",fields.message,fields.status);
-  if(owner)return html(renderAccountDeletionPage({email:me.email,owner}),409);
+  if(owner||renewing)return html(renderAccountDeletionPage({email:me.email,owner,renewing}),409);
   if(!confirmed(fields.get("confirm"),me.email))
     return html(renderAccountDeletionPage({email:me.email,owner,error:CONFIRM_ERROR}),400);
   if(!await admin.lifecycle.erase(me.id))return notFound();
@@ -165,7 +176,7 @@ async function selfDeletion(context:Context):Promise<Response|null>{
 }
 
 export async function accountBrowserResponse(request:Request,identity:BrowserIdentity,origin:string,
-  admin?:OwnerAdminServices):Promise<Response|null>{
+  admin?:OwnerAdminServices,billing?:BillingServices):Promise<Response|null>{
   const url=new URL(request.url);
   const selfService=url.pathname==="/account/delete";
   if(!selfService&&url.pathname!=="/admin"&&!url.pathname.startsWith("/admin/"))return null;
@@ -173,7 +184,7 @@ export async function accountBrowserResponse(request:Request,identity:BrowserIde
     const session=await identity.api?.getSession({headers:request.headers});
     return session?.user?notFound():redirect("/sign-in");
   }
-  const context={request,identity,origin,url,admin};
+  const context={request,identity,origin,url,admin,billing};
   try{
     return selfService?await selfDeletion(context):await adminRoute(context);
   }catch{

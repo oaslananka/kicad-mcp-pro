@@ -157,6 +157,8 @@ export type CloudHttpServices={
   usage?:PgUsage;
   ownerAdmin?:import("./owner-admin.js").OwnerAdminServices;
   reviewSignIn?:import("./review-sign-in.js").ReviewSignIn;
+  /** Plans of a hosted installation. Absent means no plans, no limits and no billing pages. */
+  billing?:import("./billing-browser.js").BillingServices;
   // Metadata-only, owner-granted + manually started local one-shot pilot.
   // Never enable this from an untrusted request or merely from WS presence.
   mcpProjectPresenceEnabled?:boolean;
@@ -295,7 +297,7 @@ async function handleRequest(
       }
       if (identity && (path === "/devices/projects/browse" ||
         path === "/devices/projects/select" || path === "/devices/projects/rename" ||
-        path === "/sign-in" || path === "/sign-in/review" || path === "/sign-out" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
+        path === "/sign-in" || path === "/sign-in/review" || path === "/sign-out" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/billing/") || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
         const method=req.method??"GET";
         const headers=new Headers();
         for (const [name,value] of Object.entries(req.headers)) {
@@ -338,7 +340,7 @@ async function handleRequest(
         } else {
           answer=await browserResponse(browserRequest,identity,config.publicOrigin,
             services.usage,{admin:services.ownerAdmin,nativeWriteAvailable:nativeWriteReady(services),
-              review:services.reviewSignIn});
+              review:services.reviewSignIn,billing:services.billing});
         }
         if (answer) {
           const responseHeaders=Object.fromEntries(answer.headers);

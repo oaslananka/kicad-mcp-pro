@@ -61,6 +61,14 @@ function checkReviewSignIn(){
   if(!/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(hash)||!realDay||day-Date.now()>90*86_400_000)
     throw new Error("INVALID_REVIEW_SIGN_IN");
 }
+// Same rules as src/account-plans.ts. The key itself is never printed.
+function checkBilling(){
+  const url=(process.env.BILLING_SERVICE_URL??"").trim(),token=(process.env.BILLING_SERVICE_TOKEN??"").trim();
+  if(!url&&!token)return;
+  const parsed=URL.canParse(url)?new URL(url):null;
+  if(!token||parsed?.protocol!=="https:"||parsed.username||parsed.password||parsed.search||parsed.hash)
+    throw new Error("INVALID_BILLING_SETTINGS");
+}
 const kind=process.argv[2];
 if(kind==="origin")process.stdout.write(origin+"\n");
 else if(kind==="network")process.stdout.write(network+"\n");
@@ -128,6 +136,7 @@ else if(kind==="target"){
   if(domainToken&&!/^[\w.~+/=-]{8,512}$/.test(domainToken))
     throw new Error("INVALID_OPENAI_APPS_CHALLENGE");
   checkReviewSignIn();
+  checkBilling();
   // Somebody must be able to block an account once everyone can sign in.
   if(process.env.OPEN_SIGN_UP==="true"&&!(process.env.OWNER_ALLOWED_EMAILS??"").trim())
     throw new Error("OPEN_SIGN_UP_REQUIRES_OWNER_ALLOWLIST");
@@ -161,6 +170,8 @@ else if(kind==="target"){
       ["OPENAI_APPS_CHALLENGE",process.env.OPENAI_APPS_CHALLENGE??null],
       ["REVIEW_SIGN_IN_PASSWORD_HASH",process.env.REVIEW_SIGN_IN_PASSWORD_HASH??null],
       ["REVIEW_SIGN_IN_UNTIL",process.env.REVIEW_SIGN_IN_UNTIL??null],
+      ["BILLING_SERVICE_URL",process.env.BILLING_SERVICE_URL??null],
+      ["BILLING_SERVICE_TOKEN",process.env.BILLING_SERVICE_TOKEN??null],
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],

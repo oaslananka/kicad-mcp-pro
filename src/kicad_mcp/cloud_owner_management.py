@@ -34,6 +34,11 @@ _TOKEN = re.compile(r"kmpc1_[A-Za-z0-9_-]{43}\Z", re.ASCII)
 _REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{43}\Z", re.ASCII)
 _MAX_RESPONSE = 65_536
 _PART = "owner_api"
+_PROJECTS_PATH = "/api/owner/v1/projects"
+_PROJECT_LIMIT = (
+    "Your Cloud account has no room for another project. "
+    "Remove one you no longer use, or see your plan under Settings in Cloud."
+)
 
 
 class CloudManagementError(ValueError):
@@ -180,6 +185,8 @@ class CloudOwnerApi:
                 preload_content=False,
             )
             try:
+                if response.status == 409 and path == _PROJECTS_PATH:
+                    raise CloudManagementError(_PROJECT_LIMIT)
                 if response.status < 200 or response.status >= 300:
                     raise CloudManagementError(
                         "Cloud management request failed (HTTP " + str(response.status) + ")."

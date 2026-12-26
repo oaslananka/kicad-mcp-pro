@@ -243,7 +243,7 @@ export function renderAdminAccountPage({userEmail,account,owner,notice,error}:Ad
   });
 }
 
-export function renderAccountDeletionPage(input:{email:string;owner:boolean;error?:string}):string{
+export function renderAccountDeletionPage(input:{email:string;owner:boolean;renewing?:boolean;error?:string}):string{
   return renderPage({
     title:"Delete account",
     kind:"settings",
@@ -256,7 +256,14 @@ export function renderAccountDeletionPage(input:{email:string;owner:boolean;erro
         {input.owner?<section className="card" aria-label="Owner account">
           <h2>Service owner account</h2>
           <p>This account runs the deployment, so it cannot be deleted here.</p>
-        </section>:<section className="card danger-zone" aria-label="Delete account">
+        </section>:null}
+        {input.renewing?<section className="card" aria-label="Active plan">
+          <h2>Cancel your plan first</h2>
+          <p>Your plan still renews. Cancel it under Manage billing in Settings, so that you are not charged again.
+            Then come back here; you do not have to wait until the plan ends.</p>
+          <a className="button secondary" href="/settings#plan">Open Settings</a>
+        </section>:null}
+        {input.owner||input.renewing?null:<section className="card danger-zone" aria-label="Delete account">
           <h2>This cannot be undone</h2>
           <ul>
             <li>You are signed out everywhere and every AI app loses access.</li>

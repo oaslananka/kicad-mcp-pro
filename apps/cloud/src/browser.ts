@@ -7,6 +7,7 @@ import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
 import {accountBrowserResponse} from "./account-browser.js";
+import {billingResponse,planPageHeaders,planView,returnFromPayment,type BillingServices} from "./billing-browser.js";
 import {pageHeaders as htmlHeaders} from "./page-headers.js";
 import {isReviewOpen,reviewEmail,type ReviewSignIn} from "./review-sign-in.js";
 
@@ -230,9 +231,13 @@ async function socialResponse(request:Request,identity:BrowserIdentity,publicOri
   return start(request,identity,publicOrigin,provider);
 }
 async function settingsPage(request:Request,identity:BrowserIdentity,origin:string,pages:BrowserPageServices={}):Promise<Response>{
-  const {admin,nativeWriteAvailable}=pages;
+  const {admin,nativeWriteAvailable,billing}=pages;
   const session=await identity.api?.getSession({headers:request.headers});
   if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
+  const url=new URL(request.url);
+  const returned=returnFromPayment(url,session.user.id,billing);
+  if(returned)return returned;
+  const plan=await planView(url,session.user.id,billing);
   const email=session.user.email??undefined;
   // Offer deletion only where the server can perform it; /account/delete rechecks.
   let deletion:"available"|"protected"|undefined;
@@ -244,12 +249,13 @@ async function settingsPage(request:Request,identity:BrowserIdentity,origin:stri
   const demo=email===reviewEmail(origin);
   return new Response(renderSettings({identity:email??session.user.name??undefined,deletion,
     remoteEditing:nativeWriteAvailable,providers:linked&&!demo?availableProviders(identity):[],linked,
-    sandbox:identity.localDevSandbox===true}),{status:200,headers:htmlHeaders});
+    sandbox:identity.localDevSandbox===true,plan}),{status:200,headers:plan?planPageHeaders:htmlHeaders});
 }
 export type BrowserPageServices={
   admin?:OwnerAdminServices;
   nativeWriteAvailable?:boolean;
   review?:ReviewSignIn;
+  billing?:BillingServices;
 };
 export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
@@ -263,5 +269,6 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if(url.pathname==="/sign-out" && request.method==="POST") return signOut(request,identity,publicOrigin);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,publicOrigin,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,publicOrigin,pages);
-  return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
+  if(url.pathname.startsWith("/billing/"))return billingResponse(request,url.pathname,identity,publicOrigin,pages?.billing);
+  return accountBrowserResponse(request,identity,publicOrigin,pages?.admin,pages?.billing);
 }

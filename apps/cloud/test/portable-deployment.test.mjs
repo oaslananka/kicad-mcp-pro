@@ -146,6 +146,20 @@ test("the review sign-in needs a hash and a near end date before a deployment",(
   assert.equal(set.status,0,set.stderr);
   assert.notEqual(set.stdout,cli("runtime-fingerprint",{}).stdout);
 });
+test("the billing connection needs an https address and a key, and starts a new deployment",()=>{
+  const address="https://billing.example.com/sandbox",key="private-billing-key";
+  for(const bad of [{BILLING_SERVICE_URL:address},{BILLING_SERVICE_TOKEN:key},
+    {BILLING_SERVICE_URL:"http://billing.example.com",BILLING_SERVICE_TOKEN:key},
+    {BILLING_SERVICE_URL:"not an address",BILLING_SERVICE_TOKEN:key}]){
+    const result=cli("runtime-fingerprint",bad);
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,/INVALID_BILLING_SETTINGS/);
+    assert.ok(!result.stderr.includes(key));
+  }
+  const set=cli("runtime-fingerprint",{BILLING_SERVICE_URL:address,BILLING_SERVICE_TOKEN:key});
+  assert.equal(set.status,0,set.stderr);
+  assert.notEqual(set.stdout,cli("runtime-fingerprint",{}).stdout);
+});
 test("named tools deploy only with the settings the app needs to start",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com",CLOUD_MCP_DIRECT_TOOL_PILOT:"true"};
   for(const missing of [{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},

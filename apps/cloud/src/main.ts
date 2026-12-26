@@ -23,6 +23,7 @@ import {PgOwnerAdmin} from "./owner-admin.js";
 import {PgAccountLifecycle} from "./account-lifecycle.js";
 import {parseOwnerAllowlist} from "./owner-allowlist.js";
 import {reviewSignInFromEnvironment,watchReviewClosing} from "./review-sign-in.js";
+import {AccountPlans,billingFromEnvironment} from "./account-plans.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
 
@@ -66,7 +67,11 @@ const ownerIntentDelivery=await openConfiguredOwnerIntentDelivery(
     wsEnabled,ownerConsentEnabled:Boolean(ownerConsentRuntime),
     identityEnabled:Boolean(identity)
   });
-const deviceManagement=identity&&connectorPool?new PgDeviceManagement(connectorPool):undefined;
+// Plans belong to the hosted service only: off, without any limit, unless both settings are present.
+const billing=identity&&connectorPool&&!localDevWorkspace?billingFromEnvironment(process.env):undefined;
+const plans=billing?new AccountPlans(billing):undefined;
+const projectLimit=plans?async(owner:string)=>(await plans.current(owner))?.projectLimit:undefined;
+const deviceManagement=identity&&connectorPool?new PgDeviceManagement(connectorPool,projectLimit):undefined;
 const pairingReview=identity&&connectorPool?
   new PgPairingReview(connectorPool,process.env.BETTER_AUTH_SECRET??""):undefined;
 const pairingDeviceEnabled=process.env.PAIRING_DEVICE_API_ENABLED==="true";
@@ -103,7 +108,7 @@ if(pairingDeviceEnabled&&(!identity||(!localDevWorkspace&&!config.publicOrigin.s
   throw new Error("Device pairing API requires built-in identity and trusted HTTPS ingress");
 }
 const pairingDevice=pairingDeviceEnabled&&connectorPool?
-  new PgPairingDeviceAPI(connectorPool,process.env.BETTER_AUTH_SECRET??""):undefined;
+  new PgPairingDeviceAPI(connectorPool,process.env.BETTER_AUTH_SECRET??"",projectLimit):undefined;
 // Observation-only tool-call telemetry, ON for database-backed deployments.
 // Recorded values are counts per client/tool/status; no quota, allowance or
 // content. Set USAGE_TELEMETRY_ENABLED=false to disable the insert path.
@@ -144,6 +149,7 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   ...(usage?{usage}:{}),
   ...(ownerApi?{ownerApi}:{}),
   ...(reviewSignIn?{reviewSignIn}:{}),
+  ...(plans&&deviceManagement?{billing:{plans,connectedProjects:deviceManagement.connectedProjects.bind(deviceManagement)}}:{}),
   ...(identity&&connectorPool?{ownerAdmin:{
     allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
     store:new PgOwnerAdmin(connectorPool),

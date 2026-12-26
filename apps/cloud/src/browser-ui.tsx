@@ -2,6 +2,8 @@ import {Icon} from "./ui-icons.js";
 import {adminNavContext} from "./appearance.js";
 import {AppearancePicker,docsUrl,renderPage,sourceUrl} from "./ui-shell.js";
 
+import type {PlanView} from "./billing-browser.js";
+
 type Provider="google"|"github";
 const providerNames:Readonly<Record<Provider,string>>={google:"Google",github:"GitHub"};
 
@@ -49,7 +51,7 @@ export function renderReviewSignIn(query:string,error?:string):string{
 }
 
 export type SettingsView=Readonly<{identity?:string;deletion?:"available"|"protected";remoteEditing?:boolean;
-  providers?:ReadonlyArray<Provider>;linked?:ReadonlyArray<Provider>;sandbox?:boolean}>;
+  providers?:ReadonlyArray<Provider>;linked?:ReadonlyArray<Provider>;sandbox?:boolean;plan?:PlanView}>;
 function SignInMethods({providers,linked}:Readonly<{providers:ReadonlyArray<Provider>;linked:ReadonlyArray<Provider>}>){
   return <ul className="setting-list">{providers.map(provider=><li key={provider}>
     <span className="setting-name"><ProviderLogo provider={provider}/> {providerNames[provider]}</span>
@@ -57,7 +59,27 @@ function SignInMethods({providers,linked}:Readonly<{providers:ReadonlyArray<Prov
       :<form action={"/auth/link/"+provider} method="post"><button className="button secondary" type="submit">Connect {providerNames[provider]}</button></form>}
   </li>)}</ul>;
 }
-function Settings({identity,deletion,remoteEditing=false,providers=[],linked=[],sandbox=false}:SettingsView){
+const day=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
+function projects(count:number):string{return count===1?"1 project":count+" projects";}
+/** Prices and what is on sale live on the payment page, never here. */
+function PlanCard({plan,used,confirming}:PlanView){
+  const {tier,projectLimit,cancelled,expiresAt,upgradeLimit}=plan;
+  const ends=cancelled&&expiresAt&&Number.isFinite(Date.parse(expiresAt))?day.format(new Date(expiresAt)):null;
+  return <section className="card" id="plan" aria-labelledby="plan-title"><h2 id="plan-title">Plan</h2>
+    {confirming?<output className="output-notice">Your payment is being confirmed. This can take a few seconds.
+      {" "}<a className="text-link" href="/settings?billing=returned">Check again</a></output>:null}
+    <p><strong>{tier==="pro"?"Pro":"Free"}</strong>, with {used} of {projects(projectLimit)} connected</p>
+    {used>=projectLimit?<p className="hint">You cannot add another project now. The ones you have keep working,
+      and removing one makes room.</p>:null}
+    {ends?<p className="hint">Cancelled. It stays active until {ends} and does not renew.</p>:null}
+    {upgradeLimit===null?null:<form action="/billing/checkout" method="post">
+      <p className="hint">Pro connects up to {projects(upgradeLimit)}. You see the prices before you pay.</p>
+      <button className="button primary" type="submit">Upgrade to Pro</button></form>}
+    {tier==="pro"?<form action="/billing/portal" method="post">
+      <button className="button secondary" type="submit">Manage billing</button></form>:null}
+  </section>;
+}
+function Settings({identity,deletion,remoteEditing=false,providers=[],linked=[],sandbox=false,plan}:SettingsView){
   return <div className="stack">
     {sandbox?<output className="output-notice">Local development workspace. No real sign-in or remote access is active.</output>:null}
     <section className="card" id="sign-in-methods" aria-labelledby="account-title"><h2 id="account-title">Account</h2>
@@ -66,6 +88,7 @@ function Settings({identity,deletion,remoteEditing=false,providers=[],linked=[],
         <SignInMethods providers={providers} linked={linked}/></>:null}
       <form action="/sign-out" method="post"><button className="button secondary" type="submit">Sign out</button></form>
     </section>
+    {plan?<PlanCard {...plan}/>:null}
     <section className="card" aria-labelledby="appearance-title"><h2 id="appearance-title">Appearance</h2>
       <AppearancePicker/></section>
     <section className="card" aria-labelledby="editing-title"><h2 id="editing-title">Editing</h2>
