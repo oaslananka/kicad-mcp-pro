@@ -9,7 +9,7 @@ function ProviderLogo({provider}:Readonly<{provider:Provider}>){
   if(provider==="github")return <Icon name="github" size={19}/>;
   return <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"/><path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76Z"/></svg>;
 }
-function SignIn({query,providers,pairing}:Readonly<{query:string;providers:ReadonlyArray<Provider>;pairing:boolean}>){
+function SignIn({query,providers,pairing,reviewLink}:Readonly<{query:string;providers:ReadonlyArray<Provider>;pairing:boolean;reviewLink?:string}>){
   return <section className="card auth-card" aria-label="Sign in">
     {providers.map(provider=><form key={provider} action={"/auth/start/"+provider} method="post">
       <input type="hidden" name="oauth_query" value={query}/>
@@ -18,15 +18,34 @@ function SignIn({query,providers,pairing}:Readonly<{query:string;providers:Reado
     {providers.length>0?<p className="hint">By continuing you confirm that you are 18 or over and agree to
       the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>
       :<output>Sign-in is not available right now. KiCad MCP Pro on your own computer still works without an account.</output>}
+    {reviewLink?<p className="hint"><a href={reviewLink}>Sign in as an app-store reviewer</a></p>:null}
     {pairing?<script defer={true} src="/assets/pairing-login-continuation.js"></script>:null}
   </section>;
 }
-export function renderSignIn(query:string,providers:ReadonlyArray<Provider>=["google","github"],pairing=false):string{
+export function renderSignIn(query:string,providers:ReadonlyArray<Provider>=["google","github"],pairing=false,
+  reviewLink?:string):string{
   let summary="New here? The same buttons create your account.";
   if(pairing)summary="Then you confirm the code that your computer shows.";
   else if(query)summary="Then you choose what your AI app can do.";
   return renderPage({title:pairing?"Sign in to connect your computer":"Sign in",kind:"sign-in",summary,
-    children:<SignIn query={query} providers={providers} pairing={pairing}/>});
+    children:<SignIn query={query} providers={providers} pairing={pairing} reviewLink={reviewLink}/>});
+}
+/** Shown only while the owner has opened the temporary review sign-in. */
+export function renderReviewSignIn(query:string,error?:string):string{
+  return renderPage({title:"App-store review sign-in",kind:"sign-in",
+    summary:"Only for reviewers who received these details in the review form.",
+    children:<section className="card auth-card" aria-label="App-store review sign-in">
+      {error?<p className="admin-notice error" role="alert">{error}</p>:null}
+      <form className="review-form" action="/sign-in/review" method="post">
+        <input type="hidden" name="oauth_query" value={query}/>
+        <label><span>User name</span><input type="text" name="email" required={true} maxLength={254}
+          autoComplete="username" autoCapitalize="none" spellCheck={false}/></label>
+        <label><span>Password</span><input type="password" name="password" required={true} maxLength={256}
+          autoComplete="current-password"/></label>
+        <button className="button primary" type="submit">Sign in</button>
+      </form>
+      <p className="hint">Everyone else signs in with Google or GitHub on the <a href={"/sign-in"+(query?"?"+query:"")}>sign-in page</a>.</p>
+    </section>});
 }
 
 export type SettingsView=Readonly<{identity?:string;deletion?:"available"|"protected";remoteEditing?:boolean;

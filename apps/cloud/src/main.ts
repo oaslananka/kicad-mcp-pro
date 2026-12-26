@@ -22,6 +22,7 @@ import {PgUsage} from "./usage.js";
 import {PgOwnerAdmin} from "./owner-admin.js";
 import {PgAccountLifecycle} from "./account-lifecycle.js";
 import {parseOwnerAllowlist} from "./owner-allowlist.js";
+import {reviewSignInFromEnvironment,watchReviewClosing} from "./review-sign-in.js";
 import {PgOwnerApiAccess} from "./owner-api.js";
 import {PgConnectorWritePreflight} from "./connector-write-preflight.js";
 
@@ -112,6 +113,11 @@ const usage=usageEnabled&&connectorPool?new PgUsage(connectorPool):undefined;
 // token store and built-in identity as the approval page. Without identity,
 // no approval can complete, so the surface is not constructed at all.
 const ownerApi=identity&&connectorPool?new PgOwnerApiAccess(connectorPool,process.env.BETTER_AUTH_SECRET??""):undefined;
+// Temporary store-review access: off unless configured, and closed after its end date.
+const reviewSignIn=identity&&!localDevWorkspace?reviewSignInFromEnvironment(process.env,config.publicOrigin):undefined;
+const reviewClosing=identity&&connectorPool&&!localDevWorkspace?watchReviewClosing(
+  connectorPool,new PgAccountLifecycle(connectorPool),config.publicOrigin,reviewSignIn):undefined;
+await reviewClosing?.check();
 // Enabling either public device surface requires an explicit, fixed
 // cloudflared TCP peer allowlist; no trust-all or unverified header fallback.
 // Device source trust is explicit and mutually exclusive; only an accepted,
@@ -137,6 +143,7 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   ...(ownerIntentDelivery?{ownerIntentDelivery}:{}),
   ...(usage?{usage}:{}),
   ...(ownerApi?{ownerApi}:{}),
+  ...(reviewSignIn?{reviewSignIn}:{}),
   ...(identity&&connectorPool?{ownerAdmin:{
     allowlist:parseOwnerAllowlist(process.env.OWNER_ALLOWED_EMAILS),
     store:new PgOwnerAdmin(connectorPool),
@@ -166,6 +173,7 @@ server.listen(config.port, config.host, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     void (async()=>{
+      reviewClosing?.stop();
       await connectorWs?.close();
       await ownerConsentRuntime?.close();
       await new Promise<void>(resolve=>server.close(()=>resolve()));

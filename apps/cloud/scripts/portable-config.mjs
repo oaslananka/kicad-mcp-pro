@@ -51,6 +51,16 @@ function checkProviderPairs(){
   if(Boolean(githubId)!==Boolean(githubSecret)||Boolean(googleId)!==Boolean(googleSecret))
     throw new Error("INCOMPLETE_OAUTH_PROVIDER_CREDENTIALS");
 }
+// Same rules as src/review-sign-in.ts: a bad value would stop the new app.
+function checkReviewSignIn(){
+  const hash=process.env.REVIEW_SIGN_IN_PASSWORD_HASH??"",until=process.env.REVIEW_SIGN_IN_UNTIL??"";
+  if(!hash&&!until)return;
+  const day=Date.parse(until+"T00:00:00Z");
+  const realDay=/^\d{4}-\d{2}-\d{2}$/.test(until)&&Number.isFinite(day)&&
+    new Date(day).toISOString().slice(0,10)===until;
+  if(!/^[a-f0-9]{32}:[a-f0-9]{128}$/.test(hash)||!realDay||day-Date.now()>90*86_400_000)
+    throw new Error("INVALID_REVIEW_SIGN_IN");
+}
 const kind=process.argv[2];
 if(kind==="origin")process.stdout.write(origin+"\n");
 else if(kind==="network")process.stdout.write(network+"\n");
@@ -117,6 +127,7 @@ else if(kind==="target"){
   const domainToken=process.env.OPENAI_APPS_CHALLENGE??"";
   if(domainToken&&!/^[\w.~+/=-]{8,512}$/.test(domainToken))
     throw new Error("INVALID_OPENAI_APPS_CHALLENGE");
+  checkReviewSignIn();
   // Somebody must be able to block an account once everyone can sign in.
   if(process.env.OPEN_SIGN_UP==="true"&&!(process.env.OWNER_ALLOWED_EMAILS??"").trim())
     throw new Error("OPEN_SIGN_UP_REQUIRES_OWNER_ALLOWLIST");
@@ -148,6 +159,8 @@ else if(kind==="target"){
       ["OWNER_ALLOWED_EMAILS",process.env.OWNER_ALLOWED_EMAILS??null],
       ["OPEN_SIGN_UP",process.env.OPEN_SIGN_UP??null],
       ["OPENAI_APPS_CHALLENGE",process.env.OPENAI_APPS_CHALLENGE??null],
+      ["REVIEW_SIGN_IN_PASSWORD_HASH",process.env.REVIEW_SIGN_IN_PASSWORD_HASH??null],
+      ["REVIEW_SIGN_IN_UNTIL",process.env.REVIEW_SIGN_IN_UNTIL??null],
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],
