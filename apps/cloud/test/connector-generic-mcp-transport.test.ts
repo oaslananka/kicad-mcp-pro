@@ -25,7 +25,7 @@ async function send(ws:WebSocket,body:object){
   ws.send(JSON.stringify(body));
   return next;
 }
-test("generic MCP discovery tolerates cold local startup without extending signed writes",()=>{
+test("generic MCP discovery tolerates cold local startup and leaves signed writes time to finish",()=>{
   assert.deepEqual(mcpRequestBudget({method:"catalog"}),{
     timeoutMs:30_000,minSessionRemainingMs:31_000
   });
@@ -35,16 +35,21 @@ test("generic MCP discovery tolerates cold local startup without extending signe
   assert.deepEqual(mcpRequestBudget({method:"call"}),{
     timeoutMs:30_000,minSessionRemainingMs:31_000
   });
-  assert.deepEqual(mcpRequestBudget({method:"call",toolName:"run_drc"}),{
-    timeoutMs:75_000,minSessionRemainingMs:76_000
-  });
-  assert.deepEqual(mcpRequestBudget({method:"call",toolName:"run_erc"}),{
-    timeoutMs:75_000,minSessionRemainingMs:76_000
+  for(const toolName of ["run_drc","run_erc","validate_design","project_quality_gate",
+    "project_get_next_action"]){
+    assert.deepEqual(mcpRequestBudget({method:"call",toolName}),{
+      timeoutMs:75_000,minSessionRemainingMs:76_000
+    },toolName);
+  }
+  assert.deepEqual(mcpRequestBudget({
+    method:"call",toolName:"sch_add_symbol",proof:{kind:"signed"}
+  }),{
+    timeoutMs:30_000,minSessionRemainingMs:31_000
   });
   assert.deepEqual(mcpRequestBudget({
-    method:"call",toolName:"run_drc",proof:{kind:"signed"}
+    method:"call",toolName:"pcb_sync_from_schematic",proof:{kind:"signed"}
   }),{
-    timeoutMs:11_000,minSessionRemainingMs:12_000
+    timeoutMs:75_000,minSessionRemainingMs:76_000
   });
   assert.deepEqual(mcpRequestBudget({
     method:"call",toolName:"pcb_apply_edit_group",proof:{kind:"signed"}

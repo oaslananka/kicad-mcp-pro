@@ -19,6 +19,7 @@ from typing import Any
 from mcp.client.session import ClientSession
 
 from kicad_mcp.cloud_generic_mcp_bridge import (
+    LONG_READ_MCP_TOOLS,
     GenericProjectMcpBridge,
     native_group_reconciled_result,
     native_group_recovery_result,
@@ -43,7 +44,7 @@ _READ_ONLY_MCP_CALL_BUDGET_SECONDS = 65.0
 # PCB Editor diagnostics must remain usable while GUI IPC is starting or stalled.
 # Keep this separate from the longer, full-fidelity DRC/ERC read budget.
 _IPC_READINESS_BUDGET_SECONDS = 20.0
-_BUDGETED_READ_TOOLS = frozenset({"run_drc", "run_erc", "kicad_get_server_info"})
+_BUDGETED_READ_TOOLS = LONG_READ_MCP_TOOLS | {"kicad_get_server_info"}
 
 
 class GenericMcpTransportError(ValueError):

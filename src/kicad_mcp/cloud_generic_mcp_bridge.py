@@ -33,9 +33,18 @@ _MAX_TOOL_NAME = 128
 _MAX_ARGUMENT_BYTES = 32_768
 _MAX_RESULT_BYTES = 524_288
 _DENIED = "local_mcp_operation_not_authorized"
-# The MCP SDK's default local read timeout is shorter than real KiCad DRC/ ERC.
+# The MCP SDK's default local read timeout is shorter than real KiCad DRC/ ERC,
+# and the project checks run several of them. Cloud lists the same tools.
 # Keep this below the Cloud's 75-second overall deadline, including startup.
-_LONG_READ_MCP_TOOLS = frozenset({"run_drc", "run_erc"})
+LONG_READ_MCP_TOOLS = frozenset(
+    {
+        "run_drc",
+        "run_erc",
+        "validate_design",
+        "project_quality_gate",
+        "project_get_next_action",
+    }
+)
 _LONG_READ_MCP_TIMEOUT_SECONDS = 70.0
 _PROJECT_SWITCH_NAMES = frozenset(
     {
@@ -394,7 +403,7 @@ def _require_safe_arguments(arguments: dict[str, object], *, tool_name: str) -> 
 async def _call_read(
     session: ClientSession, name: str, arguments: dict[str, object]
 ) -> dict[str, object]:
-    if name in _LONG_READ_MCP_TOOLS:
+    if name in LONG_READ_MCP_TOOLS:
         result = await session.call_tool(
             name, arguments=arguments, read_timeout_seconds=_LONG_READ_MCP_TIMEOUT_SECONDS
         )
