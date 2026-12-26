@@ -8,27 +8,25 @@ CLOUD = ROOT / "apps/cloud/src/ui-styles.ts"
 LOCAL = ROOT / "src/kicad_mcp/web/dashboard.py"
 
 
-def test_cloud_and_local_pcb_slate_palette_preserve_accessible_focus() -> None:
+def test_local_and_cloud_share_a_copper_accent_with_visible_focus() -> None:
     cloud = CLOUD.read_text(encoding="utf-8")
     local = LOCAL.read_text(encoding="utf-8")
-    assert re.search(r"--accent:\s*#e0924a\s*;", cloud, flags=re.I)
-    assert re.search(r"--bg:\s*#0e0d0b\s*;", cloud, flags=re.I)
     assert re.search(r"--accent:\s*#e0924a\s*;", local, flags=re.I)
     assert re.search(r"--bg:\s*#0e0d0b\s*;", local, flags=re.I)
+    light, dark = re.findall(r"--accent:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)", cloud)[
+        0
+    ]
+    for color in (light, dark, "#e0924a"):
+        red, green, blue = (int(color[index : index + 2], 16) for index in (1, 3, 5))
+        assert red > green > blue, "copper: warm, never the former cyan"
     for source in (cloud, local):
         assert "#00daf3" not in source.lower()
         assert "#00d8f5" not in source.lower()
         assert "rgba(0,218,243" not in source.replace(" ", "").lower()
-        assert "prefers-color-scheme: light" in source or "prefers-color-scheme:light" in source
         assert "focus-visible" in source
-
-
-def test_cloud_has_compact_link_rows_not_three_large_tiles() -> None:
-    css = CLOUD.read_text(encoding="utf-8")
-    assert ".overview-tiles{display:block;" in css
-    assert ".snapshot-grid{display:grid;" in css
-    assert ".premium-focus-panel" in css
-    assert "prefers-reduced-motion" in css
+        assert "prefers-reduced-motion" in source
+    assert "prefers-color-scheme: light" in local
+    assert re.search(r"color-scheme:\s*light dark", cloud)
 
 
 def test_local_first_steps_are_compact_and_distinct_from_buttons() -> None:

@@ -905,7 +905,7 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
           <button type="button" class="btn" id="gpRefreshConnector">Check connection</button>
         </div>
         <a class="gp-cloud-devices" href="https://kicad-mcp-pro.oaslananka.dev/devices" target="_blank" rel="noopener noreferrer">Review device and project permissions</a>
-        <p class="gp-hint">Pairing does not automatically grant an AI client access. Review each permission in Cloud Devices.</p>
+        <p class="gp-hint">Pairing does not automatically grant an AI client access. Review each permission in Cloud Projects.</p>
       </article>
     </section>
     <h2>Local status</h2>
@@ -2416,7 +2416,7 @@ async function gpCheckPairing() {
     }
     if (data.status === 'failed' || data.status === 'cancelled') {
       gpSay('gpCloudState', 'Pairing did not complete. ' +
-        (data.error || 'Check Cloud Devices before retrying.'), 'error');
+        (data.error || 'Check Cloud Computers before retrying.'), 'error');
       gpPairing = '';
       byId('gpApprovalLink').classList.add('gp-hidden');
       byId('gpCheckPair').classList.add('gp-hidden');
@@ -2444,7 +2444,7 @@ async function gpCancelPairing() {
     byId('gpCheckPair').classList.add('gp-hidden');
     byId('gpCancelPair').classList.add('gp-hidden');
     await gpRefreshConnector();
-    gpSay('gpCloudState', 'Pairing paused. Review Cloud Devices if approval was already completed.');
+    gpSay('gpCloudState', 'Pairing paused. Review Cloud Computers if approval was already completed.');
   } catch (error) {
     gpSay('gpCloudState', 'Could not cancel pairing: ' + error.message, 'error');
   }
@@ -2476,17 +2476,17 @@ async function gpRefreshConnector() {
       connected: 'Local Connector connected.',
       unavailable: data.can_stop ? 'Connection needs attention. The Connector may be reconnecting. Stop it before retrying.' : 'Connection needs attention. Retry when ready.',
       external: 'A Connector is already configured or running outside this panel. Use its original controls; no new connection was started.',
-      scheduled: 'Windows Connector scheduled (connection unverified). Check its availability in Cloud Devices.'
+      scheduled: 'Windows Connector scheduled (connection unverified). Check its availability in Cloud Computers.'
     };
     let message = messages[state] || 'Connection status unavailable. Check again.';
     if (registration === 'different_project') {
       message = 'A different Cloud project is registered locally. Select that project to connect; existing access is unchanged.';
     } else if (registration === 'needs_attention') {
-      message = 'Existing Cloud registration needs attention. Review Cloud Devices before reconnecting; do not pair again.';
+      message = 'Existing Cloud registration needs attention. Review Cloud Computers before reconnecting; do not pair again.';
     } else if (registration === 'not_registered' && state === 'off') {
       message = 'Cloud access has not been verified in this session. Pair only if needed.';
     } else if (registration === 'registered') {
-      message += ' Cloud access is NOT verified until project and AI-client grants are approved in Devices.';
+      message += ' Cloud access is NOT verified until project and AI-client grants are approved in Cloud Projects.';
     }
     gpSay('gpCloudState', message, state === 'connected' && registration === 'registered' ? 'ok' : '');
   } catch (error) {

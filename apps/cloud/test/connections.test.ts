@@ -62,7 +62,7 @@ test("connection list requires session and escapes untrusted client metadata",as
   assert.equal(response?.status,200);
   const body=await response!.text();
   assert.match(body,/&lt;script&gt;/);
-  assert.equal(body.toLowerCase().includes("<script"),false);
+  assert.doesNotMatch(body,/<script(?![^>]*src="\/assets\/)/i);
   assert.match(body,/projects:read/);
   assert.doesNotMatch(body,/consent-b/);
   assert.match(response!.headers.get("set-cookie")??"",/HttpOnly; SameSite=Strict/);

@@ -160,7 +160,7 @@ def _recover_windows_device() -> bool:
     if state not in {"unverified", "device_revoked"}:
         typer.echo(
             "Cloud did not confirm that this device needs replacement. "
-            "Existing pairing kept. Check Cloud Devices and retry the same setup.",
+            "Existing pairing kept. Check Cloud Computers and retry the same setup.",
             err=True,
         )
         return False
@@ -173,7 +173,7 @@ def _recover_windows_device() -> bool:
         approval=lambda page, challenge, code: _perform_approval(page, challenge, code, False),
         stop_previous=stop_and_remove_owner_task,
     )
-    typer.echo("Device paired. No projects added; choose Add Project after Online appears.")
+    typer.echo("Device paired. No projects added; choose Add project after Online appears.")
     return True
 
 
@@ -188,7 +188,7 @@ def _offer_device_recovery() -> bool:
         return False
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Device pairing could not be restored safely. Check Cloud Devices and retry setup."
+            "Device pairing could not be restored safely. Check Cloud Computers and retry setup."
         ) from exc
 
 
@@ -211,7 +211,7 @@ def _run_windows_cloud_session() -> None:
                 "existing local project files were kept."
             ) from exc
         if resumed:
-            typer.echo("Device recovery resumed. Use Add Project after Online appears.")
+            typer.echo("Device recovery resumed. Use Add project after Online appears.")
 
     if selected_project() is None and not _connect_unbound_windows_device(
         DEFAULT_CLOUD_ORIGIN, _DEFAULT_DEVICE_ALIAS
@@ -257,7 +257,7 @@ async def _windows_update_session(origin: str, run: Callable[..., Awaitable[None
 
 
 def _connect_unbound_windows_device(origin: str, alias: str) -> bool:
-    """Browser-pair only the first time, then serve owner-initiated Add Project."""
+    """Browser-pair only the first time, then serve owner-initiated Add project."""
     from kicad_mcp.cloud_windows_connector import CloudOwnerReapprovalRequiredError
     from kicad_mcp.cloud_windows_device_bootstrap import (
         remember_device,
@@ -304,8 +304,7 @@ def _connect_unbound_windows_device(origin: str, alias: str) -> bool:
         raise typer.BadParameter(str(exc)) from exc
 
     typer.echo(
-        "Connecting device without a project. "
-        "Use Add Project in Cloud Devices after Online appears."
+        "Connecting device without a project. Use Add project in Cloud after Online appears."
     )
     typer.echo("Keep this terminal open for live connection and tool activity logs.")
     try:
@@ -900,7 +899,7 @@ def _show_remote_session_banner(
         )
     else:
         typer.echo("  Keep this terminal open; press Ctrl+C to disconnect.")
-    typer.echo("  Add Project opens Windows Explorer on this computer.")
+    typer.echo("  Add project opens Windows Explorer on this computer.")
     typer.secho("  " + _cloud_console_glyph("\u2500" * 48, "-" * 48), fg=typer.colors.BRIGHT_BLACK)
     if enable_write:
         typer.echo(
@@ -955,11 +954,11 @@ def _repair_remote_device(origin: str, alias: str | None, no_browser: bool) -> N
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Device repair could not be completed safely. Review Cloud Devices, or run "
+            "Device repair could not be completed safely. Review Cloud Computers, or run "
             "kicad-mcp-pro cloud reset-pairing to pair this computer again."
         ) from exc
     typer.echo(
-        "Device paired. No project was added. Start cloud again, then use Add Project in Devices."
+        "Device paired. No project was added. Start cloud again, then use Add project in Cloud."
     )
 
 
@@ -1095,7 +1094,7 @@ def _reset_posix_pairing() -> None:
     typer.echo("Removed: " + ", ".join(removed))
     typer.echo(f"Backup: {root / 'pairing-backups' / stamp}")
     typer.echo("Pair again with: kicad-mcp-pro cloud setup")
-    typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
+    typer.echo("Then remove the old device in Cloud Computers if it is still listed.")
 
 
 @cloud_app.command("reset-pairing")
@@ -1139,7 +1138,7 @@ def reset_pairing() -> None:
     typer.echo("Removed: " + ", ".join(removed))
     typer.echo(f"Backup: {backup_dir}")
     typer.echo("Pair again with: kicad-mcp-pro cloud")
-    typer.echo("Then remove the old device in Cloud Devices if it is still listed.")
+    typer.echo("Then remove the old device in Cloud Computers if it is still listed.")
 
 
 def _echo_snapshots(entries: list[Snapshot]) -> None:
@@ -1309,7 +1308,7 @@ def _recover_registered_posix_device(
     from kicad_mcp.cloud_posix_replacement import recover_device
 
     if recover_device(root, origin, alias, approval):
-        typer.echo("Device restored. Use Add Project after Online appears.")
+        typer.echo("Device restored. Use Add project after Online appears.")
         return True
     typer.echo(
         "Cloud did not confirm a replacement is needed. Existing registration kept.",
@@ -1370,7 +1369,7 @@ def _resume_posix_replacement(
 
     try:
         if recover_device(root, origin, device_alias, approval):
-            typer.echo("Device recovery resumed. Use Add Project after Online appears.")
+            typer.echo("Device recovery resumed. Use Add project after Online appears.")
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
             "Saved device recovery could not be resumed. Existing files kept."
@@ -1419,7 +1418,7 @@ def _pair_explicit_device(origin: str, alias: str, no_browser: bool) -> None:
         raise typer.Exit(result)
     typer.echo("Device pairing completed; the new device remains disabled by default.")
     typer.echo(
-        "In Cloud Devices, explicitly enable the device and create a read-only project. "
+        "In Cloud Computers, explicitly enable the device and create a read-only project. "
         "The owner-private local project registry must also reference that new "
         "device, project and signing key before enabling the Connector."
     )
@@ -1549,7 +1548,7 @@ def _recover_posix_setup(
         return recover_unbound_project(root, origin, directory, stem, confirm)
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
-            "Existing device keys could not be recovered. Check Cloud Devices and cloud status; "
+            "Existing device keys could not be recovered. Check Cloud Computers and cloud status; "
             "local keys were not replaced."
         ) from exc
 
@@ -1918,13 +1917,13 @@ def setup(
 @cloud_app.command("register-project")
 def register_project(
     owner_sub: str = typer.Option(
-        ..., "--owner-sub", help="Account ID from signed-in Cloud Devices."
+        ..., "--owner-sub", help="Account ID from signed-in Cloud Computers."
     ),
     device_id: str = typer.Option(
-        ..., "--device-id", help="Device ID from signed-in Cloud Devices."
+        ..., "--device-id", help="Device ID from signed-in Cloud Computers."
     ),
     project_id: str = typer.Option(
-        ..., "--project-id", help="Project ID from signed-in Cloud Devices."
+        ..., "--project-id", help="Project ID from signed-in Cloud Computers."
     ),
 ) -> None:
     """Explicitly associate a paired Cloud project with your existing local folder."""

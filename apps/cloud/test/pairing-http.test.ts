@@ -34,7 +34,7 @@ test("pairing browser route only exists behind built-in identity",async()=>{
       responses.push(res.status);
       if(enabled){
         const content=await res.text();
-        assert.match(content,/Pairing challenge ID/);
+        assert.match(content,/name="challenge_id"/);
         assert.match(res.headers.get("set-cookie")??"",/SameSite=Strict/);
       }
     }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));}

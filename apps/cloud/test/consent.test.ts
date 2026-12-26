@@ -225,8 +225,8 @@ test("a saved choice wins over the default",async()=>{
   const other=[{projectId:alpha,clientId:"another-app",maxMode:"readonly" as const}];
   assert.equal(selected((await view(editScopes,access([project(alpha)],{grants:other}))).body,alpha),"write");
 });
-test("no project yet points to Devices, and a turned-off project offers no choice",async()=>{
-  assert.match((await view(editScopes,access([]))).body,/href="\/devices"/);
+test("no project yet is explained, and a turned-off project offers no choice",async()=>{
+  assert.match((await view(editScopes,access([]))).body,/You have no projects in Cloud yet/);
   const {body}=await view(editScopes,access([project(alpha,"Old board",false),project(beta,"Sensor")]));
   assert.equal(radios(body,alpha).length,0);
   assert.equal(selected(body,beta),"write");
@@ -278,11 +278,11 @@ test("a permission that cannot be saved is reported, with a way back to the app"
     const body=await reply!.text();
     assert.match(body,/permissions could not be saved/);
     assert.match(body,/href="https:\/\/chatgpt\.com\/connector\/oauth\/done"/);
-    assert.match(body,/href="\/connections"/);
+    assert.match(body,/href="\/projects"/);
     assert.match(reply!.headers.getSetCookie().join(";"),/provider-state=verified/);
   }
 });
 test("the connection screen shows the product's own icon",async()=>{
   const {body}=await view("openid profile",access([]));
-  assert.match(body,/<img[^>]*class="consent-brand-tile"[^>]*src="\/assets\/icon-64\.png"/);
+  assert.match(body,/<img[^>]*src="\/assets\/icon-64\.png"/);
 });

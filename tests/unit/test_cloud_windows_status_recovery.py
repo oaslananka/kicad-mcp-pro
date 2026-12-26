@@ -31,7 +31,7 @@ def test_status_failure_explains_owner_safe_recovery_without_new_pairing(
     assert raised.value.exit_code == 1
     assert "needs repair" in output
     assert "Restore the original owner-selected KiCad folder" in output
-    assert "Cloud Devices" in output and "Add Project" in output
+    assert "Cloud Projects page" in output and "Add project" in output
     assert "Do not re-pair" in output
     assert "private folder path" not in output
     assert "secret record" not in output

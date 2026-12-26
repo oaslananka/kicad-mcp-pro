@@ -33,11 +33,14 @@ test("sandbox permits local browser workspace access without representing real O
   assert.equal(session?.user?.id,"local-dev-owner");
   assert.equal(id.localDevSandbox,true);
   const account=await browserResponse(new Request(origin+"/account"),id,origin);
-  assert.equal(account?.status,200);
-  assert.match(await account!.text(),/Local development workspace/i);
+  assert.equal(account?.status,303);
+  assert.equal(account?.headers.get("location"),"/projects");
+  const settings=await browserResponse(new Request(origin+"/settings"),id,origin);
+  assert.equal(settings?.status,200);
+  assert.match(await settings!.text(),/Local development workspace\. No real sign-in/);
   const signIn=await browserResponse(new Request(origin+"/sign-in"),id,origin);
   assert.equal(signIn?.status,303);
-  assert.equal(signIn?.headers.get("location"),"/account");
+  assert.equal(signIn?.headers.get("location"),"/projects");
   const oauth=await id.handler(new Request(origin+"/api/auth/authorize"));
   assert.equal(oauth.status,404);
 });

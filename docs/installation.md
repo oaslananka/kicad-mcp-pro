@@ -68,8 +68,10 @@ Do not run the repair against another package manager's environment.
 
 ### One-command Cloud setup, update and repair
 
-Choose the setup command for your computer on the
-[Cloud Devices page](https://kicad-mcp-pro.oaslananka.dev/devices). On Windows, use PowerShell:
+Open the [Cloud Projects page](https://kicad-mcp-pro.oaslananka.dev/projects) and follow the
+step shown there. On Windows, install the
+[Windows app](https://kicad-mcp-pro.oaslananka.dev/download/windows). To use a terminal
+instead, run this in PowerShell:
 
 ~~~powershell
 irm https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.ps1 | iex
@@ -81,7 +83,7 @@ On macOS and Linux, use the local terminal:
 curl -fsSL https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.sh | bash
 ~~~
 
-Pair once, add the project from Devices, connect the AI app, then select
+Pair once, add the project in Cloud, connect the AI app, then select
 **Off**, **Read** or **Edit** for that project and app. Reuse the same setup
 command to reconnect; existing valid pairing and access are preserved.
 The current supported official foreground Connector prepares signed editing
@@ -148,7 +150,7 @@ silently; check `cloud status` and use an owner-approved project-switching flow.
 On a fresh installation, select a KiCad project and approve the device in the
 signed-in Cloud browser. A registered device reuses its existing identity and
 project registration. While the owner-operated foreground Connector is running,
-**Add project** on the Cloud Devices page can request the local macOS/Linux
+**Add project** on the Cloud Projects page can request the local macOS/Linux
 folder picker. Only local display names and opaque selection tokens are returned
 by the chooser; a headless service cannot open an owner dialog, and merely
 choosing a folder does not grant AI-client access. Keep the terminal open;
@@ -173,21 +175,18 @@ reconnect an existing device.
 
 ### Reconnect an existing Cloud workspace
 
-The signed-in [Cloud Account overview](https://kicad-mcp-pro.oaslananka.dev/account)
-distinguishes **paired devices** and saved project permissions from **currently
-connected Connector sessions**. A saved read grant is not proof that its
-computer is online. If the overview says to reconnect, open
-[Devices](https://kicad-mcp-pro.oaslananka.dev/devices#reconnect-computer)
-and restart the Connector on the **computer that owns the project**, using
+The [Cloud Projects page](https://kicad-mcp-pro.oaslananka.dev/projects) shows
+for each project whether its computer is online. A saved permission is not proof
+that the computer is online. If the page asks you to reconnect, open KiCad MCP Pro
+or restart the Connector on the **computer that owns the project**, using
 the matching Windows or POSIX instructions above. Existing valid device and
 project records should be reused; do not delete the device, request a new key,
 or broaden an AI client's permission merely to recover the connection.
 
-When a computer returns online, select **Refresh connection status** on the
-Account page. If another computer is online but the registered project belongs
+The page updates by itself when the computer returns. If another computer is online but the registered project belongs
 to an offline device, the project is still unavailable until its own Connector
-returns. If live presence cannot be checked, the overview directs you to
-inspect Devices instead of asserting a connected state. These indicators
+returns. If live presence cannot be checked, the page says that the status is
+unknown instead of showing a connected state. These indicators
 describe Cloud Connector presence, not native KiCad availability, DRC/ERC
 results, or permission to edit design files.
 

@@ -68,7 +68,7 @@ def test_existing_device_only_pairing_has_safe_owner_action(browser: TestClient)
     assert response.status_code == 409
     assert response.json() == {
         "error": (
-            "A Cloud device is already paired. Use Add Project in Cloud Devices "
+            "A Cloud device is already paired. Use Add project in Cloud "
             "instead of pairing another device."
         )
     }

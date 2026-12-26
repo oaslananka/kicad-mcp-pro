@@ -216,12 +216,12 @@ def _stop_windows_cloud_device(origin: str) -> bool:
     except (OSError, ValueError, RuntimeError) as exc:
         raise CloudManagementError(
             "Cloud CLI logged out, but the local device could not be stopped. "
-            "Run cloud disable and verify Cloud Devices."
+            "Run cloud disable and verify Cloud Computers."
         ) from exc
     if stopped is not True:
         raise CloudManagementError(
             "Cloud CLI logged out, but local device shutdown was not confirmed. "
-            "Run cloud disable and verify Cloud Devices."
+            "Run cloud disable and verify Cloud Computers."
         )
     return True
 
@@ -320,7 +320,7 @@ def _register_owner_session_commands(app: typer.Typer, default_origin: str) -> N
         """Add one local KiCad project to this already paired Cloud device."""
         if os.name != "nt":
             typer.echo(
-                "On this computer, add projects in Cloud Devices with Add Project "
+                "On this computer, add projects in Cloud with Add project "
                 "while the Connector is running.",
                 err=True,
             )

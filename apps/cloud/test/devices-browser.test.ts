@@ -55,7 +55,7 @@ test("device owner listing requires a browser session and escapes device metadat
   const html=await page!.text();
   assert.match(html,/&lt;script&gt;/);
   assert.doesNotMatch(html,/<script>malicious/);
-  assert.match(html,/Cloud status unknown/);
+  assert.match(html,/<p>Status unknown<\/p>/);
   assert.match(page!.headers.get("set-cookie")??"",/HttpOnly; SameSite=Strict/);
   assert.doesNotMatch(html,/secret|private_key|public_key_der/);
   assert.deepEqual(f.calls,["list:owner-a"]);
@@ -70,7 +70,7 @@ test("authenticated devices page reports only actual owner-bound connector sessi
   const page=await devicesResponse(new Request(origin+"/devices"),f.identity,origin,f.devices,{enrollmentAvailable:true,deviceConnection:connected});
   assert.equal(page?.status,200);
   const html=await page!.text();
-  assert.match(html,/Cloud session active/);
+  assert.match(html,/<p>Online<\/p>/);
   assert.deepEqual(checks,["owner-a:"+f.ownId]);
   const offline=await devicesResponse(new Request(origin+"/devices"),f.identity,origin,f.devices,{enrollmentAvailable:true,deviceConnection:()=>false});
   const offlineHtml=await offline!.text();
@@ -85,7 +85,7 @@ test("authenticated devices page reports only actual owner-bound connector sessi
   const other=fixture("owner-b");
   const outsider=await devicesResponse(new Request(origin+"/devices"),other.identity,origin,other.devices,{enrollmentAvailable:true,deviceConnection:()=>{called=true;return true;}});
   assert.equal(outsider?.status,200);
-  assert.doesNotMatch(await outsider!.text(),/Cloud session active/);
+  assert.doesNotMatch(await outsider!.text(),/<p>Online<\/p>/);
   assert.equal(called,false,"foreign account cannot enumerate ready sockets");
 });
 
@@ -117,7 +117,7 @@ test("only a revoked owner's device exposes an independent, CSRF-protected perma
     f.identity,origin,devices);
   assert.equal(viewPage?.status,200);
   const html=await viewPage!.text();
-  assert.match(html,/Remove device permanently/);
+  assert.match(html,/>Remove computer</);
   const token=/<form action="\/devices\/delete" method="post">[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1];
   assert.ok(token);
   const session=(viewPage!.headers.get("set-cookie")??"").split(";")[0];
@@ -184,7 +184,7 @@ test("pre-enrollment production schema renders a disabled page without leaking d
   const response=await devicesResponse(new Request(origin+"/devices"),f.identity,origin,pending);
   assert.equal(response?.status,200);
   const html=await response!.text();
-  assert.match(html,/not enabled on this deployment/);
+  assert.match(html,/New computers cannot be connected here/);
   assert.doesNotMatch(html,/Review device pairing|device_credentials|relation.*does not exist/);
   assert.doesNotMatch(html,/<form action="\/devices\/revoke"/);
   const broken:DeviceManagementPort={...f.devices,
@@ -206,7 +206,7 @@ test("schema-ready inventory remains disabled without explicitly enabled device 
   const gated=await devicesResponse(new Request(origin+"/devices"),empty.identity,origin,empty.devices,{enrollmentAvailable:false});
   assert.equal(gated?.status,200);
   const html=await gated!.text();
-  assert.match(html,/not enabled on this deployment/);
+  assert.match(html,/New computers cannot be connected here/);
   assert.doesNotMatch(html,/href="\/devices\/pairing"/);
   assert.doesNotMatch(html,/action="\/devices\/revoke"/);
   // Existing users must retain credential-revocation even if new enrollment
@@ -215,7 +215,7 @@ test("schema-ready inventory remains disabled without explicitly enabled device 
   const response=await devicesResponse(new Request(origin+"/devices"),existing.identity,origin,existing.devices,{enrollmentAvailable:false});
   assert.equal(response?.status,200);
   const detail=await response!.text();
-  assert.match(detail,/Revoke this device/);
+  assert.match(detail,/action="\/devices\/revoke"/);
   assert.doesNotMatch(detail,/href="\/devices\/pairing"/);
 });
 
@@ -238,11 +238,11 @@ test("owner-managed Connector On/Off stays session-bound and CSRF protected",asy
       enabled=setting;return true;
     }
   };
-  const get=()=>devicesResponse(new Request(origin+"/devices"),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed});
+  const get=()=>devicesResponse(new Request(origin+"/projects"),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed});
   const first=await get();
   assert.equal(first?.status,200);
   const html=await first!.text();
-  assert.match(html,/Project summary access: Paused/);
+  assert.match(html,/Paused for all AI apps/);
   const token=/action="\/devices\/projects\/managed"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html)?.[1]??"";
   assert.ok(token);
   const cookie=(first!.headers.get("set-cookie")??"").split(";")[0];
@@ -259,11 +259,11 @@ test("owner-managed Connector On/Off stays session-bound and CSRF protected",asy
   assert.equal(requests.length,0);
   const enabledReply=await devicesResponse(submit(true),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed});
   assert.equal(enabledReply?.status,303);
-  assert.equal(enabledReply?.headers.get("location"),"/devices?access=reads-on");
+  assert.equal(enabledReply?.headers.get("location"),"/projects?access=reads-on");
   assert.equal(requests.length,1);
   assert.deepEqual(requests[0],{owner:"owner-a",device:f.ownId,project,enabled:true});
   const refreshed=await get();
-  assert.match(await refreshed!.text(),/Project summary access: Enabled/);
+  assert.match(await refreshed!.text(),/Shared with your AI apps/);
   const offToken=/action="\/devices\/projects\/managed"[\s\S]*?name="csrf" value="([^"]+)"/
     .exec(await (await get())!.text())?.[1]??"";
   const newest=await get();
@@ -278,7 +278,7 @@ test("owner-managed Connector On/Off stays session-bound and CSRF protected",asy
   assert.ok(offToken&&newestToken);
   const disabledReply=await devicesResponse(offRequest,f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed});
   assert.equal(disabledReply?.status,303);
-  assert.equal(disabledReply?.headers.get("location"),"/devices?access=reads-off");
+  assert.equal(disabledReply?.headers.get("location"),"/projects?access=reads-off");
   assert.equal(requests.at(-1)?.enabled,false);
 });
 
@@ -291,12 +291,12 @@ test("a project has an explicit owner-only permanent removal, separate from app 
       return owner==="owner-a"&&id===project;
     }
   };
-  const first=await devicesResponse(new Request(origin+"/devices"),f.identity,origin,devices);
+  const first=await devicesResponse(new Request(origin+"/projects"),f.identity,origin,devices);
   assert.equal(first?.status,200);
   const html=await first!.text();
-  assert.match(html,/Remove project from Cloud/);
-  assert.match(html,/does not delete files on your computer/);
-  const token=/<form action="\/devices\/projects\/delete" method="post">[\s\S]*?name="csrf" value="([^"]+)"/
+  assert.match(html,/Remove from Cloud/);
+  assert.match(html,/The KiCad files on your computer are not deleted/);
+  const token=/<form[^>]*action="\/devices\/projects\/delete"[\s\S]*?name="csrf" value="([^"]+)"/
     .exec(html)?.[1]??"";
   assert.ok(token,"remove project action has its own CSRF");
   const cookie=(first!.headers.get("set-cookie")??"").split(";")[0];
@@ -318,7 +318,7 @@ test("a project has an explicit owner-only permanent removal, separate from app 
   assert.deepEqual(removed,[]);
   const success=await devicesResponse(post(project),f.identity,origin,devices);
   assert.equal(success?.status,303);
-  assert.equal(success?.headers.get("location"),"/devices?project-removed=1");
+  assert.equal(success?.headers.get("location"),"/projects?project-removed=1");
   assert.deepEqual(removed,["owner-a:"+project]);
   assert.equal((await devicesResponse(post(project),f.identity,origin,
     {...devices,deleteProject:async()=>false}))?.status,404);
@@ -347,10 +347,10 @@ test("native Cloud diagnostic consent is explicit, owner-scoped and CSRF protect
     },
     isEnabled:async()=>true
   };
-  const page=await devicesResponse(new Request(origin+"/devices"),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed as never,nativeReadEnabled:true});
+  const page=await devicesResponse(new Request(origin+"/projects"),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed as never,nativeReadEnabled:true});
   assert.equal(page?.status,200);
   const html=await page!.text();
-  assert.match(html,/Read-only KiCad diagnostics/);
+  assert.match(html,/Board rule check totals/);
   assert.match(html,/action="\/devices\/projects\/native"/);
   const nativeForm=/<form[^>]*action="\/devices\/projects\/native"[\s\S]*?name="csrf" value="([^"]+)"/.exec(html);
   assert.ok(nativeForm,"Dedicated native consent form must have a new anti-CSRF token");
@@ -372,7 +372,7 @@ test("native Cloud diagnostic consent is explicit, owner-scoped and CSRF protect
   assert.deepEqual(attempts,[]);
   const success=await devicesResponse(request("run_drc",nativeForm[1]!),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed as never,nativeReadEnabled:true});
   assert.equal(success?.status,303);
-  assert.equal(success?.headers.get("location"),"/devices?access=native-on");
+  assert.equal(success?.headers.get("location"),"/projects?access=native-on");
   assert.deepEqual(attempts,["run_drc:true"]);
   const disabled=await devicesResponse(request("run_drc",nativeForm[1]!,false),f.identity,origin,devices,{enrollmentAvailable:true,managedRead:managed as never,nativeReadEnabled:true});
   assert.equal(disabled?.status,303);

@@ -52,7 +52,7 @@ async function send(path:string,{userId="owner",fields,headers,admin}:Options):P
   const request=fields?new Request(origin+path,{method:"POST",
     headers:{Origin:origin,"Content-Type":"application/x-www-form-urlencoded",...headers},
     body:new URLSearchParams(fields).toString()}):new Request(origin+path);
-  const answer=await browserResponse(request,identity(userId),origin,undefined,undefined,undefined,{admin});
+  const answer=await browserResponse(request,identity(userId),origin,undefined,{admin});
   assert.ok(answer,"route not handled: "+path);
   return answer;
 }
@@ -72,7 +72,7 @@ test("account actions need a signed-in service owner and a first-party POST",asy
     assert.equal((await send(path,{fields,admin,headers:{Origin:""}})).status,403);
     assert.equal((await send(path,{fields,admin,headers:{"Content-Type":"text/plain"}})).status,415);
     const got=await browserResponse(new Request(origin+path),identity("owner"),origin,
-      undefined,undefined,undefined,{admin});
+      undefined,{admin});
     assert.equal(got,null);
     assert.deepEqual(calls,[],path);
   }

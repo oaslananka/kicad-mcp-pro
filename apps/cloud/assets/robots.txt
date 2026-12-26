@@ -1,6 +1,9 @@
 User-agent: *
 Allow: /
 Disallow: /account
+Disallow: /projects
+Disallow: /settings
+Disallow: /usage
 Disallow: /connections
 Disallow: /devices
 Disallow: /consent

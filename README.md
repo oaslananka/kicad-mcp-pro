@@ -144,24 +144,26 @@ The installer creates a separate managed CLI installation, updates it when
 possible, and starts the owner-terminal connection. On macOS and Linux the
 updated Connector pairs the device before project selection. Supported
 foreground releases use the official Cloud's MCP tools and project
-Edit grants, subject to local KiCad tool and editor availability. Approve the device in your browser, then use Add Project in
-Cloud Devices to choose a local KiCad project.
+Edit grants, subject to local KiCad tool and editor availability. Approve the device in your browser, then use Add project in
+Cloud to choose a local KiCad project.
 
 ### Optional Cloud remote — Windows
+
+Install the [Windows app](https://kicad-mcp-pro.oaslananka.dev/download/windows), open it and
+approve the computer in your browser. If you prefer a terminal, use this command instead:
 
 ```powershell
 irm https://raw.githubusercontent.com/oaslananka/kicad-mcp-pro/main/scripts/install-cloud.ps1 | iex
 ```
 
 Use this same command to install, update and reconnect. First pairing requires
-browser approval; use Add Project in Cloud Devices to select a project on the
+browser approval; use Add project in Cloud to select a project on the
 computer. Keep the terminal open while working. Local MCP use does not require
 a Cloud account.
 
 When an AI app connects, the approval screen lets you choose **Off**, **Read**
-or **Edit** for each project. You can change that later in Cloud under
-**AI connections** or with **Manage access** on the
-[Devices page](https://kicad-mcp-pro.oaslananka.dev/devices).
+or **Edit** for each project. You can change that later on the Cloud
+[Projects page](https://kicad-mcp-pro.oaslananka.dev/projects).
 
 A Connector you start in a terminal can apply edits for apps you set to
 **Edit**, when the Cloud you use has editing turned on. Add `--read-only` to a

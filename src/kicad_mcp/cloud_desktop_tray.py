@@ -31,12 +31,12 @@ _QUIT_EVENT = "Local\\KiCadMcpProDesktopQuitV1"
 _STATUS = {
     "starting": "Starting…",
     "pairing": "Approve this computer in your browser",
-    "waiting_for_project": "Online: add a project on the Devices page",
+    "waiting_for_project": "Online: add a project in Cloud",
     "connecting": "Connecting…",
     "online": "Online: project connected",
     "offline": "Offline: retrying",
     "paused": "Paused: apps cannot reach this computer",
-    "needs_attention": "Needs attention: check the Devices page",
+    "needs_attention": "Needs attention: check this computer in Cloud",
     "already_running": "Another KiCad Connector is already running",
 }
 _ICON_COLOR = {

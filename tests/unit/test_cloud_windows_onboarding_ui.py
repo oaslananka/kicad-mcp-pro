@@ -148,7 +148,7 @@ def deferred_pairing(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_device_only_owner_setup_cannot_start_second_device_pairing(
     project: Path, monkeypatch: pytest.MonkeyPatch, deferred_pairing
 ) -> None:
-    """Cloud Devices Add Project, not a second device enrollment, owns this transition."""
+    """Cloud Add project, not a second device enrollment, owns this transition."""
     previous_device = SimpleNamespace(
         origin=onboarding.DEFAULT_CLOUD_ORIGIN, device_id="existing-device"
     )
@@ -159,7 +159,7 @@ def test_device_only_owner_setup_cannot_start_second_device_pairing(
         lambda **_kwargs: pytest.fail("Must not enroll a second Cloud device"),
     )
     service = onboarding.WindowsCloudOnboardingService()
-    with pytest.raises(onboarding.ExistingCloudDeviceError, match="Add Project"):
+    with pytest.raises(onboarding.ExistingCloudDeviceError, match="Add project"):
         service.start_setup(project)
     assert service._sessions == {}
     assert service._statuses == {}
@@ -182,7 +182,7 @@ def test_device_paired_after_setup_queued_stops_worker_before_network(
     result = service.get_setup_status(session.session_id)
     assert result.status == SetupStatus.FAILED
     assert result.project_id is None
-    assert "Cloud Devices" in result.error
+    assert "Cloud Computers" in result.error
 
 
 def test_device_paired_during_browser_approval_never_registers_project(
@@ -209,7 +209,7 @@ def test_device_paired_during_browser_approval_never_registers_project(
     result = service.get_setup_status(session.session_id)
     assert result.status == SetupStatus.FAILED
     assert result.project_id is None
-    assert "Inspect Cloud Devices" in result.error
+    assert "Inspect Cloud Computers" in result.error
 
 
 def test_invalid_device_only_marker_fails_closed_before_pairing(

@@ -16,7 +16,7 @@ import {handlePairingDeviceRequest} from "./pairing-device-http.js";
 import type {PairingDevicePort} from "./pairing-device-api.js";
 import type {RequestSourceResolver} from "./trusted-ingress.js";
 import { browserAuthorizationError, oauthProviderResponse } from "./oauth-error.js";
-import { renderLanding } from "./browser-ui.js";
+import { renderLanding } from "./landing-ui.js";
 import { renderPublicPage } from "./public-pages.js";
 import { createWindowsInstallerLocation } from "./windows-installer.js";
 import { pageHeaders } from "./page-headers.js";
@@ -238,7 +238,7 @@ async function handleRequest(
       // Navigation is safe even if an extension attaches an opaque Origin.
       // Stateful POSTs, OAuth callbacks and all other routes keep strict Origin checks.
       const publicLoginNavigation = req.method === "GET" &&
-        (path === "/sign-in" || path === "/auth/start/github" || path === "/auth/start/google");
+        (path === "/sign-in" || path === "/sign-out" || path === "/auth/start/github" || path === "/auth/start/google");
       if (!validHost(req, config.publicOrigin) ||
           (!publicLoginNavigation && !validOrigin(req, config))) {
         deny(res, 403, "origin_or_host_not_allowed");
@@ -293,7 +293,7 @@ async function handleRequest(
       }
       if (identity && (path === "/devices/projects/browse" ||
         path === "/devices/projects/select" || path === "/devices/projects/rename" ||
-        path === "/sign-in" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/create" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
+        path === "/sign-in" || path === "/sign-out" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
         const method=req.method??"GET";
         const headers=new Headers();
         for (const [name,value] of Object.entries(req.headers)) {
@@ -316,7 +316,7 @@ async function handleRequest(
         } else if (path==="/connections" || path==="/connections/revoke") {
           answer=await connectionsResponse(browserRequest,identity,config.publicOrigin,grants,
             nativeWriteReady(services));
-        } else if(path==="/projects" || path==="/devices" || path==="/devices/revoke" || path==="/devices/delete" || path==="/devices/enable" || path==="/devices/projects/create" || path==="/devices/projects/grant" || path==="/devices/projects/managed" || path==="/devices/projects/native" || path==="/devices/projects/delete" ||
+        } else if(path==="/projects" || path==="/devices" || path==="/devices/revoke" || path==="/devices/delete" || path==="/devices/enable" || path==="/devices/projects/grant" || path==="/devices/projects/managed" || path==="/devices/projects/native" || path==="/devices/projects/delete" ||
           path==="/devices/projects/browse" || path==="/devices/projects/select" ||
           path==="/devices/projects/rename"){
           answer=await devicesResponse(browserRequest,identity,config.publicOrigin,devices,{
@@ -333,9 +333,8 @@ async function handleRequest(
           answer=services.ownerApi?await cliApproveResponse(browserRequest,
             identity,config.publicOrigin,services.ownerApi):null;
         } else {
-          answer=await browserResponse(browserRequest,identity,config.publicOrigin,devices,grants,
-            services.usage,{deviceConnection:summaryRelay?.()?.isDeviceConnected,admin:services.ownerAdmin,
-              nativeWriteAvailable:nativeWriteReady(services)});
+          answer=await browserResponse(browserRequest,identity,config.publicOrigin,
+            services.usage,{admin:services.ownerAdmin,nativeWriteAvailable:nativeWriteReady(services)});
         }
         if (answer) {
           const responseHeaders=Object.fromEntries(answer.headers);
@@ -372,7 +371,7 @@ async function handleRequest(
         return;
       }
       if(path==="/" && req.method==="GET" && services.localDevWorkspace){
-        res.writeHead(303,{...noCache,"Location":"/devices"});res.end();return;
+        res.writeHead(303,{...noCache,"Location":"/projects"});res.end();return;
       }
       if(path==="/" && req.method==="GET" &&
         (req.headers.accept??"").toLowerCase().includes("text/markdown")){
@@ -391,7 +390,7 @@ async function handleRequest(
           "Referrer-Policy":"same-origin",
           "Vary":"Accept",
           "Link":'</llms.txt>; rel="describedby", </index.md>; rel="alternate"; type="text/markdown"',
-          "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'"
+          "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'"
         });
         res.end(renderLanding(Boolean(identity)));
         return;

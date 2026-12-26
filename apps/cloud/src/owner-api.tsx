@@ -542,11 +542,10 @@ export async function cliApproveResponse(request:Request,
     if(state.state!=="pending"){
       return new Response(renderPage({
         title:"Command-line access",kind:"consent",
-        eyebrow:"Workspace / Command-line access",
         summary:"This pairing request is no longer awaiting approval.",
         userEmail:session.user.email??undefined,
         children:(
-          <section className="card detail-card" aria-label="Request state">
+          <section className="card" aria-label="Request state">
             <p>The command-line pairing request was already handled or expired.
               Nothing was changed.</p>
             <p>Start a new request from the computer that needs access.</p>
@@ -558,11 +557,10 @@ export async function cliApproveResponse(request:Request,
     const csrf=await cliCsrf(secret,owner.user,owner.session,requestId,stamp,nonce);
     return new Response(renderPage({
       title:"Approve command-line access",kind:"consent",
-      eyebrow:"Workspace / Command-line access",
       summary:"One-time approval for the KiCad MCP Pro command line on this account.",
       userEmail:session.user.email??undefined,
       children:(
-        <section className="card detail-card" aria-label="Approve command-line access">
+        <section className="card" aria-label="Approve command-line access">
           <h2>Approve command-line access</h2>
           <p>Requesting machine: <strong>{state.label}</strong></p>
           <p>Approval lets the command line on that machine manage devices,
@@ -573,7 +571,7 @@ export async function cliApproveResponse(request:Request,
             encodeURIComponent(requestId)}>
             <input type="hidden" name="csrf" value={csrf}/>
             <div className="form-actions">
-              <a className="button secondary" href="/devices">Cancel</a>
+              <a className="button secondary" href="/projects">Cancel</a>
               <button className="button primary" type="submit">Approve this computer</button>
             </div>
           </form>
@@ -599,21 +597,21 @@ export async function cliApproveResponse(request:Request,
     catch{return apiError(503,"unavailable");}
     return new Response(renderPage({
       title:approved?"Command-line access approved":"Request already handled",
-      kind:"notice",eyebrow:"Workspace / Command-line access",
+      kind:"notice",
       summary:approved?"The requesting computer can now complete pairing.":
         "The pairing request was already handled or expired. Nothing was changed.",
       userEmail:session.user.email??undefined,
       children:approved?(
-        <section className="card detail-card" aria-label="Approval complete">
+        <section className="card" aria-label="Approval complete">
           <h2>Approved</h2>
           <p>Return to the terminal on <strong>{state.label}</strong>; it will
-            finish pairing automatically. You can review paired computers and access controls from Devices or Settings.</p>
+            finish pairing automatically. You can review your computers and permissions in the workspace.</p>
           <div className="action-row">
-            <a className="button primary" href="/devices">Open Devices</a>
+            <a className="button primary" href="/projects">Open Projects</a>
           </div>
         </section>
       ):(
-        <section className="card detail-card" aria-label="Request state">
+        <section className="card" aria-label="Request state">
           <p>No change was made.</p>
         </section>
       )

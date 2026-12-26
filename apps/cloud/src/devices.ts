@@ -5,7 +5,8 @@ import type {PgDeviceManagement,ManagedDevice} from "./device-management.js";
 import {renderDevicesPage,type DevicePageOptions} from "./devices-ui.js";
 import {renderProjectsPage} from "./projects-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
-import {renderLocalFolderPage} from "./local-folder-page.js";
+import {renderLocalFolderPage,type FolderPageApp} from "./local-folder-page.js";
+import {clientNames} from "./client-names.js";
 import {validProjectAlias} from "./device-management.js";
 import type {LocalFolderPort} from "./connector-ws.js";
 import type {GrantManagement,BrowserGrantSummary} from "./grants.js";
@@ -18,6 +19,8 @@ export type DeviceManagementPort=Pick<PgDeviceManagement,"list"|"revokeDevice"> 
   Partial<Pick<PgDeviceManagement,"deleteRevokedDevice"|"deleteProject">> &
   Partial<Pick<PgDeviceManagement,"enableDevice"|"createProject"|"listProjects"|"renameProject">>;
 const FIVE_MINUTES=300_000;
+const ACCESS_FIELD="access:";
+const MAX_PROJECT_APPS=20;
 const DEVICE_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function cookieName(origin:string):string{
   return origin.startsWith("https://")?"__Host-kicad-devices":"kicad-devices";
@@ -47,25 +50,28 @@ type DeviceReply={
   localFolders?:LocalFolderPort;
   projectView?:boolean;
   userEmail?:string;
+  names?:ReadonlyMap<string,string>;
+  endpoint?:string|null;
 };
 function reply({status,devices=[],message,stateCookie,enrollmentAvailable=true,
   projects=[],ownerSub,clients=[],writeClients=[],nativeWriteAvailable=false,
   savedGrants=[],sandboxMode=false,localFolders,
-  projectView=false,userEmail}:DeviceReply):Response{
-  const html=projectView?renderProjectsPage(devices,projects,clients,savedGrants,
-    enrollmentAvailable,sandboxMode,userEmail):renderDevicesPage(devices,message,enrollmentAvailable,{projects,ownerSub,clients,savedGrants,sandboxMode,browseEnabled:Boolean(localFolders),writeClients,nativeWriteAvailable,userEmail});
+  projectView=false,userEmail,names,endpoint=null}:DeviceReply):Response{
+  const options={projects,ownerSub,clients,clientNames:names,savedGrants,sandboxMode,browseEnabled:Boolean(localFolders),
+    writeClients,nativeWriteAvailable,userEmail,endpoint};
+  const html=(projectView?renderProjectsPage:renderDevicesPage)(devices,message,enrollmentAvailable,options);
   const response=new Response(html,{status,headers:{
     "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
     // Preserve Origin on same-origin form POSTs; Chrome sends Origin: null
     // under no-referrer. Cross-site referrers remain hidden.
     "Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff",
-    "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
+    "Content-Security-Policy":"default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com"
   }});
   if(stateCookie)response.headers.append("Set-Cookie",stateCookie);
   return response;
 }
 function error(status:number):Response{
-  return reply({status,message:"Device management is temporarily unavailable.",enrollmentAvailable:false});
+  return reply({status,message:"This did not work right now. Nothing was changed. Go back and try again.",enrollmentAvailable:false});
 }
 function pendingSchema(error:unknown):boolean{
   return Boolean(error && typeof error==="object" && "code" in error &&
@@ -103,10 +109,14 @@ async function checkCsrf(req:Request,origin:string,secret:string,
   // Forged signatures, wrong sessions and future timestamps still get 403.
   if(now-created>FIVE_MINUTES)
     return new Response(null,{status:303,headers:{
-      Location:"/devices?csrf=expired","Cache-Control":"no-store"
+      Location:returnPage(purpose)+"?csrf=expired","Cache-Control":"no-store"
     }});
   if(readCookie(req,origin)!==stamp+"."+nonce)return error(403);
   return null;
+}
+/** Computers are managed on their own page; everything about a project belongs to Projects. */
+function returnPage(purpose:string):"/devices"|"/projects"{
+  return purpose.startsWith("project-")?"/projects":"/devices";
 }
 export type DeviceRequestServices=Readonly<{
   enrollmentAvailable?:boolean;
@@ -141,31 +151,33 @@ async function deviceRow(device:ManagedDevice,devices:DeviceManagementPort,conte
     csrf:await formToken(context,device.id),
     deleteCsrf:device.revoked&&devices.deleteRevokedDevice?await formToken(context,device.id,"device-delete-v1"):undefined,
     enableCsrf:devices.enableDevice?await formToken(context,device.id,"device-enable-v1"):undefined,
-    projectCsrf:devices.createProject?await formToken(context,device.id,"project-create-v1"):undefined,
     browseCsrf:connection.canBrowse?await formToken(context,device.id,"project-native-picker-open-v1"):undefined,
     browseNeedsUpgrade:connection.browseNeedsUpgrade,connectionState:connection.connectionState};
 }
 const pickerNotices=new Map([
-  ["unavailable","This device could not complete folder selection. Wait until it is Online and try Browse again."],
-  ["cancelled","Folder selection cancelled. No project was added."],
-  ["invalid","That folder does not contain a KiCad project (.kicad_pro). Select the project folder."]
+  ["unavailable","The folder window could not open. Check that your computer is online, then try again."],
+  ["cancelled","You closed the folder window. No project was added."],
+  ["invalid","That folder has no KiCad project. Pick the folder that contains the .kicad_pro file."]
 ]);
 const actionNotices=new Map([
-  ["project-removed","Project removed from Cloud. Its saved AI app permissions were deleted; local files are untouched."],
-  ["deleted","Revoked device and its registered projects were permanently removed."],
-  ["revoked","Device revoked. Its sessions and project access were disabled."]
+  ["project-added","Project added."],
+  ["renamed","Name saved."],
+  ["project-removed","Project removed from Cloud. The KiCad files on your computer were not touched."],
+  ["deleted","Computer removed, together with its project list."],
+  ["revoked","Computer disconnected. AI apps can no longer reach its projects."]
 ]);
 const accessNotices=new Map([
-  ["granted","Project read access was granted to the selected AI app."],
-  ["write-configured","This AI app's edit permission is configured. Actual remote edits also require a compatible Connector and the live write service."],
-  ["removed","The selected AI app's project access was removed."],
-  ["reads-on","Project summary access was enabled."],
-  ["reads-off","Project summary access was paused."],
-  ["native-on","This read-only KiCad diagnostic was enabled."],
-  ["native-off","This read-only KiCad diagnostic was disabled."]
+  ["granted","Saved. The app can read this project."],
+  ["write-configured","Saved. The app can read and edit this project."],
+  ["incomplete","Project added, but some permissions could not be saved. Set them below."],
+  ["removed","Saved. The app can no longer use this project."],
+  ["reads-on","The project is shared with your AI apps again."],
+  ["reads-off","The project is paused. Your permissions are kept."],
+  ["native-on","AI apps that can read may now ask for board rule totals."],
+  ["native-off","Board rule totals are turned off."]
 ]);
 function deviceNotice(url:URL):string|undefined{
-  if(url.searchParams.get("csrf")==="expired")return "The form expired while you were reviewing it. No permissions were changed. Review the action and try again.";
+  if(url.searchParams.get("csrf")==="expired")return "The page was open for too long, so nothing was changed. Try again.";
   const picker=pickerNotices.get(url.searchParams.get("picker")??"");
   if(picker)return picker;
   for(const [key,message] of actionNotices){if(url.searchParams.has(key))return message;}
@@ -190,9 +202,9 @@ async function browserAccess(req:Request,identity:BrowserIdentity,owner:string,s
   return {clients,writeClients,savedGrants};
 }
 async function projectLocalPaths(req:Request,identity:BrowserIdentity,owner:string,projects:ProjectRows,
-  localFolders:LocalFolderPort|undefined,projectView:boolean):Promise<Map<string,string>>{
+  localFolders:LocalFolderPort|undefined):Promise<Map<string,string>>{
   const url=new URL(req.url);
-  if(projectView||!identity.localDevSandbox||!localFolders||url.searchParams.get("csrf-refresh")==="1")return new Map();
+  if(url.pathname!=="/projects"||!identity.localDevSandbox||!localFolders||url.searchParams.get("csrf-refresh")==="1")return new Map();
   // One signed Connector socket permits one local RPC at a time.
   return projects.reduce(async(pending,project)=>{
     const paths=await pending;
@@ -222,6 +234,10 @@ async function projectRows(projects:ProjectRows,devices:DeviceManagementPort,con
     grantCsrf:grants?.setBrowserGrant?await formToken(context,project.id,"project-browser-grant-v1"):undefined
   })));
 }
+/** AI apps on the internet need an HTTPS address. */
+function publicEndpoint(origin:string):string|null{
+  return origin.startsWith("https://")?new URL("/mcp",origin).href:null;
+}
 async function list(req:Request,identity:BrowserIdentity,origin:string,
   devices:DeviceManagementPort|undefined,services:DeviceRequestServices):Promise<Response>{
   if(!identity.api||!identity.$context)return error(503);
@@ -233,12 +249,13 @@ async function list(req:Request,identity:BrowserIdentity,origin:string,
   if(cliRequest)return new Response(null,{status:303,headers:{
     Location:"/api/owner/cli/approve?request_id="+cliRequest,
     "Set-Cookie":cliReturnCookie(origin,"",0),"Cache-Control":"no-store"}});
-  if(!devices)return reply({status:503,enrollmentAvailable:false,projectView,userEmail:session?.user?.email});
+  const userEmail=session?.user?.email;
+  if(!devices)return reply({status:503,enrollmentAvailable:false,projectView,userEmail});
   let deviceList:Awaited<ReturnType<DeviceManagementPort["list"]>>;
   try{deviceList=await devices.list(who.user);}
   catch(cause){
     // Missing device-credential migration is unavailable inventory, not an empty workspace.
-    if(pendingSchema(cause))return reply({status:200,enrollmentAvailable:false,projectView});
+    if(pendingSchema(cause))return reply({status:200,enrollmentAvailable:false,projectView,userEmail});
     return error(503);
   }
   const {secret}=await identity.$context;
@@ -249,14 +266,16 @@ async function list(req:Request,identity:BrowserIdentity,origin:string,
   try{access=await browserAccess(req,identity,who.user,services);}
   catch{return error(503);}
   const readAccess=await projectReadAccess(who.user,services);
-  const localPaths=await projectLocalPaths(req,identity,who.user,projects,services.localFolders,projectView);
+  const localPaths=await projectLocalPaths(req,identity,who.user,projects,services.localFolders);
   const scoped=await projectRows(projects,devices,context,services,localPaths,readAccess);
+  const names=projectView?await clientNames(identity,origin,
+    [...new Set([...access.clients,...access.savedGrants.map(grant=>grant.clientId)])],req.headers.get("cookie")??""):undefined;
   return reply({status:200,devices:rows,message:deviceNotice(new URL(req.url)),
-    stateCookie:projectView?undefined:cookie(context.stamp+"."+context.nonce,origin,300),
+    stateCookie:cookie(context.stamp+"."+context.nonce,origin,300),
     enrollmentAvailable:services.enrollmentAvailable,projects:scoped,ownerSub:who.user,...access,
     sandboxMode:identity.localDevSandbox===true,localFolders:services.localFolders,projectView,
-    nativeWriteAvailable:services.nativeWriteAvailable,
-    userEmail:session?.user?.email});
+    nativeWriteAvailable:services.nativeWriteAvailable,names,endpoint:publicEndpoint(origin),
+    userEmail});
 }
 async function revoke(req:Request,identity:BrowserIdentity,origin:string,
   devices:DeviceManagementPort):Promise<Response>{
@@ -336,13 +355,13 @@ async function deleteProject(req:Request,identity:BrowserIdentity,origin:string,
   catch{return error(503);}
   if(!success)return error(404);
   return new Response(null,{status:303,headers:{
-    Location:"/devices?project-removed=1","Cache-Control":"no-store",
+    Location:"/projects?project-removed=1","Cache-Control":"no-store",
     "Set-Cookie":cookie("",origin,0)
   }});
 }
 
-async function activate(req:Request,identity:BrowserIdentity,origin:string,
-  devices:DeviceManagementPort,action:"device-enable-v1"|"project-create-v1"):Promise<Response>{
+async function enable(req:Request,identity:BrowserIdentity,origin:string,
+  devices:DeviceManagementPort):Promise<Response>{
   if(!identity.api||!identity.$context)return error(503);
   if(req.headers.get("origin")!==origin)return error(403);
   if(req.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
@@ -350,8 +369,7 @@ async function activate(req:Request,identity:BrowserIdentity,origin:string,
   const raw=await req.text();
   if(raw.length>2048)return error(413);
   const fields=new URLSearchParams(raw);
-  const expected=action==="device-enable-v1"?["device_id","csrf"]:
-    ["device_id","csrf","alias"];
+  const expected=["device_id","csrf"];
   if([...fields.keys()].length!==expected.length||
     expected.some(name=>fields.getAll(name).length!==1))return error(400);
   const id=fields.get("device_id")??"",proof=fields.get("csrf")??"";
@@ -359,21 +377,15 @@ async function activate(req:Request,identity:BrowserIdentity,origin:string,
   const who=userOf(await identity.api.getSession({headers:req.headers}));
   if(!who)return error(401);
   const {secret}=await identity.$context;
-  const csrfIssue=await checkCsrf(req,origin,secret,who,id,proof,action);
+  const csrfIssue=await checkCsrf(req,origin,secret,who,id,proof,"device-enable-v1");
   if(csrfIssue)return csrfIssue;
   let success=false;
   try{
-    if(action==="device-enable-v1"){
-      success=!!await devices.enableDevice?.(who.user,id);
-    }else{
-      const alias=fields.get("alias")??"";
-      if(!validProjectAlias(alias))return error(400);
-      success=!!await devices.createProject?.(who.user,id,alias);
-    }
+    success=!!await devices.enableDevice?.(who.user,id);
   }catch{return error(503);}
   if(!success)return error(404);
   return new Response(null,{status:303,headers:{
-    Location:"/devices", "Cache-Control":"no-store",
+    Location:"/devices","Cache-Control":"no-store",
     "Set-Cookie":cookie("",origin,0)
   }});
 }
@@ -433,7 +445,7 @@ async function ownerGrant(req:Request,identity:BrowserIdentity,origin:string,
   let notice="removed";
   if(enabled)notice=mode==="write"?"write-configured":"granted";
   return new Response(null,{status:303,headers:{
-    Location:"/devices?access="+notice,
+    Location:"/projects?access="+notice,
     "Cache-Control":"no-store","Set-Cookie":cookie("",origin,0)}});
 }
 
@@ -464,16 +476,60 @@ async function ownerManagedRead(req:Request,identity:BrowserIdentity,origin:stri
   catch{return error(503);}
   if(!updated)return error(404);
   return new Response(null,{status:303,headers:{
-    Location:enabled==="true"?"/devices?access=reads-on":"/devices?access=reads-off",
+    Location:enabled==="true"?"/projects?access=reads-on":"/projects?access=reads-off",
     "Cache-Control":"no-store","Set-Cookie":cookie("",origin,0)}});
 }
 
 
 
 
+/** The apps offered while adding a project. Without them the project starts with no access. */
+async function connectedApps(req:Request,identity:BrowserIdentity,origin:string,owner:string,
+  services:DeviceRequestServices):Promise<FolderPageApp[]>{
+  try{
+    const {clients,writeClients}=await browserAccess(req,identity,owner,services);
+    const offered=clients.slice(0,MAX_PROJECT_APPS);
+    const names=await clientNames(identity,origin,offered,req.headers.get("cookie")??"");
+    return offered.map(clientId=>({clientId,name:names.get(clientId)??clientId,
+      canEdit:services.nativeWriteAvailable===true&&writeClients.includes(clientId)}));
+  }catch{return [];}
+}
+type AppAccess=Readonly<{clientId:string;mode:"off"|"readonly"|"write"}>;
+/** The access chosen for each app in the add-project form, or null when a field is not expected. */
+function chosenAccess(fields:URLSearchParams):AppAccess[]|null{
+  const chosen:AppAccess[]=[];
+  for(const [name,value] of fields){
+    if(!name.startsWith(ACCESS_FIELD))continue;
+    const clientId=name.slice(ACCESS_FIELD.length);
+    if(!clientId||clientId.length>1024||chosen.some(item=>item.clientId===clientId)||
+      (value!=="off"&&value!=="readonly"&&value!=="write"))return null;
+    chosen.push({clientId,mode:value});
+  }
+  return chosen.length>MAX_PROJECT_APPS?null:chosen;
+}
+/** Saves the choices for a project that was just added. Returns false when one could not be saved. */
+async function saveChosenAccess(req:Request,identity:BrowserIdentity,owner:string,project:string,
+  chosen:ReadonlyArray<AppAccess>,services:DeviceRequestServices):Promise<boolean>{
+  const wanted=chosen.filter(item=>item.mode!=="off");
+  if(wanted.length===0)return true;
+  const {grants}=services;
+  if(!grants?.setBrowserGrant)return false;
+  try{
+    // The form only names apps; the approvals the server holds decide what is allowed.
+    const {clients,writeClients}=await browserAccess(req,identity,owner,services);
+    let saved=true;
+    for(const {clientId,mode} of wanted){
+      const allowed=mode==="write"?services.nativeWriteAvailable===true&&writeClients.includes(clientId):clients.includes(clientId);
+      if(mode==="off"||!allowed||!await grants.setBrowserGrant(owner,project,clientId,true,mode))saved=false;
+    }
+    return saved;
+  }catch{return false;}
+}
+
 /** Signed owner action asks the foreground Connector to open its native folder dialog. */
 async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
-  devices:DeviceManagementPort,folders?:LocalFolderPort):Promise<Response>{
+  devices:DeviceManagementPort,services:DeviceRequestServices):Promise<Response>{
+  const folders=services.localFolders;
   if(!folders||!identity.api||!identity.$context)return error(404);
   if(req.headers.get("origin")!==origin)return error(403);
   if(req.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
@@ -500,16 +556,16 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
   // interactive foreground session.
   if(!folders.supportsBrowse?.(who.user,device))
     return new Response(null,{status:303,headers:{
-      Location:"/devices?picker=unavailable","Cache-Control":"no-store"
+      Location:"/projects?picker=unavailable","Cache-Control":"no-store"
     }});
   const selection=await folders.chooseFolder(who.user,device);
   if(!selection)return new Response(null,{status:303,headers:{
-    Location:"/devices?picker=unavailable","Cache-Control":"no-store"
+    Location:"/projects?picker=unavailable","Cache-Control":"no-store"
   }});
   if(selection.status==="cancelled"||selection.status==="invalid"){
     return new Response(null,{status:303,headers:{
-      "Location":selection.status==="cancelled"?"/devices?picker=cancelled":
-        "/devices?picker=invalid","Cache-Control":"no-store"
+      "Location":selection.status==="cancelled"?"/projects?picker=cancelled":
+        "/projects?picker=invalid","Cache-Control":"no-store"
     }});
   }
   if(selection.status!=="selected"||!selection.folderId||!selection.name||
@@ -519,13 +575,13 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
     ...project,csrf:await csrf(secret,who.user,who.session,
       device+":"+project.id,stamp,nonce,"project-folder-select-v1")
   })));
-  return new Response(renderLocalFolderPage(device,selection,choices),{
+  return new Response(renderLocalFolderPage(device,selection,choices,await connectedApps(req,identity,origin,who.user,services)),{
     status:200,headers:{
       "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
       "Set-Cookie":cookie(stamp+"."+nonce,origin,300),
       "Referrer-Policy":"same-origin",
       "X-Content-Type-Options":"nosniff",
-      "Content-Security-Policy":"default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+      "Content-Security-Policy":"default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     }
   });
 }
@@ -533,16 +589,18 @@ async function folderBrowse(req:Request,identity:BrowserIdentity,origin:string,
 /** Local selection is atomic from the user's perspective: persist Cloud label
  * only after a real signed device has confirmed this actual KiCad folder. */
 async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
-  devices:DeviceManagementPort,folders?:LocalFolderPort):Promise<Response>{
+  devices:DeviceManagementPort,services:DeviceRequestServices):Promise<Response>{
+  const folders=services.localFolders;
   if(!folders||!identity.api||!identity.$context||
      !devices.createProject||!devices.deleteProject)return error(404);
   if(req.headers.get("origin")!==origin)return error(403);
   if(req.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
     return error(415);
   const raw=await req.text();
-  if(raw.length>2048)return error(413);
+  if(raw.length>32_768)return error(413);
   const fields=new URLSearchParams(raw);
-  if([...fields.keys()].length!==4||
+  const chosen=chosenAccess(fields);
+  if(!chosen||[...fields.keys()].length!==4+chosen.length||
      ["device_id","folder_id","alias","csrf"].some(x=>fields.getAll(x).length!==1))return error(400);
   const device=fields.get("device_id")??"",folder=fields.get("folder_id")??"";
   const alias=(fields.get("alias")??"").trim();
@@ -567,8 +625,9 @@ async function folderSelect(req:Request,identity:BrowserIdentity,origin:string,
     await devices.deleteProject(who.user,newId);
     return error(503);
   }
+  const saved=await saveChosenAccess(req,identity,who.user,newId,chosen,services);
   return new Response(null,{status:303,headers:{
-    Location:"/devices#registered-projects","Cache-Control":"no-store",
+    Location:saved?"/projects?project-added=1":"/projects?access=incomplete","Cache-Control":"no-store",
     "Set-Cookie":cookie("",origin,0)
   }});
 }
@@ -596,7 +655,7 @@ async function projectRename(req:Request,identity:BrowserIdentity,origin:string,
     if(!await devices.renameProject(who.user,projectId,alias))return error(404);
   }catch{return error(503);}
   return new Response(null,{status:303,headers:{
-    Location:"/devices#registered-projects","Cache-Control":"no-store",
+    Location:"/projects?renamed=1","Cache-Control":"no-store",
     "Set-Cookie":cookie("",origin,0)
   }});
 }
@@ -641,7 +700,7 @@ async function ownerManagedNativeRead(req:Request,identity:BrowserIdentity,origi
   catch{return error(503);}
   if(!updated)return error(404);
   return new Response(null,{status:303,headers:{
-    Location:enabled==="true"?"/devices?access=native-on":"/devices?access=native-off",
+    Location:enabled==="true"?"/projects?access=native-on":"/projects?access=native-off",
     "Cache-Control":"no-store","Set-Cookie":cookie("",origin,0)}});
 }
 
@@ -650,8 +709,7 @@ function enrollmentPost(req:Request,identity:BrowserIdentity,origin:string,
   const {enrollmentAvailable=true,grants,managedRead,nativeReadEnabled=false}=services;
   if(!enrollmentAvailable)return error(405);
   switch(new URL(req.url).pathname){
-    case "/devices/enable":return activate(req,identity,origin,devices,"device-enable-v1");
-    case "/devices/projects/create":return activate(req,identity,origin,devices,"project-create-v1");
+    case "/devices/enable":return enable(req,identity,origin,devices);
     case "/devices/projects/grant":
       if(grants)return ownerGrant(req,identity,origin,grants);
       break;
@@ -670,8 +728,8 @@ function devicePost(req:Request,identity:BrowserIdentity,origin:string,
     case "/devices/revoke":return revoke(req,identity,origin,devices);
     case "/devices/delete":return deleteRevoked(req,identity,origin,devices);
     case "/devices/projects/delete":return deleteProject(req,identity,origin,devices);
-    case "/devices/projects/browse":return folderBrowse(req,identity,origin,devices,services.localFolders);
-    case "/devices/projects/select":return folderSelect(req,identity,origin,devices,services.localFolders);
+    case "/devices/projects/browse":return folderBrowse(req,identity,origin,devices,services);
+    case "/devices/projects/select":return folderSelect(req,identity,origin,devices,services);
     case "/devices/projects/rename":return projectRename(req,identity,origin,devices);
     default:return enrollmentPost(req,identity,origin,devices,services);
   }
@@ -680,14 +738,14 @@ function devicePost(req:Request,identity:BrowserIdentity,origin:string,
 export async function devicesResponse(req:Request,identity:BrowserIdentity,origin:string,
   devices?:DeviceManagementPort,services:DeviceRequestServices={}):Promise<Response|null>{
   const path=new URL(req.url).pathname;
-  if(!["/projects","/devices","/devices/revoke","/devices/delete","/devices/enable","/devices/projects/create",
+  if(!["/projects","/devices","/devices/revoke","/devices/delete","/devices/enable",
     "/devices/projects/grant","/devices/projects/managed","/devices/projects/native","/devices/projects/delete",
     "/devices/projects/browse","/devices/projects/select","/devices/projects/rename"].includes(path))return null;
   if(["/devices","/projects"].includes(path)&&req.method==="GET")return list(req,identity,origin,devices,services);
   if(!devices)return error(503);
   // GET navigation never removes a device or opens a local folder picker.
   if(["/devices/delete","/devices/projects/browse"].includes(path)&&req.method==="GET")
-    return new Response(null,{status:303,headers:{Location:"/devices","Cache-Control":"no-store"}});
+    return new Response(null,{status:303,headers:{Location:path==="/devices/delete"?"/devices":"/projects","Cache-Control":"no-store"}});
   if(req.method!=="POST")return error(405);
   return devicePost(req,identity,origin,devices,services);
 }

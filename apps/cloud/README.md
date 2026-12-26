@@ -254,7 +254,7 @@ no terminal. It ships its own Python, so it does not use, or get changed by,
 packages installed elsewhere on the computer.
 
 - First start: approve the computer in the browser; the tray shows the code.
-- Projects: **Add Project** on the Devices page opens a folder dialog here.
+- Projects: **Add project** on the Devices page opens a folder dialog here.
 - The tray icon pauses and resumes the connection (the pause survives a
   restart) and undoes the last remote edit.
 - Uninstalling from Windows removes the files, the autostart entry and, if you

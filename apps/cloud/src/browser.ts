@@ -1,9 +1,7 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { Identity } from "./identity.js";
-import type { DeviceManagementPort,DeviceConnectionLookup } from "./devices.js";
-import type { GrantManagement } from "./grants.js";
 import type { UsagePort } from "./usage.js";
-import {renderSignIn,renderAccount,renderNotice,renderSettings} from "./browser-ui.js";
+import {renderSignIn,renderNotice,renderSettings} from "./browser-ui.js";
 import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
@@ -99,55 +97,28 @@ async function startSocialLogin(request:Request,identity:BrowserIdentity,
       "Origin":publicOrigin,
       ...(request.headers.get("cookie")?{"Cookie":request.headers.get("cookie")!}:{})
     },
-    body:JSON.stringify({provider,callbackURL:publicOrigin+"/devices",...(signed?{oauth_query:signed}:{})})
+    body:JSON.stringify({provider,callbackURL:publicOrigin+"/projects",...(signed?{oauth_query:signed}:{})})
   }));
   return approvedProviderRedirect(authResponse,provider);
 }
 
-async function accountPage(request:Request,identity:BrowserIdentity,origin:string,
-  devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,deviceConnection?:DeviceConnectionLookup):Promise<Response> {
-  const session=await identity.api?.getSession({headers:request.headers});
-  if(!session?.user) return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
+/** The former overview address. Saved links and sign-in returns continue to the projects. */
+function accountRedirect(request:Request,origin:string):Response {
   const cliRequest=readCliReturnCookie(request,origin);
-  if(cliRequest)return new Response(null,{status:303,headers:{
-    "Location":"/api/owner/cli/approve?request_id="+cliRequest,
-    "Set-Cookie":cliReturnCookie(origin,"",0),"Cache-Control":"no-store"}});
-  const linked=await identity.api?.listUserAccounts?.({headers:request.headers});
-  const names=(linked??[]).map(account=>account.providerId)
-    .filter((provider):provider is SocialName=>provider==="google"||provider==="github");
-  let snapshot: {devices:number;projects:number;clients:number;grants:number;onlineDevices?:number;projectsOnConnectedDevices?:number}|undefined;
-  if(devices?.listProjects && grants?.listBrowserGrants && identity.api?.getOAuthConsents){
-    try{
-      const [deviceRows,projectRows,consents,saved]=await Promise.all([
-        devices.list(session.user.id),devices.listProjects(session.user.id),
-        identity.api.getOAuthConsents({headers:request.headers}),grants.listBrowserGrants(session.user.id)
-      ]);
-      if(Array.isArray(consents)){
-        const clients=new Set(consents.filter(c=>c.userId===session.user.id && Array.isArray(c.scopes) && c.scopes.includes("projects:read")).map(c=>c.clientId));
-        const projects=projectRows.filter(p=>p.enabled);
-        const activeDevices=deviceRows.filter(d=>d.enabled&&!d.revoked);
-        const connectedIds=deviceConnection?new Set(activeDevices
-          .filter(d=>deviceConnection(session.user.id,d.id)).map(d=>d.id)):undefined;
-        snapshot={devices:activeDevices.length,projects:projects.length,clients:clients.size,
-          grants:saved.filter(g=>clients.has(g.clientId)&&projects.some(p=>p.id===g.projectId)).length,
-          ...(connectedIds===undefined?{}:{
-            onlineDevices:connectedIds.size,
-            projectsOnConnectedDevices:projects.filter(p=>connectedIds.has(p.deviceId)).length
-          })};
-      }
-    }catch{ /* State is unavailable, not an empty workspace. */ }
-  }
-  let observedTotal:number|undefined;
-  if(usage?.allTime){
-    try{
-      const count=await usage.allTime(session.user.id);
-      if(count!==null&&Number.isSafeInteger(count)&&count>=0)observedTotal=count;
-    }catch{ /* A failed telemetry lookup must never pretend that calls were zero. */ }
-  }
-  return new Response(renderAccount(session.user.name??"User",availableProviders(identity),names,
-    snapshot,session.user.email,identity.localDevSandbox===true,observedTotal),{
-    status:200,headers:htmlHeaders
-  });
+  const headers=new Headers({"Cache-Control":"no-store",
+    Location:cliRequest?"/api/owner/cli/approve?request_id="+cliRequest:"/projects"});
+  if(cliRequest)headers.append("Set-Cookie",cliReturnCookie(origin,"",0));
+  return new Response(null,{status:303,headers});
+}
+/** Ends this browser's session. AI apps and computers keep their own access. */
+async function signOut(request:Request,identity:BrowserIdentity,origin:string):Promise<Response> {
+  if(request.headers.get("origin")!==origin)return page("Forbidden","Sign out from the Settings page.",403);
+  const reply=await identity.handler(new Request(origin+"/api/auth/sign-out",{method:"POST",headers:{
+    "Content-Type":"application/json","Origin":origin,"Cookie":request.headers.get("cookie")??""},body:"{}"}));
+  if(!reply.ok)return page("You are still signed in","Signing out did not work. Try again.",502);
+  const headers=new Headers({Location:"/","Cache-Control":"no-store"});
+  for(const cookie of reply.headers.getSetCookie())headers.append("Set-Cookie",cookie);
+  return new Response(null,{status:303,headers});
 }
 
 async function usagePage(request:Request,identity:BrowserIdentity,
@@ -175,7 +146,7 @@ async function startSocialLink(request:Request,identity:BrowserIdentity,
   // A link modifies authentication authority and must be a first-party action
   // from an already authenticated account, never an implicit email match.
   if(request.headers.get("origin")!==publicOrigin)
-    return page("Forbidden","Start from your account page.",403);
+    return page("Forbidden","Start from the Settings page.",403);
   if(request.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
     return page("Unsupported request","Invalid account link request.",415);
   if((await request.text()).length)
@@ -188,7 +159,7 @@ async function startSocialLink(request:Request,identity:BrowserIdentity,
       "Content-Type":"application/json","Origin":publicOrigin,
       ...(request.headers.get("cookie")?{"Cookie":request.headers.get("cookie")!}:{})
     },
-    body:JSON.stringify({provider,callbackURL:publicOrigin+"/account",disableRedirect:true})
+    body:JSON.stringify({provider,callbackURL:publicOrigin+"/settings",disableRedirect:true})
   }));
   return approvedProviderRedirect(reply,provider);
 }
@@ -217,26 +188,30 @@ async function settingsPage(request:Request,identity:BrowserIdentity,pages:Brows
   // Offer deletion only where the server can perform it; /account/delete rechecks.
   let deletion:"available"|"protected"|undefined;
   if(admin)deletion=isProtectedAccount(admin.allowlist,email??"")?"protected":"available";
-  return new Response(renderSettings(email??session.user.name??undefined,deletion,nativeWriteAvailable),{
-    status:200,headers:htmlHeaders
-  });
+  // The page still works without this list; it only hides which methods are connected.
+  const accounts=await identity.api?.listUserAccounts?.({headers:request.headers}).catch(()=>null)??null;
+  const linked=accounts?.map(account=>account.providerId)
+    .filter((provider):provider is SocialName=>provider==="google"||provider==="github");
+  return new Response(renderSettings({identity:email??session.user.name??undefined,deletion,
+    remoteEditing:nativeWriteAvailable,providers:linked?availableProviders(identity):[],linked,
+    sandbox:identity.localDevSandbox===true}),{status:200,headers:htmlHeaders});
 }
 export type BrowserPageServices={
-  deviceConnection?:DeviceConnectionLookup;
   admin?:OwnerAdminServices;
   nativeWriteAvailable?:boolean;
 };
-export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,devices?:DeviceManagementPort,grants?:GrantManagement,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
+export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
   if(url.pathname==="/sign-in" && request.method==="GET") {
-    if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/account","Cache-Control":"no-store"}});
+    if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/projects","Cache-Control":"no-store"}});
     return signInPage(url,identity);
   }
   const provider=socialProvider(url.pathname,"/auth/start/");
   if(provider)return socialResponse(request,identity,publicOrigin,provider,startSocialLogin,"/sign-in");
   const linkProvider=socialProvider(url.pathname,"/auth/link/");
-  if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/account");
-  if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountPage(request,identity,publicOrigin,devices,grants,usage,pages?.deviceConnection);
+  if(linkProvider)return socialResponse(request,identity,publicOrigin,linkProvider,startSocialLink,"/settings");
+  if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountRedirect(request,publicOrigin);
+  if(url.pathname==="/sign-out" && request.method==="POST") return signOut(request,identity,publicOrigin);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,usage);
   if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages);
   return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);

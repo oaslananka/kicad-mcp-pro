@@ -45,11 +45,11 @@ test("pairing review requires session and escapes injected content",async()=>{
   assert.equal(res?.status,200);
   assert.equal(res?.headers.get("referrer-policy"),"same-origin");
   const html=await res!.text();
-  assert.match(html,/Connect your device/);
-  assert.match(html,/Advanced: enter pairing details manually/);
+  assert.match(html,/<h1>Connect this computer<\/h1>/);
+  assert.match(html,/Enter the details by hand/);
   assert.match(html,/assets\/pairing-review\.js/);
   assert.match(res!.headers.get("content-security-policy")??"",/script-src 'self'/);
-  assert.match(html,/Approve device/);
+  assert.match(html,/value="approve"/);
   assert.match(res!.headers.get("set-cookie")??"",/HttpOnly; SameSite=Strict/);
   assert.deepEqual(f.calls,[]);
 });
@@ -120,7 +120,7 @@ async function decide(verdict:BrowserPairingReview){
   return {f,response:response!,result:result??""};
 }
 test("a decision is confirmed once on the page it returns to",async()=>{
-  for(const [verdict,heading] of [["approved",/Device approved/],["denied",/Device denied/]] as const){
+  for(const [verdict,heading] of [["approved",/Computer connected/],["denied",/Nothing was connected/]] as const){
     const {f,response,result}=await decide(verdict);
     assert.equal(response.status,303);
     assert.match(result,/; HttpOnly; SameSite=Strict; Max-Age=60/);
@@ -129,7 +129,7 @@ test("a decision is confirmed once on the page it returns to",async()=>{
     const html=await shown!.text();
     assert.equal(shown!.status,200);
     assert.match(html,heading);
-    assert.doesNotMatch(html,/name="csrf"|Approve device</);
+    assert.doesNotMatch(html,/name="csrf"|value="approve"/);
     assert.match(shown!.headers.get("set-cookie")??"",/^kicad-pairing-result=; .*Max-Age=0/);
   }
 });
@@ -140,9 +140,8 @@ test("an address or an unknown cookie value cannot claim a successful pairing",a
     new Request(origin+"/devices/pairing",{headers:{Cookie:"kicad-pairing-result=yes"}})
   ]){
     const html=await (await pairingBrowserResponse(request,f.identity,origin,f.pairings))!.text();
-    assert.doesNotMatch(html,/Device approved/);
-    assert.match(html,/Approve device/);
-    assert.match(html,/KiCad Cloud connector/);
-    assert.doesNotMatch(html,/KiCad app/);
+    assert.doesNotMatch(html,/Computer connected/);
+    assert.match(html,/value="approve"/);
+    assert.match(html,/Connecting a computer does not share any project/);
   }
 });

@@ -11,7 +11,7 @@ Read operations require the projects:read scope and an owner-approved project gr
 ## Common owner workflows
 
 1. Sign in to the Cloud workspace.
-2. On the owner's computer, install the Windows app or run the setup command from the Devices page, then choose a local project folder.
+2. On the owner's computer, install the Windows app or run the setup command from the Projects page, then add a project folder.
 3. Approve device pairing using the owner's first-party browser session.
 4. Connect an AI client using the remote MCP URL and OAuth, not a shared static API key.
 5. Grant each client access to an explicitly registered project.

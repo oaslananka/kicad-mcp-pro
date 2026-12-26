@@ -1,6 +1,6 @@
 """Persistent, default-off owner-managed Cloud Connector for one local project.
 
-Cloud remains authoritative for OAuth client/project grants and the Devices-page
+Cloud remains authoritative for OAuth client/project grants and the Projects-page
 On/Off switch. Local disable closes the signed socket and fences pending reads.
 Only project-presence booleans are supported.
 """
@@ -341,7 +341,7 @@ def _enable() -> int:
             pass
         raise
     print("Local Cloud Connector enabled for the single registered project.")
-    print("Cloud reads still require the existing Devices-page On switch and OAuth grant.")
+    print("Cloud reads still require the existing Projects-page access choice and OAuth grant.")
     return 0
 
 

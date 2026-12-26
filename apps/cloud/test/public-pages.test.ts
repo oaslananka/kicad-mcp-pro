@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {publicAsset} from "../src/public-assets.js";
 import {renderPublicPage} from "../src/public-pages.js";
-import {renderLanding,renderSignIn,renderSettings} from "../src/browser-ui.js";
+import {renderSignIn,renderSettings} from "../src/browser-ui.js";
+import {renderLanding} from "../src/landing-ui.js";
 
 const paths=["/privacy","/terms","/support"] as const;
 
@@ -46,7 +47,7 @@ test("the policies state the decided terms and no unproven promise",()=>{
 });
 
 test("policies can be reached before and after signing in",()=>{
-  for(const html of [renderLanding(true),renderSignIn(""),renderSettings("owner@example.test")]){
+  for(const html of [renderLanding(true),renderSignIn(""),renderSettings({identity:"owner@example.test"})]){
     assert.match(html,/href="\/privacy"/);
     assert.match(html,/href="\/terms"/);
   }

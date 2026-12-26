@@ -107,9 +107,9 @@ test("usage page shows this month and recent months without implying limits or p
   const html=renderUsagePage({summary,recent:[]},"a@example.com",52,[
     {period:"2026-12",calls:12,success:12,denied:0,error:0},
     {period:"2026-11",calls:40,success:38,denied:1,error:1}]);
-  assert.match(html,/Calls this month/);
-  assert.match(html,/2026-12/);
-  assert.match(html,/Previous month/);
+  assert.match(html,/<dt>This month<\/dt>/);
+  assert.match(html,/December 2026/);
+  assert.match(html,/<dt>Last month<\/dt>/);
   assert.doesNotMatch(html,/billing|pricing|upgrade|subscription|\bpaid\b|\bplan\b|remaining/i);
 });
 

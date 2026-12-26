@@ -10,6 +10,8 @@ const types:Readonly<Record<string,{file:string;contentType:string}>>={
   "/assets/icon.svg":{file:"favicon.svg",contentType:"image/svg+xml"},
   "/assets/favicon-16.png":{file:"favicon-16.png",contentType:"image/png"},
   "/assets/favicon-32.png":{file:"favicon-32.png",contentType:"image/png"},
+  "/assets/plex-sans.woff2":{file:"fonts/ibm-plex-sans-latin.woff2",contentType:"font/woff2"},
+  "/assets/plex-sans-ext.woff2":{file:"fonts/ibm-plex-sans-latin-ext.woff2",contentType:"font/woff2"},
   "/assets/icon-32.png":{file:"icon-32.png",contentType:"image/png"},
   "/assets/icon-64.png":{file:"icon-64.png",contentType:"image/png"},
   "/assets/brand-logo.png":{file:"brand-logo.png",contentType:"image/png"},

@@ -1,5 +1,6 @@
 import { bench, describe } from "./bench-api.js";
-import { Account, Landing, renderPage } from "../src/ui-shell.js";
+import { renderSettings } from "../src/browser-ui.js";
+import { renderLanding } from "../src/landing-ui.js";
 import { renderDevicesPage } from "../src/devices-ui.js";
 
 const devices = Array.from({ length: 50 }, (_, i) => ({
@@ -14,11 +15,11 @@ const devices = Array.from({ length: 50 }, (_, i) => ({
 
 describe("server-rendered UI", () => {
   bench("render landing page", () => {
-    renderPage({ title: "Local-first KiCad engineering.", kind: "home", children: <Landing identityEnabled /> });
+    renderLanding(true);
   });
 
-  bench("render account page", () => {
-    renderPage({ title: "Workspace", kind: "account", children: <Account name="Ada Lovelace" /> });
+  bench("render settings page", () => {
+    renderSettings({ identity: "ada@example.test", providers: ["google", "github"], linked: ["github"] });
   });
 
   bench("render devices page (50 devices)", () => {

@@ -339,7 +339,7 @@ def connect_device_only(
         if existing is not None:
             status("Restored an existing Cloud project on this device.")
             return existing
-        status("Use Add Project in Cloud Devices after Online appears.")
+        status("Use Add project in Cloud after Online appears.")
         try:
             try:
                 return asyncio.run(_wait_with_update_control(root, identity, status))
@@ -349,7 +349,7 @@ def connect_device_only(
                 if not recover_device_locked(root, origin, alias, approval):
                     raise
                 identity = ensure_device(root, origin, alias, approval)
-                status("Device restored. Use Add Project after Online appears.")
+                status("Device restored. Use Add project after Online appears.")
                 return asyncio.run(_wait_with_update_control(root, identity, status))
         except KeyboardInterrupt:
             status("Disconnected. Your approved device identity remains saved.")

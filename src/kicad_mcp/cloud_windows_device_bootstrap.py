@@ -878,7 +878,7 @@ def repair_device_only(
     """Replace only the device selection after browser approval.
 
     Caller holds the owner connector mutex. Old project markers are archived,
-    not registered against the replacement. A later Add Project is explicit.
+    not registered against the replacement. A later Add project is explicit.
     """
     from kicad_mcp import cloud_windows_connector as connector
     from kicad_mcp.cloud_windows_enrollment import enroll_windows_device

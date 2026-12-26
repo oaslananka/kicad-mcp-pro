@@ -28,7 +28,7 @@ _DEFAULT_DEVICE_ALIAS = "My computer"
 
 
 class ExistingCloudDeviceError(ValueError):
-    """Already paired device requires an explicit owner Add Project action."""
+    """Already paired device requires an explicit owner Add project action."""
 
 
 class SetupStatus(StrEnum):

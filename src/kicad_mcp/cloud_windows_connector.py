@@ -970,7 +970,7 @@ def main(argv: list[str] | None = None) -> int:
     except CloudOwnerReapprovalRequiredError:
         print(
             "Cloud closed the signed session (policy 1008); pairing may still be valid. "
-            "Check Cloud Devices. If the device remains "
+            "Check Cloud Computers. If the device remains "
             "registered, restart the same Connector command with its original flags. "
             "Run the same setup command to recover a missing or revoked device. "
             "If that fails, run kicad-mcp-pro cloud reset-pairing and set up again. "

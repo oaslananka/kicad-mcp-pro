@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {chromium} from "playwright";
-import {renderLanding,renderAccount,renderSignIn} from "../dist/browser-ui.js";
+import {renderSettings,renderSignIn} from "../dist/browser-ui.js";
+import {renderLanding} from "../dist/landing-ui.js";
+import {renderProjectsPage} from "../dist/projects-ui.js";
 import {renderConnectionsPage} from "../dist/connections-ui.js";
 import {renderDevicesPage} from "../dist/devices-ui.js";
 import {renderConsentPage} from "../dist/consent-ui.js";
@@ -11,7 +13,8 @@ import {uiCss} from "../dist/ui-styles.js";
 // sharing real user data, or granting OAuth. Browser runs locally only.
 const pages=new Map(Object.entries({
   home:renderLanding(true),
-  account:renderAccount("Demo Engineer"),
+  settings:renderSettings({identity:"demo@example.test",providers:["google","github"],linked:["github"]}),
+  projects:renderProjectsPage([]),
   connections:renderConnectionsPage([{id:"local-demo",name:"ChatGPT",clientId:"test-client",
     scopes:["openid","offline_access","projects:read"],csrf:"test-csrf"}]),
   devices:renderDevicesPage([],undefined,false),
@@ -53,8 +56,8 @@ try{
       assert.equal(metrics.main,1,`${kind} must have one main landmark`);
       assert.ok(metrics.title?.length,`${kind} must have a page title`);
       assert.ok(metrics.horizontalOverflow<=1,`${kind} overflows at ${width}: ${metrics.horizontalOverflow}px`);
-      if(kind==="account"||kind==="connections"||kind==="devices"){
-        assert.equal(await page.locator('nav[aria-label="Workspace"] a').count(),4);
+      if(["settings","projects","connections","devices"].includes(kind)){
+        assert.equal(await page.locator('nav[aria-label="Workspace"] a').count(),5);
         assert.equal(await page.locator('nav[aria-label="Workspace"] a[aria-current="page"]').count(),1);
         const menu=await page.locator('nav[aria-label="Workspace"]').evaluate(el=>({scroll:el.scrollWidth,visible:el.clientWidth}));
         assert.ok(menu.scroll<=menu.visible+1,`${kind} workspace menu clipped at ${width}px`);
@@ -68,7 +71,7 @@ try{
         assert.equal(await page.locator('button[value="deny"]').count(),1);
       }
       if(kind==="signIn")assert.equal(await page.locator('form[action="/auth/start/github"]').count(),1);
-      if(process.env.CAPTURE_UI==="1" && ['account','connections','devices','consent','home'].includes(kind)){
+      if(process.env.CAPTURE_UI==="1" && ['settings','projects','connections','devices','consent','home'].includes(kind)){
         const file=`/tmp/kicad-cloud-${kind}-${width}.jpg`;
         await page.screenshot({path:file,type:"jpeg",quality:80,fullPage:true});
       }

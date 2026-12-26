@@ -7,7 +7,7 @@ import type {Config} from "../src/config.js";
 import type {Inventory} from "../src/store.js";
 import type {BrowserIdentity} from "../src/browser.js";
 
-test("real browser preserves explicit theme across reload and honors system only when selected",async()=>{
+test("real browser follows the computer until a theme is chosen, then keeps the choice",async()=>{
   const config:Config={host:"127.0.0.1",port:0,publicOrigin:"http://127.0.0.1",
     issuer:"https://issuer.example",jwksUrl:"https://issuer.example/keys",
     audience:"http://127.0.0.1/mcp",databaseUrl:"unused",allowedOrigins:[],managementClientId:"fixture"};
@@ -33,36 +33,29 @@ test("real browser preserves explicit theme across reload and honors system only
       const theme=()=>page.locator("html").getAttribute("data-theme");
       const background=()=>page.locator("body").evaluate(el=>getComputedStyle(el).backgroundColor);
       const overflow=()=>page.locator("html").evaluate(el=>el.scrollWidth-el.clientWidth);
-      assert.equal(await theme(),"dark");
-      assert.equal(await background(),"rgb(14, 13, 11)");
-      const picker=page.locator(".appearance-picker");
+      const light="rgb(246, 247, 247)",dark="rgb(16, 19, 21)";
+      assert.equal(await theme(),"system");
+      assert.equal(await background(),light);
       const choose=async(name:string)=>{
-        await picker.locator("summary").click();
-        const button=picker.getByRole("button",{name,exact:true});
-        assert.ok(await button.isVisible());
-        assert.ok(await overflow()<=1,"theme menu must not overflow the viewport");
+        await page.goto(origin+"/settings");
+        const button=page.getByRole("form",{name:"Appearance"}).getByRole("button",{name,exact:true});
+        assert.ok(await overflow()<=1,"settings must not overflow the viewport");
         await Promise.all([page.waitForNavigation(),button.click()]);
+        assert.equal(new URL(page.url()).pathname,"/settings");
       };
-      await choose("Light");
-      assert.equal(await theme(),"light");
-      assert.equal(await background(),"rgb(250, 246, 239)");
-      await page.reload();
-      assert.equal(await theme(),"light");
-      await page.goto(origin+"/sign-in");
-      assert.equal(await theme(),"light");
-      await page.goto(origin+"/settings");
-      assert.equal(await theme(),"light");
-      await choose("System");
-      assert.equal(new URL(page.url()).pathname,"/settings");
-      assert.equal(await background(),"rgb(250, 246, 239)");
-      await page.emulateMedia({colorScheme:"dark"});
-      assert.equal(await background(),"rgb(14, 13, 11)");
       await choose("Dark");
-      await page.goto(origin);
-      await page.emulateMedia({colorScheme:"light"});
+      assert.equal(await theme(),"dark");
+      assert.equal(await background(),dark);
       await page.reload();
       assert.equal(await theme(),"dark");
-      assert.equal(await background(),"rgb(14, 13, 11)");
+      await page.goto(origin+"/sign-in");
+      assert.equal(await background(),dark);
+      await choose("Light");
+      await page.emulateMedia({colorScheme:"dark"});
+      assert.equal(await background(),light,"an explicit choice wins over the computer");
+      await choose("Same as my computer");
+      assert.equal(await background(),dark);
+      await page.goto(origin);
       assert.ok(await overflow()<=1,"page must not overflow");
       await context.close();
     }

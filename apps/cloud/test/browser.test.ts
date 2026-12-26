@@ -97,69 +97,59 @@ test("login redirect is allowlisted and carries only opaque Better Auth state",a
   assert.equal(injected?.status,502);
 });
 
-test("account page requires session; escaped account display has no HTML injection",async()=>{
-  const absent=await browserResponse(new Request(origin+"/account"),mock(),origin);
-  assert.equal(absent?.status,303);
-  const user=mock() as BrowserIdentity & {api: any};
-  user.api={getSession:async()=>({user:{name:"<script>alert(1)</script>"}})};
-  const response=await browserResponse(new Request(origin+"/account"),user,origin);
-  assert.equal(response?.status,200);
-  const text=await response!.text();
-  assert.equal(text.toLowerCase().includes("<script>alert(1)</script>"),false);
-  assert.match(text,/pairing-login-continuation\.js/);
-  assert.match(text,/&lt;script&gt;/);
-  assert.match(response?.headers.get("content-security-policy")??"",/default-src 'none'/);
-});
-
-test("account recovery action uses live owner-scoped Connector status, never saved grants as proof",async()=>{
- const identity=mock() as BrowserIdentity & {api:any};
- identity.api={
-   getSession:async()=>({user:{id:"owner-1",name:"Ada"}}),
-   listUserAccounts:async()=>[],
-   getOAuthConsents:async()=>[{userId:"owner-1",clientId:"client-1",scopes:["projects:read"]}]
- };
- const devices={
-   list:async()=>[{id:"device-1",enabled:true,revoked:false}],
-   listProjects:async()=>[{id:"project-1",deviceId:"device-1",enabled:true}]
- };
- const grants={listBrowserGrants:async()=>[{projectId:"project-1",clientId:"client-1",maxMode:"readonly"}]};
- const observed:Array<[string,string]>=[];
- const request=new Request(origin+"/account");
- const offline=await browserResponse(request,identity,origin,devices as any,grants as any,undefined,
-   {deviceConnection:(owner,deviceId)=>{observed.push([owner,deviceId]);return false;}});
- assert.equal(offline?.status,200);
- assert.match(await offline!.text(),/data-next-action="reconnect-device"/);
- assert.deepEqual(observed,[["owner-1","device-1"]]);
- const connected=await browserResponse(request,identity,origin,devices as any,grants as any,undefined,
-   {deviceConnection:()=>true});
- assert.match(await connected!.text(),/data-next-action="review-access"/);
- const strandedDevices={
-   list:async()=>[{id:"connected",enabled:true,revoked:false},{id:"disconnected",enabled:true,revoked:false}],
-   listProjects:async()=>[{id:"project-1",deviceId:"disconnected",enabled:true}]
- };
- const stranded=await browserResponse(request,identity,origin,strandedDevices as any,grants as any,undefined,
-   {deviceConnection:(_owner,deviceId)=>deviceId==="connected"});
- assert.match(await stranded!.text(),/data-next-action="reconnect-project-device"/);
- const unknown=await browserResponse(request,identity,origin,devices as any,grants as any);
- assert.match(await unknown!.text(),/data-next-action="check-device-status"/);
+test("the former account addresses continue to the projects without revealing anything",async()=>{
+  for(const path of ["/account","/overview"]){
+    const response=await browserResponse(new Request(origin+path),mock(),origin);
+    assert.equal(response?.status,303);
+    assert.equal(response?.headers.get("location"),"/projects");
+    assert.equal(response?.headers.get("cache-control"),"no-store");
+  }
 });
 
 test("account linking is explicit, displays only enabled and linked providers",async()=>{
   const identity=mock() as BrowserIdentity & {api:any;options:any};
   identity.options={socialProviders:{google:{},github:{}}};
   identity.api={
-    getSession:async()=>({user:{name:"Ada"}}),
+    getSession:async()=>({user:{name:"<script>alert(1)</script>"}}),
     listUserAccounts:async()=>[{providerId:"google",id:"linked-google"}]
   };
-  const account=await browserResponse(new Request(origin+"/account"),identity,origin);
-  assert.equal(account?.status,200);
-  const page=await account!.text();
-  assert.match(page,/class="identity-name">Google<\/span>[\s\S]*?class="status-pill ready">[\s\S]*?Connected<\/span>/);
-  assert.match(page,/Connect GitHub to this account/);
-  assert.doesNotMatch(page,/Connect Google to this account/);
+  const settings=()=>browserResponse(new Request(origin+"/settings"),identity,origin);
+  const response=await settings();
+  assert.equal(response?.status,200);
+  assert.match(response?.headers.get("content-security-policy")??"",/default-src 'none'/);
+  const page=await response!.text();
+  assert.match(page,/&lt;script&gt;/);
+  assert.equal(page.includes("<script>alert(1)"),false);
+  assert.match(page,/Google<\/span><span class="status success">Connected/);
   assert.match(page,/action="\/auth\/link\/github"/);
-  assert.match(page,/Matching email addresses do not automatically merge accounts/);
+  assert.doesNotMatch(page,/action="\/auth\/link\/google"/);
   assert.doesNotMatch(page,/linked-google/,"Account identifiers must not leak to HTML");
+  identity.api.listUserAccounts=async()=>{throw new Error("identity storage detail");};
+  const degraded=await (await settings())!.text();
+  assert.match(degraded,/action="\/sign-out"/,"the page still works without the list");
+  assert.doesNotMatch(degraded,/identity storage detail|action="\/auth\/link\//);
+});
+
+test("signing out needs a first-party POST and forwards only the session to be ended",async()=>{
+  const seen:Array<[string,string|null]>=[];
+  let status=200;
+  const identity:BrowserIdentity={handler:async request=>{
+    seen.push([new URL(request.url).pathname,request.headers.get("cookie")]);
+    return new Response("{}",{status,headers:{"set-cookie":"session=; Path=/; Max-Age=0; HttpOnly"}});
+  }};
+  const send=(from:string)=>browserResponse(new Request(origin+"/sign-out",{method:"POST",
+    headers:{Origin:from,Cookie:"session=opaque"}}),identity,origin);
+  assert.equal((await send("https://attacker.invalid"))?.status,403);
+  assert.deepEqual(seen,[]);
+  const done=await send(origin);
+  assert.equal(done?.status,303);
+  assert.equal(done?.headers.get("location"),"/");
+  assert.match(done?.headers.get("set-cookie")??"",/session=; .*Max-Age=0/);
+  assert.deepEqual(seen,[["/api/auth/sign-out","session=opaque"]]);
+  status=500;
+  const failed=await send(origin);
+  assert.equal(failed?.status,502);
+  assert.match(await failed!.text(),/You are still signed in/);
 });
 
 test("linking requires an already signed in owner and rejects forged request data",async()=>{
@@ -181,7 +171,7 @@ test("linking requires an already signed in owner and rejects forged request dat
 
   const get=await browserResponse(new Request(origin+"/auth/link/github"),identity,origin);
   assert.equal(get?.status,303);
-  assert.equal(get?.headers.get("location"),"/account");
+  assert.equal(get?.headers.get("location"),"/settings");
 
   const cross=await browserResponse(request("/auth/link/github",
     {...formHeaders,Origin:"https://attacker.invalid"}),identity,origin);
@@ -223,7 +213,7 @@ test("explicit provider linking forwards only signed-in session, uses allowliste
   assert.equal(reply?.headers.get("cache-control"),"no-store");
   assert.equal(authCookie,"better-auth.session_token=opaque-session");
   assert.deepEqual(payload,{
-    provider:"github",callbackURL:origin+"/account",disableRedirect:true
+    provider:"github",callbackURL:origin+"/settings",disableRedirect:true
   });
   linked.handler=async()=>new Response(JSON.stringify({
     url:"https://attacker.invalid/redirect",redirect:true
@@ -245,7 +235,7 @@ test("unconfigured providers cannot be linked",async()=>{
   assert.equal(forbidden?.status,404);
 });
 
-test("security settings has its own signed-in page in the shared workspace shell",async()=>{
+test("settings has its own signed-in page in the shared workspace shell",async()=>{
   const anonymous=await browserResponse(new Request(origin+"/settings"),mock(),origin);
   assert.equal(anonymous?.status,303);
   assert.equal(anonymous?.headers.get("location"),"/sign-in");
@@ -254,10 +244,9 @@ test("security settings has its own signed-in page in the shared workspace shell
   const page=await browserResponse(new Request(origin+"/settings"),signed,origin);
   assert.equal(page?.status,200);
   const html=await page!.text();
-  assert.match(html,/<title>Security settings/);
+  assert.match(html,/<title>Settings/);
   assert.match(html,/href="\/settings" aria-current="page"/);
-  assert.match(html,/href="\/devices#registered-projects"/);
+  assert.match(html,/Signed in as <strong>engineer@example\.com<\/strong>/);
   assert.match(html,/href="\/connections"/);
-  assert.match(html,/href="\/account#security"/);
   assert.doesNotMatch(html,/device-home-app|Upgrade to Pro/);
 });

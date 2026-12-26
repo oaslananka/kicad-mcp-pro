@@ -19,9 +19,9 @@ Support is provided by one maintainer on a best-effort basis.
 
 **Stay connected without editing.** In the Windows app, turn off **Allow editing** in the tray menu. In a terminal, start the Connector with `--read-only`.
 
-**Change what a project allows.** Open [Devices](/devices) and choose Off, Read or Edit for the project.
+**Change what a project allows.** Open [Projects](/projects) and choose Off, Read or Edit for each app.
 
-**Disconnect an AI application.** Open [AI connections](/connections).
+**Disconnect an AI application.** Open [AI apps](/connections).
 
 **See what was called.** Open [Activity](/usage).
 

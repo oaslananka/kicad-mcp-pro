@@ -395,7 +395,7 @@ def test_windows_registration_failure_includes_diagnostic_details(
     assert result.exit_code != 0
     assert "Windows Cloud registration was not fully completed" in result.output
     assert "HTTP 403: untrusted_ingress" in result.output
-    assert "Review your Cloud Devices page" in result.output
+    assert "Review your Cloud Computers page" in result.output
     assert events == []
 
 

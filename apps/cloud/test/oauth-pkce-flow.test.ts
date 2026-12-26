@@ -122,7 +122,7 @@ test("real MCP OAuth server: authorize redirect, session consent and PKCE code e
     // of writing a custom decoder or dynamic RegExp in the test, send the
     // same signed query that the server put in the consent redirect.
     assert.match(form,/name="oauth_query" value="/);
-    assert.match(form,/Edit approved projects/,
+    assert.match(form,/<strong>Edit projects<\/strong>/,
       "the user must explicitly see the write permission in OAuth consent");
     const csrf=/name="csrf" value="([^"]+)"/.exec(form)?.[1]??"";
     assert.ok(csrf);
