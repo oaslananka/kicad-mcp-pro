@@ -121,6 +121,14 @@ test("open sign-up is an explicit choice that keeps the service owners",()=>{
   assert.equal(open.status,0,open.stderr);
   assert.notEqual(open.stdout,cli("runtime-fingerprint",owner).stdout);
 });
+test("the domain token is checked and starts a new deployment",()=>{
+  const broken=cli("runtime-fingerprint",{OPENAI_APPS_CHALLENGE:"two words"});
+  assert.notEqual(broken.status,0);
+  assert.match(broken.stderr,/INVALID_OPENAI_APPS_CHALLENGE/);
+  const set=cli("runtime-fingerprint",{OPENAI_APPS_CHALLENGE:"example-token-123"});
+  assert.equal(set.status,0,set.stderr);
+  assert.notEqual(set.stdout,cli("runtime-fingerprint",{}).stdout);
+});
 test("named tools deploy only with the settings the app needs to start",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com",CLOUD_MCP_DIRECT_TOOL_PILOT:"true"};
   for(const missing of [{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},

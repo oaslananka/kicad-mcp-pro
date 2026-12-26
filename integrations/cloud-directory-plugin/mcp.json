@@ -8,11 +8,17 @@
         "com.openai": {
           "auth": {
             "type": "oauth",
+            "authorizationUrl": "https://kicad-mcp-pro.oaslananka.dev/api/auth/oauth2/authorize",
+            "tokenUrl": "https://kicad-mcp-pro.oaslananka.dev/api/auth/oauth2/token",
             "client": {
               "mode": "cimd"
             },
             "resource": "https://kicad-mcp-pro.oaslananka.dev/mcp",
-            "baseScopes": ["projects:read"]
+            "baseScopes": [
+              "projects:read",
+              "projects:write",
+              "offline_access"
+            ]
           }
         }
       }

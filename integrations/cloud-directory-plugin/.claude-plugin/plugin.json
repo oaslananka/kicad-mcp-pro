@@ -1,9 +1,11 @@
 {
-  "name": "kicad-cloud-review",
-  "version": "0.1.0",
-  "description": "Read-only hosted KiCad project review, scoped to user-authorized projects.",
+  "name": "design-tools-for-kicad",
+  "version": "0.2.0",
+  "description": "Check and edit the KiCad projects you choose, on your own computer, through the hosted KiCad MCP Pro connector.",
   "mcpServers": "./.mcp.json",
-  "skills": ["./skills/cloud-project-review"],
+  "skills": [
+    "./skills/kicad-projects"
+  ],
   "author": {
     "name": "oaslananka",
     "url": "https://github.com/oaslananka"

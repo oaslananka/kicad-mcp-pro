@@ -114,6 +114,8 @@ else if(kind==="target"){
   }
   if(!["","true","false"].includes(process.env.OPEN_SIGN_UP??""))
     throw new Error("INVALID_OPEN_SIGN_UP");
+  if(!/^(?:[\w.~+/=-]{8,512})?$/.test(process.env.OPENAI_APPS_CHALLENGE??""))
+    throw new Error("INVALID_OPENAI_APPS_CHALLENGE");
   // Somebody must be able to block an account once everyone can sign in.
   if(process.env.OPEN_SIGN_UP==="true"&&!(process.env.OWNER_ALLOWED_EMAILS??"").trim())
     throw new Error("OPEN_SIGN_UP_REQUIRES_OWNER_ALLOWLIST");
@@ -144,6 +146,7 @@ else if(kind==="target"){
       ["GOOGLE_CLIENT_ID",googleId],["GOOGLE_CLIENT_SECRET",googleSecret],
       ["OWNER_ALLOWED_EMAILS",process.env.OWNER_ALLOWED_EMAILS??null],
       ["OPEN_SIGN_UP",process.env.OPEN_SIGN_UP??null],
+      ["OPENAI_APPS_CHALLENGE",process.env.OPENAI_APPS_CHALLENGE??null],
       ["MANAGEMENT_CLIENT_ID",process.env.MANAGEMENT_CLIENT_ID??null],
       ["ALLOWED_ORIGINS",process.env.ALLOWED_ORIGINS??null],
       ["KICAD_TUNNEL_NETWORK",network],

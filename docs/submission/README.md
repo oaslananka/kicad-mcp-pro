@@ -2,9 +2,9 @@
 
 > Updated 2026-11-04: OpenAI now supports combined remote MCP and Agent
 > Skills in the Plugins Directory, and Claude accepts remote connectors or
-> plugin bundles. For the hosted read-only Cloud product, see
+> plugin bundles. For the hosted Cloud product, see
 > [current platform compatibility](platform-compatibility-2026-11-04.md)
-> and the source-only candidate under integrations/cloud-directory-plugin.
+> and the package under integrations/cloud-directory-plugin.
 > The root local stdio plugin and the old Apps SDK example are separate
 > distribution tracks. No application has been submitted.
 
@@ -20,7 +20,7 @@ Use this checklist before entering any external review form.
 - [ ] Open [`chatgpt-apps.md`](chatgpt-apps.md) before submitting to ChatGPT Apps.
 - [ ] Open [`openai-mcp-registry.md`](openai-mcp-registry.md) before publishing to the OpenAI/MCP registry.
 - [ ] Open [`reviewer-test-prompts.md`](reviewer-test-prompts.md) before sending reviewer instructions.
-- [ ] Open [`cloud-readonly-acceptance-gate.md`](cloud-readonly-acceptance-gate.md) before listing the hosted Cloud connector.
+- [ ] Open [`chatgpt-cloud-listing.md`](chatgpt-cloud-listing.md) before listing the hosted Cloud connector in the ChatGPT directory.
 - [ ] Open [`safety-and-permissions.md`](safety-and-permissions.md) before answering security questions.
 - [ ] Open [`docs/public-listing.md`](../public-listing.md) before recording submission status.
 

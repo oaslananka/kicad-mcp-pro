@@ -1,5 +1,9 @@
 # KiCad MCP Pro — 2026-11-04 platform compatibility and submission gate
 
+> The hosted connector offers editing since 2026-12-26. The current plans are
+> [ChatGPT](chatgpt-cloud-listing.md) and [Claude](claude-cloud-listing.md). The
+> read-only statements below describe the state on 2026-11-04.
+
 **Status: source candidate, not submitted.** This is an evidence snapshot,
 not a certification by OpenAI, Anthropic or the MCP project. Recheck
 published requirements on the actual submission date.

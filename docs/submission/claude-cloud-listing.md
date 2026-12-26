@@ -5,8 +5,11 @@ for listing the hosted connector as a single remote MCP server. The local
 stdio server has its own page, [`anthropic-directory.md`](anthropic-directory.md).
 Read the current directory requirements again on the day of submission.
 
-The owner submits the form from their own claude.ai account and answers the
-acknowledgments there. Record the result only in
+The owner submits it at `https://claude.ai/directory/manage` (**Submit new**,
+then **MCP connector**) from their own account and answers the acknowledgments
+there. Do not put credentials in the portal. If a reviewer asks for test access
+by e-mail, use the review account described in
+[the ChatGPT listing](chatgpt-cloud-listing.md#review-account). Record the result only in
 [`docs/public-listing.md`](../public-listing.md).
 
 ## Listing fields
@@ -59,8 +62,8 @@ named tools are on. The set is 29 read tools, 15 write tools and
 
 ## Test cases
 
-Use a dedicated account, a paired demo computer and a copy of a public KiCad
-demo project. Never use a private board.
+Use the review account, its paired computer and a copy of the public demo
+project. Never use a private board.
 
 | Ask | Expected tool | Expected result |
 | --- | --- | --- |

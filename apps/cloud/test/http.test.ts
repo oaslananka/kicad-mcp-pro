@@ -1462,6 +1462,21 @@ test("only allowlisted static brand and agent-discovery assets are served",async
   }
 });
 
+test("the ChatGPT directory can read the domain token, and only when one is set",async()=>{
+  const path="/.well-known/openai-apps-challenge";
+  assert.equal((await fetch(endpoint+path)).status,404);
+  const site=createHttpServer({...config,openAiAppsChallenge:"example-token-123"},inventory,verify);
+  await new Promise<void>(resolve=>site.listen(0,"127.0.0.1",resolve));
+  try{
+    const address=`http://127.0.0.1:${(site.address() as AddressInfo).port}${path}`;
+    const reply=await fetch(address);
+    assert.equal(reply.status,200);
+    assert.match(reply.headers.get("content-type")??"",/^text\/plain/);
+    assert.equal(await reply.text(),"example-token-123");
+    assert.equal((await fetch(address,{method:"POST"})).status,404);
+  }finally{await new Promise(resolve=>site.close(resolve));}
+});
+
 test("the Windows download redirects without an account",async()=>{
   const where="https://github.com/oaslananka/kicad-mcp-pro/releases";
   const site=createHttpServer(config,inventory,verify,{windowsInstaller:()=>Promise.resolve(where)});
