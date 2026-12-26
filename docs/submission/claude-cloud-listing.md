@@ -20,7 +20,7 @@ by e-mail, use the review account described in
 | URL slug (cannot be changed later) | `kicad-mcp-pro` |
 | Server URL | `https://kicad-mcp-pro.oaslananka.dev/mcp` |
 | Transport | Streamable HTTP |
-| Authentication | OAuth 2.1 with PKCE; sign-in with Google or GitHub |
+| Authentication | OAuth 2.1 with PKCE; sign-in with Google or GitHub, plus a [temporary review sign-in](chatgpt-cloud-listing.md#temporary-review-sign-in) on request |
 | Short description | Check and edit KiCad schematics and boards on your own computer. |
 | Category | Electronics design, or Developer tools if that is not offered |
 | Website | `https://kicad-mcp-pro.oaslananka.dev/` |

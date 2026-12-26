@@ -42,6 +42,9 @@ services:
       OPEN_SIGN_UP: ${OPEN_SIGN_UP:-false}
       # Public domain token for the ChatGPT directory. See PORTABLE-DEPLOY.md.
       OPENAI_APPS_CHALLENGE: ${OPENAI_APPS_CHALLENGE:-}
+      # Temporary store-review sign-in, OFF unless both are set. See PORTABLE-DEPLOY.md.
+      REVIEW_SIGN_IN_PASSWORD_HASH: ${REVIEW_SIGN_IN_PASSWORD_HASH:-}
+      REVIEW_SIGN_IN_UNTIL: ${REVIEW_SIGN_IN_UNTIL:-}
       HOST: 0.0.0.0
       PORT: "8787"
       NODE_ENV: production

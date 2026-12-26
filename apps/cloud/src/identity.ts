@@ -7,6 +7,7 @@ import pg from "pg";
 import {captureOAuthProviderError} from "./oauth-error.js";
 import type { Config } from "./config.js";
 import { ownerAllowlistHooks, signInAllowlist } from "./owner-allowlist.js";
+import { reviewSignInFromEnvironment, reviewSignInPlugin, type ReviewSignIn } from "./review-sign-in.js";
 import { accountBlockSessionHooks, PgAccountLifecycle } from "./account-lifecycle.js";
 
 export type IdentitySecrets = {
@@ -15,6 +16,8 @@ export type IdentitySecrets = {
   googleSecret: string;
   githubId: string;
   githubSecret: string;
+  /** Temporary store-review access; absent means off. */
+  review?: ReviewSignIn;
 };
 
 function identityHooks(database:pg.Pool,allowedEmails?:ReadonlySet<string>){
@@ -122,7 +125,8 @@ export function createIdentity(
         metadataProfile: "mcp-2026-07-28",
         isCrossOriginJwksUriAllowed: ({clientId,jwksUri}) =>
           isGoogleAccountLinkingKeys(clientId,jwksUri)
-      })
+      }),
+      reviewSignInPlugin(config.publicOrigin,credentials.review)
     ]
   });
 }
@@ -132,13 +136,16 @@ export function identityFromEnvironment(
   config: Pick<Config, "publicOrigin" | "audience" | "databaseUrl">,
   env: NodeJS.ProcessEnv = process.env
 ): Identity {
+  const review = reviewSignInFromEnvironment(env, config.publicOrigin);
+  const allowed = signInAllowlist(env);
   return createIdentity(config, {
     secret: env.BETTER_AUTH_SECRET ?? "",
     googleId: env.GOOGLE_CLIENT_ID ?? "",
     googleSecret: env.GOOGLE_CLIENT_SECRET ?? "",
     githubId: env.GITHUB_CLIENT_ID ?? "",
-    githubSecret: env.GITHUB_CLIENT_SECRET ?? ""
-  }, undefined, signInAllowlist(env));
+    githubSecret: env.GITHUB_CLIENT_SECRET ?? "",
+    review
+  }, undefined, allowed && review ? new Set([...allowed, review.email]) : allowed);
 }
 
 

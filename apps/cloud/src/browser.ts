@@ -1,13 +1,14 @@
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import type { Identity } from "./identity.js";
 import type { UsagePort } from "./usage.js";
-import {renderSignIn,renderNotice,renderSettings} from "./browser-ui.js";
+import {renderReviewSignIn,renderSignIn,renderNotice,renderSettings} from "./browser-ui.js";
 import {clientNames} from "./client-names.js";
 import {renderUsagePage} from "./usage-ui.js";
 import {readCliReturnCookie,cliReturnCookie} from "./owner-cli-return.js";
 import {isProtectedAccount,type OwnerAdminServices} from "./owner-admin.js";
 import {accountBrowserResponse} from "./account-browser.js";
 import {pageHeaders as htmlHeaders} from "./page-headers.js";
+import {isReviewOpen,reviewEmail,type ReviewSignIn} from "./review-sign-in.js";
 
 export type BrowserIdentity =
   Pick<Identity,"handler"> & Partial<Pick<Identity,"$context"|"api"|"options">> & {localDevSandbox?:true};
@@ -35,7 +36,7 @@ function trackingOnlySignInQuery(url:URL):boolean {
   const keys=Array.from(url.searchParams.keys());
   return keys.length>0 && keys.length<=5 && keys.every(key=>trackingParams.has(key));
 }
-async function signInPage(url:URL,identity:BrowserIdentity):Promise<Response> {
+async function signInPage(url:URL,identity:BrowserIdentity,review?:ReviewSignIn):Promise<Response> {
   // Links from chat clients may append UTM metadata. Strip only an
   // exclusively-marketing query, never a mixed or signed OAuth request.
   if(trackingOnlySignInQuery(url)){
@@ -48,7 +49,39 @@ async function signInPage(url:URL,identity:BrowserIdentity):Promise<Response> {
   if(signed && !(await checkedOAuthQuery(identity,signed))) {
     return page("Invalid or expired authorization request","Restart the connection from your AI client.",400);
   }
-  return new Response(renderSignIn(signed,availableProviders(identity)),{status:200,headers:htmlHeaders});
+  if(url.pathname===REVIEW_PATH)return new Response(renderReviewSignIn(signed),{status:200,headers:htmlHeaders});
+  const reviewLink=isReviewOpen(review)?REVIEW_PATH+(signed?"?"+signed:""):undefined;
+  return new Response(renderSignIn(signed,availableProviders(identity),false,reviewLink),{status:200,headers:htmlHeaders});
+}
+
+const REVIEW_PATH="/sign-in/review";
+const REVIEW_FIELDS=["oauth_query","email","password"];
+/** The temporary form for app-store reviewers. The auth server checks everything again. */
+async function submitReviewSignIn(request:Request,identity:BrowserIdentity,publicOrigin:string):Promise<Response>{
+  if(request.headers.get("origin")!==publicOrigin)return page("Forbidden","Start from the sign-in page.",403);
+  if(request.headers.get("content-type")?.split(";")[0].trim()!=="application/x-www-form-urlencoded")
+    return page("Unsupported request","Invalid sign-in request.",415);
+  const raw=await request.text();
+  if(raw.length>10_000)return page("Invalid request","Request too large.",413);
+  const fields=new URLSearchParams(raw);
+  const names=[...fields.keys()];
+  if(names.length!==REVIEW_FIELDS.length||REVIEW_FIELDS.some(name=>!names.includes(name)))
+    return page("Invalid request","Unexpected login fields.",400);
+  const signed=fields.get("oauth_query")??"";
+  if(signed&&!(await checkedOAuthQuery(identity,signed)))
+    return page("Invalid authorization request","Restart the connection from your AI client.",400);
+  const reply=await identity.api?.reviewSignIn?.({
+    body:{email:fields.get("email")??"",password:fields.get("password")??""},
+    headers:request.headers,asResponse:true});
+  if(!reply?.ok){
+    const busy=reply?.status===429;
+    return new Response(renderReviewSignIn(signed,busy?"Too many attempts. Wait a minute and try again."
+      :"These sign-in details do not work."),{status:busy?429:401,headers:htmlHeaders});
+  }
+  // The consent page verifies the signed request again before it shows anything.
+  const headers=new Headers({Location:signed?"/consent?"+signed:"/projects","Cache-Control":"no-store"});
+  for(const cookie of reply.headers.getSetCookie())headers.append("Set-Cookie",cookie);
+  return new Response(null,{status:303,headers});
 }
 
 async function signedLoginForm(request:Request,identity:BrowserIdentity,publicOrigin:string):Promise<string|Response> {
@@ -183,7 +216,7 @@ async function socialResponse(request:Request,identity:BrowserIdentity,publicOri
     return page("Sign-in unavailable","This provider is not enabled.",404);
   return start(request,identity,publicOrigin,provider);
 }
-async function settingsPage(request:Request,identity:BrowserIdentity,pages:BrowserPageServices={}):Promise<Response>{
+async function settingsPage(request:Request,identity:BrowserIdentity,origin:string,pages:BrowserPageServices={}):Promise<Response>{
   const {admin,nativeWriteAvailable}=pages;
   const session=await identity.api?.getSession({headers:request.headers});
   if(!session?.user)return new Response(null,{status:303,headers:{"Location":"/sign-in","Cache-Control":"no-store"}});
@@ -195,19 +228,27 @@ async function settingsPage(request:Request,identity:BrowserIdentity,pages:Brows
   const accounts=await identity.api?.listUserAccounts?.({headers:request.headers}).catch(()=>null)??null;
   const linked=accounts?.map(account=>account.providerId)
     .filter((provider):provider is SocialName=>provider==="google"||provider==="github");
+  const demo=email===reviewEmail(origin);
   return new Response(renderSettings({identity:email??session.user.name??undefined,deletion,
-    remoteEditing:nativeWriteAvailable,providers:linked?availableProviders(identity):[],linked,
+    remoteEditing:nativeWriteAvailable,providers:linked&&!demo?availableProviders(identity):[],linked,
     sandbox:identity.localDevSandbox===true}),{status:200,headers:htmlHeaders});
 }
 export type BrowserPageServices={
   admin?:OwnerAdminServices;
   nativeWriteAvailable?:boolean;
+  review?:ReviewSignIn;
 };
 export async function browserResponse(request:Request,identity:BrowserIdentity,publicOrigin:string,usage?:UsagePort,pages?:BrowserPageServices):Promise<Response|null> {
   const url=new URL(request.url);
   if(url.pathname==="/sign-in" && request.method==="GET") {
     if(identity.localDevSandbox && !url.search)return new Response(null,{status:303,headers:{"Location":"/projects","Cache-Control":"no-store"}});
-    return signInPage(url,identity);
+    return signInPage(url,identity,pages?.review);
+  }
+  if(url.pathname===REVIEW_PATH){
+    // Closed looks exactly like an address that never existed.
+    if(!isReviewOpen(pages?.review))return null;
+    if(request.method==="GET")return signInPage(url,identity,pages.review);
+    return request.method==="POST"?submitReviewSignIn(request,identity,publicOrigin):null;
   }
   const provider=socialProvider(url.pathname,"/auth/start/");
   if(provider)return socialResponse(request,identity,publicOrigin,provider,startSocialLogin,"/sign-in");
@@ -216,6 +257,6 @@ export async function browserResponse(request:Request,identity:BrowserIdentity,p
   if((url.pathname==="/account"||url.pathname==="/overview") && request.method==="GET") return accountRedirect(request,publicOrigin);
   if(url.pathname==="/sign-out" && request.method==="POST") return signOut(request,identity,publicOrigin);
   if(url.pathname==="/usage" && request.method==="GET") return usagePage(request,identity,publicOrigin,usage);
-  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,pages);
+  if(url.pathname==="/settings" && request.method==="GET")return settingsPage(request,identity,publicOrigin,pages);
   return accountBrowserResponse(request,identity,publicOrigin,pages?.admin);
 }

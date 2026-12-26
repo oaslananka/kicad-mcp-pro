@@ -24,7 +24,9 @@ The script checks the listing limits, then writes one ZIP for each host to
 
 - Never put reviewer credentials, tokens or private board files in the package.
   Reviewer access belongs in the review form of the platform.
-- Do not add a second sign-in system to the service only to satisfy a checklist.
+- Users sign in with Google or GitHub only. The one exception is the temporary
+  review sign-in for a single demo account; it is off by default. See
+  `docs/submission/chatgpt-cloud-listing.md`.
 - Editing is offered, but the user turns it on for each project. The service
   enforces that choice, not this package.
 - The package sells nothing and links to no paid plan. The ChatGPT rules do not

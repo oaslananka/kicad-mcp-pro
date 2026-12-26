@@ -129,6 +129,23 @@ test("the domain token is checked and starts a new deployment",()=>{
   assert.equal(set.status,0,set.stderr);
   assert.notEqual(set.stdout,cli("runtime-fingerprint",{}).stdout);
 });
+test("the review sign-in needs a hash and a near end date before a deployment",()=>{
+  const hash="a".repeat(32)+":"+"b".repeat(128);
+  const day=offset=>new Date(Date.now()+offset*86_400_000).toISOString().slice(0,10);
+  for(const bad of [{REVIEW_SIGN_IN_PASSWORD_HASH:hash},{REVIEW_SIGN_IN_UNTIL:day(5)},
+    {REVIEW_SIGN_IN_PASSWORD_HASH:"plain-password",REVIEW_SIGN_IN_UNTIL:day(5)},
+    {REVIEW_SIGN_IN_PASSWORD_HASH:hash,REVIEW_SIGN_IN_UNTIL:day(92)}]){
+    const result=cli("runtime-fingerprint",bad);
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,/INVALID_REVIEW_SIGN_IN/);
+    assert.doesNotMatch(result.stderr,/plain-password/);
+  }
+  const past=cli("runtime-fingerprint",{REVIEW_SIGN_IN_PASSWORD_HASH:hash,REVIEW_SIGN_IN_UNTIL:day(-5)});
+  assert.equal(past.status,0,past.stderr);
+  const set=cli("runtime-fingerprint",{REVIEW_SIGN_IN_PASSWORD_HASH:hash,REVIEW_SIGN_IN_UNTIL:day(5)});
+  assert.equal(set.status,0,set.stderr);
+  assert.notEqual(set.stdout,cli("runtime-fingerprint",{}).stdout);
+});
 test("named tools deploy only with the settings the app needs to start",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com",CLOUD_MCP_DIRECT_TOOL_PILOT:"true"};
   for(const missing of [{},{CONNECTOR_MANAGED_READ_ENABLED:"true"},

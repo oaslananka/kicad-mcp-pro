@@ -57,11 +57,40 @@ e-mail code or a private network. It needs:
 
 After each review, put resistor R1 back to `1k`.
 
+### Temporary review sign-in
+
+Google and GitHub can ask for an extra code on a new computer, so a reviewer
+may not get in. For the time of a review, the service can offer a password
+sign-in for one demo account, `store-review@kicad-mcp-pro.oaslananka.dev`. It is
+off by default, opens no other account and is never a service owner. The
+account cannot be linked to a Google or GitHub account.
+
+To open it:
+
+1. In `apps/cloud`, run `node scripts/new-review-password.mjs` on your own
+   computer. It prints a password and its hash. Keep the password for the review
+   form only.
+2. In the production settings, set `REVIEW_SIGN_IN_PASSWORD_HASH` to the hash and
+   `REVIEW_SIGN_IN_UNTIL` to the last day, for example `2027-01-31`, at most 90
+   days ahead. Then deploy as described in
+   [the production guide](https://github.com/oaslananka/kicad-mcp-pro/blob/main/apps/cloud/infra/PRODUCTION-DEPLOY.md).
+3. Sign in at `https://kicad-mcp-pro.oaslananka.dev/sign-in/review`, pair the demo
+   computer and add the demo project.
+4. Give the reviewer that address, the user name and the password in the secure
+   review form.
+
+While it is open, the normal sign-in page shows a small link for reviewers.
+After the last day the service closes the sign-in within a minute and ends every
+session and app connection of the demo account. The demo computer stays paired
+for the next review. To close it earlier, remove both settings and deploy, or
+block the account on the Admin page, which also disconnects its computer.
+
 ## Before submitting
 
 - [ ] `CLOUD_MCP_DIRECT_TOOL_PILOT=true` and `OPEN_SIGN_UP=true` in production.
 - [ ] ChatGPT lists the named tools, and each one was called once.
-- [ ] The review account works from a computer that never signed in before.
+- [ ] The review sign-in is open past the expected end of the review, and it works
+      from a computer that never signed in before.
 - [ ] A project set to **Read** refuses an edit, and a project set to **Off** is
       not listed.
 - [ ] **Pause** and **Disconnect** stop access at once.

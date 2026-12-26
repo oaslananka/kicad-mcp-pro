@@ -64,7 +64,7 @@ a:hover{text-decoration-thickness:2px}
 .action-row{display:flex;flex-wrap:wrap;gap:12px}
 .form-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:20px}
 label{font-weight:500}
-input[type="text"],input[type="search"],input:not([type]){width:100%;min-height:42px;padding:8px 12px;border:1px solid var(--control);border-radius:var(--radius-small);background:var(--surface);color:var(--text);font:inherit}
+input[type="text"],input[type="search"],input[type="password"],input:not([type]){width:100%;min-height:42px;padding:8px 12px;border:1px solid var(--control);border-radius:var(--radius-small);background:var(--surface);color:var(--text);font:inherit}
 .field-row{display:flex;gap:10px}
 .project-form-refresh-error{color:var(--bad);font-size:14px;flex-basis:100%}
 .form-status{display:block;margin-top:8px;color:var(--muted);font-size:14px}
@@ -229,6 +229,8 @@ input[type="text"],input[type="search"],input:not([type]){width:100%;min-height:
 .pairing-code{display:inline-block;margin-top:4px;font:600 clamp(24px,7vw,34px)/1.2 var(--mono);letter-spacing:.06em}
 #pairing-manual label{display:block;margin:12px 0 6px}
 .auth-card form+form{margin-top:12px}
+.review-form{justify-items:stretch}
+.review-form label{display:grid;gap:6px;font-weight:600}
 .button.provider{width:100%;min-height:50px;gap:12px;font-size:16px}
 
 /* Settings and activity */

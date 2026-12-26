@@ -156,6 +156,7 @@ export type CloudHttpServices={
   // Missing tables or failures never fail a tool call.
   usage?:PgUsage;
   ownerAdmin?:import("./owner-admin.js").OwnerAdminServices;
+  reviewSignIn?:import("./review-sign-in.js").ReviewSignIn;
   // Metadata-only, owner-granted + manually started local one-shot pilot.
   // Never enable this from an untrusted request or merely from WS presence.
   mcpProjectPresenceEnabled?:boolean;
@@ -294,7 +295,7 @@ async function handleRequest(
       }
       if (identity && (path === "/devices/projects/browse" ||
         path === "/devices/projects/select" || path === "/devices/projects/rename" ||
-        path === "/sign-in" || path === "/sign-out" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
+        path === "/sign-in" || path === "/sign-in/review" || path === "/sign-out" || path === "/account" || path === "/overview" || path === "/usage" || path === "/projects" || path === "/settings" || path === "/admin" || path === "/admin/account" || path === "/admin/account/block" || path === "/admin/account/unblock" || path === "/admin/account/delete" || path === "/account/delete" || path === "/consent" || path === "/connections" || path === "/connections/revoke" || path === "/devices" || path === "/devices/revoke" || path === "/devices/delete" || path === "/devices/enable" || path === "/devices/projects/grant" || path === "/devices/projects/managed" || path === "/devices/projects/native" || path === "/devices/projects/delete" || path === "/devices/pairing" || path === "/devices/pairing/review" || path === "/api/owner/cli/approve" || path.startsWith("/auth/start/") || path.startsWith("/auth/link/"))) {
         const method=req.method??"GET";
         const headers=new Headers();
         for (const [name,value] of Object.entries(req.headers)) {
@@ -336,7 +337,8 @@ async function handleRequest(
             identity,config.publicOrigin,services.ownerApi):null;
         } else {
           answer=await browserResponse(browserRequest,identity,config.publicOrigin,
-            services.usage,{admin:services.ownerAdmin,nativeWriteAvailable:nativeWriteReady(services)});
+            services.usage,{admin:services.ownerAdmin,nativeWriteAvailable:nativeWriteReady(services),
+              review:services.reviewSignIn});
         }
         if (answer) {
           const responseHeaders=Object.fromEntries(answer.headers);

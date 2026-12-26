@@ -48,6 +48,18 @@ async function setCutoff(db:PoolClient,userId:string,client:string,until:string|
     [userId,client,until]);
 }
 
+/** Delete every credential a browser, an AI app or the command line holds. */
+async function endSessions(db:PoolClient,userId:string):Promise<void>{
+  const owned=[userId];
+  await db.query('DELETE FROM "oauthAccessToken" WHERE "userId"=$1',owned);
+  await db.query('DELETE FROM "oauthRefreshToken" WHERE "userId"=$1',owned);
+  await db.query('DELETE FROM "oauthConsent" WHERE "userId"=$1',owned);
+  await db.query("DELETE FROM session WHERE \"userId\"=$1",owned);
+  await db.query(
+    "UPDATE owner_api_tokens SET revoked_at=COALESCE(revoked_at,statement_timestamp()) WHERE owner_sub=$1",owned);
+  await db.query("DELETE FROM owner_api_cli_requests WHERE owner_sub=$1",owned);
+}
+
 /**
  * Invalidate every way this account can act. Lock order matches the connector
  * read gate (device, session, cutoff, grant) so the two cannot deadlock.
@@ -71,13 +83,7 @@ async function revokeAccess(db:PoolClient,userId:string,clients:readonly string[
   await db.query(
     "UPDATE connector_managed_read_access SET enabled=false,native_operations='{}',updated_at=now() "+
     "WHERE project_id IN (SELECT id FROM projects WHERE owner_sub=$1)",owned);
-  await db.query('DELETE FROM "oauthAccessToken" WHERE "userId"=$1',owned);
-  await db.query('DELETE FROM "oauthRefreshToken" WHERE "userId"=$1',owned);
-  await db.query('DELETE FROM "oauthConsent" WHERE "userId"=$1',owned);
-  await db.query("DELETE FROM session WHERE \"userId\"=$1",owned);
-  await db.query(
-    "UPDATE owner_api_tokens SET revoked_at=COALESCE(revoked_at,statement_timestamp()) WHERE owner_sub=$1",owned);
-  await db.query("DELETE FROM owner_api_cli_requests WHERE owner_sub=$1",owned);
+  await endSessions(db,userId);
 }
 
 /** Children before parents; the account-wide cutoff is deliberately retained. */
@@ -125,6 +131,14 @@ export class PgAccountLifecycle implements AccountLifecyclePort{
       "WHERE owner_sub=$1 AND client_id=$2 AND revoked_at>now()",
       [userId,ACCOUNT_CUTOFF_CLIENT]);
     return result.rowCount===1;
+  }
+
+  /** Ends browser sessions and app connections. Computers and projects stay. */
+  signOutEverywhere(userId:string):Promise<boolean>{
+    return this.withAccount(userId,async(db,clients)=>{
+      for(const client of clients)await setCutoff(db,userId,client,null);
+      await endSessions(db,userId);
+    });
   }
 
   erase(userId:string):Promise<boolean>{
