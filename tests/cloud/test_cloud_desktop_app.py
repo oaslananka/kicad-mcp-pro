@@ -33,9 +33,20 @@ def test_the_menu_offers_the_one_action_that_fits(status: str, toggle: str) -> N
     items = tray.menu_model(status, code=None)
     actions = {item.action: item.label for item in items if item.action}
     assert actions["toggle"] == toggle
-    assert set(actions) == {"open", "toggle", "undo", "quit"}
+    assert set(actions) == {"open", "toggle", "editing", "undo", "quit"}
     assert items[0].action is None
     assert items[0].label
+
+
+def test_the_menu_shows_whether_apps_may_edit() -> None:
+    for editing in (True, False):
+        entry = next(
+            item
+            for item in tray.menu_model("online", code=None, editing=editing)
+            if item.action == "editing"
+        )
+        assert entry.label == "Allow editing"
+        assert entry.checked is editing
 
 
 def test_the_pairing_code_is_visible_while_pairing() -> None:
@@ -116,6 +127,29 @@ async def test_editing_is_on_only_for_the_official_cloud(
     )
 
     assert seen["allow_native_write"] is editing
+
+
+@pytest.mark.anyio
+async def test_a_person_can_turn_editing_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    async def run_connector(**options: object) -> None:
+        seen.update(options)
+
+    def prepare_edit_storage() -> None:
+        raise AssertionError("read-only must not need backup storage")
+
+    monkeypatch.setattr(windows, "_prepare_project_session", lambda project: None)
+    monkeypatch.setattr(windows, "_prepare_edit_storage", prepare_edit_storage)
+    monkeypatch.setattr(windows, "run_connector", run_connector)
+
+    await windows.WindowsPorts(lambda _code: None, lambda: False).run_project(
+        SimpleNamespace(origin=windows.DEFAULT_CLOUD_ORIGIN),
+        asyncio.Event(),
+        lambda _message: None,
+    )
+
+    assert seen["allow_native_write"] is False
 
 
 class FakeIcon:
@@ -270,7 +304,9 @@ def test_the_menu_and_icon_follow_the_status(
 ) -> None:
     app = tray._Tray()
     app.icon = FakeIcon()
-    status, projects, toggle, *_ = app.menu()
+    status, projects, toggle, editing, *_ = app.menu()
+    assert editing.checked(None) is True
+    assert toggle.checked is None
 
     app.show_code("4821")
     app.status_changed("pairing")
@@ -296,17 +332,21 @@ def test_menu_actions_reach_the_connector(
         pause=lambda: calls.append("pause"),
         resume=lambda: calls.append("resume"),
         quit=lambda: calls.append("quit"),
+        toggle_editing=lambda: calls.append("editing"),
     )
+    app.icon = FakeIcon()
     monkeypatch.setattr(tray, "_undo_last_edit", lambda: calls.append("undo"))
 
     app.status = "online"
     app.act("toggle")
     app.status = "paused"
     app.act("toggle")
+    app.act("editing")
+    assert app.icon.menu_updates == 1
     app.act("undo")
     app.act("quit")
 
-    assert calls == ["pause", "resume", "undo", "quit"]
+    assert calls == ["pause", "resume", "editing", "undo", "quit"]
     assert app.stopping
 
 
@@ -318,8 +358,8 @@ def test_the_app_serves_the_connector_until_quit(
     seen: list[str] = []
 
     class Ports:
-        def __init__(self, show_code: object) -> None:
-            pass
+        def __init__(self, show_code: object, editing_allowed: Callable[[], bool]) -> None:
+            assert editing_allowed()
 
         def saved_device(self) -> object:
             return "device"
