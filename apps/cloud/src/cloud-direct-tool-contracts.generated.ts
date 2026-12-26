@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "0d0507db5a67ed6b16a7f0190d62ac278ccb0013000491dd34fd307276ff6201";
+export const CLOUD_DIRECT_TOOL_REVISION = "37be457024fa41d910d9069be4f1c6c4dc9cc7a9d72f53acc9430e189986b115";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -766,7 +766,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run board design rule check"
     },
-    "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
+    "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_drcArguments",
@@ -793,7 +793,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run schematic electrical check"
     },
-    "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.",
+    "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_ercArguments",
