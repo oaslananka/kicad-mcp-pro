@@ -72,9 +72,9 @@ function PlanCard({plan,used,confirming}:PlanView){
     {used>=projectLimit?<p className="hint">You cannot add another project now. The ones you have keep working,
       and removing one makes room.</p>:null}
     {ends?<p className="hint">Cancelled. It stays active until {ends} and does not renew.</p>:null}
-    {upgradeLimit===null?null:<form action="/billing/checkout" method="post">
-      <p className="hint">Pro connects up to {projects(upgradeLimit)}. You see the prices before you pay.</p>
-      <button className="button primary" type="submit">Upgrade to Pro</button></form>}
+    {upgradeLimit===null?null:<><p className="hint">Pro connects up to {projects(upgradeLimit)}. You see the prices before you pay.</p>
+      <form action="/billing/checkout" method="post">
+        <button className="button primary" type="submit">Upgrade to Pro</button></form></>}
     {tier==="pro"?<form action="/billing/portal" method="post">
       <button className="button secondary" type="submit">Manage billing</button></form>:null}
   </section>;
