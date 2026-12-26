@@ -1588,6 +1588,9 @@ test("MCP Apps exposes standards-based UI resource and tool UI metadata", async 
   assert.ok(Array.isArray(contents) && contents.length > 0);
   assert.equal(contents[0]?.mimeType, "text/html;profile=mcp-app");
   assert.match(contents[0]?.text ?? "", /KiCad Project Review/);
+  const meta = (contents[0] as {_meta?:Record<string,unknown>})._meta ?? {};
+  assert.match(String(meta["openai/widgetDomain"]), /^https?:\/\/[^/]+$/);
+  assert.equal((meta.ui as Record<string,unknown>).domain, undefined);
 
   const projectCall = await call("tools/call", { name: "get_project", arguments: { project_id: id } }, "test-user-a", "get_project");
   assert.equal(projectCall.status, 200);

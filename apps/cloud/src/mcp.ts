@@ -273,7 +273,12 @@ export function createCloudMcpHandler(
             uri: uri.href,
             mimeType: "text/html;profile=mcp-app",
             text: html,
-            _meta: {ui:{csp:{connectDomains:[],resourceDomains:[],frameDomains:[]}}}
+            _meta: {
+              ui:{csp:{connectDomains:[],resourceDomains:[],frameDomains:[]}},
+              // Only ChatGPT reads this name. The shared ui.domain has another
+              // meaning in Claude, which refuses a panel with an unknown value there.
+              ...(site?{"openai/widgetDomain":site}:{})
+            }
           }]
         };
       }

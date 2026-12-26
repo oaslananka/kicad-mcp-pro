@@ -5,7 +5,7 @@ export const CLOUD_PROJECT_ID_SCHEMA = {
   "format": "uuid",
   "type": "string"
 } as const;
-export const CLOUD_DIRECT_TOOL_REVISION = "37be457024fa41d910d9069be4f1c6c4dc9cc7a9d72f53acc9430e189986b115";
+export const CLOUD_DIRECT_TOOL_REVISION = "1812ce01d59ae09415b4f9152022e2f739d52bc90b70ca2fd98d3797f54377f2";
 const VALIDATION_REPORT_PROPERTIES = {
   "detail_limit": {
     "anyOf": [
@@ -19,31 +19,15 @@ const VALIDATION_REPORT_PROPERTIES = {
       }
     ],
     "default": null,
+    "description": "Largest number of findings to return, from 0 to 20. 0 returns only the counts. Leave out for the full report.",
     "title": "Detail Limit"
   },
   "detail_offset": {
     "default": 0,
+    "description": "Number of findings to skip. To see more findings, call again with the next_offset value of the last answer and the same detail_limit.",
     "minimum": 0,
     "title": "Detail Offset",
     "type": "integer"
-  },
-  "report_token": {
-    "anyOf": [
-      {
-        "pattern": "^[0-9a-f]{32}$",
-        "type": "string"
-      },
-      {
-        "type": "null"
-      }
-    ],
-    "default": null,
-    "title": "Report Token"
-  },
-  "save_report": {
-    "default": false,
-    "title": "Save Report",
-    "type": "boolean"
   }
 } as const;
 export const CLOUD_DIRECT_TOOLS = [
@@ -56,7 +40,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show project information"
     },
-    "description": "Show the currently configured KiCad project paths. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show which project, schematic and board files are active and whether KiCad was found on the connected computer.",
     "inputSchema": {
       "properties": {},
       "title": "kicad_get_project_infoArguments",
@@ -83,7 +67,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show server and KiCad versions"
     },
-    "description": "Get KiCad version information and current connection status. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show the versions of KiCad MCP Pro and KiCad on the connected computer, and whether the KiCad editor can be reached.",
     "inputSchema": {
       "properties": {},
       "title": "kicad_get_versionArguments",
@@ -110,18 +94,21 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Assign a footprint to a symbol"
     },
-    "description": "Assign a footprint property to a schematic symbol. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board changes only after pcb_sync_from_schematic.",
     "inputSchema": {
       "properties": {
         "footprint": {
+          "description": "Footprint name without the library, for example R_0805_2012Metric.",
           "title": "Footprint",
           "type": "string"
         },
         "library": {
+          "description": "Footprint library name, for example Resistor_SMD.",
           "title": "Library",
           "type": "string"
         },
         "reference": {
+          "description": "Reference of the symbol, for example R1.",
           "title": "Reference",
           "type": "string"
         }
@@ -156,14 +143,16 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show footprint details"
     },
-    "description": "Return details for a single footprint. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show the details of one footprint from the installed KiCad libraries.",
     "inputSchema": {
       "properties": {
         "footprint": {
+          "description": "Footprint name without the library, for example R_0805_2012Metric.",
           "title": "Footprint",
           "type": "string"
         },
         "library": {
+          "description": "Footprint library name, for example Resistor_SMD.",
           "title": "Library",
           "type": "string"
         }
@@ -196,14 +185,16 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show symbol details"
     },
-    "description": "Return details for a single symbol. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show the details of one symbol from the installed KiCad libraries.",
     "inputSchema": {
       "properties": {
         "library": {
+          "description": "Symbol library name, for example Device.",
           "title": "Library",
           "type": "string"
         },
         "symbol_name": {
+          "description": "Symbol name without the library, for example R.",
           "title": "Symbol Name",
           "type": "string"
         }
@@ -236,25 +227,29 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Search footprint libraries"
     },
-    "description": "Search footprint libraries by footprint name.\n\nParameters\n----------\nquery : str\n    Search term (case-insensitive substring match).\nlibrary_filter : str\n    Optional library name to narrow the search.\npage : int\n    Page number (1-based). Default 1.\npage_size : int\n    Results per page. Default 50, max 500.",
+    "description": "Search the installed KiCad footprint libraries by footprint name.",
     "inputSchema": {
       "properties": {
         "library_filter": {
           "default": "",
+          "description": "Search only in libraries whose name contains this text. Leave empty for all.",
           "title": "Library Filter",
           "type": "string"
         },
         "page": {
           "default": 1,
+          "description": "Page number, starting at 1.",
           "title": "Page",
           "type": "integer"
         },
         "page_size": {
           "default": 50,
+          "description": "Number of results per page, at most 500.",
           "title": "Page Size",
           "type": "integer"
         },
         "query": {
+          "description": "Part of the footprint name. Upper and lower case are treated the same.",
           "title": "Query",
           "type": "string"
         }
@@ -286,25 +281,29 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Search symbol libraries"
     },
-    "description": "Search symbol libraries by name, description, or keywords.\n\nThe query is split into whitespace-separated terms. A symbol matches when\nEVERY term is found (case-insensitive) in any of its name, description, or\nkeywords (AND across terms, OR across fields). A single-term query behaves\nas a plain case-insensitive substring match.\n\nParameters\n----------\nquery : str\n    Search terms. Multiple whitespace-separated terms are matched with AND\n    semantics; a single term is a case-insensitive substring match.\nlibrary_filter : str\n    Optional library name to narrow the search.\npage : int\n    Page number (1-based). Default 1.\npage_size : int\n    Results per page. Default 50, max 500.",
+    "description": "Search the installed KiCad symbol libraries by name, description or keyword.",
     "inputSchema": {
       "properties": {
         "library_filter": {
           "default": "",
+          "description": "Search only in libraries whose name contains this text. Leave empty for all.",
           "title": "Library Filter",
           "type": "string"
         },
         "page": {
           "default": 1,
+          "description": "Page number, starting at 1.",
           "title": "Page",
           "type": "integer"
         },
         "page_size": {
           "default": 50,
+          "description": "Number of results per page, at most 500.",
           "title": "Page Size",
           "type": "integer"
         },
         "query": {
+          "description": "Search words separated by spaces. A symbol matches when every word is found in its name, description or keywords.",
           "title": "Query",
           "type": "string"
         }
@@ -336,7 +335,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Summarize the board"
     },
-    "description": "Summarize the current board. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Summarize the board: counts of footprints, nets, tracks, vias and other items.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_board_summaryArguments",
@@ -363,7 +362,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show board design rules"
     },
-    "description": "Read the active board design rules file when available. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show the custom design rules file of the board, or report that the project has none.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_design_rulesArguments",
@@ -390,21 +389,24 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List board footprints"
     },
-    "description": "List board footprints. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the footprints on the board, one page at a time.",
     "inputSchema": {
       "properties": {
         "filter_layer": {
           "default": "",
+          "description": "Show only footprints on this layer, for example F.Cu. Leave empty for all layers.",
           "title": "Filter Layer",
           "type": "string"
         },
         "page": {
           "default": 1,
+          "description": "Page number, starting at 1.",
           "title": "Page",
           "type": "integer"
         },
         "page_size": {
           "default": 50,
+          "description": "Number of results per page.",
           "title": "Page Size",
           "type": "integer"
         }
@@ -433,7 +435,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List board layers"
     },
-    "description": "List enabled board layers. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the layers that are enabled on the board.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_layersArguments",
@@ -460,7 +462,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List board nets"
     },
-    "description": "List all board nets. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the nets on the board.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_netsArguments",
@@ -487,7 +489,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show the board stackup"
     },
-    "description": "Show the current stackup. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Show the layer stackup of the board.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_stackupArguments",
@@ -514,26 +516,30 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List board tracks"
     },
-    "description": "List board tracks. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the copper tracks on the board, one page at a time.",
     "inputSchema": {
       "properties": {
         "filter_layer": {
           "default": "",
+          "description": "Show only tracks on this layer, for example F.Cu. Leave empty for all layers.",
           "title": "Filter Layer",
           "type": "string"
         },
         "filter_net": {
           "default": "",
+          "description": "Show only tracks of this net, for example GND. Leave empty for all nets.",
           "title": "Filter Net",
           "type": "string"
         },
         "page": {
           "default": 1,
+          "description": "Page number, starting at 1.",
           "title": "Page",
           "type": "integer"
         },
         "page_size": {
           "default": 100,
+          "description": "Number of results per page.",
           "title": "Page Size",
           "type": "integer"
         }
@@ -562,7 +568,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List board vias"
     },
-    "description": "List board vias. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the vias on the board.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_get_viasArguments",
@@ -589,7 +595,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Save the board"
     },
-    "description": "Save the active board. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Save the board that is open in the KiCad board editor on the connected computer. This overwrites the board file with the editor's current state.",
     "inputSchema": {
       "properties": {},
       "title": "pcb_saveArguments",
@@ -617,61 +623,72 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Update the board from the schematic"
     },
-    "description": "Sync missing PCB footprints from schematic footprint assignments.\n\nThis is a file-based operation intended for initial board bring-up. It adds\nmissing footprint instances to the `.kicad_pcb` file using schematic\nreferences, values, rotations, and assigned `Library:Footprint` names.\nWhen `replace_mismatched=True`, existing footprints with the same\nreference but the wrong footprint name are replaced in place.\nA value changed in the schematic is written to the placed footprint; its\nposition, pads and other fields stay as they are.\nPads of existing footprints whose net differs from the schematic (for\nexample after a pin swap) are reported; with `update_pad_nets=True` only\nthose pads' nets are rewritten, leaving placement and fields untouched.",
+    "description": "Update the board file from the schematic. Adds missing footprints and copies changed values to footprints already on the board. It stops when the schematic checks fail or the board is open in KiCad, unless the matching option is set. Every symbol needs a footprint first.",
     "inputSchema": {
       "properties": {
         "allow_open_board": {
           "default": false,
+          "description": "Change the file even if the board is open in KiCad, and make KiCad reload it. Unsaved work in the editor can be lost.",
           "title": "Allow Open Board",
           "type": "boolean"
         },
         "auto_place": {
           "default": true,
+          "description": "Try to improve the placement after footprints are added.",
           "title": "Auto Place",
           "type": "boolean"
         },
         "force": {
           "default": false,
+          "description": "Continue even if the schematic checks fail. Use this only when the user asks for it.",
           "title": "Force",
           "type": "boolean"
         },
         "grid_mm": {
           "default": 2.54,
+          "description": "Placement grid for new footprints in millimetres.",
           "title": "Grid Mm",
           "type": "number"
         },
         "origin_x_mm": {
           "default": 20.0,
+          "description": "Left edge of the area for new footprints in millimetres.",
           "title": "Origin X Mm",
           "type": "number"
         },
         "origin_y_mm": {
           "default": 20.0,
+          "description": "Top edge of the area for new footprints in millimetres.",
           "title": "Origin Y Mm",
           "type": "number"
         },
         "replace_mismatched": {
           "default": false,
+          "description": "Replace footprints on the board that differ from the footprint set in the schematic.",
           "title": "Replace Mismatched",
           "type": "boolean"
         },
         "scale_x": {
           "default": 1.0,
+          "description": "Horizontal spacing of new footprints compared with the schematic.",
           "title": "Scale X",
           "type": "number"
         },
         "scale_y": {
           "default": 1.0,
+          "description": "Vertical spacing of new footprints compared with the schematic.",
           "title": "Scale Y",
           "type": "number"
         },
         "update_pad_nets": {
           "default": false,
+          "description": "Also correct the nets of existing pads that differ from the schematic. When off, differences are only reported.",
           "title": "Update Pad Nets",
           "type": "boolean"
         },
         "use_net_names": {
           "default": true,
+          "description": "Give the pads of new footprints their net names from the schematic.",
           "title": "Use Net Names",
           "type": "boolean"
         }
@@ -701,7 +718,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Suggest the next design step"
     },
-    "description": "Return the next high-priority action derived from the current project gate.",
+    "description": "Check the project and suggest the most important next step. The suggestion can name a check that is available only in the local version of KiCad MCP Pro. This can take up to a minute.",
     "inputSchema": {
       "properties": {},
       "title": "project_get_next_actionArguments",
@@ -728,16 +745,18 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Check project quality"
     },
-    "description": "Run the full project quality gate across schematic, PCB, DFM, and parity checks.",
+    "description": "Run the full set of schematic, board and manufacturability checks and report what still needs work. The result is advice, not manufacturing approval. This can take up to a minute.",
     "inputSchema": {
       "properties": {
         "manufacturer": {
           "default": "",
+          "description": "Board manufacturer whose limits are used, for example jlcpcb, pcbway or oshpark. Leave empty for the project's setting.",
           "title": "Manufacturer",
           "type": "string"
         },
         "tier": {
           "default": "",
+          "description": "Service level of that manufacturer, for example standard or advanced. Leave empty for the project's setting.",
           "title": "Tier",
           "type": "string"
         }
@@ -766,7 +785,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run board design rule check"
     },
-    "description": "Return full DRC report with PCB violations, unconnected items, and courtyard issues.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
+    "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. Set detail_limit to 20 or less for a short answer.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_drcArguments",
@@ -793,7 +812,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run schematic electrical check"
     },
-    "description": "Run schematic electrical rule checks.\n\nSet detail_limit (0-20) for a compact view of the complete verdict;\nomit it for the full report. Zero returns counts without finding details.\nUse the returned report_token and next_offset with a positive detail_limit\nto read the same saved report without rerunning KiCad. Continuations\nexpire on another run or changed saved report/local project inputs.\nA nonzero detail_offset without a report_token runs a fresh check.",
+    "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. Set detail_limit to 20 or less for a short answer.",
     "inputSchema": {
       "properties": VALIDATION_REPORT_PROPERTIES,
       "title": "run_ercArguments",
@@ -820,7 +839,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Add a net label"
     },
-    "description": "Add a schematic label, snapping its anchor to the 1.27 mm / 50 mil grid by default.\n\n``justify`` overrides KiCad's centered default (e.g. \"left\", \"right\",\n\"top\", \"bottom\", \"left top\"); local labels have no directional icon so\ncentered text is usually correct and this is rarely needed.",
+    "description": "Add a local net label to the schematic. Place it on a wire or pin end so that it names that net.",
     "inputSchema": {
       "properties": {
         "justify": {
@@ -833,6 +852,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Text alignment: left, right, top, bottom, or a pair such as left top. Leave out for centred text.",
           "title": "Justify"
         },
         "name": {
@@ -844,11 +864,12 @@ export const CLOUD_DIRECT_TOOLS = [
               "type": "null"
             }
           ],
-          "default": null,
+          "description": "Net name shown on the label, for example SDA.",
           "title": "Name"
         },
         "rotation": {
           "default": 0,
+          "description": "Rotation in degrees: 0, 90, 180 or 270.",
           "title": "Rotation",
           "type": "integer"
         },
@@ -862,6 +883,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -874,36 +896,31 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
-        "text": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Text"
-        },
         "x_mm": {
-          "default": 0.0,
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
-          "default": 0.0,
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
       },
+      "required": [
+        "name",
+        "x_mm",
+        "y_mm"
+      ],
       "title": "sch_add_labelArguments",
       "type": "object"
     },
@@ -929,7 +946,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Mark a pin as not connected"
     },
-    "description": "Add a no-connect marker, snapping it to the 1.27 mm / 50 mil grid by default.",
+    "description": "Mark a pin as intentionally not connected. Place the marker exactly on the pin end; sch_get_pin_positions shows where that is.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -942,6 +959,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -954,18 +972,22 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
         "x_mm": {
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -999,15 +1021,17 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Add a power symbol"
     },
-    "description": "Add a power symbol, snapping its anchor to the 1.27 mm / 50 mil grid by default.",
+    "description": "Add a power symbol such as GND or +3V3 to the schematic.",
     "inputSchema": {
       "properties": {
         "name": {
+          "description": "Name of the power symbol, for example GND, +5V or +3V3.",
           "title": "Name",
           "type": "string"
         },
         "rotation": {
           "default": 0,
+          "description": "Rotation in degrees: 0, 90, 180 or 270.",
           "title": "Rotation",
           "type": "integer"
         },
@@ -1021,6 +1045,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1033,18 +1058,22 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
         "x_mm": {
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -1079,24 +1108,28 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Add a schematic symbol"
     },
-    "description": "Add a schematic symbol at an absolute coordinate.\n\nCoordinates snap to the 1.27 mm / 50 mil schematic grid by default; set\nsnap_to_grid=False only when an exact off-grid coordinate is intentional.",
+    "description": "Add one symbol from an installed library to the schematic at a given position. Check for free space with sch_get_bounding_boxes first.",
     "inputSchema": {
       "properties": {
         "footprint": {
           "default": "",
+          "description": "Footprint as Library:Name, for example Resistor_SMD:R_0805_2012Metric. Leave empty to choose it later.",
           "title": "Footprint",
           "type": "string"
         },
         "library": {
+          "description": "Symbol library name, for example Device.",
           "title": "Library",
           "type": "string"
         },
         "reference": {
+          "description": "Reference for the new symbol, for example R5.",
           "title": "Reference",
           "type": "string"
         },
         "rotation": {
           "default": 0,
+          "description": "Rotation in degrees: 0, 90, 180 or 270.",
           "title": "Rotation",
           "type": "integer"
         },
@@ -1110,6 +1143,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1122,31 +1156,38 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
         "symbol_name": {
+          "description": "Symbol name without the library, for example R.",
           "title": "Symbol Name",
           "type": "string"
         },
         "unit": {
           "default": 1,
+          "description": "Unit number for a part with several units, for example one gate of a logic chip.",
           "title": "Unit",
           "type": "integer"
         },
         "value": {
+          "description": "Value of the part, for example 10k.",
           "title": "Value",
           "type": "string"
         },
         "x_mm": {
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -1184,7 +1225,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Add a schematic wire"
     },
-    "description": "Add a schematic wire, snapping endpoints to the 1.27 mm / 50 mil grid by default.",
+    "description": "Add one straight wire between two points in the schematic.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -1197,6 +1238,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1209,26 +1251,32 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
         "x1_mm": {
+          "description": "Horizontal position of the start in millimetres.",
           "title": "X1 Mm",
           "type": "number"
         },
         "x2_mm": {
+          "description": "Horizontal position of the end in millimetres.",
           "title": "X2 Mm",
           "type": "number"
         },
         "y1_mm": {
+          "description": "Vertical position of the start in millimetres.",
           "title": "Y1 Mm",
           "type": "number"
         },
         "y2_mm": {
+          "description": "Vertical position of the end in millimetres.",
           "title": "Y2 Mm",
           "type": "number"
         }
@@ -1264,16 +1312,18 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Number the symbol references"
     },
-    "description": "Renumber schematic references sequentially. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Renumber the references of all symbols in the project one after another. Existing references change, so documents that name them can become outdated.",
     "inputSchema": {
       "properties": {
         "order": {
           "default": "alpha",
+          "description": "Numbering order: alpha (by current reference), sheet (top to bottom, then left to right) or left_to_right.",
           "title": "Order",
           "type": "string"
         },
         "start_number": {
           "default": 1,
+          "description": "First number to use for each letter, from 1 to 9999.",
           "title": "Start Number",
           "type": "integer"
         }
@@ -1303,18 +1353,21 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Delete a net label"
     },
-    "description": "Delete label(s) (local/global/hierarchical) matching ``name`` at the\ngiven coordinate. Use sch_get_labels() to find exact names/positions.",
+    "description": "Delete the net labels with a given name at a given position. This can disconnect a net. sch_get_labels shows names and positions.",
     "inputSchema": {
       "properties": {
         "name": {
+          "description": "Exact text of the label.",
           "title": "Name",
           "type": "string"
         },
         "x_mm": {
+          "description": "Horizontal position of the label in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position of the label in millimetres.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -1349,10 +1402,11 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Delete a schematic symbol"
     },
-    "description": "Delete a symbol and prune exclusive wires; preserve shared or uncertain wiring.",
+    "description": "Delete one symbol from the schematic together with the wires that only it uses. Shared wires stay.",
     "inputSchema": {
       "properties": {
         "reference": {
+          "description": "Reference of the symbol to delete, for example R1.",
           "title": "Reference",
           "type": "string"
         }
@@ -1385,10 +1439,11 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Delete a schematic wire"
     },
-    "description": "Remove a specific wire segment using its UUID or unique UUID prefix.",
+    "description": "Delete one wire segment from the schematic. sch_get_wires shows the wire ids.",
     "inputSchema": {
       "properties": {
         "wire_id": {
+          "description": "Id of the wire, or the first characters of the id if they match only one wire.",
           "title": "Wire Id",
           "type": "string"
         }
@@ -1421,7 +1476,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show schematic item areas"
     },
-    "description": "Return the estimated bounding box of every symbol in the active schematic.\n\nUse this before calling sch_add_symbol or sch_build_circuit to understand\nwhich areas of the schematic sheet are already occupied.  The bounding boxes\nare heuristic estimates (KiCad does not expose exact extents via the file API)\nbut are conservative enough to avoid overlap in practice.\n\nReturns:\n    A table of all symbols with their centre position and estimated\n    bounding-box corners (x_min, y_min, x_max, y_max) in mm, plus an\n    occupied-area summary.",
+    "description": "Show the estimated area that each symbol covers on the main sheet. Use it to find free space before adding a symbol.",
     "inputSchema": {
       "properties": {},
       "title": "sch_get_bounding_boxesArguments",
@@ -1448,7 +1503,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show schematic connections"
     },
-    "description": "Summarize the active schematic as a textual net connectivity graph.",
+    "description": "Summarize which symbols and pins are connected to each other in the schematic.",
     "inputSchema": {
       "properties": {},
       "title": "sch_get_connectivity_graphArguments",
@@ -1475,7 +1530,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List schematic labels"
     },
-    "description": "List all labels in the schematic, optionally from a child sheet.",
+    "description": "List the net labels in the schematic with their positions.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -1488,6 +1543,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1500,6 +1556,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         }
       },
@@ -1527,7 +1584,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List schematic net names"
     },
-    "description": "List unique net names derived from labels, optionally from a child sheet.",
+    "description": "List the net names that are given by labels in the schematic.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -1540,6 +1597,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1552,6 +1610,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         }
       },
@@ -1579,32 +1638,38 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Show symbol pin positions"
     },
-    "description": "Calculate absolute pin positions for a given symbol placement. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Use it to connect wires to exact pin ends. Nothing is placed.",
     "inputSchema": {
       "properties": {
         "library": {
+          "description": "Symbol library name, for example Device.",
           "title": "Library",
           "type": "string"
         },
         "rotation": {
           "default": 0,
+          "description": "Rotation in degrees: 0, 90, 180 or 270.",
           "title": "Rotation",
           "type": "integer"
         },
         "symbol_name": {
+          "description": "Symbol name without the library, for example R.",
           "title": "Symbol Name",
           "type": "string"
         },
         "unit": {
           "default": 1,
+          "description": "Unit number for a part with several units.",
           "title": "Unit",
           "type": "integer"
         },
         "x_mm": {
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -1639,7 +1704,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List schematic symbols"
     },
-    "description": "List all schematic symbols, optionally from a child sheet. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the symbols in the schematic with their references, values, footprints and positions.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -1652,6 +1717,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1664,6 +1730,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         }
       },
@@ -1691,7 +1758,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List schematic wires"
     },
-    "description": "List all wires in the schematic, optionally from a child sheet.",
+    "description": "List the wires in the schematic with their ids and end points.",
     "inputSchema": {
       "properties": {
         "sheet": {
@@ -1704,6 +1771,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1716,6 +1784,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         }
       },
@@ -1743,7 +1812,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "List schematic sheets"
     },
-    "description": "List child sheets from the active top-level schematic. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "List the child sheets of the main schematic sheet.",
     "inputSchema": {
       "properties": {},
       "title": "sch_list_sheetsArguments",
@@ -1770,18 +1839,21 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Change a symbol property"
     },
-    "description": "Modify a schematic symbol property by reference. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Change one field of a symbol in the schematic, for example its value. The old text is replaced.",
     "inputSchema": {
       "properties": {
         "field": {
+          "description": "Field name, for example Value.",
           "title": "Field",
           "type": "string"
         },
         "reference": {
+          "description": "Reference of the symbol, for example R1.",
           "title": "Reference",
           "type": "string"
         },
         "value": {
+          "description": "New text of the field, for example 2.2k.",
           "title": "Value",
           "type": "string"
         }
@@ -1816,23 +1888,27 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Move a schematic symbol"
     },
-    "description": "Move an existing symbol instance to a new absolute coordinate.",
+    "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so check the connections afterwards.",
     "inputSchema": {
       "properties": {
         "reference": {
+          "description": "Reference of the symbol to move, for example R1.",
           "title": "Reference",
           "type": "string"
         },
         "snap_to_grid": {
           "default": true,
+          "description": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
           "title": "Snap To Grid",
           "type": "boolean"
         },
         "x_mm": {
+          "description": "Horizontal position on the sheet in millimetres.",
           "title": "X Mm",
           "type": "number"
         },
         "y_mm": {
+          "description": "Vertical position on the sheet in millimetres; larger values are lower.",
           "title": "Y Mm",
           "type": "number"
         }
@@ -1867,7 +1943,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": false,
       "title": "Edit the schematic title block"
     },
-    "description": "Set schematic title block fields on the root sheet or a child sheet.\n\nUnspecified fields are preserved. Use ``sheet`` for a named child sheet\nor ``sheet_file`` for a specific ``.kicad_sch`` file; omit both to target\nthe active root schematic.",
+    "description": "Change the title block of a schematic sheet. Fields that are left out keep their text.",
     "inputSchema": {
       "properties": {
         "comment1": {
@@ -1880,6 +1956,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "First comment line.",
           "title": "Comment1"
         },
         "comment2": {
@@ -1892,6 +1969,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Second comment line.",
           "title": "Comment2"
         },
         "comment3": {
@@ -1904,6 +1982,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Third comment line.",
           "title": "Comment3"
         },
         "comment4": {
@@ -1916,6 +1995,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Fourth comment line.",
           "title": "Comment4"
         },
         "company": {
@@ -1928,6 +2008,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Company or author.",
           "title": "Company"
         },
         "date": {
@@ -1940,10 +2021,12 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Date as text, for example 2026-12-27.",
           "title": "Date"
         },
         "dry_run": {
           "default": false,
+          "description": "Show the change without saving it.",
           "title": "Dry Run",
           "type": "boolean"
         },
@@ -1957,6 +2040,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Revision.",
           "title": "Rev"
         },
         "sheet": {
@@ -1969,6 +2053,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Name of a child sheet. Leave out for the main sheet. Use sheet or sheet_file, not both.",
           "title": "Sheet"
         },
         "sheet_file": {
@@ -1981,6 +2066,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
           "title": "Sheet File"
         },
         "title": {
@@ -1993,6 +2079,7 @@ export const CLOUD_DIRECT_TOOLS = [
             }
           ],
           "default": null,
+          "description": "Title of the sheet.",
           "title": "Title"
         }
       },
@@ -2021,10 +2108,11 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Trace a schematic net"
     },
-    "description": "Trace a named net through the active schematic and matching child sheets.",
+    "description": "Follow one named net through the schematic and its child sheets and list what it connects.",
     "inputSchema": {
       "properties": {
         "net_name": {
+          "description": "Name of the net, for example GND.",
           "title": "Net Name",
           "type": "string"
         }
@@ -2056,7 +2144,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Check schematic readability"
     },
-    "description": "Run headless visual/readability QA on the active schematic sheet(s).\n\nDetects readability defects ERC cannot — overlapping labels, off-sheet\nsymbols or labels, dense unreadable label fanout, and title-block gaps —\ndirectly from the schematic S-expression geometry, with no rendering\nrequired. Returns JSON with an overall PASS/WARN/FAIL status and per-sheet\nfindings carrying object refs and positions for follow-up.",
+    "description": "Check how readable the schematic is: overlapping labels, items outside the sheet, crowded labels and missing title block text.",
     "inputSchema": {
       "properties": {},
       "title": "sch_visual_qaArguments",
@@ -2083,7 +2171,7 @@ export const CLOUD_DIRECT_TOOLS = [
       "readOnlyHint": true,
       "title": "Run all design checks"
     },
-    "description": "Run DRC and ERC and summarize readiness. This KiCad MCP Pro tool supports production EDA automation workflows for MCP clients.",
+    "description": "Run the electrical check (ERC) and the design rule check (DRC) together and summarize the result. This can take up to a minute.",
     "inputSchema": {
       "properties": {},
       "title": "validate_designArguments",

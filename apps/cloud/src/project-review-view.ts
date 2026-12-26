@@ -39,7 +39,7 @@ function statusText(project:SharedProject,online:boolean):string{
       return "Connected. The assistant can read this project.";
     return project.access==="edit"
       ?"Connected. Your computer backs up the project before each change."
-      :"Connected. To allow changes, choose Edit under Devices.";
+      :"Connected. To allow changes, choose Edit under Projects.";
   }
   if(field(mcp,"state")==="connector_mcp_unavailable")
     return "Update the Connector on your computer to use this project.";
@@ -112,7 +112,7 @@ class ProjectReview{
       ??this.projects.find(project=>project.connectorConnected===true)??this.projects.at(0);
     if(selected){this.render(selected);return;}
     this.clear(list?.length===0
-      ?"No project is shared with this app. Set one to Read or Edit under Devices."
+      ?"No project is shared with this app. Set one to Read or Edit under Projects."
       :"Project unavailable. Your access may have been removed.");
   }
 
