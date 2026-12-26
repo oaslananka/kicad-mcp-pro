@@ -2,13 +2,19 @@ import {readFileSync} from "node:fs";
 import type {ReactNode} from "react";
 import {renderPage} from "./ui-shell.js";
 
-type PublicPage=Readonly<{title:string;summary:string;file:string}>;
+type PublicPage=Readonly<{title:string;summary:string;text:string}>;
 /** Policy pages by exact path. The texts are Markdown so that a change is easy to review. */
-const pages:Readonly<Record<string,PublicPage>>={
-  "/privacy":{title:"Privacy Policy",summary:"What Cloud stores, what only passes through, and how to delete it.",file:"privacy.md"},
-  "/terms":{title:"Terms of Service",summary:"The rules for using KiCad MCP Cloud.",file:"terms.md"},
-  "/support":{title:"Support",summary:"Where to get help, and the most common tasks.",file:"support.md"}
-};
+const pages:ReadonlyMap<string,PublicPage>=new Map([
+  ["/privacy",{title:"Privacy Policy",
+    summary:"What Cloud stores, what only passes through, and how to delete it.",
+    text:readFileSync(new URL("../assets/legal/privacy.md",import.meta.url),"utf8")}],
+  ["/terms",{title:"Terms of Service",
+    summary:"The rules for using KiCad MCP Cloud.",
+    text:readFileSync(new URL("../assets/legal/terms.md",import.meta.url),"utf8")}],
+  ["/support",{title:"Support",
+    summary:"Where to get help, and the most common tasks.",
+    text:readFileSync(new URL("../assets/legal/support.md",import.meta.url),"utf8")}]
+]);
 const inlinePattern=/\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 function inline(text:string):ReactNode[]{
@@ -18,8 +24,8 @@ function inline(text:string):ReactNode[]{
     nodes.push(text.slice(end,match.index));
     end=match.index+match[0].length;
     const key=match.index;
-    if(match[1]!==undefined)nodes.push(<strong key={key}>{match[1]}</strong>);
-    else if(match[2]!==undefined)nodes.push(<code key={key}>{match[2]}</code>);
+    if(match[1])nodes.push(<strong key={key}>{match[1]}</strong>);
+    else if(match[2])nodes.push(<code key={key}>{match[2]}</code>);
     else nodes.push(<a key={key} href={match[4]}>{match[3]}</a>);
   }
   nodes.push(text.slice(end));
@@ -41,16 +47,14 @@ function block(text:string,key:number):ReactNode{
   }
   return <p key={key}>{lines.flatMap((line,index)=>index?[<br key={"b"+index}/>,...inline(line)]:inline(line))}</p>;
 }
-const rendered=new Map(Object.entries(pages).map(([path,page])=>{
-  const text=readFileSync(new URL("../assets/legal/"+page.file,import.meta.url),"utf8");
-  return [path,text.replaceAll("\r\n","\n").trim().split(/\n{2,}/)] as const;
-}));
+function blocks(text:string):string[]{
+  return text.replaceAll("\r\n","\n").trim().split(/\n{2,}/);
+}
 
 /** The finished page for an exact public path, or null for any other path. */
 export function renderPublicPage(path:string):string|null{
-  const page=Object.hasOwn(pages,path)?pages[path]:undefined;
-  const blocks=rendered.get(path);
-  if(!page||!blocks)return null;
+  const page=pages.get(path);
+  if(!page)return null;
   return renderPage({title:page.title,kind:"policy",canonicalPath:path,summary:page.summary,
-    children:<article className="card policy">{blocks.map(block)}</article>});
+    children:<article className="card policy">{blocks(page.text).map(block)}</article>});
 }
