@@ -3,12 +3,10 @@
 // Usage, after `npm run build`: node scripts/render-listing-screenshots.mjs
 import {mkdir,readFile} from "node:fs/promises";
 import {createServer} from "node:http";
-import {join} from "node:path";
-import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
 
-const card=await readFile(new URL("../dist/project-review.html",import.meta.url),"utf8");
-const output=fileURLToPath(new URL("../../../docs/assets/cloud-listing/",import.meta.url));
+process.chdir(import.meta.dirname);
+const card=await readFile("../dist/project-review.html","utf8");
 const ready={readAttemptReady:true,sessionNativeWriteMode:"advertised"};
 const demo={id:"demo-1",alias:"led-indicator",connectorConnected:true,access:"edit",localMcp:ready};
 const reference={id:"demo-2",alias:"esp32-c3-breakout",connectorConnected:true,access:"read",localMcp:ready};
@@ -23,18 +21,16 @@ const shots=[
 function host({projects,editor}){
   const frame=document.querySelector("iframe");
   const send=message=>{frame.contentWindow.postMessage({jsonrpc:"2.0",...message},location.origin);};
-  const answers={
-    "ui/initialize":params=>({
-      protocolVersion:params.protocolVersion,hostCapabilities:{serverTools:{}},
-      hostInfo:{name:"listing-screenshots",version:"1.0.0"},hostContext:{theme:"light",displayMode:"inline"}
-    }),
-    "tools/call":()=>({content:[],structuredContent:editor})
-  };
   addEventListener("message",({data,source})=>{
     if(source!==frame.contentWindow)return;
     if(data.method==="ui/notifications/initialized")
       send({method:"ui/notifications/tool-result",params:{content:[],structuredContent:{projects}}});
-    if(data.id!==undefined&&answers[data.method])send({id:data.id,result:answers[data.method](data.params)});
+    if(data.method==="ui/initialize")
+      send({id:data.id,result:{
+        protocolVersion:data.params.protocolVersion,hostCapabilities:{serverTools:{}},
+        hostInfo:{name:"listing-screenshots",version:"1.0.0"},hostContext:{theme:"light",displayMode:"inline"}
+      }});
+    if(data.method==="tools/call")send({id:data.id,result:{content:[],structuredContent:editor}});
   });
   frame.src="/card";
 }
@@ -50,7 +46,7 @@ const server=createServer((request,response)=>{
 await new Promise(resolve=>{server.listen(0,"127.0.0.1",resolve);});
 const browser=await chromium.launch();
 try{
-  await mkdir(output,{recursive:true});
+  await mkdir("../../../docs/assets/cloud-listing",{recursive:true});
   // Two device pixels for each CSS pixel: the stores ask for at least 1000 px.
   const context=await browser.newContext({viewport:{width:620,height:900},deviceScaleFactor:2,colorScheme:"light"});
   for(const {file,projects,click,wait} of shots){
@@ -63,7 +59,7 @@ try{
       await view.getByRole("button",{name:click}).click();
       await view.getByText(wait).waitFor();
     }
-    await view.locator("main").screenshot({path:join(output,file)});
+    await view.locator("main").screenshot({path:`../../../docs/assets/cloud-listing/${file}`});
     await page.close();
   }
 }finally{
