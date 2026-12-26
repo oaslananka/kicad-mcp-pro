@@ -560,6 +560,61 @@ def detach_missing_project(
         raise LocalApprovalDeniedError(_DENIED)
 
 
+def project_without_folder() -> WindowsRegisteredProject | None:
+    """Return the selected project when its registration is intact but its files are gone."""
+    from kicad_mcp import cloud_windows_connector as connector
+    from kicad_mcp.cloud_windows_local_selection import owner_selected_folder
+
+    project = connector.selected_registration()
+    if project is None:
+        return None
+    folder = owner_selected_folder(project)
+    names = (
+        project.filename_stem + suffix for suffix in (".kicad_pro", ".kicad_sch", ".kicad_pcb")
+    )
+    return None if any((folder / name).exists() for name in names) else project
+
+
+def release_project_without_folder(stop_previous: Callable[[], bool]) -> None:
+    """Drop the selection of a project whose folder is gone, on the owner's request.
+
+    The caller holds the owner mutex. The markers are archived first, as for a
+    project that was removed in Cloud; nothing in Cloud or in a folder changes.
+    """
+    from kicad_mcp import cloud_windows_connector as connector
+
+    device = selected_device()
+    project = project_without_folder()
+    if (
+        device is None
+        or project is None
+        or WindowsEnrolledDevice(
+            project.record_id,
+            project.origin,
+            project.owner_sub,
+            project.device_id,
+            project.fingerprint,
+        )
+        != device
+        or owner_recovery_pending()
+    ):
+        raise LocalApprovalDeniedError(_DENIED)
+    slots = (
+        (connector._ACTIVE_RECORD_ID, "active", "detached_active"),
+        (connector._SELECTED_RECORD_ID, "selected", "detached_selected"),
+    )
+    saved = {(slot, part): read_credential(slot, part) for slot, part, _ in slots}
+    active = connector._active_marker()
+    if active is not None and active["registrationId"] != project.registration_id:
+        raise LocalApprovalDeniedError(_DENIED)
+    if not stop_previous() or project_without_folder() != project:
+        raise LocalApprovalDeniedError(_DENIED)
+    _archive_detached_markers(project, slots, saved)
+    _remove_detached_markers(device, slots, saved)
+    if connector.selected_registration() is not None:
+        raise LocalApprovalDeniedError(_DENIED)
+
+
 def _switch_slots() -> tuple[tuple[str, str, str], ...]:
     from kicad_mcp import cloud_windows_connector as connector
 

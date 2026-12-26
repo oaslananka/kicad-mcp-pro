@@ -15,6 +15,8 @@ on:
       - ".github/workflows/windows-desktop.yml"
       - "packaging/windows/**"
       - "src/kicad_mcp/cloud_desktop*.py"
+      - "src/kicad_mcp/desktop_assets/**"
+      - "src/kicad_mcp/tray_assets/**"
       - "uv.lock"
 
 permissions:

@@ -34,6 +34,13 @@ try {
     Invoke-Checked uv @("build", "--wheel", "--out-dir", $wheels)
     $wheel = (Get-ChildItem -LiteralPath $wheels -Filter "*.whl" | Select-Object -First 1).FullName
 
+    $interpreter = Join-Path $python "python.exe"
+    Invoke-Checked uv @("pip", "install", "--python", $interpreter, "--break-system-packages",
+        "--link-mode", "copy", "--require-hashes", "--requirement", $requirements,
+        # proxy-tools has no wheel; its build tool is pinned like everything else.
+        "--build-constraints", (Join-Path $PSScriptRoot "build-constraints.txt"))
+    Invoke-Checked uv @("pip", "install", "--python", $interpreter, "--break-system-packages",
+        "--link-mode", "copy", "--no-deps", $wheel)
     # A ._pth file fixes sys.path for every start, workers included: no user
     # packages, PYTHON* variables or registry paths. "import site" stays out
     # because it would add the user's packages back, so pywin32's paths are listed.
@@ -42,11 +49,6 @@ try {
         "Lib\site-packages\win32", "Lib\site-packages\win32\lib",
         "Lib\site-packages\Pythonwin")
 
-    $interpreter = Join-Path $python "python.exe"
-    Invoke-Checked uv @("pip", "install", "--python", $interpreter, "--break-system-packages",
-        "--link-mode", "copy", "--require-hashes", "--requirement", $requirements)
-    Invoke-Checked uv @("pip", "install", "--python", $interpreter, "--break-system-packages",
-        "--link-mode", "copy", "--no-deps", $wheel)
     # Without site, pywin32 cannot register its DLL folder; place them by python.exe.
     Copy-Item -Path (Join-Path $python "Lib\site-packages\pywin32_system32\*.dll") -Destination $python
     Invoke-Checked $interpreter @("-P", "-m", "kicad_mcp.cloud_desktop_tray", "--self-check")

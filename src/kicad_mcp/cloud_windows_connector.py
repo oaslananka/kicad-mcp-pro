@@ -167,8 +167,8 @@ def _load_project_from_marker(marker: dict[str, str]) -> WindowsRegisteredProjec
         raise LocalApprovalDeniedError(_DENIED) from exc
 
 
-def selected_project() -> WindowsRegisteredProject | None:
-    """Read one remembered owner-approved device/project without enabling it."""
+def selected_registration() -> WindowsRegisteredProject | None:
+    """Read the remembered project; its local folder is not checked here."""
     if os.name != "nt":
         raise LocalApprovalDeniedError(_DENIED)
     raw = read_credential(_SELECTED_RECORD_ID, "selected")
@@ -184,11 +184,20 @@ def selected_project() -> WindowsRegisteredProject | None:
             or not all(isinstance(value, str) for value in marker.values())
         ):
             raise LocalApprovalDeniedError(_DENIED)
-        project = _load_project_from_marker(marker)
-        inspect_owner_selected_project(project)
-        return project
+        return _load_project_from_marker(marker)
     except (OSError, ValueError, TypeError) as exc:
         raise LocalApprovalDeniedError(_DENIED) from exc
+
+
+def selected_project() -> WindowsRegisteredProject | None:
+    """Read one remembered owner-approved device/project without enabling it."""
+    project = selected_registration()
+    if project is not None:
+        try:
+            inspect_owner_selected_project(project)
+        except (OSError, ValueError, TypeError) as exc:
+            raise LocalApprovalDeniedError(_DENIED) from exc
+    return project
 
 
 def remember_selected_project(project: WindowsRegisteredProject) -> None:

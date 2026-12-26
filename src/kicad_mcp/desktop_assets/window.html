@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>KiCad MCP Pro</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f6f7f7,#101315);--surface:light-dark(#fff,#181c1f);--raised:light-dark(#eef0f1,#22282c);
+  --line:light-dark(#dce0e2,#2c3338);--control:light-dark(#858f95,#6a757c);
+  --text:light-dark(#14191c,#eef1f2);--muted:light-dark(#566067,#a0abb1);
+  --accent:light-dark(#9a4a16,#eba86c);--accent-fill:light-dark(#9a4a16,#e39a5b);--on-accent:light-dark(#fff,#1d1005);
+  --good:light-dark(#1d7044,#6fce98);--warn:light-dark(#8a5a00,#e5bb5c);--bad:light-dark(#b3261e,#ff9c92);
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--text);cursor:default;
+  font:400 14px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+h1,h2,p,ul{margin:0;padding:0}
+ul{list-style:none}
+h1{font-size:21px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+h2{font-size:14px;font-weight:600}
+[hidden]{display:none!important}
+svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;font-weight:600;color:inherit;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.button{min-height:36px;padding:6px 16px;border:1px solid var(--control);border-radius:7px;background:var(--surface)}
+.button:hover:enabled{background:var(--raised)}
+.button.primary{border-color:transparent;background:var(--accent-fill);color:var(--on-accent)}
+.button.primary:hover:enabled{background:color-mix(in srgb,var(--accent-fill) 88%,var(--text))}
+.quiet{min-height:32px;padding:4px 10px;border:0;border-radius:7px;background:none;color:var(--accent)}
+.quiet:hover:enabled{background:var(--raised)}
+header{display:flex;align-items:center;gap:10px;padding:14px 10px 14px 20px}
+header img{width:26px;height:26px;border-radius:6px}
+header strong{flex:1;font-weight:600}
+main{flex:1;min-height:0;overflow-y:auto;padding:4px 20px 16px}
+.link{position:relative;display:flex;justify-content:space-between;width:176px;margin:6px 0 16px}
+.link::before{content:"";position:absolute;top:19px;left:40px;right:40px;height:3px;background:var(--line)}
+.pad{position:relative;display:grid;place-items:center;width:40px;height:40px;border:2px solid var(--control);border-radius:50%;color:var(--muted)}
+[data-tone="on"] .link::before{background:var(--accent-fill)}
+[data-tone="on"] .pad{border-color:var(--accent-fill);background:var(--accent-fill);color:var(--on-accent)}
+[data-tone="busy"] .link::before{background:repeating-linear-gradient(90deg,var(--accent) 0 8px,transparent 8px 16px);animation:flow .7s linear infinite}
+[data-tone="busy"] .pad:first-child{border-color:var(--accent);color:var(--accent)}
+[data-tone="bad"] .link::before{background:repeating-linear-gradient(90deg,var(--bad) 0 6px,transparent 6px 14px)}
+@keyframes flow{to{background-position:16px 0}}
+.link::before{background-size:16px 3px}
+[data-tone="on"] .link::before,[data-tone="off"] .link::before{background-size:auto}
+.detail{margin-top:4px;color:var(--muted);text-wrap:pretty}
+.code{margin-top:12px;padding:12px;border-radius:9px;background:var(--raised);text-align:center;
+  font:600 24px/1.2 "Cascadia Code",Consolas,monospace;letter-spacing:.06em;user-select:text;cursor:text}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+section{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:14px}
+.row>:first-child{flex:1;min-width:0}
+.row>.quiet{margin-right:-10px}
+.row p,.empty{color:var(--muted);font-size:13px}
+#projects{display:grid;gap:10px;margin-top:8px}
+#projects li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 10px;align-items:center}
+#projects svg{color:var(--muted)}
+#projects strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#projects span{grid-column:2;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.switch{position:relative;flex:none;width:42px;height:24px;padding:0;border:2px solid var(--control);border-radius:12px;background:none}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--control);transition:left .12s}
+.switch[aria-checked="true"]{border-color:var(--accent-fill);background:var(--accent-fill)}
+.switch[aria-checked="true"]::after{left:21px;background:var(--on-accent)}
+footer{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+footer span{flex:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <img src="{{ICON}}" alt="">
+  <strong>KiCad MCP Pro</strong>
+  <button class="quiet" type="button" data-action="open">Open Cloud</button>
+</header>
+<main>
+  <div id="status" data-tone="busy">
+    <div class="link" aria-hidden="true">
+      <div class="pad"><svg width="20" height="20" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+      <div class="pad"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M12 8.5 15.5 12 12 15.5 8.5 12z"/></svg></div>
+    </div>
+    <div role="status">
+      <h1 id="title">Starting…</h1>
+      <p id="detail" class="detail"></p>
+      <p id="code" class="code" hidden></p>
+    </div>
+    <div class="actions">
+      <button id="primary" class="button primary" type="button" hidden></button>
+      <button id="secondary" class="button" type="button" hidden></button>
+    </div>
+  </div>
+  <section aria-labelledby="projects-title">
+    <div class="row"><h2 id="projects-title">Projects on this computer</h2>
+      <button class="quiet" type="button" data-action="open">Add project</button></div>
+    <ul id="projects"></ul>
+    <p id="no-projects" class="empty" hidden>None yet. Add one in Cloud; the folder window opens here.</p>
+  </section>
+  <section>
+    <div class="row">
+      <div><h2 id="editing-title">Allow editing</h2>
+        <p id="editing-hint">Turn this off, and AI apps can only read. A backup is saved before every edit.</p></div>
+      <button id="editing" class="switch" type="button" role="switch" aria-checked="true"
+        aria-labelledby="editing-title" aria-describedby="editing-hint" data-action="editing"></button>
+    </div>
+  </section>
+  <section id="last-edit" hidden>
+    <div class="row">
+      <div><h2>Last edit by an AI app</h2><p id="edit"></p></div>
+      <button class="button" type="button" data-action="undo">Undo…</button>
+    </div>
+  </section>
+</main>
+<footer>
+  <span>You can close this window. The app keeps running next to the clock.</span>
+  <button class="quiet" type="button" data-action="quit">Quit</button>
+</footer>
+<script>
+(()=>{
+  const at=id=>document.getElementById(id);
+  let last="",busy=false;
+  const button=(node,choice)=>{
+    node.hidden=!choice;
+    if(choice){node.textContent=choice.label;node.dataset.action=choice.action;}
+  };
+  const row=project=>{
+    const item=document.createElement("li"),name=document.createElement("strong"),folder=document.createElement("span");
+    item.append(at("folder-icon").content.cloneNode(true),name,folder);
+    name.textContent=project.name;folder.textContent=project.folder;folder.title=project.folder;
+    return item;
+  };
+  const show=view=>{
+    const text=JSON.stringify(view);
+    if(text===last)return;
+    last=text;
+    at("status").dataset.tone=view.tone;
+    at("title").textContent=view.title;
+    at("detail").textContent=view.detail;
+    at("code").hidden=!view.code;at("code").textContent=view.code;
+    button(at("primary"),view.primary);button(at("secondary"),view.secondary);
+    at("projects").replaceChildren(...view.projects.map(row));
+    at("no-projects").hidden=view.projects.length>0;
+    at("editing").setAttribute("aria-checked",String(view.editing));
+    at("last-edit").hidden=!view.edit;at("edit").textContent=view.edit;
+  };
+  const refresh=async()=>{
+    if(busy)return;
+    busy=true;
+    try{show(await window.pywebview.api.state());}finally{busy=false;}
+  };
+  document.addEventListener("click",async event=>{
+    const pressed=event.target.closest("[data-action]");
+    if(!pressed||pressed.disabled)return;
+    pressed.disabled=true;
+    try{await window.pywebview.api.act(pressed.dataset.action);await refresh();}
+    finally{pressed.disabled=false;}
+  });
+  window.addEventListener("pywebviewready",()=>{refresh();setInterval(refresh,1000);});
+})();
+</script>
+<template id="folder-icon"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></template>
+</body>
+</html>

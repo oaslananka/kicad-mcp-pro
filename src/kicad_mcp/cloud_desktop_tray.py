@@ -1,7 +1,7 @@
-"""The KiCad MCP Pro desktop app: a tray icon over the Cloud Connector.
+"""The KiCad MCP Pro desktop app: a tray icon and a small window over the Cloud Connector.
 
 ``python -m kicad_mcp.cloud_desktop_tray`` runs it. The installer also uses
-``--self-check``, ``--quit`` and ``--cleanup``.
+``--self-check``, ``--quit`` and ``--cleanup``; ``--background`` starts without the window.
 """
 
 from __future__ import annotations
@@ -20,14 +20,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from kicad_mcp.cloud_desktop_window import DesktopWindow, Recent, edit_line, now, window_view
 from kicad_mcp.cloud_origin import KICAD_CLOUD_ORIGIN
 
 if TYPE_CHECKING:
     from kicad_mcp.cloud_write_snapshots import Snapshot
 
 _TITLE = "KiCad MCP Pro"
-_DEVICES_PAGE = f"{KICAD_CLOUD_ORIGIN}/devices"
+_PROJECTS_PAGE = f"{KICAD_CLOUD_ORIGIN}/projects"
+_COMPUTERS_PAGE = f"{KICAD_CLOUD_ORIGIN}/devices"
 _QUIT_EVENT = "Local\\KiCadMcpProDesktopQuitV1"
+_SHOW_EVENT = "Local\\KiCadMcpProDesktopShowV1"
+_APP_ID = "oaslananka.KiCadMcpPro"  # also in installer.iss
 _STATUS = {
     "starting": "Starting…",
     "pairing": "Approve this computer in your browser",
@@ -36,6 +40,9 @@ _STATUS = {
     "online": "Online: project connected",
     "offline": "Offline: retrying",
     "paused": "Paused: apps cannot reach this computer",
+    "not_approved": "Not connected yet",
+    "removed": "Disconnected in Cloud: connect again",
+    "folder_missing": "A project folder was not found",
     "needs_attention": "Needs attention: check this computer in Cloud",
     "already_running": "Another KiCad Connector is already running",
 }
@@ -43,10 +50,11 @@ _ICON_COLOR = {
     "online": "running",
     "waiting_for_project": "running",
     "paused": "stopped",
-    "needs_attention": "error",
-    "already_running": "error",
 }
-_RETRYABLE = ("needs_attention", "already_running")
+# Window and menu choices that the controller carries out.
+_CONTROLLER = {"connect": "resume", "pause": "pause", "leave": "leave_project"}
+_REFUSED = ("not_approved", "removed", "folder_missing", "needs_attention", "already_running")
+_ICON_COLOR.update(dict.fromkeys(_REFUSED, "error"))
 
 
 @dataclass(frozen=True)
@@ -63,16 +71,17 @@ def menu_model(status: str, *, code: str | None, editing: bool = True) -> list[M
     line = _STATUS.get(status, _STATUS["starting"])
     if status == "pairing" and code:
         line = f"{line} (code {code})"
-    if status == "paused":
-        toggle = "Resume"
-    elif status in _RETRYABLE:
-        toggle = "Retry"
+    if status in ("paused", "removed"):
+        toggle = MenuEntry("Connect", "connect")
+    elif status in _REFUSED:
+        toggle = MenuEntry("Try again", "connect")
     else:
-        toggle = "Pause"
+        toggle = MenuEntry("Pause", "pause")
     return [
         MenuEntry(line),
-        MenuEntry("Projects and devices…", "open"),
-        MenuEntry(toggle, "toggle"),
+        MenuEntry("Open KiCad MCP Pro", "window"),
+        MenuEntry("Open Cloud", "open"),
+        toggle,
         MenuEntry("Allow editing", "editing", checked=editing),
         MenuEntry("Undo last edit…", "undo"),
         MenuEntry("Quit", "quit"),
@@ -132,11 +141,24 @@ def _message(text: str, *, question: bool = False) -> bool:
     return int(user32.MessageBoxW(None, text, _TITLE, flags)) == 6
 
 
+def _local_projects() -> list[Path]:
+    from kicad_mcp.cloud_desktop_windows import local_projects
+
+    return local_projects()
+
+
+def _last_edit() -> tuple[Snapshot | None]:
+    from kicad_mcp import cloud_write_snapshots as snapshots
+
+    saved = snapshots.list_snapshots(snapshots.default_snapshot_root())
+    return (next((item for item in saved if item.complete), None),)
+
+
 def _undo_last_edit() -> None:
     from kicad_mcp import cloud_write_snapshots as snapshots
 
     root = snapshots.default_snapshot_root()
-    entry = next((item for item in snapshots.list_snapshots(root) if item.complete), None)
+    entry = _last_edit()[0]
     if entry is None:
         _message("There is nothing to undo.")
         return
@@ -164,20 +186,52 @@ class _Tray:
     def __init__(self) -> None:
         self.status = "starting"
         self.code: str | None = None
+        self.approval_page: str | None = None  # memory only: it carries the one-time challenge
         self.icon: Any = None
         self.app: Any = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self.stopping = False
+        self.window = DesktopWindow(
+            self.view, self.act, fallback=self._open_projects, on_closed=self._window_closed
+        )
+        self._projects = Recent(_local_projects, 5)
+        self._last_edit = Recent(_last_edit, 15)
 
-    def show_code(self, code: str) -> None:
+    def view(self) -> dict[str, object]:
+        """Return what the window shows now."""
+        from kicad_mcp.cloud_desktop import editing_allowed
+
+        return window_view(
+            self.status,
+            code=self.code,
+            editing=editing_allowed(_state_dir()),
+            projects=self._projects(),
+            edit=edit_line(self._last_edit()[0], now()),
+        )
+
+    def _open_projects(self) -> None:
+        webbrowser.open(_PROJECTS_PAGE, new=2)
+
+    def _window_closed(self) -> None:
+        """Say once where the app went."""
+        told = _state_dir() / "window-closed"
+        if not told.exists():
+            told.parent.mkdir(parents=True, exist_ok=True)
+            told.touch()
+            self._notify("KiCad MCP Pro keeps running here. Click the icon to open it again.")
+
+    def show_code(self, code: str, page: str) -> None:
         self.code = code
+        self.approval_page = page
         self._refresh()
         self._notify(f"Approve this computer in your browser. The code must be {code}.")
 
     def status_changed(self, status: str) -> None:
         self.status = status
+        if status != "pairing":
+            self.code = self.approval_page = None
         self._refresh()
-        if status in ("waiting_for_project", "needs_attention", "already_running"):
+        if status in ("waiting_for_project", *_REFUSED):
             self._notify(_STATUS[status])
 
     def _refresh(self) -> None:
@@ -201,16 +255,24 @@ class _Tray:
             self.loop.call_soon_threadsafe(getattr(self.app, name))
 
     def act(self, action: str) -> None:
-        if action == "open":
-            webbrowser.open(_DEVICES_PAGE, new=2)
-        elif action == "toggle":
-            self._post("resume" if self.status in ("paused", *_RETRYABLE) else "pause")
+        if action == "window":
+            self.window.show()
+        elif action == "open":
+            self._open_projects()
+        elif action == "computers":
+            webbrowser.open(_COMPUTERS_PAGE, new=2)
+        elif action == "approval":
+            if self.approval_page is not None:
+                webbrowser.open(self.approval_page, new=2)
+        elif action in _CONTROLLER:
+            self._post(_CONTROLLER[action])
         elif action == "editing":
             self._post("toggle_editing")
             if self.loop is not None:  # while paused no status change redraws the check mark
                 self.loop.call_soon_threadsafe(self._refresh)
         elif action == "undo":
             _undo_last_edit()
+            self._last_edit.forget()
         elif action == "quit":
             self.quit()
 
@@ -247,6 +309,7 @@ class _Tray:
                     self.status_changed("already_running")
                     time.sleep(10)
         finally:
+            self.window.stop()
             if self.icon is not None:
                 self.icon.stop()
 
@@ -258,18 +321,19 @@ class _Tray:
             action = model.action
             return pystray.MenuItem(
                 lambda _item: self._menu()[index].label,
-                (lambda: self.act(action)) if action else None,
+                # The label can change after the menu was built, and its action with it.
+                (lambda: self.act(self._menu()[index].action or "")) if action else None,
                 checked=None
                 if model.checked is None
                 else (lambda _item: bool(self._menu()[index].checked)),
                 enabled=action is not None,
-                default=action == "open",
+                default=action == "window",
             )
 
         return pystray.Menu(*(entry(i) for i in range(len(menu_model("starting", code=None)))))
 
 
-def _run_app() -> int:
+def _run_app(*, show_window: bool = True) -> int:
     import pystray  # type: ignore[import-not-found, import-untyped, unused-ignore]
 
     from kicad_mcp.tray import _create_icon
@@ -277,14 +341,19 @@ def _run_app() -> int:
     if sys.platform != "win32":  # main() already refuses; this narrows the platform for mypy
         return 2
     kernel = _kernel32()
-    event = kernel.CreateEventW(None, False, False, _QUIT_EVENT)
-    if not event:
-        return 1
     import ctypes
 
-    if ctypes.get_last_error() == 183:  # already open: show the person its page
-        webbrowser.open(_DEVICES_PAGE, new=2)
+    show = kernel.CreateEventW(None, False, False, _SHOW_EVENT)
+    event = kernel.CreateEventW(None, False, False, _QUIT_EVENT)
+    already_open = ctypes.get_last_error() == 183
+    if not event or not show:
+        return 1
+    if already_open:
+        if show_window:
+            _let_other_app_take_focus()
+            kernel.SetEvent(show)
         return 0
+    _name_taskbar_group()
 
     tray = _Tray()
     tray.icon = pystray.Icon("kicad-mcp-pro", _create_icon("starting"), _TITLE, menu=tray.menu())
@@ -293,13 +362,39 @@ def _run_app() -> int:
         kernel.WaitForSingleObject(event, 0xFFFFFFFF)
         tray.quit()
 
+    def wait_for_show() -> None:
+        while kernel.WaitForSingleObject(show, 0xFFFFFFFF) == 0 and not tray.stopping:
+            tray.window.show()
+
     def start(icon: Any) -> None:  # noqa: ANN401 - untyped pystray
         icon.visible = True
-        threading.Thread(target=wait_for_quit, daemon=True).start()
+        for wait in (wait_for_quit, wait_for_show):
+            threading.Thread(target=wait, daemon=True).start()
         tray.serve()
 
-    tray.icon.run(setup=start)
+    # The window needs the main thread; the icon has its own.
+    icon_thread = threading.Thread(target=lambda: tray.icon.run(setup=start))
+    icon_thread.start()
+    if show_window:
+        tray.window.show()
+    tray.window.run()
+    icon_thread.join()
     return 0
+
+
+def _let_other_app_take_focus() -> None:
+    """The running app may come to the front because the person started it again."""
+    import ctypes
+
+    ctypes.WinDLL("user32.dll").AllowSetForegroundWindow(-1)  # type: ignore[attr-defined,unused-ignore]
+
+
+def _name_taskbar_group() -> None:
+    """Show this app's own name and icon in the taskbar, not those of Python."""
+    import ctypes
+
+    shell = ctypes.WinDLL("shell32.dll")  # type: ignore[attr-defined,unused-ignore]
+    shell.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(_APP_ID))
 
 
 def _quit_running_app(timeout: float = 30.0) -> bool:
@@ -341,7 +436,7 @@ def _cleanup() -> int:
         return 1
     if was_paired:
         # Only the signed-in person can remove the Cloud entry.
-        webbrowser.open(_DEVICES_PAGE, new=2)
+        webbrowser.open(_COMPUTERS_PAGE, new=2)
     return 0
 
 
@@ -362,6 +457,9 @@ def _self_check() -> int:
     if outside:
         print("failed: the app loads Python packages from outside its own folder")
         return 1
+    # The window's .NET parts. Loaded after the path check: they add the .NET folder of Windows.
+    importlib.import_module("webview")
+    importlib.import_module("clr")
     # The command is this interpreter and literal arguments; nothing comes from input.
     # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit  # noqa: E501
     result = subprocess.run(  # noqa: S603  # nosec B603
@@ -381,6 +479,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     task.add_argument("--self-check", action="store_true")
     task.add_argument("--quit", action="store_true")
     task.add_argument("--cleanup", action="store_true")
+    task.add_argument("--background", action="store_true")
     options = parser.parse_args(argv)
     if os.name != "nt":
         print("The desktop app runs on Windows.", file=sys.stderr)
@@ -392,7 +491,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if _quit_running_app() else 1
     if options.cleanup:
         return _cleanup()
-    return _run_app()
+    return _run_app(show_window=not options.background)
 
 
 if __name__ == "__main__":

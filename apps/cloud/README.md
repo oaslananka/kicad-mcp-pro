@@ -247,19 +247,26 @@ redirect registration; GitHub sign-in likewise requires its own complete
 provider credentials. The UI lists only configured providers. No additional
 identity provider or shared OAuth client is created for this flow.
 
-## Windows desktop app (installer, not yet published)
+## Windows desktop app
 
 `packaging/windows` builds a per-user installer that needs no administrator and
 no terminal. It ships its own Python, so it does not use, or get changed by,
 packages installed elsewhere on the computer.
 
-- First start: approve the computer in the browser; the tray shows the code.
-- Projects: **Add project** on the Devices page opens a folder dialog here.
-- The tray icon pauses and resumes the connection (the pause survives a
-  restart) and undoes the last remote edit.
+- First start: approve the computer in the browser; the app window shows the code.
+- Projects: **Add project** on the Projects page opens a folder dialog here.
+- The window shows the connection and the projects on this computer. It pauses
+  and resumes the connection (the pause survives a restart), turns editing off
+  and undoes the last remote edit. Closing it leaves the app in the tray; the
+  automatic start at sign-in does not open it. It is drawn by the WebView2
+  runtime of Windows from one local page. Without WebView2 the Projects page
+  opens in the browser and the tray menu keeps the same actions.
+- A project removed in Cloud no longer stops the app. If the computer was
+  disconnected there, or a project folder was moved, the window says so and
+  offers the next step.
 - Uninstalling from Windows removes the files, the autostart entry and, if you
   agree, this computer's pairing and key. KiCad projects and backups stay. The
-  Cloud device entry is removed on the Devices page.
+  Cloud entry is removed on the Computers page.
 
 The installer is not signed yet, so Windows shows a warning. The
 `Windows Desktop App` workflow installs and uninstalls it on a clean runner;

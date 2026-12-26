@@ -575,6 +575,59 @@ def test_detach_deleted_project_retains_device_and_archives(
     assert store[(project.registration_id, "registration")] == b"saved registration"
 
 
+@pytest.mark.parametrize("fault", ["none", "present", "foreign device", "foreign active", "stop"])
+def test_a_project_is_released_only_while_its_folder_is_gone(
+    saved_device, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
+) -> None:
+    from kicad_mcp import cloud_windows_connector as connector
+    from kicad_mcp import cloud_windows_credentials as credentials
+    from kicad_mcp import cloud_windows_local_selection as selection
+    from kicad_mcp.cloud_windows_enrollment import WindowsRegisteredProject
+
+    device, store = saved_device
+    boot.remember_device(device)
+    project = WindowsRegisteredProject(
+        "c" * 32,
+        device.record_id,
+        device.origin,
+        "somebody else" if fault == "foreign device" else device.owner_sub,
+        device.device_id,
+        device.fingerprint,
+        str(uuid4()),
+        "board",
+    )
+    selected = (connector._SELECTED_RECORD_ID, "selected")
+    active = (connector._ACTIVE_RECORD_ID, "active")
+    store[selected], store[active] = b"selected project", b"active project"
+    before = dict(store)
+    owner = "d" * 32 if fault == "foreign active" else project.registration_id
+    monkeypatch.setattr(
+        connector, "selected_registration", lambda: project if selected in store else None
+    )
+    monkeypatch.setattr(
+        connector, "_active_marker", lambda: {"registrationId": owner} if active in store else None
+    )
+    monkeypatch.setattr(selection, "owner_selected_folder", lambda _project: tmp_path / "board")
+    monkeypatch.setattr(
+        credentials, "delete_credential", lambda *slot: store.pop(slot, None) is not None
+    )
+    if fault == "present":
+        (tmp_path / "board").mkdir()
+        (tmp_path / "board" / "board.kicad_pcb").touch()
+
+    if fault == "none":
+        assert boot.project_without_folder() == project
+        boot.release_project_without_folder(lambda: True)
+        assert selected not in store and active not in store
+        assert store[(project.registration_id, "detached_selected")] == b"selected project"
+        assert boot.project_without_folder() is None
+    else:
+        with pytest.raises(LocalApprovalDeniedError):
+            boot.release_project_without_folder(lambda: fault != "stop")
+        assert store == before
+    assert boot.selected_device() == device
+
+
 @pytest.mark.parametrize("state", ["active", "project_missing", "project_disabled", "unavailable"])
 def test_restore_existing_secondary_uses_same_device_without_picker(
     saved_device, monkeypatch, tmp_path, state
