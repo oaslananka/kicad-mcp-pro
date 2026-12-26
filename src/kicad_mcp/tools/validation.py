@@ -1026,6 +1026,11 @@ def _collect_pcb_transfer_prerequisites() -> (
     return component_refs, expected_map, footprints
 
 
+def _plain_net_name(name: str) -> str:
+    """Undo KiCad's ``{slash}`` spelling so that two net names can be compared."""
+    return name.replace("{slash}", "/")
+
+
 def _check_pad_net_match(
     reference: str,
     pad_number: str,
@@ -1038,9 +1043,7 @@ def _check_pad_net_match(
         # Schematic and PCB exporters may each escape '/' as '{slash}' in
         # generated no-connect names; normalize both before comparing.
         # Never treat a named real net as an intentional no-connect.
-        if not actual_net or actual_net.replace("{slash}", "/") == expected_net.replace(
-            "{slash}", "/"
-        ):
+        if not actual_net or _plain_net_name(actual_net) == _plain_net_name(expected_net):
             return True, None
         return (
             False,
@@ -1050,7 +1053,7 @@ def _check_pad_net_match(
     if not actual_net:
         return False, f"{reference}.{pad_number}: missing net '{expected_net}' on PCB."
     # The board keeps a "/" from a label as "{slash}"; the netlist export does not.
-    if actual_net.replace("{slash}", "/") != expected_net.replace("{slash}", "/"):
+    if _plain_net_name(actual_net) != _plain_net_name(expected_net):
         return (
             False,
             f"{reference}.{pad_number}: PCB has '{actual_net}', expected '{expected_net}'.",

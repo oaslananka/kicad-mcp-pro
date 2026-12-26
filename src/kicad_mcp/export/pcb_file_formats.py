@@ -150,7 +150,7 @@ def _build_export_command(
 
 # Formats whose parts come from STEP models; VRML needs the original .wrl files.
 _STEP_MODEL_FORMATS = frozenset({"step", "stepz", "xao", "brep", "glb", "stl", "ply", "u3d"})
-_MISSING_MODEL = re.compile(r"Could not add 3D model for ([^\s]+?)\.?(?:\s|$)")
+_MISSING_MODEL = re.compile(r"Could not add 3D model for (\S+)")
 
 
 def _file_state(path: Path) -> tuple[int, int] | None:
@@ -163,7 +163,7 @@ def _file_state(path: Path) -> tuple[int, int] | None:
 
 def _missing_model_note(output: str) -> str:
     """Name the parts kicad-cli left out, or return "" when it reported none."""
-    refs = list(dict.fromkeys(_MISSING_MODEL.findall(output)))
+    refs = list(dict.fromkeys(ref.removesuffix(".") for ref in _MISSING_MODEL.findall(output)))
     notes = []
     if refs:
         shown = ", ".join(refs[:20]) + (f" and {len(refs) - 20} more" if len(refs) > 20 else "")
