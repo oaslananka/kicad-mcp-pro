@@ -85,6 +85,13 @@ class KiCadMCPConfig(BaseSettings):
     pcb_file: Path | None = Field(default=None)
     sch_file: Path | None = Field(default=None)
     output_dir: Path | None = Field(default=None)
+    read_output_dir: Path | None = Field(
+        default=None,
+        description=(
+            "Private folder for files that a read-only call creates while it runs. "
+            "When set, no output is written into the project."
+        ),
+    )
 
     symbol_library_dir: Path | None = Field(default=None)
     footprint_library_dir: Path | None = Field(default=None)
@@ -263,6 +270,7 @@ class KiCadMCPConfig(BaseSettings):
         "pcb_file",
         "sch_file",
         "output_dir",
+        "read_output_dir",
         "workspace_root",
         "symbol_library_dir",
         "footprint_library_dir",
@@ -625,8 +633,12 @@ class KiCadMCPConfig(BaseSettings):
 
     def ensure_output_dir(self, subdir: str | None = None) -> Path:
         """Create and return the output directory."""
-        base = (self.output_dir or ((self.project_dir or self.workspace) / "output")).resolve()
-        assert_within(self.workspace, base)
+        private = self.read_output_dir
+        if private is None:
+            base = (self.output_dir or ((self.project_dir or self.workspace) / "output")).resolve()
+            assert_within(self.workspace, base)
+        else:
+            base = private.resolve(strict=True)
         target = base
         if subdir:
             candidate = relative_subpath(subdir)
@@ -635,7 +647,8 @@ class KiCadMCPConfig(BaseSettings):
                 target.relative_to(base)
             except ValueError as exc:
                 raise ValueError("The requested output directory escapes the output root.") from exc
-            assert_within(self.workspace, target)
+            if private is None:
+                assert_within(self.workspace, target)
         target.mkdir(parents=True, exist_ok=True)
         return target
 

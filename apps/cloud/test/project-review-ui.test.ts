@@ -37,7 +37,7 @@ test("portable MCP App presents an accessible, host-adaptive project review",()=
   assert.match(script,/mode==="not_advertised"/);
   assert.match(script,/"sessionNativeWriteMode"\)==="advertised"/);
   assert.match(script,/Editing is off for this session/);
-  assert.match(script,/choose Edit under Devices/);
+  assert.match(script,/choose Edit under Projects/);
   assert.match(script,/name:"get_project_editor_status"/);
   assert.doesNotMatch(script,/name:"local_mcp_read"/);
   assert.doesNotMatch(script,/name:"local_mcp_catalog"/);

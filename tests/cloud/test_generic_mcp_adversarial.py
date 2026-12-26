@@ -141,7 +141,7 @@ async def test_signed_owner_write_round_trip_replay_revocation_and_pcb_guard(
             )
 
     @asynccontextmanager
-    async def managed(folder, *, profile, operating_mode):
+    async def managed(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         started.append(operating_mode)
@@ -616,7 +616,7 @@ async def test_owner_transport_denies_invalid_native_session_transitions(
             )
 
     @asynccontextmanager
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         if scenario == "revoked_at_open":
@@ -683,7 +683,7 @@ async def test_generic_catalog_exact_name_lookup_respects_registered_local_metad
             )
 
     @asynccontextmanager
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         assert operating_mode == "readonly"
@@ -741,7 +741,7 @@ async def test_stalled_read_returns_bounded_error_and_preserves_signed_session(
             return SimpleNamespace(tools=[Tool(name=name, inputSchema={"type": "object"})])
 
     @asynccontextmanager
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         assert folder == tmp_path
         assert profile == "expert"
         assert operating_mode == "readonly"
@@ -825,7 +825,7 @@ async def test_stalled_read_never_reports_recovery_after_grant_revoked(
             return SimpleNamespace(tools=[Tool(name="run_drc", inputSchema={"type": "object"})])
 
     @asynccontextmanager
-    async def worker(folder, *, profile, operating_mode):
+    async def worker(folder, *, profile, operating_mode, keep_project_untouched):
         yield Worker()
 
     monkeypatch.setattr(transport, "project_stdio_worker", worker)
@@ -877,6 +877,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
     seen: set[tuple[str, str]] = set()
     opened: list[str] = []
     outcome_unknown = False
+    untouched: list[bool] = []
     wrong_worker_project = False
     instance = NativePcbInstance("ipc://fixture", "old-test-instance")
     invoked: list[tuple[str, object]] = []
@@ -946,8 +947,15 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
 
     @asynccontextmanager
     async def managed(
-        folder, *, profile, operating_mode, native_instance=None, owner_project_file=None
+        folder,
+        *,
+        profile,
+        operating_mode,
+        keep_project_untouched,
+        native_instance=None,
+        owner_project_file=None,
     ):
+        untouched.append(keep_project_untouched)
         if native_instance is not None:
             assert native_instance == instance
             assert owner_project_file == tmp_path.resolve() / "board.kicad_pro"
@@ -980,6 +988,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
             )
     assert opened == []
     catalog = await service.dispatch(frame("catalog"))
+    assert untouched == [True]
     assert {item["name"] for item in catalog["tools"]} == {
         "pcb_get_live_edit_state",
         "pcb_apply_edit_group",
@@ -997,6 +1006,8 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
         await service.dispatch(
             frame("call", name="pcb_apply_edit_group", args=bad, request_id=OTHER_REQ, proof=proof)
         )
+    # Only an approved write may leave files in the owner's project.
+    untouched.clear()
     wrong_worker_project = True
     wrong_id = "99999999-9999-4999-8999-999999999999"
     with pytest.raises(GenericMcpTransportError):
@@ -1040,6 +1051,7 @@ async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls
                 proof=signed_proof(args, name="pcb_apply_edit_group", request_id=failed_id),
             )
         )
+    assert untouched == [False, False, False]
     assert fence.pending(project)
     reopened = GenericProjectMcpService(
         receipt=HandshakeReceipt(device_id=DEVICE, session_id=OTHER_REQ),

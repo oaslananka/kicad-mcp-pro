@@ -5,10 +5,11 @@
 addresses, one skill and the review test cases. The older
 [Apps sample](chatgpt-apps.md) is a separate, local demo.
 
-Rules read on 2026-12-26:
+Rules read on 2026-12-27:
 [package format](https://developers.openai.com/plugins/build/plugins),
-[submission](https://developers.openai.com/plugins/deploy/submission) and the
-[plugin guidelines](https://developers.openai.com/apps-sdk/app-submission-guidelines).
+[submission](https://developers.openai.com/plugins/deploy/submission),
+[desktop-only plugins](https://developers.openai.com/plugins/deploy/desktop-only) and the
+[plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines).
 Read them again on the day of submission.
 
 ## What the package says
@@ -26,6 +27,23 @@ Read them again on the day of submission.
 The write scope only lets the user choose **Edit**. Every project stays Off
 until the user picks Off, Read or Edit for ChatGPT.
 
+## Open questions for the owner
+
+The rules leave three points open. Decide them before the submission and answer
+the reviewer openly if asked.
+
+1. **Remote or desktop-only.** Plugins that "require local execution" on the
+   user's computer are desktop-only, and those with a local MCP server are
+   limited to approved partners. This plugin has a public remote server and works
+   in the web and mobile apps, so it is prepared as a normal remote plugin. The
+   KiCad work itself still runs on the user's computer, and the rules do not
+   describe that combination. The long description says it plainly. If the
+   reviewer sees it differently, ask OpenAI for access as a desktop-only plugin.
+2. **Paid plans.** See [Paid plans](#paid-plans).
+3. **Age.** The guidelines ask for plugins that suit a general audience, including
+   users aged 13 to 17. The content does, but the terms of Cloud allow accounts
+   only from the age of 18.
+
 ## Paid plans
 
 Cloud may offer paid plans on its own website. The plugin guidelines do not
@@ -37,11 +55,16 @@ has a plan may sign in and use what it includes. So:
   upgrades.
 - A refused request says what the limit is and what the user can do without
   buying anything.
-- The rules do not say whether a free service with a paid tier on its own
-  website may be listed. If plans are on sale on the day of submission, say so
-  to the reviewer instead of leaving it out.
+- The guidelines forbid selling digital subscriptions directly or indirectly and
+  name upsells from a free tier as an example. They do not say whether a free
+  service with a paid tier on its own website may be listed. Submitting while no
+  plan is on sale avoids the question for now. If plans are on sale on that day,
+  say so to the reviewer instead of leaving it out.
 
 ## Steps
+
+The organization that submits needs a verified individual or business identity,
+and the person needs to be its owner or have **Apps Management Write**.
 
 1. Build the archives. They go to `dist/cloud-plugin`:
 
@@ -54,11 +77,40 @@ has a plan may sign in and use what it includes. So:
 3. The portal shows a domain token. Set it as `OPENAI_APPS_CHALLENGE` in the
    production settings and deploy. This address must then show only the token:
    `https://kicad-mcp-pro.oaslananka.dev/.well-known/openai-apps-challenge`
-4. Connect the server in the portal with the review account.
-5. Run every test case with that account, then record the walkthrough video and
-   enter its address.
+4. Connect the server in the portal with the review account, wait for the tool
+   scan and resolve every finding. Use [these reasons](#reasons-for-the-tool-hints)
+   for the hints.
+5. Run every test case with that account, then record the
+   [walkthrough video](#walkthrough-video) and enter its address.
 6. Put the sign-in details of the review account only in the secure review form.
 7. Record the result in [`docs/public-listing.md`](../public-listing.md).
+
+## Reasons for the tool hints
+
+| Tools | Hints | Reason |
+| --- | --- | --- |
+| The 29 tools with `readOnlyHint: true` and `list_projects` | read-only, not destructive, closed world | Reads the project or the installed libraries, or runs a KiCad check on the saved files. Nothing in the project changes; check reports go to a temporary folder that is deleted. |
+| `lib_assign_footprint`, `sch_modify_property`, `sch_move_symbol`, `sch_set_title_block_info`, `sch_annotate` | writes, destructive, closed world | Replaces a value, position or reference that was there before. |
+| `sch_add_label`, `sch_add_no_connect`, `sch_add_power_symbol`, `sch_add_symbol`, `sch_add_wire` | writes, destructive, closed world | Adds an item to the design file. Marked destructive because a wrong item can change the circuit. |
+| `sch_delete_label`, `sch_delete_symbol`, `sch_delete_wire` | writes, destructive, closed world | Removes an item from the schematic. |
+| `pcb_save`, `pcb_sync_from_schematic` | writes, destructive, closed world | Overwrites the board file on the user's computer. |
+
+Closed world (`openWorldHint: false`) is correct for all of them: each works only
+on the project that the user chose and on installed KiCad libraries. None
+publishes, sends or orders anything.
+
+## Walkthrough video
+
+Two to three minutes, screen only, recorded with the review account and the demo
+project. No private project, address or notification may be visible.
+
+1. The **Projects** page with the demo project set to **Edit** for ChatGPT.
+2. Connecting the plugin in ChatGPT and signing in.
+3. The five positive test cases, each with its full answer. For the edit, show the
+   confirmation in ChatGPT and the new value of R1 in KiCad.
+4. **Undo last edit** in the app on the computer, and R1 is `1k` again.
+5. The project set to **Read**: the same edit is refused.
+6. One request on a phone.
 
 ## Review account
 
@@ -67,8 +119,8 @@ e-mail code or a private network. It needs:
 
 - its own paired computer that stays switched on, with KiCad 10 and the current
   app;
-- one copy of the public demo project
-  `tests/fixtures/benchmark_projects/pass_sensor_node`, set to **Edit**;
+- one copy of the public demo project `examples/gallery/led-indicator`, set to
+  **Edit**;
 - no private board, and no access to the accounts or projects of other people.
 
 After each review, put resistor R1 back to `1k`.

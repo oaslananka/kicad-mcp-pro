@@ -11,6 +11,8 @@ GitHub issues and discussions are public. Remove tokens, private board data, cus
 
 Support is provided by one maintainer on a best-effort basis.
 
+The [setup guide](https://oaslananka.github.io/kicad-mcp-pro/cloud/getting-started/) covers the first steps, example questions and common error messages.
+
 ## Common tasks
 
 **Undo a remote edit.** Stop the agent and close the project in KiCad. In the Windows app, choose **Undo** next to the last edit. In a terminal, run `kicad-mcp-pro cloud undo`. Check the listed files before confirming. For unsaved changes in an open KiCad window, use KiCad's own Undo (Ctrl+Z).

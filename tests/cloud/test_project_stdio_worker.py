@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -222,3 +223,47 @@ def test_inspection_timeout_rejects_invalid_limits() -> None:
             ProjectInspectionSession(  # type: ignore[arg-type]
                 object(), "a", lambda _: True, timeout_seconds=value
             )
+
+
+def test_worker_ignores_an_ambient_private_output_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("KICAD_MCP_READ_OUTPUT_DIR", str(tmp_path / "elsewhere"))
+    params = project_worker_parameters(tmp_path)
+    assert params.env is not None
+    assert "KICAD_MCP_READ_OUTPUT_DIR" not in params.env
+    private = tmp_path / "private"
+    with pytest.raises(FileNotFoundError):
+        project_worker_parameters(tmp_path, read_output_dir=private)
+    private.mkdir()
+    params = project_worker_parameters(tmp_path, read_output_dir=private)
+    assert params.env is not None
+    assert params.env["KICAD_MCP_READ_OUTPUT_DIR"] == str(private.resolve())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fails", [False, True])
+async def test_private_output_folder_is_removed_with_the_worker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: bool
+) -> None:
+    folders: list[Path] = []
+
+    @asynccontextmanager
+    async def session(params, timeout_seconds):
+        folder = Path(params.env["KICAD_MCP_READ_OUTPUT_DIR"])
+        assert folder.is_dir()
+        assert tmp_path not in folder.parents
+        (folder / "drc_report.json").write_text("{}", encoding="utf-8")
+        folders.append(folder)
+        yield None
+
+    monkeypatch.setattr("kicad_mcp.project.stdio_worker._worker_session", session)
+    try:
+        async with project_stdio_worker(tmp_path, keep_project_untouched=True):
+            if fails:
+                raise LookupError
+    except LookupError:
+        assert fails
+    assert len(folders) == 1
+    assert not folders[0].exists()
+    assert list(tmp_path.iterdir()) == []

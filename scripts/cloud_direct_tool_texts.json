@@ -1,0 +1,268 @@
+{
+  "shared_parameters": {
+    "sheet": "Name of a child sheet. The main sheet when left out. Not allowed together with sheet_file.",
+    "sheet_file": "Child sheet file inside the project, for example power.kicad_sch. Leave out for the main sheet.",
+    "snap_to_grid": "Move the point to the nearest 1.27 mm (50 mil) grid position. Keep this on unless an off-grid position is intended.",
+    "rotation": "Rotation in degrees: 0, 90, 180 or 270.",
+    "x_mm": "Horizontal position on the sheet in millimetres.",
+    "y_mm": "Vertical position on the sheet in millimetres; larger values are lower.",
+    "page": "Page number, starting at 1.",
+    "page_size": "Number of results per page."
+  },
+  "tools": {
+    "kicad_get_project_info": {
+      "description": "Show which project, schematic and board files are active and whether KiCad was found on the connected computer."
+    },
+    "kicad_get_version": {
+      "description": "Show the versions of KiCad MCP Pro and KiCad on the connected computer, and whether the KiCad editor can be reached."
+    },
+    "lib_assign_footprint": {
+      "description": "Set the footprint of one symbol in the schematic, replacing the footprint it had. The footprint must exist in an installed library. The board itself does not change.",
+      "parameters": {
+        "reference": "Reference of the symbol, for example R1.",
+        "library": "Footprint library name, for example Resistor_SMD.",
+        "footprint": "Footprint name without the library, for example R_0805_2012Metric."
+      }
+    },
+    "lib_get_footprint_info": {
+      "description": "Show the details of one footprint from the installed KiCad libraries.",
+      "parameters": {
+        "library": "Footprint library name, for example Resistor_SMD.",
+        "footprint": "Footprint name without the library, for example R_0805_2012Metric."
+      }
+    },
+    "lib_get_symbol_info": {
+      "description": "Show the details of one symbol from the installed KiCad libraries.",
+      "parameters": {
+        "library": "Symbol library name, for example Device.",
+        "symbol_name": "Symbol name without the library, for example R."
+      }
+    },
+    "lib_search_footprints": {
+      "description": "Search the installed KiCad footprint libraries by footprint name.",
+      "parameters": {
+        "query": "Part of the footprint name. Upper and lower case are treated the same.",
+        "library_filter": "Search only in libraries whose name contains this text. Leave empty for all.",
+        "page_size": "Number of results per page, at most 500."
+      }
+    },
+    "lib_search_symbols": {
+      "description": "Search the installed KiCad symbol libraries by name, description or keyword.",
+      "parameters": {
+        "query": "Search words separated by spaces. A symbol matches when every word is found in its name, description or keywords.",
+        "library_filter": "Search only in libraries whose name contains this text. Leave empty for all.",
+        "page_size": "Number of results per page, at most 500."
+      }
+    },
+    "pcb_get_board_summary": {
+      "description": "Summarize the board: counts of footprints, nets, tracks, vias and other items."
+    },
+    "pcb_get_design_rules": {
+      "description": "Show the custom design rules file of the board, or report that the project has none."
+    },
+    "pcb_get_footprints": {
+      "description": "List the footprints on the board, one page at a time.",
+      "parameters": {
+        "filter_layer": "Show only footprints on this layer, for example F.Cu. Leave empty for all layers."
+      }
+    },
+    "pcb_get_layers": {
+      "description": "List the layers that are enabled on the board."
+    },
+    "pcb_get_nets": {
+      "description": "List the nets on the board."
+    },
+    "pcb_get_stackup": {
+      "description": "Show the layer stackup of the board."
+    },
+    "pcb_get_tracks": {
+      "description": "List the copper tracks on the board, one page at a time.",
+      "parameters": {
+        "filter_layer": "Show only tracks on this layer, for example F.Cu. Leave empty for all layers.",
+        "filter_net": "Show only tracks of this net, for example GND. Leave empty for all nets."
+      }
+    },
+    "pcb_get_vias": {
+      "description": "List the vias on the board."
+    },
+    "pcb_save": {
+      "description": "Save the board that is open in the KiCad board editor on the connected computer. This overwrites the board file with the editor's current state."
+    },
+    "pcb_sync_from_schematic": {
+      "description": "Update the board file from the schematic. Adds missing footprints and copies changed values to footprints already on the board. It stops when the schematic checks fail or the board is open in KiCad, unless the matching option is set. Every symbol needs a footprint first.",
+      "parameters": {
+        "allow_open_board": "Change the file even if the board is open in KiCad, and make KiCad reload it. Unsaved work in the editor can be lost.",
+        "auto_place": "Try to improve the placement after footprints are added.",
+        "force": "Continue even if the schematic checks fail. This can copy an unfinished circuit to the board.",
+        "grid_mm": "Placement grid for new footprints in millimetres.",
+        "origin_x_mm": "Left edge of the area for new footprints in millimetres.",
+        "origin_y_mm": "Top edge of the area for new footprints in millimetres.",
+        "replace_mismatched": "Replace footprints on the board that differ from the footprint set in the schematic.",
+        "scale_x": "Horizontal spacing of new footprints compared with the schematic.",
+        "scale_y": "Vertical spacing of new footprints compared with the schematic.",
+        "update_pad_nets": "Also correct the nets of existing pads that differ from the schematic. When off, differences are only reported.",
+        "use_net_names": "Give the pads of new footprints their net names from the schematic."
+      }
+    },
+    "project_get_next_action": {
+      "description": "Check the project and suggest the most important next step. The suggestion can name a check that is available only in the local version of KiCad MCP Pro. This can take up to a minute."
+    },
+    "project_quality_gate": {
+      "description": "Run the full set of schematic, board and manufacturability checks and report what still needs work. The result is advice, not manufacturing approval. This can take up to a minute.",
+      "parameters": {
+        "manufacturer": "Board manufacturer whose limits are used, for example jlcpcb, pcbway or oshpark. Leave empty for the project's setting.",
+        "tier": "Service level of that manufacturer, for example standard or advanced. Leave empty for the project's setting."
+      }
+    },
+    "run_drc": {
+      "description": "Run KiCad's design rule check (DRC) on the saved board. Reports rule violations, unconnected items and courtyard problems. A detail_limit of 20 or less gives a short answer.",
+      "omit": ["report_token", "save_report"],
+      "parameters": {
+        "detail_limit": "Largest number of findings to return, from 0 to 20. 0 returns only the counts. Leave out for the full report.",
+        "detail_offset": "Number of findings to skip. The next_offset value of an answer gives the findings that follow it, with the same detail_limit."
+      }
+    },
+    "run_erc": {
+      "description": "Run KiCad's electrical rule check (ERC) on the saved schematic. Reports problems such as unconnected pins and conflicting outputs. A detail_limit of 20 or less gives a short answer.",
+      "omit": ["report_token", "save_report"],
+      "parameters": {
+        "detail_limit": "Largest number of findings to return, from 0 to 20. 0 returns only the counts. Leave out for the full report.",
+        "detail_offset": "Number of findings to skip. The next_offset value of an answer gives the findings that follow it, with the same detail_limit."
+      }
+    },
+    "sch_add_label": {
+      "description": "Add a local net label to the schematic. Place it on a wire or pin end so that it names that net.",
+      "omit": ["text"],
+      "required": ["name", "x_mm", "y_mm"],
+      "parameters": {
+        "name": "Net name shown on the label, for example SDA.",
+        "justify": "Text alignment: left, right, top, bottom, or a pair such as left top. Leave out for centred text."
+      }
+    },
+    "sch_add_no_connect": {
+      "description": "Mark a pin as intentionally not connected. The marker has an effect only exactly on the pin end."
+    },
+    "sch_add_power_symbol": {
+      "description": "Add a power symbol such as GND or +3V3 to the schematic.",
+      "parameters": {
+        "name": "Name of the power symbol, for example GND, +5V or +3V3."
+      }
+    },
+    "sch_add_symbol": {
+      "description": "Add one symbol from an installed library to the schematic at a given position.",
+      "parameters": {
+        "library": "Symbol library name, for example Device.",
+        "symbol_name": "Symbol name without the library, for example R.",
+        "reference": "Reference for the new symbol, for example R5.",
+        "value": "Value of the part, for example 10k.",
+        "footprint": "Footprint as Library:Name, for example Resistor_SMD:R_0805_2012Metric. Leave empty to choose it later.",
+        "unit": "Unit number for a part with several units, for example one gate of a logic chip."
+      }
+    },
+    "sch_add_wire": {
+      "description": "Add one straight wire between two points in the schematic.",
+      "parameters": {
+        "x1_mm": "Horizontal position of the start in millimetres.",
+        "y1_mm": "Vertical position of the start in millimetres.",
+        "x2_mm": "Horizontal position of the end in millimetres.",
+        "y2_mm": "Vertical position of the end in millimetres."
+      }
+    },
+    "sch_annotate": {
+      "description": "Renumber the references of all symbols in the project one after another. Existing references change, so documents that name them can become outdated.",
+      "parameters": {
+        "start_number": "First number to use for each letter, from 1 to 9999.",
+        "order": "Numbering order: alpha (by current reference), sheet (top to bottom, then left to right) or left_to_right."
+      }
+    },
+    "sch_delete_label": {
+      "description": "Delete the net labels with a given name at a given position. This can disconnect a net.",
+      "parameters": {
+        "name": "Exact text of the label.",
+        "x_mm": "Horizontal position of the label in millimetres.",
+        "y_mm": "Vertical position of the label in millimetres."
+      }
+    },
+    "sch_delete_symbol": {
+      "description": "Delete one symbol from the schematic together with the wires that only it uses. Shared wires stay.",
+      "parameters": {
+        "reference": "Reference of the symbol to delete, for example R1."
+      }
+    },
+    "sch_delete_wire": {
+      "description": "Delete one wire segment, given by its wire id, from the schematic.",
+      "parameters": {
+        "wire_id": "Id of the wire, or the first characters of the id if they match only one wire."
+      }
+    },
+    "sch_get_bounding_boxes": {
+      "description": "Show the estimated area that each symbol covers on the main sheet, and so where there is free space."
+    },
+    "sch_get_connectivity_graph": {
+      "description": "Summarize which symbols and pins are connected to each other in the schematic."
+    },
+    "sch_get_labels": {
+      "description": "List the net labels in the schematic with their positions."
+    },
+    "sch_get_net_names": {
+      "description": "List the net names that are given by labels in the schematic."
+    },
+    "sch_get_pin_positions": {
+      "description": "Calculate where the pins of a library symbol are when it is placed at a given position. Nothing is placed.",
+      "parameters": {
+        "library": "Symbol library name, for example Device.",
+        "symbol_name": "Symbol name without the library, for example R.",
+        "unit": "Unit number for a part with several units."
+      }
+    },
+    "sch_get_symbols": {
+      "description": "List the symbols in the schematic with their references, values, footprints and positions."
+    },
+    "sch_get_wires": {
+      "description": "List the wires in the schematic with their ids and end points."
+    },
+    "sch_list_sheets": {
+      "description": "List the child sheets of the main schematic sheet."
+    },
+    "sch_modify_property": {
+      "description": "Change one field of a symbol in the schematic, for example its value. The old text is replaced.",
+      "parameters": {
+        "reference": "Reference of the symbol, for example R1.",
+        "field": "Field name, for example Value.",
+        "value": "New text of the field, for example 2.2k."
+      }
+    },
+    "sch_move_symbol": {
+      "description": "Move one symbol to a new position in the schematic. Wires do not follow it, so a move can break connections.",
+      "parameters": {
+        "reference": "Reference of the symbol to move, for example R1."
+      }
+    },
+    "sch_set_title_block_info": {
+      "description": "Change the title block of a schematic sheet. Fields that are left out keep their text.",
+      "parameters": {
+        "title": "Title of the sheet.",
+        "rev": "Revision.",
+        "date": "Date as text, for example 2026-12-27.",
+        "company": "Company or author.",
+        "comment1": "First comment line.",
+        "comment2": "Second comment line.",
+        "comment3": "Third comment line.",
+        "comment4": "Fourth comment line.",
+        "dry_run": "Show the change without saving it."
+      }
+    },
+    "sch_trace_net": {
+      "description": "Follow one named net through the schematic and its child sheets and list what it connects.",
+      "parameters": {
+        "net_name": "Name of the net, for example GND."
+      }
+    },
+    "sch_visual_qa": {
+      "description": "Check how readable the schematic is: overlapping labels, items outside the sheet, crowded labels and missing title block text."
+    },
+    "validate_design": {
+      "description": "Run the electrical check (ERC) and the design rule check (DRC) together and summarize the result. This can take up to a minute."
+    }
+  }
+}

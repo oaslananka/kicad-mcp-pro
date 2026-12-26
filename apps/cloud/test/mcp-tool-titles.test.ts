@@ -20,7 +20,7 @@ const none=async()=>null;
 const catalog=async()=>({tools:[],nextOffset:null});
 const call=async()=>({isError:false});
 
-type Listed={name:string;title?:string;annotations?:{readOnlyHint?:boolean;destructiveHint?:boolean}};
+type Listed={name:string;title?:string;description?:string;annotations?:{title?:string;readOnlyHint?:boolean;destructiveHint?:boolean}};
 
 async function listTools(generic:boolean,directTools:boolean):Promise<Listed[]>{
   const handler=createCloudMcpHandler(
@@ -53,7 +53,20 @@ for(const [mode,generic,directTools] of [
     assert.deepEqual(tools.filter(tool=>!tool.title?.trim()).map(tool=>tool.name),[]);
     assert.deepEqual(tools.filter(tool=>typeof tool.annotations?.readOnlyHint!=="boolean"||
       typeof tool.annotations?.destructiveHint!=="boolean").map(tool=>tool.name),[]);
+    assert.deepEqual(tools.filter(tool=>tool.annotations?.title!==tool.title).map(tool=>tool.name),[]);
     const titles=tools.map(tool=>tool.title);
     assert.equal(new Set(titles).size,titles.length,"titles must be distinct");
   });
 }
+
+// The Claude directory does not accept descriptions that direct the model or
+// send it to other tools. A description says what its own tool does.
+test("published descriptions name no other tool and give no orders",async()=>{
+  const tools=await listTools(true,true);
+  for(const tool of tools){
+    const texts=JSON.stringify([tool.description,(tool as {inputSchema?:unknown}).inputSchema]);
+    const others=tools.map(other=>other.name).filter(name=>name!==tool.name&&texts.includes(name));
+    assert.deepEqual(others,[],tool.name);
+    assert.doesNotMatch(texts,/\b(always|never|you must|you should|use it to|use this|call the|call again)\b/i,tool.name);
+  }
+});

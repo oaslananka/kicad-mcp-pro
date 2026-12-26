@@ -480,7 +480,12 @@ class GenericProjectMcpService:
     ) -> dict[str, object]:
         selection = _owner_project_files(project)
         mode = "write" if self.allow_write else "readonly"
-        options: dict[str, Any] = {"profile": "expert", "operating_mode": mode}
+        options: dict[str, Any] = {
+            "profile": "expert",
+            "operating_mode": mode,
+            # Read access must not leave report files in the owner's project.
+            "keep_project_untouched": call is None or not call.write_approved,
+        }
         if native_instance is not None:
             options["native_instance"] = native_instance
             options["owner_project_file"] = Path(selection["project_dir"]) / (

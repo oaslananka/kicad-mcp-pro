@@ -34,7 +34,16 @@ async def test_published_tools_match_the_connector_surface(
         if name == "pcb_save":
             continue  # served only while the owner has the board open in KiCad
         assert name in served, name
-        assert served[name].input_schema == tool["inputSchema"], name
+        local = served[name].input_schema
+        published = tool["inputSchema"]
+        for key, value in published["properties"].items():
+            expected = dict(local["properties"][key])
+            if key in published.get("required", []):
+                expected.pop("default", None)
+            shown = {k: v for k, v in value.items() if k != "description"}
+            assert shown == expected, f"{name}.{key}"
+        # Cloud may ask for more, but never for less than the Connector needs.
+        assert set(local.get("required", [])) <= set(published.get("required", [])), name
         required = tool_required_mode(name)
         assert required in {OperatingMode.READONLY, OperatingMode.WRITE}, name
         assert (required == OperatingMode.WRITE) == (tool["accessMode"] == "write"), name
