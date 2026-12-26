@@ -125,10 +125,11 @@ installations. It does not automatically repair unrelated legacy installations
 already in use; that must wait until their owning process exits.
 
 **Windows Cloud status:** The CLI can be used locally without any Cloud account.
-On releases lacking native Windows owner-private device registration and the
-Windows Connector service, `cloud setup` declines early rather than creating a
-partial pairing or claiming that the Cloud owner denied approval. Check the
-release notes for native Windows Cloud support before attempting pairing.
+Current releases support Windows Cloud pairing through the Windows desktop app
+or the terminal commands above. On older releases lacking native Windows
+owner-private device registration and the Windows Connector service,
+`cloud setup` declines early rather than creating a partial pairing or claiming
+that the Cloud owner denied approval.
 
 
 ### Foreground Cloud connection on Linux and macOS
@@ -222,7 +223,7 @@ availability, and each per-project AI-client grant are separate.
 Cloud's HTTPS Streamable MCP endpoint is `/mcp`; neither signing in nor
 pairing shares project files automatically.
 
-Historic Tauri GUI releases remain archival GitHub artifacts but the desktop
+Historic Tauri GUI releases remain archival GitHub artifacts but the Tauri desktop
 application and GUI release family are retired from future development.
 
 ## Disconnect, cleanup and uninstall

@@ -10,7 +10,7 @@ files or provide an AI chat/model runtime.
 
 ## Remote AI client setup (development)
 
-When Cloud identity is configured, signed-in users can open **AI connections**
+When Cloud identity is configured, signed-in users can open **AI apps**
 for the exact `PUBLIC_ORIGIN/mcp` endpoint and current ChatGPT and Claude
 setup links. The endpoint must be publicly reachable over HTTPS for hosted
 AI clients; a localhost development URL cannot be used by a remote host.
@@ -26,7 +26,7 @@ acceptance. Claude and Gemini require separate
 acceptance; automatic OAuth step-up support varies by host.
 
 An account login authorizes only the Cloud account. The owner must also
-grant that OAuth client access to an eligible project under **Devices**.
+grant that OAuth client access to an eligible project under **Projects**.
 The Cloud portal does not store native KiCad project files or run an
 arbitrary command shell. Its generic MCP bridge over the signed device session can proxy
 owner-granted, project-scoped tools already registered by the **local** server
@@ -35,7 +35,7 @@ remain supported.
 
 ### Use the existing local MCP tools through Cloud
 
-This is a **generic transport**, not 396 hand-written Cloud tool wrappers.
+This is a **generic transport**, not hundreds of hand-written Cloud tool wrappers.
 Connect an updated local Connector and your AI client to the Cloud account:
 
 1. Call `list_projects` to select the permitted project.
@@ -43,13 +43,14 @@ Connect an updated local Connector and your AI client to the Cloud account:
    locally registered tool names, descriptions and original input schemas.
    Use `next_offset` for additional pages, or `tool_name` to look up one
    tool without scanning the whole catalog.
-3. Call `local_mcp_call(project_id, tool_name, arguments)`. The supplied
-   JSON arguments follow the original local tool's input schema. Output
+3. Call `local_mcp_read(project_id, tool_name, arguments)` for read tools or
+   `local_mcp_write(project_id, tool_name, arguments)` for write tools. The
+   supplied JSON arguments follow the original local tool's input schema. Output
    includes the underlying MCP tool result, not a synthetic Cloud substitute.
    An MCP tool error remains an error, and an ambiguous write outcome must
    be independently inspected before retrying.
 
-The Cloud tool list intentionally offers these **two generic entrypoints**
+The Cloud tool list intentionally offers these **three generic entrypoints**
 rather than advertising hundreds of tools without a currently connected
 owner project. The isolated device worker runs the installed local expert tool registry;
 Cloud and the owner-controlled connector independently enforce Read/Edit
@@ -76,14 +77,15 @@ board; a different open board is never an authorized target.
 
 ### One access choice per AI app and project
 
-1. On your computer, run the current setup command from
-   [Devices](https://kicad-mcp-pro.oaslananka.dev/devices). It installs or updates
-   the Connector and starts the supported foreground session. Pair the device
-   once in your browser, then use **Add project** to choose the local project.
+1. On your computer, install the Windows app or run the current setup command
+   from [Computers](https://kicad-mcp-pro.oaslananka.dev/devices). It installs
+   or updates the Connector and starts the supported foreground session. Pair
+   the device once in your browser, then use **Add project** under **Projects**
+   to choose the local project.
 2. Connect ChatGPT, Claude, or another OAuth-capable MCP client to the Cloud
    /mcp endpoint and authorize the account.
-3. Under **Devices → Project → Manage access**, choose **Off**, **Read** or
-   **Edit** for that app. The choice applies immediately. If Edit is disabled
+3. Under **Projects**, choose **Off**, **Read** or **Edit** for that project
+   and app. The choice applies immediately. If Edit is disabled
    because the app has not approved projects:write, reconnect the app and
    authorize writing before selecting Edit. A write request with insufficient
    scope provides the standard MCP mcp/www_authenticate challenge; some hosts
@@ -153,11 +155,12 @@ not an assertion that every project can invoke every registered tool.
 The existing signed Connector v1 WebSocket accepts an optional bounded
 catalog object on its original device.hello frame. This contains the
 generated **local registry SHA-256 revision**, schemaVersion 1.0.0 and at most
-five explicitly supported read operations. It does **not** transmit KiCad
-project paths, tool input schemas, design source or the full 388-tool catalog.
+seven explicitly supported operations. It does **not** transmit KiCad
+project paths, tool input schemas, design source or the full tool catalog.
 
-The local Python transport sends this extension only when its internal
-OutboundSessionOptions(advertise_catalog=True) option is explicitly used.
+The local Python transport sends this extension when
+OutboundSessionOptions(advertise_catalog=True) is set (including managed
+sessions with native DRC or the generic MCP bridge).
 Default clients send the legacy, byte-compatible v1 hello. Cloud validates the
 shape but **only attaches the claim to the device after both signed device and
 session proofs succeed**. A claim can restrict an independently authorized
@@ -175,10 +178,11 @@ asking the owner to approve each read. It requires the existing signed WSS
 transport, built-in identity and device pairing; it does **not** coexist with
 the per-read approval or manual one-shot modes. It is not deployed by default.
 
-The signed-in owner controls a separate per-project **Turn Connector On / Off**
-switch under **Devices**. Missing database switch rows are OFF; enabling checks
-enrolled device and read-only project ownership. The usual OAuth client/project
-grant, access-token revocation and signed device session checks remain
+The signed-in owner controls a separate per-project **Pause** / **Resume**
+switch in the project options dialog under **Projects**. A new project starts
+with the switch on. A project without a saved switch row counts as OFF for the
+reads of this mode; enabling checks enrolled device and project ownership. The
+usual OAuth client/project grant, access-token revocation and signed device session checks remain
 mandatory **for every read**; disabling access discards in-flight results.
 No arbitrary native commands, project content, local paths or private keys
 cross this interface.
@@ -190,18 +194,19 @@ end-to-end continuously running local client.
 
 ## Device connection status
 
-The signed-in **Devices** page is the default Cloud workspace after login.
-Each paired computer contains its projects, folder Browse, Rename/Remove and
-per-client access actions. Projects remain reachable from the separate library
-view, but the primary management flow stays on the selected device.
+The signed-in **Projects** page (`/projects`) is the default Cloud workspace
+after sign-in. It holds **Add project**, project options (rename, pause/resume,
+remove) and per-app access (**Off**, **Read**, **Edit**). Paired computers are
+managed on **Computers** (`/devices`).
 
-The signed-in **Devices** page shows whether the device has a currently
+The signed-in **Computers** page shows whether each computer has a currently
 authenticated, open Cloud Connector WebSocket session. It is scoped to the
 current account, updates when the page is refreshed, and does not imply KiCad
 GUI/IPC availability or permission to operate on a project. An enabled
-device with no open session is shown as disconnected; if the Connector service
-is disabled, the portal does not claim to know whether a device is online.
-No periodic device polling or database status table is required.
+computer with no open session is shown as **Offline** (revoked computers are
+shown as **Disconnected**); if the Connector service is disabled, the portal
+shows **Status unknown** rather than claiming a computer is online.
+No database status table is required.
 
 ## One-command Cloud onboarding (after the unified CLI release)
 
@@ -218,10 +223,11 @@ kicad-mcp-pro cloud enable
 kicad-mcp-pro cloud disable
 ```
 
-`cloud login` opens the **first-party website in the system browser**. Users
+`cloud login` opens the **first-party website in the system browser** to
+approve CLI management access and save a private owner management token. Use
+`cloud login --web-only` to open `/sign-in` without storing a CLI token. Users
 choose Google or GitHub if that provider has been configured in Cloud; first-time
-social sign-in also creates the Cloud account. The browser session is **not**
-misrepresented as a locally stored CLI OAuth access token. On headless/SSH
+social sign-in also creates the Cloud account. On headless/SSH
 machines, use `cloud login --no-browser` and open the displayed HTTPS link on
 the computer where you want to sign in.
 
@@ -232,13 +238,16 @@ approval page in the **same tab**. The short visible pairing code is kept
 temporarily in that tab's session storage, removed after use or expiry, and
 never sent as an HTTP query, cookie, OAuth callback value or client secret.
 The user must explicitly approve the matching code. The private device key
-remains local, and a newly paired device is **disabled** by default. If a
+remains local. Interactive `cloud connect` enables the computer on approval so
+it can connect right away; `--new-device` on macOS/Linux (and standalone
+`cloud_pair`) leaves the newly paired device **disabled** by default. If a
 browser blocks same-tab storage or the tab changes, restart pairing rather
 than weakening approval checks.
 
 `cloud enable` only starts the optional owner-managed read-only Connector
-for one **already registered** project. It does not enable the separate Cloud
-Devices-page switch or grant any OAuth client permission. The default local
+for one **already registered** project. It does not change the separate
+per-project switch on the Cloud Projects page or grant any OAuth client
+permission. The default local
 MCP experience remains account-free and requires no Cloud sign-in.
 
 For production operators, Google sign-in requires a complete
@@ -275,8 +284,8 @@ a real sign-in and edit from the installed app has not been run yet.
 ## Link a newly approved Cloud project to the owner's local KiCad folder
 
 Cloud device pairing, Cloud project creation, and local project selection
-are distinct steps. A signed-in owner opens **Devices & projects** and,
-under **Advanced: local Connector account ID**, copies the scoped
+are distinct steps. A signed-in owner opens **Computers** and,
+under **Set up the Connector by hand**, copies the scoped
 `kicad-mcp-pro cloud register-project ...` command displayed for the
 specific already-enrolled device and registered project. This command
 contains only opaque IDs, never OAuth tokens, device private keys or paths.
@@ -458,10 +467,10 @@ preflight; startup fails closed if those gates are absent. A missing or older lo
 error rather than trying a different local operation. Mutations continue to
 require a one-use write ticket; timeouts are not safe to retry blindly.
 
-When this pilot is on, the generic `local_mcp_catalog` and `local_mcp_call`
-tools are hidden from the public MCP list so that publicly visible operations
-are individually reviewable. The existing Cloud and native local MCP remain
-unchanged when the pilot is off. The pilot is **not** certification of remote
+When this pilot is on, the generic `local_mcp_catalog`, `local_mcp_read` and
+`local_mcp_write` tools are hidden from the public MCP list so that publicly
+visible operations are individually reviewable. The existing Cloud and native
+local MCP remain unchanged when the pilot is off. The pilot is **not** certification of remote
 authoring on any ChatGPT/Claude/Gemini web client. Do not enable it in production
 or claim platform approval before host-specific native read/write and Plugin
 metadata review acceptance. Human-only manufacturing and arbitrary filesystem

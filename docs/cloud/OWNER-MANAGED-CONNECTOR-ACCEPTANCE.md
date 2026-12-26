@@ -1,5 +1,13 @@
 # Owner-managed Cloud Connector: user acceptance contract
 
+**Note (earlier stage):** This contract describes the initial `project_summary`-only
+Linux managed Connector stage, when the per-project switch lived on the Devices
+page. Today the per-project **Pause** / **Resume** switch and app access controls
+are under **Projects** (`/projects`), devices are under **Computers** (`/devices`),
+and the foreground Connector also runs on Windows and macOS; see
+[`apps/cloud/README.md`](https://github.com/oaslananka/kicad-mcp-pro/blob/main/apps/cloud/README.md) and
+[`docs/installation.md`](../installation.md).
+
 Status: **local implementation and test coverage added; live host/production
 acceptance is still pending.** The existing Cloud switch and bounded signed
 WSS multi-read path are implemented, but the local persistent Connector must
