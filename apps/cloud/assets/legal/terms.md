@@ -1,11 +1,11 @@
-**Effective date:** 25 December 2026
+**Effective date:** 26 December 2026
 **Operator:** Osman Aslan (oaslananka), [info@oaslananka.dev](mailto:info@oaslananka.dev)
 
 By using Cloud you agree to these terms and to the [Privacy Policy](/privacy).
 
 ## 1. The service
 
-Cloud connects an AI application that you choose to KiCad projects on your own computer. It is provided by an individual, currently free of charge, and may change or stop. There is no uptime guarantee.
+Cloud connects an AI application that you choose to KiCad projects on your own computer. It is provided by an individual and may change or stop. You pay nothing unless you buy a plan yourself. There is no uptime guarantee.
 
 ## 2. Who may use it
 
@@ -46,18 +46,30 @@ Your AI application, Google, GitHub and component or manufacturing services have
 
 The software is published under the licence in the [repository](https://github.com/oaslananka/kicad-mcp-pro) (AGPL-3.0). That licence governs the code; these terms govern your use of the hosted service.
 
-## 10. Suspension and ending
+## 10. Paid plans
 
-You may stop using Cloud and delete your account at any time. We may limit, suspend or end access for breach of these terms, security reasons or if the service is discontinued.
+Cloud may offer paid plans. **Settings** shows whether a plan applies to your account and what it includes. The local server is free and open source and needs no plan.
 
-## 11. No warranty
+- **Seller.** Polar Software, Inc. ("Polar") sells the plans as our reseller and merchant of record. Its [Buyer Terms](https://polar.sh/legal/checkout-buyer-terms) apply to your purchase; these terms apply to your use of Cloud.
+- **Price.** The payment page shows the price, any tax and the billing period before you pay.
+- **Renewal.** A subscription renews for the same period, and you are charged again, until you cancel.
+- **Cancelling.** Cancel at any time under **Manage billing** in Settings. The plan stays active until the end of the period you paid for.
+- **Refunds.** Write to us or to Polar ([support@polar.sh](mailto:support@polar.sh)). Requests are decided under the law that applies to you and Polar's Buyer Terms. Your legal rights as a consumer, including any right to withdraw from a purchase, stay unchanged.
+- **Limits.** If a plan ends or a limit becomes lower, projects you already connected stay connected. You cannot add another one until you are below the limit.
+- **Changes.** We may change plans, prices and limits. We will tell you before a higher price applies to a subscription you already have, so that you can cancel first.
+
+## 11. Suspension and ending
+
+You may stop using Cloud and delete your account at any time. If your plan renews, cancel it first. We may limit, suspend or end access for breach of these terms, security reasons or if the service is discontinued.
+
+## 12. No warranty
 
 The service is provided "as is" and "as available", without warranties of any kind, to the extent the law allows.
 
-## 12. Limit of liability
+## 13. Limit of liability
 
 To the extent the law allows, the operator is not liable for indirect or consequential loss, lost data, lost profit, or the cost of faulty boards, parts or rework arising from use of the service. Nothing here limits liability or consumer rights that cannot be limited by law.
 
-## 13. Changes and law
+## 14. Changes and law
 
 We will update the effective date and, for material changes, show a notice in Cloud. These terms are governed by the law of Türkiye, without removing mandatory protections where you live.

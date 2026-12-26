@@ -2,6 +2,7 @@ import type {ReactNode} from "react";
 import {renderPage} from "./ui-shell.js";
 import {Icon,type IconName} from "./ui-icons.js";
 import {AppSetup,ComputerSetup} from "./connect-ui.js";
+import {PolicyNotice} from "./policy-notice.js";
 import {activeDevices,clientLabel,deviceState,workspaceView,
   type Device,type Project,type WorkspaceOptions,type WorkspaceView} from "./workspace-view.js";
 
@@ -240,7 +241,7 @@ export function renderProjectsPage(devices:ReadonlyArray<Device>,notice?:string,
     actions:view.projects.length>0?<AddProject view={view} primary={step==="ready"}/>:null,
     children:<div className="stack">
       {notice?<output className="output-notice">{notice}</output>:null}
-      {view.sandboxMode?<output className="output-notice">Local development workspace on this computer only.</output>:null}
+      {view.sandboxMode?<output className="output-notice">Local development workspace on this computer only.</output>:<PolicyNotice/>}
       <SignalPath view={view} step={step}/>
       <NextStepCard view={view} step={step}/>
       {view.projects.length>0?<section aria-labelledby="project-list">

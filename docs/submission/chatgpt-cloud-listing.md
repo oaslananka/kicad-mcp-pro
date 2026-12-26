@@ -6,9 +6,10 @@ addresses, one skill and the review test cases. The older
 [Apps sample](chatgpt-apps.md) is a separate, local demo.
 
 Rules read on 2026-12-26:
-[package format](https://developers.openai.com/plugins/build/plugins) and
-[submission](https://developers.openai.com/plugins/deploy/submission). Read them
-again on the day of submission.
+[package format](https://developers.openai.com/plugins/build/plugins),
+[submission](https://developers.openai.com/plugins/deploy/submission) and the
+[plugin guidelines](https://developers.openai.com/apps-sdk/app-submission-guidelines).
+Read them again on the day of submission.
 
 ## What the package says
 
@@ -20,10 +21,25 @@ again on the day of submission.
 | Sign-in | OAuth with a client metadata document (CIMD) |
 | Scopes | `projects:read`, `projects:write`, `offline_access` |
 | Test cases | 5 positive, 3 negative, in `plugin.json` |
-| Commerce | None. The plugin sells nothing and links to no paid plan. |
+| Commerce | None. The plugin sells nothing, names no plan and links to no payment page. See [Paid plans](#paid-plans). |
 
 The write scope only lets the user choose **Edit**. Every project stays Off
 until the user picks Off, Read or Edit for ChatGPT.
+
+## Paid plans
+
+Cloud may offer paid plans on its own website. The plugin guidelines do not
+allow a plugin to sell subscriptions, show plans, promote an upgrade or link to
+a payment page, and the listing must not advertise prices. A person who already
+has a plan may sign in and use what it includes. So:
+
+- Listing texts, skills and tool answers do not mention plans, prices or
+  upgrades.
+- A refused request says what the limit is and what the user can do without
+  buying anything.
+- The rules do not say whether a free service with a paid tier on its own
+  website may be listed. If plans are on sale on the day of submission, say so
+  to the reviewer instead of leaving it out.
 
 ## Steps
 

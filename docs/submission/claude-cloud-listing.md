@@ -28,6 +28,7 @@ by e-mail, use the review account described in
 | Privacy policy | `https://kicad-mcp-pro.oaslananka.dev/privacy` |
 | Terms | `https://kicad-mcp-pro.oaslananka.dev/terms` |
 | Support | `https://kicad-mcp-pro.oaslananka.dev/support`, `info@oaslananka.dev` |
+| Price | Nothing is sold through the connector. Cloud may offer paid plans on its own website; listing texts and tool answers do not mention them. |
 | Icon | `apps/cloud/assets/icon-512.png` |
 
 Long description:
