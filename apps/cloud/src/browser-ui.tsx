@@ -36,7 +36,7 @@ export function renderReviewSignIn(query:string,error?:string):string{
     summary:"Only for reviewers who received these details in the review form.",
     children:<section className="card auth-card" aria-label="App-store review sign-in">
       {error?<p className="admin-notice error" role="alert">{error}</p>:null}
-      <form className="admin-action review-form" action="/sign-in/review" method="post">
+      <form className="review-form" action="/sign-in/review" method="post">
         <input type="hidden" name="oauth_query" value={query}/>
         <label><span>User name</span><input type="text" name="email" required={true} maxLength={254}
           autoComplete="username" autoCapitalize="none" spellCheck={false}/></label>

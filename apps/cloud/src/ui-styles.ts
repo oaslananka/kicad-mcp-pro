@@ -229,8 +229,9 @@ input[type="text"],input[type="search"],input[type="password"],input:not([type])
 .pairing-code{display:inline-block;margin-top:4px;font:600 clamp(24px,7vw,34px)/1.2 var(--mono);letter-spacing:.06em}
 #pairing-manual label{display:block;margin:12px 0 6px}
 .auth-card form+form{margin-top:12px}
-.review-form{justify-items:stretch}
+.review-form{display:grid;gap:16px}
 .review-form label{display:grid;gap:6px;font-weight:600}
+.review-form .button{justify-self:start}
 .button.provider{width:100%;min-height:50px;gap:12px;font-size:16px}
 
 /* Settings and activity */
