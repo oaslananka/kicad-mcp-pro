@@ -293,6 +293,20 @@ const CLOSE_POLICY=1008;
  * only a *new*, freshly signed session may accept another request. A
  * ticket-bearing tool call is potentially mutating, so it stays fail-closed.
  */
+// A lookup starts a worker on the user's computer, which can take a while.
+const LOOKUP_ALLOWANCE_MS=15_000;
+/** How much session time a request needs. A lookup for a named tool is always
+ * followed by its call, so it must leave enough time for that call too. */
+export function mcpSessionNeededMs(
+  request:Readonly<{method:"catalog"|"call";toolName?:string;proof?:object}>
+):number{
+  const own=mcpRequestBudget(request).minSessionRemainingMs;
+  if(request.method!=="catalog"||!request.toolName)return own;
+  const {toolName}=request;
+  return Math.max(own,LOOKUP_ALLOWANCE_MS+Math.max(
+    mcpRequestBudget({method:"call",toolName}).minSessionRemainingMs,
+    mcpRequestBudget({method:"call",toolName,proof:{}}).minSessionRemainingMs));
+}
 export function mcpTimeoutDisposition(
   request:Readonly<{method:"catalog"|"call";proof?:object}>
 ):Readonly<{code:number;reason:string}>{
@@ -409,7 +423,9 @@ export function attachConnectorWebSocket(
   getDeviceCapabilityClaim:(ownerSub:string,deviceId:string)=>ConnectorCapabilityClaim|null;
   requestMcp:(oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
     request:Readonly<{requestId:string;method:"catalog"|"call";offset?:number;
-      toolName?:string;argumentsJson?:string;proof?:object}>)
+      toolName?:string;argumentsJson?:string;proof?:object;
+      /** Called when the request certainly never left the server. */
+      onNotSent?:()=>void}>)
       =>Promise<GenericMcpReply|null>;
   getTrustedContext:(ownerSub:string,
     deviceId:string)=>import("./connector-read-gate.js").TrustedConnectorContext|null;
@@ -1101,19 +1117,20 @@ export function attachConnectorWebSocket(
   async function requestMcp(
     oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
     request:Readonly<{requestId:string;method:"catalog"|"call";offset?:number;
-      toolName?:string;argumentsJson?:string;proof?:object}>
+      toolName?:string;argumentsJson?:string;proof?:object;onNotSent?:()=>void}>
   ):Promise<GenericMcpReply|null>{
+    const notSent=():null=>{request.onNotSent?.();return null;};
     if(stopped||!oauth||!z.uuid().safeParse(deviceId).success||
        !z.uuid().safeParse(projectId).success||
-       !z.uuid().safeParse(request.requestId).success)return null;
+       !z.uuid().safeParse(request.requestId).success)return notSent();
     const budget=mcpRequestBudget(request);
+    const neededMs=mcpSessionNeededMs(request);
     const current=readyDevices.get(socketKey(oauth.ownerSub,deviceId));
     if(!current||current.entry.phase!=="ready"||
        current.socket.readyState!==WebSocket.OPEN||
        current.entry.mcpBridgeSupported!==true||
        current.entry.catalogClaim?.operations.includes("mcp_bridge")!==true||
-       exchangeInFlight(current.entry)||
-       (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
+       exchangeInFlight(current.entry))return notSent();
     // Ticket-bearing MCP calls are potentially mutating. A live Read grant
     // must not survive as permission to dispatch WRITE after an Edit downgrade.
     const admitted=request.proof
@@ -1122,21 +1139,29 @@ export function attachConnectorWebSocket(
     if(!admitted||stopped||
        readyDevices.get(socketKey(oauth.ownerSub,deviceId))!==current||
        current.entry.phase!=="ready"||current.socket.readyState!==WebSocket.OPEN||
-       exchangeInFlight(current.entry)||
-       (current.entry.sessionDeadline??0)-performance.now()<budget.minSessionRemainingMs)return null;
+       exchangeInFlight(current.entry))return notSent();
+    if((current.entry.sessionDeadline??0)-performance.now()<neededMs){
+      // Too little time is left for this work. End the idle session as if it had
+      // expired: the Connector signs a new one at once and the lookup is retried.
+      if(request.method==="catalog"&&request.toolName){
+        const close=connectorExpiryDisposition(current.entry.phase);
+        current.socket.close(close.code,close.reason);
+      }
+      return notSent();
+    }
     if(request.method==="catalog"){
       if(!Number.isSafeInteger(request.offset)||request.offset!<0||
          request.offset!>512||
           (request.toolName!==undefined&&
-           !/^[a-z][a-z0-9_]{0,127}$/.test(request.toolName)))return null;
+           !/^[a-z][a-z0-9_]{0,127}$/.test(request.toolName)))return notSent();
     }else if(request.method==="call"){
       if(typeof request.toolName!=="string"||
          !/^[a-z][a-z0-9_]{0,127}$/.test(request.toolName)||
          typeof request.argumentsJson!=="string"||
-         Buffer.byteLength(request.argumentsJson,"utf8")>32_768)return null;
-    }else return null;
+         Buffer.byteLength(request.argumentsJson,"utf8")>32_768)return notSent();
+    }else return notSent();
     const sequence=current.entry.readSequence.reserve();
-    if(sequence===null)return null;
+    if(sequence===null)return notSent();
     return new Promise<GenericMcpReply|null>(resolve=>{
       const timer=setTimeout(()=>{
         if(current.entry.mcpPending?.requestId===request.requestId){

@@ -22,7 +22,7 @@ const connectionBinding="A".repeat(43);
 test("remote editing sends one ticket per granted write and fails closed",async()=>{
   let maxMode:Project["maxMode"]="write";
   let policy=true,reservation=true,relayReplies=true,tokenValid=true;
-  let revokeDuringRelay=false;
+  let revokeDuringRelay=false,reconnecting=false;
   const sent:Array<{toolName?:string;argumentsJson?:string;proof?:Record<string,unknown>}>=[];
   const stages:string[]=[];
 
@@ -55,13 +55,14 @@ test("remote editing sends one ticket per granted write and fails closed",async(
     getTrustedContext:()=>({deviceId,sessionId,connectionBinding}),
     async requestMcp(_oauth:unknown,_device:string,projId:string,request:{
       requestId:string;method:string;toolName?:string;argumentsJson?:string;
-      proof?:Record<string,unknown>;
+      proof?:Record<string,unknown>;onNotSent?:()=>void;
     }){
       const reply={kind:"connector.mcp_result" as const,version:1 as const,
         requestId:request.requestId,projectId:projId,ok:true};
       if(request.method==="catalog")return {...reply,method:"catalog" as const,
         tools:[{name:"pcb_move_footprint",description:"Move one footprint",
           inputSchema:{type:"object"},accessMode:"write" as const}],nextOffset:null};
+      if(reconnecting){request.onNotSent?.();return null;}
       sent.push({toolName:request.toolName,argumentsJson:request.argumentsJson,
         proof:request.proof});
       if(revokeDuringRelay)policy=false;
@@ -188,6 +189,16 @@ test("remote editing sends one ticket per granted write and fails closed",async(
     assert.equal(silent.data.result.structuredContent.outcomeUnknown,true);
     assert.equal(silent.data.result.structuredContent.retrySafe,false);
     assert.equal(stages.at(-1),"transport_no_result");
+    // A call that never left the server cannot have changed anything.
+    reconnecting=true;
+    const unsent=await write();
+    assert.equal(unsent.data.result.isError,true);
+    assert.equal(unsent.data.result.structuredContent.reason,"device_not_connected");
+    assert.equal(unsent.data.result.structuredContent.retrySafe,true);
+    assert.equal(unsent.data.result.structuredContent.outcomeUnknown,undefined);
+    assert.equal(stages.at(-1),"connector_not_ready");
+    assert.equal(sent.length,2);
+    reconnecting=false;
     relayReplies=true;revokeDuringRelay=true;
     const revoked=await write();
     assert.equal(revoked.data.result.isError,true);

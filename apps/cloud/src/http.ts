@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Config } from "./config.js";
 import type { Inventory } from "./store.js";
-import { createCloudMcpHandler } from "./mcp.js";
+import { createCloudMcpHandler,ToolCallNotSentError } from "./mcp.js";
 import type { Verifier } from "./auth.js";
 import type { GrantManagement, AccessMode } from "./grants.js";
 import type { Identity } from "./identity.js";
@@ -69,7 +69,7 @@ type SummaryRelay={
     deviceId:string)=>import("./connector-read-gate.js").TrustedConnectorContext|null;
   requestMcp?:(oauth:TrustedOAuthReadIdentity,deviceId:string,projectId:string,
     request:Readonly<{requestId:string;method:"catalog"|"call";offset?:number;
-      toolName?:string;argumentsJson?:string;proof?:object}>)
+      toolName?:string;argumentsJson?:string;proof?:object;onNotSent?:()=>void}>)
       =>Promise<import("./connector-ws.js").GenericMcpReply|null>;
 };
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -925,9 +925,15 @@ async function handleRequest(
             if(!ticket){writeBlocked("ticket_refused");return null;}
             proof=JSON.parse(ticket.toString("utf8")) as object;
           }
+          let notSent=false;
           const reply=await relay.requestMcp(oauth,deviceId,projectId,{
-            requestId,method:"call",toolName:name,argumentsJson,...(proof?{proof}:{})
+            requestId,method:"call",toolName:name,argumentsJson,...(proof?{proof}:{}),
+            onNotSent:()=>{notSent=true;}
           });
+          if(!reply&&notSent){
+            if(requiresWrite)writeBlocked("connector_not_ready");
+            throw new ToolCallNotSentError();
+          }
           // The local result is valid only for the exact request and
           // owner-granted project that dispatched it. Treat any mismatch as
           // unknown write outcome, never as authorization to retry.
