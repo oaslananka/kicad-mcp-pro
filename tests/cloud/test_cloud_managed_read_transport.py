@@ -10,6 +10,8 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from websockets.exceptions import ConnectionClosed, ConnectionClosedError, ConnectionClosedOK
+from websockets.frames import Close
 
 from kicad_mcp.cloud_managed_read_transport import serve_authenticated_reads
 from kicad_mcp.cloud_outbound_handshake import CloudHandshakeDeniedError, HandshakeReceipt
@@ -714,6 +716,87 @@ async def test_signed_session_rotates_at_idle_without_false_disconnect(
     )
     assert activity == ["Refreshing signed Cloud session"]
     assert socket.sent == []
+
+
+class ClosingSocket(Socket):
+    """The server closes the signed session while the Connector is idle."""
+
+    def __init__(self, incoming: list[str], close: ConnectionClosed) -> None:
+        super().__init__(incoming)
+        self.close = close
+
+    async def recv(self) -> str:
+        if self.incoming.empty():
+            raise self.close
+        return await super().recv()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("served", [0, 1])
+async def test_server_side_session_renewal_is_a_clean_end(tmp_path: Path, served: int) -> None:
+    # Cloud ends a session early when too little of it is left for a long check.
+    # Treating that as a failure kept the device offline for half a minute.
+    (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf-8")
+    expired = Close(1000, "session_expired")
+    socket = ClosingSocket(
+        [request(1)] if served else [], ConnectionClosedOK(expired, expired, True)
+    )
+    receipt = HandshakeReceipt(DEVICE, SESSION)
+    activity: list[str] = []
+    assert (
+        await serve_authenticated_reads(
+            socket,
+            receipt,
+            lambda _: build_dispatcher(tmp_path, [True]),
+            max_reads=2,
+            on_activity=activity.append,
+        )
+        == receipt
+    )
+    assert activity[-1] == "Refreshing signed Cloud session"
+    assert len(socket.sent) == served
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "closed",
+    [
+        ConnectionClosedOK(Close(1000, ""), Close(1000, ""), True),
+        ConnectionClosedOK(Close(1001, "session_expired"), Close(1001, ""), True),
+        ConnectionClosedError(Close(1008, "session_expired"), Close(1008, ""), True),
+        ConnectionClosedError(Close(1013, "read_timeout"), Close(1013, ""), True),
+        ConnectionClosedError(None, None),
+    ],
+)
+async def test_any_other_close_is_still_a_failure(tmp_path: Path, closed: ConnectionClosed) -> None:
+    socket = ClosingSocket([], closed)
+    with pytest.raises(ConnectionClosed):
+        await serve_authenticated_reads(
+            socket,
+            HandshakeReceipt(DEVICE, SESSION),
+            lambda _: build_dispatcher(tmp_path, [True]),
+            max_reads=2,
+        )
+
+
+@pytest.mark.anyio
+async def test_a_close_instead_of_an_acknowledgement_is_still_a_failure(tmp_path: Path) -> None:
+    (tmp_path / "board.kicad_pro").write_text("{}", encoding="utf-8")
+    expired = Close(1000, "session_expired")
+
+    class NoAck(ClosingSocket):
+        async def send(self, value: str) -> None:
+            self.sent.append(json.loads(value))
+
+    socket = NoAck([request(1)], ConnectionClosedOK(expired, expired, True))
+    with pytest.raises(ConnectionClosed):
+        await serve_authenticated_reads(
+            socket,
+            HandshakeReceipt(DEVICE, SESSION),
+            lambda _: build_dispatcher(tmp_path, [True]),
+            max_reads=2,
+        )
+    assert len(socket.sent) == 1
 
 
 @pytest.mark.anyio
