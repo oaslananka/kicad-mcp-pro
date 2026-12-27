@@ -75,7 +75,7 @@ def test_export_preserves_default_output_variant_and_cli_fallbacks(tmp_path: Pat
             [
                 "pcb",
                 "export",
-                "3d-pdf",
+                "3dpdf",
                 "--variant",
                 "assembly-a",
                 "--output",
@@ -85,7 +85,7 @@ def test_export_preserves_default_output_variant_and_cli_fallbacks(tmp_path: Pat
             [
                 "pcb",
                 "export",
-                "3d-pdf",
+                "3dpdf",
                 "--variant",
                 "assembly-a",
                 "--input",
