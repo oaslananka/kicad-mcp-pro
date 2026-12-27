@@ -298,6 +298,33 @@ def _merge_only_symbol_positions(original: str, serialized: str, moved_reference
     return updated
 
 
+def _merge_added_sheet(original: str, serialized: str, name: str) -> str:
+    """Transfer only the new sheet symbol; preserve all other original bytes."""
+    added = [
+        serialized[start:end]
+        for tag, start, end in _root_children_spans(serialized)
+        if tag == "sheet" and _sheet_name(loads(serialized[start:end])) == name
+    ]
+    if len(added) != 1:
+        raise SchematicWriteUnsafeError("Unexpected number or name of added schematic sheets")
+    before = Counter(_canonical(node) for node in _parse_nodes(original) if _kind(node) == "sheet")
+    after = Counter(_canonical(node) for node in _parse_nodes(serialized) if _kind(node) == "sheet")
+    after.subtract([_canonical(loads(added[0]))])
+    # An unrequested sheet is a wrong request, not a serializer loss to repair.
+    if sum(after.values()) != sum(before.values()):
+        raise SchematicWriteUnsafeError("Unexpected number or name of added schematic sheets")
+    children = _root_children_spans(original)
+    # KiCad writes sheets last, right before the sheet instances.
+    instances = [start for tag, start, _end in children if tag == "sheet_instances"]
+    if instances:
+        at = instances[0]
+        return original[:at] + added[0] + "\n\t" + original[at:]
+    if not children:
+        raise SchematicWriteUnsafeError("Cannot locate where to add the schematic sheet")
+    at = children[-1][2]
+    return original[:at] + "\n\t" + added[0] + original[at:]
+
+
 def _create_validated_stage(target: Path, candidate: bytes, original_mode: int) -> Path:
     """Create new, non-reopened staging inode; no user path enters its write API."""
     fd, name = tempfile.mkstemp(prefix=".kicad-validated-", suffix=".kicad_sch", dir=target.parent)
@@ -346,6 +373,9 @@ def guarded_kicad_api_save(
                 # kicad-sch-api drops KiCad 10 fields during serialize. Do not
                 # trust its whole-file output: transfer requested XY values only.
                 candidate = _merge_only_symbol_positions(source, serialized, moved)
+            elif added_sheet_name is not None and not moved:
+                _parse_nodes(serialized)
+                candidate = _merge_added_sheet(source, serialized, added_sheet_name)
             else:
                 candidate = serialized
             changed = _safe_comparison(
