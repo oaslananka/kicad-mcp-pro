@@ -19,7 +19,13 @@ FORMAT_CASES = [
     ("stl", "stl", "board.stl", "STL", []),
     ("u3d", "u3d", "board.u3d", "U3D", []),
     ("vrml", "vrml", "board.wrl", "VRML", ["--units", "in"]),
-    ("ps", "ps", "board.ps", "PostScript", []),
+    (
+        "ps",
+        "ps",
+        "board.ps",
+        "PostScript",
+        ["--mode-single", "--layers", "F.Cu,Edge.Cuts"],
+    ),
 ]
 
 

@@ -36,7 +36,10 @@ class PcbFileFormatSpec:
     default_name: str
     label: str
     default_units: str = ""
+    extra_args: tuple[str, ...] = ()
 
+
+DEFAULT_PLOT_LAYERS = ("F.Cu", "Edge.Cuts")
 
 FORMAT_SPECS: dict[str, PcbFileFormatSpec] = {
     "step": PcbFileFormatSpec("step", "board.step", "STEP"),
@@ -50,7 +53,14 @@ FORMAT_SPECS: dict[str, PcbFileFormatSpec] = {
     "stl": PcbFileFormatSpec("stl", "board.stl", "STL"),
     "u3d": PcbFileFormatSpec("u3d", "board.u3d", "U3D"),
     "vrml": PcbFileFormatSpec("vrml", "board.wrl", "VRML", default_units="in"),
-    "ps": PcbFileFormatSpec("ps", "board.ps", "PostScript"),
+    # KiCad plots nothing without a layer list, and writes one file per layer
+    # into a folder unless it is told to make a single file.
+    "ps": PcbFileFormatSpec(
+        "ps",
+        "board.ps",
+        "PostScript",
+        extra_args=("--mode-single", "--layers", ",".join(DEFAULT_PLOT_LAYERS)),
+    ),
 }
 
 
@@ -143,6 +153,7 @@ def _build_export_command(
 
     if opts.models_relative:
         cmd.append("--models-relative")
+    cmd.extend(spec.extra_args)
 
     cmd.extend(["--output", str(out_file), str(pcb_file)])
     return cmd
