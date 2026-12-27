@@ -19,6 +19,7 @@ from kicad_mcp.cloud_windows_connector import (
     remember_selected_project,
     selected_project,
 )
+from kicad_mcp.cloud_windows_device_bootstrap import selected_device
 from kicad_mcp.cloud_windows_enrollment import (
     WindowsEnrolledDevice,
     WindowsEnrollmentDeniedError,
@@ -287,6 +288,9 @@ def setup_windows(
     directory, stem = _choose_project(project_dir, browse=browse, picker=picker)
     try:
         existing = selected_project()
+        # A full setup saves no separate device, so only a paired computer
+        # without a project reaches the refusal below.
+        paired_without_project = existing is None and selected_device() is not None
     except (OSError, ValueError, RuntimeError) as exc:
         raise typer.BadParameter(
             "Existing Windows Cloud registration needs local repair; no new device was created. "
@@ -302,6 +306,12 @@ def setup_windows(
             start_background=start_background,
         )
         return
+
+    if paired_without_project:
+        raise typer.BadParameter(
+            "This computer is already paired; no new device was created. "
+            "Run kicad-mcp-pro cloud and choose Add project on your Computers page."
+        )
 
     typer.echo(f"KiCad project: {directory} ({stem})")
     typer.echo("Cloud will register a device/project identity; local project files stay local.")
