@@ -174,12 +174,13 @@ async def test_si_calculate_decoupling_placement_no_caps(sample_project, mock_bo
     mock_board.get_footprints.return_value = [u1]
     mock_board.get_pads.return_value = [
         SimpleNamespace(
-            parent=u1,
+            id=SimpleNamespace(value="pad-7"),
             number="7",
             net=SimpleNamespace(name="3V3"),
             position=SimpleNamespace(x_nm=10_100_000, y_nm=10_000_000),
         )
     ]
+    u1.definition = SimpleNamespace(pads=mock_board.get_pads.return_value)
     server = build_server("full")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 
@@ -208,12 +209,13 @@ async def test_si_calculate_decoupling_placement_warn(sample_project, mock_board
     mock_board.get_footprints.return_value = [u1, c1]
     mock_board.get_pads.return_value = [
         SimpleNamespace(
-            parent=u1,
+            id=SimpleNamespace(value="pad-7"),
             number="7",
             net=SimpleNamespace(name="3V3"),
             position=SimpleNamespace(x_nm=10_100_000, y_nm=10_000_000),
         )
     ]
+    u1.definition = SimpleNamespace(pads=mock_board.get_pads.return_value)
     server = build_server("full")
     await call_tool_text(server, "kicad_set_project", {"project_dir": str(sample_project)})
 

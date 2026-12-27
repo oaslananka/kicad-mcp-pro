@@ -1357,11 +1357,13 @@ async def test_pcb_add_teardrops_creates_helper_zones(mock_board) -> None:
     mock_board.get_pads.return_value = [
         SimpleNamespace(
             position=SimpleNamespace(x_nm=0, y_nm=0),
-            size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000),
-            net=SimpleNamespace(name="VCC"),
-            parent=SimpleNamespace(
-                reference_field=SimpleNamespace(text=SimpleNamespace(value="U1"))
+            padstack=SimpleNamespace(
+                copper_layers=[
+                    SimpleNamespace(size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000))
+                ]
             ),
+            net=SimpleNamespace(name="VCC"),
+            id=SimpleNamespace(value="pad-1"),
         )
     ]
     mock_board.get_tracks.return_value = [
@@ -1506,7 +1508,26 @@ async def test_pcb_set_stackup_persists_file_and_supports_impedance_lookup(
 
 
 @pytest.mark.anyio
+async def test_pcb_layer_vias_are_refused_on_layers_the_board_does_not_have(mock_board) -> None:
+    mock_board.get_enabled_layers.return_value = [BoardLayer.BL_F_Cu, BoardLayer.BL_B_Cu]
+    server = build_server("pcb")
+
+    for tool in ("pcb_add_blind_via", "pcb_add_microvia"):
+        result = await call_tool_text(
+            server, tool, {"x_mm": 1.0, "y_mm": 1.0, "from_layer": "F_Cu", "to_layer": "In1_Cu"}
+        )
+        assert "The board has no layer In1_Cu" in result
+    mock_board.create_items.assert_not_called()
+
+
+@pytest.mark.anyio
 async def test_pcb_add_blind_and_micro_via_configure_layer_pairs(mock_board) -> None:
+    mock_board.get_enabled_layers.return_value = [
+        BoardLayer.BL_F_Cu,
+        BoardLayer.BL_In1_Cu,
+        BoardLayer.BL_In2_Cu,
+        BoardLayer.BL_B_Cu,
+    ]
     server = build_server("pcb")
 
     blind = await call_tool_text(
@@ -1552,23 +1573,33 @@ async def test_pcb_add_blind_and_micro_via_configure_layer_pairs(mock_board) -> 
 async def test_pcb_check_creepage_clearance_reports_worst_pad_pair(mock_board) -> None:
     mock_board.get_pads.return_value = [
         SimpleNamespace(
-            parent=SimpleNamespace(
-                reference_field=SimpleNamespace(text=SimpleNamespace(value="J1"))
-            ),
+            id=SimpleNamespace(value="pad-1"),
             number="1",
             position=SimpleNamespace(x_nm=0, y_nm=0),
-            size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000),
+            padstack=SimpleNamespace(
+                copper_layers=[
+                    SimpleNamespace(size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000))
+                ]
+            ),
             net=SimpleNamespace(name="VIN"),
         ),
         SimpleNamespace(
-            parent=SimpleNamespace(
-                reference_field=SimpleNamespace(text=SimpleNamespace(value="J1"))
-            ),
+            id=SimpleNamespace(value="pad-2"),
             number="2",
             position=SimpleNamespace(x_nm=2_200_000, y_nm=0),
-            size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000),
+            padstack=SimpleNamespace(
+                copper_layers=[
+                    SimpleNamespace(size=SimpleNamespace(x_nm=1_000_000, y_nm=1_000_000))
+                ]
+            ),
             net=SimpleNamespace(name="GND"),
         ),
+    ]
+    mock_board.get_footprints.return_value = [
+        SimpleNamespace(
+            reference_field=SimpleNamespace(text=SimpleNamespace(value="J1")),
+            definition=SimpleNamespace(pads=mock_board.get_pads.return_value),
+        )
     ]
     server = build_server("pcb")
 

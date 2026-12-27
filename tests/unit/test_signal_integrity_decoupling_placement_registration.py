@@ -109,7 +109,8 @@ def test_find_power_anchor_prefers_pad_then_falls_back_to_footprint(
         value_field=SimpleNamespace(text=SimpleNamespace(value="MCU")),
         position="footprint-position",
     )
-    pad = SimpleNamespace(parent=footprint, number="7", position="pad-position")
+    pad = SimpleNamespace(id=SimpleNamespace(value="pad-7"), number="7", position="pad-position")
+    footprint.definition = SimpleNamespace(pads=[pad])
     monkeypatch.setattr(adapter, "get_board", lambda: board)
     monkeypatch.setattr(
         adapter,

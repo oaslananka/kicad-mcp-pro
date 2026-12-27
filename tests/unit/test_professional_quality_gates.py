@@ -58,6 +58,24 @@ def test_route_corner_style_flags_orthogonal_corner() -> None:
     assert corners == ["USB_D_P on F.Cu has a 90° corner at (20.000, 10.000)"]
 
 
+def test_route_corner_style_reads_tracks_that_only_carry_a_net_number() -> None:
+    pcb_text = """
+(kicad_pcb
+  (net 0 "")
+  (net 2 "USB_D_P")
+  (segment (start 10 10) (end 20 10) (width 0.2) (layer "F.Cu") (net 2))
+  (segment (start 20 10) (end 20 20) (width 0.2) (layer "F.Cu") (net 2))
+  (segment (start 30 10) (end 40 10) (width 0.2) (layer "F.Cu") (net 0))
+  (segment (start 40 10) (end 40 20) (width 0.2) (layer "F.Cu") (net 0))
+)
+"""
+    segments = _pcb_track_segments_from_text(pcb_text)
+    assert [segment.net for segment in segments] == ["USB_D_P", "USB_D_P", "", ""]
+    assert _route_90_degree_corners(segments) == [
+        "USB_D_P on F.Cu has a 90° corner at (20.000, 10.000)"
+    ]
+
+
 def test_route_corner_style_ignores_45_degree_chamfer() -> None:
     pcb_text = """
 (kicad_pcb

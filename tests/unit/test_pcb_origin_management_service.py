@@ -7,6 +7,8 @@ import pytest
 
 from kicad_mcp.pcb.origin_management import PcbOriginService
 
+DRILL = 2
+
 
 class FakeConnectionError(Exception):
     pass
@@ -20,6 +22,7 @@ def _service(board: object, vectors: list[tuple[int, int]]) -> PcbOriginService:
     return PcbOriginService(
         get_board=lambda: board,
         run_mutation=lambda _operation, command: command(),
+        drill_origin=DRILL,
         vector_from_xy=vector_from_xy,
         mm_to_nm=lambda value: int(round(value * 1_000_000)),
         coord_nm=lambda origin, axis: int(origin[axis]),  # type: ignore[index]
@@ -31,16 +34,18 @@ def _service(board: object, vectors: list[tuple[int, int]]) -> PcbOriginService:
 def test_set_origin_preserves_conversion_and_success_message() -> None:
     vectors: list[tuple[int, int]] = []
     applied: list[object] = []
-    service = _service(SimpleNamespace(set_origin=applied.append), vectors)
+    service = _service(
+        SimpleNamespace(set_origin=lambda kind, origin: applied.append((kind, origin))), vectors
+    )
 
     assert service.set_origin(1.25, -2.5) == "Board origin set to (1.250, -2.500) mm."
     assert vectors == [(1_250_000, -2_500_000)]
-    assert applied == [("vector", 1_250_000, -2_500_000)]
+    assert applied == [(DRILL, ("vector", 1_250_000, -2_500_000))]
 
 
 def test_get_origin_preserves_json_payload() -> None:
     service = _service(
-        SimpleNamespace(get_origin=lambda: {"x": 2_500_000, "y": -750_000}),
+        SimpleNamespace(get_origin={DRILL: {"x": 2_500_000, "y": -750_000}}.__getitem__),
         [],
     )
 
@@ -93,6 +98,7 @@ def test_connection_errors_preserve_legacy_messages(
     service = PcbOriginService(
         get_board=fail,
         run_mutation=lambda _operation, command: command(),
+        drill_origin=DRILL,
         vector_from_xy=lambda x, y: (x, y),
         mm_to_nm=lambda value: int(value),
         coord_nm=lambda origin, axis: 0,
@@ -110,6 +116,7 @@ def test_unexpected_origin_errors_are_not_hidden() -> None:
     service = PcbOriginService(
         get_board=fail,
         run_mutation=lambda _operation, command: command(),
+        drill_origin=DRILL,
         vector_from_xy=lambda x, y: (x, y),
         mm_to_nm=lambda value: int(value),
         coord_nm=lambda origin, axis: 0,
@@ -119,3 +126,13 @@ def test_unexpected_origin_errors_are_not_hidden() -> None:
 
     with pytest.raises(RuntimeError, match="bug"):
         service.get_origin()
+
+
+def test_origin_calls_match_the_installed_kicad_library() -> None:
+    from inspect import signature
+
+    from kipy.board import Board, BoardOriginType
+
+    assert BoardOriginType.BOT_DRILL == DRILL
+    signature(Board.get_origin).bind(None, DRILL)
+    signature(Board.set_origin).bind(None, DRILL, object())

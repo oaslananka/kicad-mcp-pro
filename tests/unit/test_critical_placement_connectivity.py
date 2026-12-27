@@ -442,11 +442,13 @@ def test_emc_check_decoupling_wrong_rail_returns_warn(
 
     # U1 pad is on +3.3V, C1 pad is on +12V
     pad_u1 = MagicMock()
-    pad_u1.parent = fp_u1
+    pad_u1.id.value = "pad-u1"
+    fp_u1.definition.pads = [pad_u1]
     pad_u1.net.name = "+3.3V"
 
     pad_c1 = MagicMock()
-    pad_c1.parent = fp_c1
+    pad_c1.id.value = "pad-c1"
+    fp_c1.definition.pads = [pad_c1]
     pad_c1.net.name = "+12V"
 
     monkeypatch.setattr(emc, "board_footprints", MagicMock(return_value=[fp_u1, fp_c1]))

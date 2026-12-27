@@ -6,7 +6,7 @@ import math
 import re
 import time
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, cast
 
 from ..file_formats import GENERATED_SEXPR_DIALECT_VERSION
 from ..utils import telemetry as otel
@@ -64,6 +64,20 @@ def _normalize_board_content(content: str) -> str:
     if "(version" not in content:
         return _default_board_text()
     return content
+
+
+def board_net_table(content: str) -> dict[str, str]:
+    """Net names by number; only KiCad 9 and older files number their nets."""
+    return dict(re.findall(rf"\(net\s+(\d+)\s+{STRING_PATTERN}\)", content))
+
+
+def block_net_name(block: str, net_table: dict[str, str]) -> str:
+    """Net of one board item, whether the file gives its name, its number or both."""
+    named = re.search(rf"\(net\s+(?:\d+\s+)?{STRING_PATTERN}\)", block)
+    if named is not None:
+        return named.group(1)
+    number = re.search(r"\(net\s+(\d+)\)", block)
+    return net_table.get(number.group(1), "") if number is not None else ""
 
 
 def _parse_root_at(block: str) -> tuple[float, float, int] | None:
@@ -485,3 +499,13 @@ def _placement_boxes_overlap(
         abs(x1_mm - x2_mm) < ((width1_mm + width2_mm) / 2) + margin_mm
         and abs(y1_mm - y2_mm) < ((height1_mm + height2_mm) / 2) + margin_mm
     )
+
+
+def board_file_nets(content: str) -> dict[str, str]:
+    """Every named net of a saved board, keyed by its number or by a running one."""
+    nets = {number: name for number, name in board_net_table(content).items() if name}
+    for footprint in _parse_board_footprint_blocks(content).values():
+        for net_name in cast(list[str], footprint.get("net_names", [])):
+            if net_name and net_name not in nets.values():
+                nets[str(len(nets) + 1)] = net_name
+    return nets

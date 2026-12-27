@@ -28,6 +28,7 @@ from ..pcb.board_access import (
     board_zones,
 )
 from ..pcb.geometry import point_xy_mm, track_segment_length_mm
+from ..pcb.pad_mapping import pad_reference, pad_references
 from ..pcb.pair_topology import inspect_pair_geometry
 from ..pcb.return_path_evidence import describe_stored_plane
 from ..utils.impedance import propagation_delay_ps_per_mm
@@ -149,12 +150,8 @@ def _nearest_cap_distance_mm(reference: str) -> float | None:
 
     try:
         pads = cast(list[_PadLike], board_pads(get_board()))
-        ic_pads = [
-            p
-            for p in pads
-            if getattr(p, "parent", None) is not None
-            and _footprint_reference(p.parent) == reference
-        ]
+        references = pad_references(pads, footprints)
+        ic_pads = [p for p in pads if pad_reference(p, references) == reference]
         ic_supply_nets = {
             str(getattr(p.net, "name", "")).lstrip("/").upper()
             for p in ic_pads
@@ -168,12 +165,7 @@ def _nearest_cap_distance_mm(reference: str) -> float | None:
             qualifying_caps: list[_FootprintLike] = []
             for cap in caps:
                 cap_ref = _footprint_reference(cap)
-                cap_pads = [
-                    p
-                    for p in pads
-                    if getattr(p, "parent", None) is not None
-                    and _footprint_reference(p.parent) == cap_ref
-                ]
+                cap_pads = [p for p in pads if pad_reference(p, references) == cap_ref]
                 cap_nets = {
                     str(getattr(p.net, "name", "")).lstrip("/").upper()
                     for p in cap_pads

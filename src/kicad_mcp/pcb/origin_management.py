@@ -26,6 +26,8 @@ class PcbOriginService:
 
     get_board: GetBoard
     run_mutation: RunMutation
+    # KiCad keeps a grid origin and a drill origin; this is the drill one.
+    drill_origin: int
     vector_from_xy: VectorFromXY
     mm_to_nm: MmToNm
     coord_nm: CoordNm
@@ -43,7 +45,7 @@ class PcbOriginService:
                 int(self.mm_to_nm(x_mm)),
                 int(self.mm_to_nm(y_mm)),
             )
-            self.run_mutation("pcb_set_origin", lambda: set_origin(origin))
+            self.run_mutation("pcb_set_origin", lambda: set_origin(self.drill_origin, origin))
             return f"Board origin set to ({x_mm:.3f}, {y_mm:.3f}) mm."
         except self.connection_errors as exc:
             return f"Failed to set origin: {exc}"
@@ -55,7 +57,7 @@ class PcbOriginService:
             get_origin = getattr(board, "get_origin", None)
             if not callable(get_origin):
                 return "Origin retrieval is not supported by the current KiCad IPC version."
-            origin = get_origin()
+            origin = get_origin(self.drill_origin)
             x_mm = self.nm_to_mm(self.coord_nm(origin, "x"))
             y_mm = self.nm_to_mm(self.coord_nm(origin, "y"))
             return json.dumps(

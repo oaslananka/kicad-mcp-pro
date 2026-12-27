@@ -65,6 +65,20 @@ def _footprint_pad_references(footprints: Iterable[object]) -> dict[str, str | N
     return references
 
 
+def pad_references(pads: Iterable[object], footprints: Iterable[object]) -> dict[str, str]:
+    """Footprint reference by pad id; a KiCad pad does not carry it itself."""
+    return {
+        item.pad_id: item.reference
+        for item in map_pads_to_footprints(pads, footprints)
+        if item.pad_id is not None and item.reference is not None
+    }
+
+
+def pad_reference(pad: object, references: dict[str, str]) -> str:
+    """Reference of the footprint that holds the pad, or ``?`` when it is unknown."""
+    return references.get(pad_id(pad) or "", "?")
+
+
 def map_pads_to_footprints(
     pads: Iterable[object],
     footprints: Iterable[object],

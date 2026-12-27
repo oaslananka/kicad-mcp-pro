@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -93,6 +94,9 @@ async def test_optimize_test_points_reports_unavailable_via_access(
             return [type("Net", (), {"name": "GND"})()]
 
         def get_footprints(self) -> list[object]:
+            return []
+
+        def get_pads(self) -> list[object]:
             return []
 
         def get_vias(self) -> list[object]:
@@ -207,27 +211,30 @@ async def test_pcb_optimize_test_point_placement_candidates(
             self.net = DummyNet(net_name)
             self.position = DummyPos(x, y)
             self.number = "1"
+            self.id = SimpleNamespace(value="pad-1")
 
-    class DummyFootprint:
-        def __init__(self, pads: list[DummyPad]) -> None:
-            self._pads = pads
-            self.reference = "U1"
-
-        def get_pads(self) -> list[DummyPad]:
-            return self._pads
+    pad = DummyPad("SIG1", 10_000_000, 20_000_000)
 
     class DummyVia:
-        def __init__(self, net_name: str, x: int, y: int, drill: int) -> None:
+        def __init__(self, net_name: str, x: int, y: int, diameter: int) -> None:
             self.net = DummyNet(net_name)
             self.position = DummyPos(x, y)
-            self.drill = drill
+            self.diameter = diameter
 
     class DummyBoard:
         def get_nets(self) -> list[DummyNet]:
             return [DummyNet("SIG1")]
 
-        def get_footprints(self) -> list[DummyFootprint]:
-            return [DummyFootprint([DummyPad("SIG1", 10_000_000, 20_000_000)])]
+        def get_pads(self) -> list[DummyPad]:
+            return [pad]
+
+        def get_footprints(self) -> list[object]:
+            return [
+                SimpleNamespace(
+                    reference_field=SimpleNamespace(text=SimpleNamespace(value="U1")),
+                    definition=SimpleNamespace(pads=[pad]),
+                )
+            ]
 
         def get_vias(self) -> list[DummyVia]:
             return [DummyVia("SIG1", 15_000_000, 25_000_000, 300_000)]
@@ -248,6 +255,8 @@ async def test_pcb_optimize_test_point_placement_candidates(
     assert len(candidates) == 2
     types = {c["type"] for c in candidates}
     assert types == {"pad", "via"}
+    assert candidates[0]["reference"] == "U1"
+    assert candidates[1]["diameter_mm"] == 0.3
 
 
 @pytest.mark.anyio

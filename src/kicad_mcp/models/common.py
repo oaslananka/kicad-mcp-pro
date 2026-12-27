@@ -30,7 +30,6 @@ class _FootprintLike(Protocol):
 
 
 class _PadLike(Protocol):
-    parent: _FootprintLike
     number: str | int
     position: _PositionLike
     net: _NetLike

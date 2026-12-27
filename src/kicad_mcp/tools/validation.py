@@ -84,6 +84,7 @@ from ..validation.report_view import (
 )
 from ..validation.zone_fill import drc_outcome_changes, fill_geometry_changes, scan_zone_fill
 from . import boardreadyops, validation_policy_state
+from .board_file import block_net_name, board_net_table
 from .export_support import _ensure_output_dir, _get_pcb_file, _get_sch_file, _run_cli_variants
 from .gates import GateOutcome, GateStatus, _combined_status
 from .metadata import headless_compatible
@@ -4427,14 +4428,6 @@ def _balanced_blocks(text: str, atom: str) -> list[str]:
     return blocks
 
 
-def _pcb_net_name_from_block(block: str) -> str:
-    numbered = re.search(r'\(net\s+\d+\s+"([^"]*)"\)', block)
-    if numbered is not None:
-        return numbered.group(1)
-    named = re.search(r'\(net\s+"([^"]*)"\)', block)
-    return named.group(1) if named is not None else ""
-
-
 def _pcb_layer_from_block(block: str) -> str:
     match = re.search(r'\(layer\s+"([^"]+)"\)', block)
     return match.group(1) if match is not None else ""
@@ -4454,6 +4447,7 @@ def _pcb_width_from_block(block: str) -> float:
 
 def _pcb_track_segments_from_text(pcb_text: str) -> list[_PcbTrackSegment]:
     segments: list[_PcbTrackSegment] = []
+    net_table = board_net_table(pcb_text)
     for block in _balanced_blocks(pcb_text, "segment"):
         start = _pcb_point_from_block(block, "start")
         end = _pcb_point_from_block(block, "end")
@@ -4461,7 +4455,7 @@ def _pcb_track_segments_from_text(pcb_text: str) -> list[_PcbTrackSegment]:
             continue
         segments.append(
             _PcbTrackSegment(
-                net=_pcb_net_name_from_block(block),
+                net=block_net_name(block, net_table),
                 layer=_pcb_layer_from_block(block),
                 start=start,
                 end=end,
@@ -4473,6 +4467,7 @@ def _pcb_track_segments_from_text(pcb_text: str) -> list[_PcbTrackSegment]:
 
 def _pcb_track_arcs_from_text(pcb_text: str) -> list[_PcbTrackArc]:
     arcs: list[_PcbTrackArc] = []
+    net_table = board_net_table(pcb_text)
     for block in _balanced_blocks(pcb_text, "arc"):
         start = _pcb_point_from_block(block, "start")
         mid = _pcb_point_from_block(block, "mid")
@@ -4481,7 +4476,7 @@ def _pcb_track_arcs_from_text(pcb_text: str) -> list[_PcbTrackArc]:
             continue
         arcs.append(
             _PcbTrackArc(
-                net=_pcb_net_name_from_block(block),
+                net=block_net_name(block, net_table),
                 layer=_pcb_layer_from_block(block),
                 start=start,
                 mid=mid if mid is not None else start,
