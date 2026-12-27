@@ -50,7 +50,7 @@ if(mcpDirectToolPilotEnabled&&(!managedReadEnabled||!managedNativeWriteEnabled))
 // Newer named tools, tried on staging before they join the published list.
 const mcpPreviewToolsEnabled=process.env.CLOUD_MCP_PREVIEW_TOOLS==="true";
 if(mcpPreviewToolsEnabled&&!mcpDirectToolPilotEnabled)
-  throw Error("Preview tools require the direct MCP pilot");
+  throw new Error("Preview tools require the direct MCP pilot");
 if(managedNativeReadEnabled&&!managedReadEnabled)
   throw Error("Managed native reads require signed managed Connector mode");
 if(managedNativeWriteEnabled&&!managedReadEnabled)
