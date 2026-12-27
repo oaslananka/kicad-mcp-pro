@@ -954,7 +954,7 @@ async function handleRequest(
              (requiresWrite&&live.maxMode!=="write"))return null;
           try{await verify(matched[1]);}catch{return null;}
           if(requiresWrite&&(!connection||!services.writePreflight||
-              !await services.writePreflight.checkCurrentPolicy(actor,connection,projectId))){
+              !await services.writePreflight.checkPolicyAfterWrite(actor,connection,projectId))){
             writeBlocked("postgrant_revoked");return null;
           }
           return reply.result??null;

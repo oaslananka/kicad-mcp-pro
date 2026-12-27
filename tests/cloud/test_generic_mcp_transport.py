@@ -12,6 +12,7 @@ import pytest
 from mcp.types import Tool
 
 from kicad_mcp.cloud_generic_mcp_transport import (
+    _BOARD_FILE_READERS,
     _BOARD_FILE_WRITERS,
     GenericMcpTransportError,
     GenericProjectMcpService,
@@ -482,8 +483,15 @@ def test_cloud_oversized_unrepresentable_write_remains_outcome_unknown() -> None
     from kicad_mcp.cloud_generic_mcp_transport import _fit_cloud_mcp_response
 
     original = _oversized_mcp_reply(duplicate_text=False)
-    with pytest.raises(GenericMcpTransportError, match="mcp_bridge_result_too_large"):
-        _fit_cloud_mcp_response(original, write_approved=True)
+    reply = _fit_cloud_mcp_response(original, write_approved=True)
+    assert reply["requestId"] == original["requestId"]
+    assert reply["result"]["isError"] is True
+    assert reply["result"]["structuredContent"] == {
+        "success": False,
+        "reason": "result_too_large",
+        "outcomeUnknown": True,
+        "retrySafe": False,
+    }
 
 
 @pytest.mark.asyncio
@@ -652,6 +660,22 @@ def test_board_file_edit_works_with_a_closed_board(tmp_path, monkeypatch, name, 
         lambda _: pytest.fail("the sync tool guards open boards by itself"),
     )
     call = SimpleNamespace(write_approved=True, name=name, arguments=arguments)
+    service = SimpleNamespace(recovery_fence=None)
+    assert GenericProjectMcpService._native_instance_for_call(service, project, call) is None
+
+
+@pytest.mark.parametrize("name", sorted(_BOARD_FILE_READERS))
+def test_a_check_of_the_saved_board_needs_no_open_board(tmp_path, monkeypatch, name) -> None:
+    from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
+
+    project = OperatorProject(
+        device_id=DEVICE, project_id=PROJECT, directory=tmp_path, filename_stem="temp"
+    )
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb",
+        lambda _: pytest.fail("this tool only reads the saved board"),
+    )
+    call = SimpleNamespace(write_approved=True, name=name, arguments={})
     service = SimpleNamespace(recovery_fence=None)
     assert GenericProjectMcpService._native_instance_for_call(service, project, call) is None
 

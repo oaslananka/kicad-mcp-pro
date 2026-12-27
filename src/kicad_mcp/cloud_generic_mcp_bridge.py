@@ -423,6 +423,19 @@ class GenericMcpDeniedError(ValueError):
     """An operation is not in the owner-approved, project-scoped MCP surface."""
 
 
+class GenericMcpResultTooLargeError(GenericMcpDeniedError):
+    """The tool finished, but its answer does not fit the Cloud connection."""
+
+
+def arguments_are_safe(name: str, arguments: object) -> bool:
+    """Whether the bridge would pass these arguments on to the local tool."""
+    try:
+        _require_safe_arguments(arguments, tool_name=name)  # type: ignore[arg-type]
+    except GenericMcpDeniedError:
+        return False
+    return True
+
+
 def _require_safe_arguments(arguments: dict[str, object], *, tool_name: str) -> None:
     if not isinstance(arguments, dict) or not _safe_arguments(arguments, tool_name=tool_name):
         raise GenericMcpDeniedError(_DENIED)
@@ -742,5 +755,5 @@ class GenericProjectMcpBridge:
             len(json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf8"))
             > _MAX_RESULT_BYTES
         ):
-            raise GenericMcpDeniedError("local_mcp_result_too_large")
+            raise GenericMcpResultTooLargeError("local_mcp_result_too_large")
         return data

@@ -21,7 +21,9 @@ from mcp.client.session import ClientSession
 from kicad_mcp import capabilities
 from kicad_mcp.cloud_generic_mcp_bridge import (
     LONG_READ_MCP_TOOLS,
+    GenericMcpResultTooLargeError,
     GenericProjectMcpBridge,
+    arguments_are_safe,
     native_group_reconciled_result,
     native_group_recovery_result,
     refusal_result,
@@ -77,8 +79,25 @@ _BOARD_FILE_WRITERS = frozenset(
 )
 
 
+# These read the saved board file and at most leave a report or an export, so
+# they need edit access but no open board.
+_BOARD_FILE_READERS = frozenset(
+    {
+        "pcb_critique_placement",
+        "pcb_export_3d_pdf",
+        "pcb_export_stats",
+        "pcb_quality_gate",
+        "pcb_route_corner_style_gate",
+        "pcb_score_placement",
+        "pcb_stackup_consistency_gate",
+    }
+)
+
+
 def _edits_live_board(name: str) -> bool:
     """Whether a write changes whatever board the PCB Editor shows."""
+    if name in _BOARD_FILE_READERS:
+        return False
     record = capabilities.get(name)
     return name.startswith("pcb_") or (
         record is not None and record.runtime is capabilities.RuntimeRequirement.KICAD_IPC
@@ -147,37 +166,68 @@ def _fit_cloud_mcp_response(
     result = response.get("result")
     if response.get("method") != "call" or not isinstance(result, dict):
         raise GenericMcpTransportError("mcp_bridge_result_too_large")
+    without_pictures = _replace_pictures(result)
+    if without_pictures is not None:
+        result = without_pictures
+        response = {**response, "result": result}
+        if _response_size(response) <= _MAX_RESULT_BYTES:
+            return response
     reduced = _deduplicate_mcp_text(response, result)
     if reduced is not None:
         return reduced
-    # A mutating tool might have successfully changed the board even if its
-    # response is oversized: preserve the unknown-outcome error, never imply
-    # that retrying is safe.
+    # An explicit, bounded failure keeps the session usable and exposes no
+    # unique private data.
+    return {**response, "result": _too_large_result(write_approved=write_approved)}
+
+
+def _replace_pictures(result: dict[str, object]) -> dict[str, object] | None:
+    """Swap the pictures in an answer for a note; None when it holds none."""
+    contents = result.get("content")
+    if not isinstance(contents, list):
+        return None
+    kept = [
+        item for item in contents if not (isinstance(item, dict) and item.get("type") == "image")
+    ]
+    if len(kept) == len(contents):
+        return None
+    note = {
+        "type": "text",
+        "text": "The picture is too large to send. It is saved on the user's computer.",
+    }
+    return {**result, "content": [*kept, note]}
+
+
+def _too_large_result(*, write_approved: bool) -> dict[str, object]:
     if write_approved:
-        raise GenericMcpTransportError("mcp_bridge_result_too_large")
-    # A read-only tool can return an explicit, bounded failure while retaining
-    # its signed request/ack session and without exposing unique private data.
+        # The edit may well have worked: never imply that repeating it is safe.
+        failure = refusal_result(
+            "result_too_large",
+            "mcp_bridge_result_too_large: The tool ran, but its answer is too large to "
+            "send. Do not run it again. Read the project to see what changed.",
+        )
+        structured = failure["structuredContent"]
+        if isinstance(structured, dict):
+            structured.update({"outcomeUnknown": True, "retrySafe": False})
+        return failure
     return {
-        **response,
-        "result": {
-            "content": [
-                {
-                    "type": "text",
-                    "text": (
-                        "mcp_bridge_result_too_large: The local tool produced more data "
-                        "than this bounded Cloud connection can return. "
-                        "Use a narrower read-only report or inspect the local result."
-                    ),
-                }
-            ],
-            "isError": True,
-            "resultType": "complete",
-        },
+        "content": [
+            {
+                "type": "text",
+                "text": (
+                    "mcp_bridge_result_too_large: The local tool produced more data "
+                    "than this bounded Cloud connection can return. "
+                    "Use a narrower read-only report or inspect the local result."
+                ),
+            }
+        ],
+        "isError": True,
+        "resultType": "complete",
     }
 
 
-def _board_not_open_reply(frame: dict[str, Any], project: OperatorProject) -> dict[str, object]:
-    """A closed board is an answer for the agent, not a lost device session."""
+def _call_reply(
+    frame: dict[str, Any], project: OperatorProject, result: dict[str, object]
+) -> dict[str, object]:
     return {
         "kind": _MCP_RESULT_KIND,
         "version": 1,
@@ -185,13 +235,36 @@ def _board_not_open_reply(frame: dict[str, Any], project: OperatorProject) -> di
         "projectId": project.project_id,
         "method": "call",
         "ok": True,
-        "result": refusal_result(
+        "result": result,
+    }
+
+
+def _board_not_open_reply(frame: dict[str, Any], project: OperatorProject) -> dict[str, object]:
+    """A closed board is an answer for the agent, not a lost device session."""
+    return _call_reply(
+        frame,
+        project,
+        refusal_result(
             "board_not_open",
             "No edit was made. This tool works on the board that is open in KiCad. "
             "Open this project's board in the KiCad PCB Editor with the KiCad API "
             "enabled, then try again.",
         ),
-    }
+    )
+
+
+def _unsafe_arguments_reply(frame: dict[str, Any], project: OperatorProject) -> dict[str, object]:
+    """A refused value is an answer for the agent; no worker was started."""
+    return _call_reply(
+        frame,
+        project,
+        refusal_result(
+            "argument_not_allowed",
+            "Nothing ran. One of the values is not allowed over Cloud: a full file path, "
+            "a path that leaves the project, or a value that is too long. Use names "
+            "inside the project instead.",
+        ),
+    )
 
 
 def _read_timeout_reply(frame: dict[str, Any], project: OperatorProject) -> dict[str, object]:
@@ -546,24 +619,19 @@ class GenericProjectMcpService:
                 }
             if call is None:
                 raise GenericMcpTransportError(_DENIED)
-            result = await bridge.call_tool(
-                worker,
-                project_id=project.project_id,
-                session_id=self.receipt.session_id,
-                name=call.name,
-                arguments=call.arguments,
-                write_approved=call.write_approved,
-                not_after_unix_ms=call.deadline,
-            )
-            return {
-                "kind": _MCP_RESULT_KIND,
-                "version": 1,
-                "requestId": frame["requestId"],
-                "projectId": project.project_id,
-                "method": "call",
-                "ok": True,
-                "result": result,
-            }
+            try:
+                result = await bridge.call_tool(
+                    worker,
+                    project_id=project.project_id,
+                    session_id=self.receipt.session_id,
+                    name=call.name,
+                    arguments=call.arguments,
+                    write_approved=call.write_approved,
+                    not_after_unix_ms=call.deadline,
+                )
+            except GenericMcpResultTooLargeError:
+                result = _too_large_result(write_approved=call.write_approved)
+            return _call_reply(frame, project, result)
 
     async def _bounded_worker_result(
         self,
@@ -663,6 +731,12 @@ class GenericProjectMcpService:
             call = (
                 self._prepare_call(frame, project, binding) if frame["method"] == "call" else None
             )
+            if (
+                call is not None
+                and self._same_project(project)
+                and not arguments_are_safe(call.name, call.arguments)
+            ):
+                return _unsafe_arguments_reply(frame, project)
             recovery = self._recovery_reply(frame, project, call)
             if recovery is not None:
                 return recovery

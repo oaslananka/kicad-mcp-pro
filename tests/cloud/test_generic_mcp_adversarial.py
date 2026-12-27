@@ -14,6 +14,7 @@ from mcp.types import Tool
 
 from kicad_mcp.cloud_generic_mcp_bridge import (
     GenericMcpDeniedError,
+    GenericMcpResultTooLargeError,
     _redact_private_paths,
     _safe_arguments,
     is_generic_cloud_tool_safe,
@@ -1270,3 +1271,106 @@ def test_remote_reports_are_paged_without_a_process_bound_token(name, arguments,
     before = dict(arguments)
     assert _bounded_report_page(name, arguments) == expected
     assert arguments == before
+
+
+def _editing_service(project) -> GenericProjectMcpService:
+    return GenericProjectMcpService(
+        receipt=HandshakeReceipt(device_id=DEVICE, session_id=SESSION),
+        local_project=lambda _: project,
+        current_authorization=lambda: True,
+        allow_native_write=True,
+        consume_once=lambda *_: True,
+    )
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    ['{"name":"../../evil"}', '{"name":"/etc/passwd"}', '{"name":"C:/Windows/x"}'],
+)
+@pytest.mark.asyncio
+async def test_a_refused_value_is_answered_without_dropping_the_session(
+    tmp_path, monkeypatch, arguments
+) -> None:
+    project = project_fixture(tmp_path)
+
+    def no_worker(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("a refused value must not start a worker")
+
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", no_worker)
+    reply = await _editing_service(project).dispatch(
+        frame(
+            "call",
+            name="variant_create",
+            args=arguments,
+            proof=signed_proof(arguments, name="variant_create"),
+        )
+    )
+    assert reply["ok"] is True
+    assert reply["result"]["structuredContent"] == {
+        "success": False,
+        "reason": "argument_not_allowed",
+    }
+    assert "evil" not in str(reply) and "passwd" not in str(reply)
+
+
+async def _finished_edit(tmp_path, monkeypatch, content: list[dict[str, object]]):
+    project = project_fixture(tmp_path)
+
+    @asynccontextmanager
+    async def worker(*_args: object, **_kwargs: object):
+        async def call_tool(*_args: object, **_kwargs: object):
+            return SimpleNamespace(isError=False, content=[])
+
+        yield SimpleNamespace(call_tool=call_tool)
+
+    async def finished(self, *_args: object, **_kwargs: object) -> dict[str, object]:
+        if not content:
+            raise GenericMcpResultTooLargeError("local_mcp_result_too_large")
+        return {"isError": False, "content": content}
+
+    monkeypatch.setattr("kicad_mcp.cloud_generic_mcp_transport.project_stdio_worker", worker)
+    monkeypatch.setattr(
+        "kicad_mcp.cloud_generic_mcp_transport.GenericProjectMcpBridge.call_tool", finished
+    )
+    return await _editing_service(project).dispatch(
+        frame(
+            "call",
+            name="export_3d_render",
+            args="{}",
+            proof=signed_proof("{}", name="export_3d_render"),
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_large_picture_is_left_out_of_a_finished_export(tmp_path, monkeypatch) -> None:
+    reply = await _finished_edit(
+        tmp_path,
+        monkeypatch,
+        [
+            {"type": "text", "text": "Rendered output/3d/render.png"},
+            {"type": "image", "mimeType": "image/png", "data": "A" * 70_000},
+        ],
+    )
+    result = reply["result"]
+    assert result["isError"] is False
+    assert [item["type"] for item in result["content"]] == ["text", "text"]
+    assert result["content"][0]["text"] == "Rendered output/3d/render.png"
+    assert "too large" in result["content"][1]["text"]
+
+
+@pytest.mark.parametrize("content", [[], [{"type": "text", "text": "x" * 70_000}]])
+@pytest.mark.asyncio
+async def test_a_finished_edit_with_a_large_answer_must_not_be_repeated(
+    tmp_path, monkeypatch, content
+) -> None:
+    reply = await _finished_edit(tmp_path, monkeypatch, content)
+    assert reply["ok"] is True
+    assert reply["result"]["isError"] is True
+    assert reply["result"]["structuredContent"] == {
+        "success": False,
+        "reason": "result_too_large",
+        "outcomeUnknown": True,
+        "retrySafe": False,
+    }
+    assert "x" * 100 not in str(reply)

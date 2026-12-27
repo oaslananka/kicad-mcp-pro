@@ -73,6 +73,7 @@ test("remote editing sends one ticket per granted write and fails closed",async(
   };
   const writePreflight={
     checkCurrentPolicy:async()=>policy,
+    checkPolicyAfterWrite:async()=>policy,
     reserveAuthorizedWrite:async()=>reservation
   } as never;
   const summaryRelay=()=>relay as never;
