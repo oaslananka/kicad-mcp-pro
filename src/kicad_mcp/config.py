@@ -92,6 +92,13 @@ class KiCadMCPConfig(BaseSettings):
             "When set, no output is written into the project."
         ),
     )
+    project_board_only: bool = Field(
+        default=False,
+        description=(
+            "Use the board open in KiCad only when it is the selected project's own board. "
+            "Set for every worker that is limited to one project."
+        ),
+    )
 
     symbol_library_dir: Path | None = Field(default=None)
     footprint_library_dir: Path | None = Field(default=None)

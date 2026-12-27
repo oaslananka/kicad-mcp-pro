@@ -38,6 +38,7 @@ from ..export.output_safety import (
     require_safe_export_target,
 )
 from ..file_formats import upgrade_generated_file
+from ..kicad.project_document import is_project_folder
 from ..library.symbol_sources import (
     configured_library,
     find_member,
@@ -8116,7 +8117,13 @@ def _reload_schematic_via_ipc() -> str:
         return "The schematic was updated. KiCad is not connected, so reload it manually."
 
     try:
-        documents = kicad.get_open_documents(DocumentType.DOCTYPE_SCHEMATIC)
+        # Reloading drops unsaved changes, so never touch another open project.
+        folder = _get_schematic_file().parent
+        documents = [
+            document
+            for document in kicad.get_open_documents(DocumentType.DOCTYPE_SCHEMATIC)
+            if is_project_folder(document.project.path, folder)
+        ]
         if not documents:
             return "The schematic was updated. No open KiCad schematic was found to reload."
         command = editor_commands_pb2.RevertDocument()
