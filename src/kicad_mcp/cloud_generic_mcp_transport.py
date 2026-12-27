@@ -25,13 +25,14 @@ from kicad_mcp.cloud_generic_mcp_bridge import (
     native_group_reconciled_result,
     native_group_recovery_result,
     refusal_result,
+    remote_tool_mode,
 )
 from kicad_mcp.cloud_generic_mcp_proof import verify_generic_mcp_write_ticket
 from kicad_mcp.cloud_outbound_handshake import HandshakeReceipt
 from kicad_mcp.cloud_pcb_group_recovery import PcbGroupRecoveryError, PcbGroupRecoveryFence
 from kicad_mcp.cloud_pcb_instance import NativePcbInstance, probe_native_pcb_instance
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
-from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
+from kicad_mcp.operating_modes import OperatingMode
 from kicad_mcp.project.stdio_worker import project_stdio_worker
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", re.I)
@@ -427,7 +428,7 @@ class GenericProjectMcpService:
         self, frame: dict[str, Any], project: OperatorProject, binding: VerifiedLocalBinding
     ) -> _ApprovedCall:
         name = frame["toolName"]
-        required = tool_required_mode(name)
+        required = remote_tool_mode(name)
         if required not in (OperatingMode.READONLY, OperatingMode.WRITE):
             raise GenericMcpTransportError(_DENIED)
         if required == OperatingMode.WRITE and not self.allow_write:

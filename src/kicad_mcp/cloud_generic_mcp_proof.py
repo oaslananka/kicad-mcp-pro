@@ -14,9 +14,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from kicad_mcp.cloud_generic_mcp_bridge import is_generic_cloud_tool_safe
+from kicad_mcp.cloud_generic_mcp_bridge import is_generic_cloud_tool_safe, remote_tool_mode
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
-from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
+from kicad_mcp.operating_modes import OperatingMode
 from kicad_mcp.tools.router import tools_for_profile
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", re.I)
@@ -113,7 +113,7 @@ def verify_generic_mcp_write_ticket(
         or _TOOL.fullmatch(tool) is None
         or tool not in tools_for_profile("expert")
         or not is_generic_cloud_tool_safe(tool)
-        or tool_required_mode(tool) != OperatingMode.WRITE
+        or remote_tool_mode(tool) != OperatingMode.WRITE
         or not isinstance(args_sha, str)
         or _HASH.fullmatch(args_sha) is None
         or hashlib.sha256(arguments_json.encode("utf8")).hexdigest() != args_sha

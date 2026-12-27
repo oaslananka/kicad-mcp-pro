@@ -77,15 +77,12 @@ _UNBACKED_WRITERS = frozenset(
 )
 # These look at or change folders other than the project the owner selected.
 _OUTSIDE_PROJECT = frozenset({"vcs_init_git", "kicad_scan_directory", "kicad_list_recent_projects"})
-# Checked for reads too: an export with a chosen file name is not backed up.
-_CHOOSES_DESTINATION = frozenset(
-    {
-        "drc_export_rules",
-        "lib_generate_footprint_ipc7351",
-        "lib_generate_symbol_from_pintable",
-        "project_release_readiness",
-    }
-)
+# Checked for reads too: a file name chosen remotely could replace another file.
+_DESTINATION_ARGUMENTS = ("output_path", "output_file")
+# The local server treats these as reads because no design file changes. They
+# leave a file in the project, so a remote caller needs permission to edit.
+_LEAVES_PROJECT_FILE_PREFIXES = ("export_", "pcb_export_", "variant_export_")
+_LEAVES_PROJECT_FILE = frozenset({"pcb_add_test_point"})
 
 
 # A runaway or hostile caller must not rewrite a project faster than its owner
@@ -119,6 +116,16 @@ def refusal_result(reason: str, message: str, **details: str) -> dict[str, objec
         "content": [{"type": "text", "text": message}],
         "structuredContent": {"success": False, "reason": reason, **details},
     }
+
+
+def remote_tool_mode(name: str) -> OperatingMode:
+    """The mode a remote caller needs: never less than the local server asks for."""
+    required = tool_required_mode(name)
+    if required == OperatingMode.READONLY and (
+        name in _LEAVES_PROJECT_FILE or name.startswith(_LEAVES_PROJECT_FILE_PREFIXES)
+    ):
+        return OperatingMode.WRITE
+    return required
 
 
 def is_generic_cloud_tool_safe(name: str) -> bool:
@@ -517,7 +524,7 @@ class GenericProjectMcpBridge:
             or not is_generic_cloud_tool_safe(name)
         ):
             raise GenericMcpDeniedError(_DENIED)
-        required = tool_required_mode(name)
+        required = remote_tool_mode(name)
         if required == OperatingMode.READONLY:
             return "readonly"
         if required == OperatingMode.WRITE:
@@ -699,11 +706,11 @@ class GenericProjectMcpBridge:
             raise GenericMcpDeniedError(_DENIED)
         self.assert_current(project_id, session_id)
         self._assert_write_deadline(mode, not_after_unix_ms)
-        if name in _CHOOSES_DESTINATION and arguments.get("output_path"):
+        if any(arguments.get(key) for key in _DESTINATION_ARGUMENTS):
             raw_data = refusal_result(
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "
-                "leave output_path empty.",
+                "leave output_path and output_file empty.",
             )
         elif mode == "write" and not _admit_write(str(self._project.directory), self._now()):
             raw_data = refusal_result(
