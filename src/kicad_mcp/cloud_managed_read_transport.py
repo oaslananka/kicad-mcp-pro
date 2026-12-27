@@ -395,6 +395,29 @@ async def _receive_before_drain(
         await asyncio.gather(incoming, stopping, return_exceptions=True)
 
 
+async def _next_frame(
+    socket: AuthenticatedReadSocket,
+    remaining: float,
+    drain: asyncio.Event | None,
+    on_activity: Callable[[str], None] | None,
+) -> str | bytes | None:
+    """Wait for the next frame; None means that this session ends normally.
+
+    Nothing is running during this wait, so a lease refresh is expected here and
+    is not a failed handshake. Work already dispatched runs to its own deadline.
+    """
+    if remaining > 0:
+        try:
+            return await _receive_before_drain(socket, remaining, drain)
+        except TimeoutError:
+            pass
+        except ConnectionClosedOK as closed:
+            if not _is_session_renewal(closed):
+                raise
+    _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
+    return None
+
+
 async def _serve_signed_read_frames(
     socket: AuthenticatedReadSocket,
     dispatcher: LocalReadDispatch,
@@ -410,23 +433,7 @@ async def _serve_signed_read_frames(
     loop = asyncio.get_running_loop()
     refresh_deadline = loop.time() + _SESSION_REFRESH_SECONDS
     while reads_served < max_reads:
-        remaining = refresh_deadline - loop.time()
-        if remaining <= 0:
-            _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
-            return
-        try:
-            raw = await _receive_before_drain(socket, remaining, drain)
-        except TimeoutError:
-            # This is an expected idle lease refresh, not a failed handshake.
-            # Work already dispatched runs to its normal per-command deadline.
-            _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
-            return
-        except ConnectionClosedOK as closed:
-            # Nothing was running: this only covers the wait for the next frame.
-            if not _is_session_renewal(closed):
-                raise
-            _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
-            return
+        raw = await _next_frame(socket, refresh_deadline - loop.time(), drain, on_activity)
         if raw is None or (drain is not None and drain.is_set()):
             return
         if not isinstance(raw, str):
