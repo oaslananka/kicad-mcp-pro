@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createCloudMcpHandler, type GenericMcpTool} from "../src/mcp.js";
 import {CLOUD_DIRECT_TOOLS} from "../src/cloud-direct-tool-contracts.generated.js";
+import {CLOUD_PREVIEW_TOOLS} from "../src/cloud-preview-tool-contracts.generated.js";
 import type {Inventory,Project} from "../src/store.js";
 import type {Actor} from "../src/auth.js";
 
@@ -12,7 +13,8 @@ type PostWriteChange="remove_grant"|"downgrade_grant"|"disable_project"|"change_
 function setup(
   edit:boolean,permitted:boolean,stale=false,grantEdit=edit,unavailable=false,
   postWriteChange:PostWriteChange=null,directTools=true,
-  connection:{online:boolean;missedLookups:number}={online:true,missedLookups:0}
+  connection:{online:boolean;missedLookups:number}={online:true,missedLookups:0},
+  previewTools=false
 ){
   let calls=0;
   let writeCalls=0;
@@ -40,7 +42,7 @@ function setup(
   };
   const localCatalog=async(_dev:string,_proj:string,_offset:number,name?:string)=>{
     if(connection.missedLookups>0){connection.missedLookups--;return null;}
-    const specs=(unavailable?[]:CLOUD_DIRECT_TOOLS).filter(spec=>spec.name===name||name===undefined)
+    const specs=(unavailable?[]:[...CLOUD_DIRECT_TOOLS,...CLOUD_PREVIEW_TOOLS]).filter(spec=>spec.name===name||name===undefined)
       .map(spec=>({name:spec.name,description:spec.description,
         inputSchema:stale?{type:"object",properties:{new_required:{type:"number"}},required:["new_required"]}:
           spec.inputSchema as unknown as Record<string,unknown>,
@@ -64,7 +66,7 @@ function setup(
   };
   const handler=createCloudMcpHandler(
     inventory,actor,undefined,undefined,undefined,undefined,undefined,
-    ()=>connection.online,undefined,undefined,localCatalog,localCall,directTools);
+    ()=>connection.online,undefined,undefined,localCatalog,localCall,directTools,previewTools);
   const invoke=async(method:string,params:Record<string,unknown>={},id=1)=>{
     const payload={jsonrpc:"2.0",id,method,params:{...params,_meta:{
       "io.modelcontextprotocol/clientInfo":{name:"direct-tools-test",version:"1"},
@@ -104,7 +106,7 @@ test("direct tools expose reviewed independent schemas and a versioned contract,
     assert.ok(tools.some(tool=>tool.name==="pcb_save"));
     assert.ok(tools.some(tool=>tool.name==="sch_add_symbol"));
     assert.ok(tools.some(tool=>tool.name==="sch_modify_property"));
-    // Single live-board edits need one KiCad commit; they are not named tools.
+    // Single live-board edits are preview tools; see the test below.
     assert.ok(!tools.some(tool=>tool.name==="pcb_add_track"));
     assert.ok(!tools.some(tool=>tool.name.startsWith("local_mcp_")));
     // Agent settings and directory reviewers list tools by title and effect.
@@ -132,6 +134,36 @@ test("direct tools expose reviewed independent schemas and a versioned contract,
     assert.equal(read.data.result.structuredContent.success,true);
     assert.equal(t.calls,1);
   }finally{await t.handler.close();}
+});
+
+test("preview tools appear only when the operator turns them on",async()=>{
+  type Listed={name:string;_meta?:Record<string,unknown>};
+  const published=(tools:Listed[])=>tools.filter(tool=>
+    CLOUD_DIRECT_TOOLS.some(known=>known.name===tool.name));
+  const route={project_id:projectId,candidate_id:"a".repeat(64),ref1:"R1",pad1:"1",ref2:"R2",pad2:"1"};
+  const off=setup(true,true);
+  const on=setup(true,true,false,true,false,null,true,undefined,true);
+  const reader=setup(false,true,false,false,false,null,true,undefined,true);
+  try{
+    const before=(await off.invoke("tools/list")).data.result.tools as Listed[];
+    const after=(await on.invoke("tools/list")).data.result.tools as Listed[];
+    for(const tool of CLOUD_PREVIEW_TOOLS){
+      assert.ok(!before.some(listed=>listed.name===tool.name),tool.name);
+      assert.ok(after.some(listed=>listed.name===tool.name),tool.name);
+    }
+    assert.equal(after.length,before.length+CLOUD_PREVIEW_TOOLS.length);
+    // The published tools keep their exact contract and revision either way.
+    assert.deepEqual(published(after),published(before));
+    const refused=await off.invoke("tools/call",{name:"route_apply_candidate",arguments:route},2);
+    assert.ok(refused.data.error||refused.data.result.isError);
+    assert.equal(off.calls,0);
+    const routed=await on.invoke("tools/call",{name:"route_apply_candidate",arguments:route},3);
+    assert.equal(routed.data.result.structuredContent.success,true);
+    assert.equal(on.writes,1);
+    const denied=await reader.invoke("tools/call",{name:"route_apply_candidate",arguments:route},4);
+    assert.match(JSON.stringify(denied.data),/insufficient_scope_write_required/);
+    assert.equal(reader.calls,0);
+  }finally{await off.handler.close();await on.handler.close();await reader.handler.close();}
 });
 
 test("a connected project is reported as available and an offline one says why",async()=>{

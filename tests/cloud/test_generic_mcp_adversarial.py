@@ -862,6 +862,35 @@ def test_hierarchical_net_names_allowed_only_for_reviewed_net_arguments() -> Non
         assert not _safe_arguments({"filter_net": value}, tool_name="pcb_get_tracks")
 
 
+@pytest.mark.parametrize(
+    ("tool", "items", "net"),
+    [
+        ("pcb_add_tracks_bulk", "tracks", "net"),
+        ("pcb_add_copper_file", "tracks", "net_name"),
+        ("pcb_add_copper_file", "vias", "net_name"),
+    ],
+)
+def test_hierarchical_nets_in_lists_are_allowed_only_at_the_reviewed_place(
+    tool: str, items: str, net: str
+) -> None:
+    good = {net: "/Power/VCC", "x1": 1.0}
+    assert _safe_arguments({items: [good, {net: "GND"}]}, tool_name=tool)
+    refused: list[object] = [
+        {items: [{**good, "layer": "/etc/passwd"}]},
+        {items: [{**good, "file": "C:/secret"}]},
+        {items: [{"nested": good}]},
+        {items: [[good]]},
+        {items: [good, "/etc/passwd"]},
+        {items: good},
+        {"other": [good]},
+        {"wrapper": {items: [good]}},
+        *({items: [{net: value}]} for value in ("//server/share", "/a/../b", "/a/C:x", "/a/\x00")),
+    ]
+    for arguments in refused:
+        assert not _safe_arguments(arguments, tool_name=tool), arguments
+    assert not _safe_arguments({items: [good]}, tool_name="sch_add_labels")
+
+
 @pytest.mark.asyncio
 async def test_signed_atomic_group_reuses_one_worker_and_refuses_legacy_controls(
     tmp_path, monkeypatch: pytest.MonkeyPatch

@@ -4,8 +4,13 @@ import {
   CLOUD_DIRECT_TOOLS,
   CLOUD_PROJECT_ID_SCHEMA
 } from "./cloud-direct-tool-contracts.generated.js";
+import {
+  CLOUD_PREVIEW_TOOL_REVISION,
+  CLOUD_PREVIEW_TOOLS
+} from "./cloud-preview-tool-contracts.generated.js";
 
-export type DirectCloudTool = (typeof CLOUD_DIRECT_TOOLS)[number];
+export type DirectCloudTool =
+  (typeof CLOUD_DIRECT_TOOLS)[number]|(typeof CLOUD_PREVIEW_TOOLS)[number];
 type DirectResult = Readonly<{
   content: Array<{type:"text";text:string}>;
   structuredContent: object;
@@ -16,9 +21,21 @@ type DirectResult = Readonly<{
 /** Static, reviewed tool names/schemas; no access to a local filesystem. */
 export function registerDirectCloudMcpTools(
   server:McpServer,
-  execute:(tool:DirectCloudTool,args:Record<string,unknown>)=>Promise<DirectResult>
+  execute:(tool:DirectCloudTool,args:Record<string,unknown>)=>Promise<DirectResult>,
+  previewToolsEnabled=false
 ):void{
-  for(const tool of CLOUD_DIRECT_TOOLS){
+  registerTools(server,execute,CLOUD_DIRECT_TOOLS,CLOUD_DIRECT_TOOL_REVISION);
+  if(previewToolsEnabled)
+    registerTools(server,execute,CLOUD_PREVIEW_TOOLS,CLOUD_PREVIEW_TOOL_REVISION);
+}
+
+function registerTools(
+  server:McpServer,
+  execute:(tool:DirectCloudTool,args:Record<string,unknown>)=>Promise<DirectResult>,
+  tools:readonly DirectCloudTool[],
+  revision:string
+):void{
+  for(const tool of tools){
     const inputSchema={
       ...tool.inputSchema,
       properties:{
@@ -36,7 +53,7 @@ export function registerDirectCloudMcpTools(
         securitySchemes:tool.securitySchemes.map(scheme=>({
           type:scheme.type,scopes:[...scheme.scopes]
         })),
-        "com.kicad-mcp-pro.contractRevision":CLOUD_DIRECT_TOOL_REVISION,
+        "com.kicad-mcp-pro.contractRevision":revision,
         "com.kicad-mcp-pro.maturity":tool.maturity
       }
     },args=>execute(tool,args));

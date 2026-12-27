@@ -174,6 +174,13 @@ test("named tools deploy only with the settings the app needs to start",()=>{
   const off=cli("runtime-fingerprint",{...owner,...both,CLOUD_MCP_DIRECT_TOOL_PILOT:"false"});
   assert.equal(off.status,0,off.stderr);
   assert.notEqual(on.stdout,off.stdout);
+  const alone=cli("runtime-fingerprint",{...owner,...both,CLOUD_MCP_DIRECT_TOOL_PILOT:"false",
+    CLOUD_MCP_PREVIEW_TOOLS:"true"});
+  assert.notEqual(alone.status,0);
+  assert.match(alone.stderr,/PREVIEW_TOOLS_REQUIRE_NAMED_TOOLS/);
+  const preview=cli("runtime-fingerprint",{...owner,...both,CLOUD_MCP_PREVIEW_TOOLS:"true"});
+  assert.equal(preview.status,0,preview.stderr);
+  assert.notEqual(preview.stdout,on.stdout);
 });
 test("editing settings change the deployment fingerprint",()=>{
   const owner={OWNER_ALLOWED_EMAILS:"owner@example.com"};

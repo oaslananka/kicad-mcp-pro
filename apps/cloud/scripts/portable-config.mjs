@@ -123,7 +123,8 @@ else if(kind==="target"){
     ["CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED",process.env.CONNECTOR_OPERATOR_NATIVE_DRC_ENABLED??null],
     ["CONNECTOR_MANAGED_READ_ENABLED",process.env.CONNECTOR_MANAGED_READ_ENABLED??null],
     ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null],
-    ["CLOUD_MCP_DIRECT_TOOL_PILOT",process.env.CLOUD_MCP_DIRECT_TOOL_PILOT??null]
+    ["CLOUD_MCP_DIRECT_TOOL_PILOT",process.env.CLOUD_MCP_DIRECT_TOOL_PILOT??null],
+    ["CLOUD_MCP_PREVIEW_TOOLS",process.env.CLOUD_MCP_PREVIEW_TOOLS??null]
   ];
   for(const [,configured] of deviceFlags){
     const value=configured??"false";
@@ -150,6 +151,9 @@ else if(kind==="target"){
      (process.env.CONNECTOR_MANAGED_READ_ENABLED!=="true"||
       process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED!=="true"))
     throw new Error("NAMED_TOOLS_REQUIRE_MANAGED_READ_AND_WRITE");
+  if(process.env.CLOUD_MCP_PREVIEW_TOOLS==="true"&&
+     process.env.CLOUD_MCP_DIRECT_TOOL_PILOT!=="true")
+    throw new Error("PREVIEW_TOOLS_REQUIRE_NAMED_TOOLS");
   if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of

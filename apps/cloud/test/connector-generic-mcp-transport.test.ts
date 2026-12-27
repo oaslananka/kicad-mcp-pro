@@ -36,7 +36,8 @@ test("generic MCP discovery tolerates cold local startup and leaves signed write
     timeoutMs:30_000,minSessionRemainingMs:31_000
   });
   for(const toolName of ["run_drc","run_erc","validate_design","project_quality_gate",
-    "project_get_next_action"]){
+    "project_get_next_action","get_courtyard_violations","get_unconnected_nets",
+    "sch_check_power_flags"]){
     assert.deepEqual(mcpRequestBudget({method:"call",toolName}),{
       timeoutMs:75_000,minSessionRemainingMs:76_000
     },toolName);
@@ -46,11 +47,14 @@ test("generic MCP discovery tolerates cold local startup and leaves signed write
   }),{
     timeoutMs:30_000,minSessionRemainingMs:31_000
   });
-  assert.deepEqual(mcpRequestBudget({
-    method:"call",toolName:"pcb_sync_from_schematic",proof:{kind:"signed"}
-  }),{
-    timeoutMs:75_000,minSessionRemainingMs:76_000
-  });
+  for(const toolName of ["pcb_sync_from_schematic","route_apply_candidate",
+    "pcb_refill_zones","pcb_add_copper_file"]){
+    assert.deepEqual(mcpRequestBudget({
+      method:"call",toolName,proof:{kind:"signed"}
+    }),{
+      timeoutMs:75_000,minSessionRemainingMs:76_000
+    },toolName);
+  }
   assert.deepEqual(mcpRequestBudget({
     method:"call",toolName:"pcb_apply_edit_group",proof:{kind:"signed"}
   }),{
