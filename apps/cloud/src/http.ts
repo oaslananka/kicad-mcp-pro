@@ -923,12 +923,12 @@ async function handleRequest(
             if(!ticket){writeBlocked("ticket_refused");return null;}
             proof=JSON.parse(ticket.toString("utf8")) as object;
           }
-          let notSent=false;
+          const delivery={notSent:false};
           const reply=await relay.requestMcp(oauth,deviceId,projectId,{
             requestId,method:"call",toolName:name,argumentsJson,...(proof?{proof}:{}),
-            onNotSent:()=>{notSent=true;}
+            onNotSent:()=>{delivery.notSent=true;}
           });
-          if(!reply&&notSent){
+          if(!reply&&delivery.notSent){
             if(requiresWrite)writeBlocked("connector_not_ready");
             throw new ToolCallNotSentError();
           }
