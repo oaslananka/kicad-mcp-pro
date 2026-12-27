@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import type {AddressInfo} from "node:net";
 import {randomUUID} from "node:crypto";
 import {WebSocket} from "ws";
-import {attachConnectorWebSocket,mcpRequestBudget,mcpTimeoutDisposition}
+import {attachConnectorWebSocket,mcpRequestBudget,mcpSessionNeededMs,mcpTimeoutDisposition}
   from "../src/connector-ws.js";
 
 const deviceId="11111111-1111-4111-8111-111111111111";
@@ -56,6 +56,15 @@ test("generic MCP discovery tolerates cold local startup and leaves signed write
   }),{
     timeoutMs:30_000,minSessionRemainingMs:31_000
   });
+});
+
+test("a lookup leaves enough session time for the call that follows it",()=>{
+  assert.equal(mcpSessionNeededMs({method:"catalog",toolName:"pcb_move_footprint"}),46_000);
+  for(const toolName of ["run_drc","pcb_sync_from_schematic"])
+    assert.equal(mcpSessionNeededMs({method:"catalog",toolName}),91_000,toolName);
+  // Without a named tool no call follows, and a call needs only its own time.
+  assert.equal(mcpSessionNeededMs({method:"catalog"}),31_000);
+  assert.equal(mcpSessionNeededMs({method:"call",toolName:"run_drc"}),76_000);
 });
 
 test("only already-authorized read-only MCP timeouts may reconnect",()=>{
@@ -242,6 +251,26 @@ test("read-only MCP timeout keeps the signed Connector recoverable with fresh pr
         nextOffset:null}});
     assert.equal(ack.kind,"connector.mcp_ack");
     assert.equal((await call)?.tools?.[0]?.name,"kicad_get_version");
+
+    // 80 seconds are left: enough for a short call, not for a design rule check.
+    const now=performance.now.bind(performance);
+    const lateBy=now()+220_000;
+    performance.now=()=>now()+220_000;
+    try{
+      assert.ok(performance.now()>=lateBy);
+      let notSent=0;
+      const expired=new Promise<number>(resolve=>renewed.once("close",code=>resolve(code)));
+      const long={requestId:randomUUID(),toolName:"run_drc",argumentsJson:"{}",
+        onNotSent:()=>{notSent++;}};
+      assert.equal(await relay.requestMcp(oauth,deviceId,projectId,
+        {...long,method:"catalog",offset:0}),null);
+      assert.equal(notSent,1,"the caller learns that nothing was sent");
+      assert.equal(await expired,1000,"the Connector renews an expired session at once");
+      assert.equal(relay.isDeviceConnected(owner,deviceId),false);
+      assert.equal(await relay.requestMcp(oauth,deviceId,projectId,
+        {...long,method:"call"}),null);
+      assert.equal(notSent,2);
+    }finally{performance.now=now;}
   }finally{
     sockets.forEach(ws=>ws.terminate());
     await relay.close();

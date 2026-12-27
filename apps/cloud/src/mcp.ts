@@ -66,6 +66,12 @@ export type GenericMcpCatalog=Readonly<{
 export type GenericMcpCatalogReader=(
   deviceId:string,projectId:string,offset:number,toolName?:string
 )=>Promise<GenericMcpCatalog|null>;
+/** The call never left the server, so nothing ran on the user's computer. */
+export class ToolCallNotSentError extends Error{
+  constructor(){super("tool_call_not_sent");this.name="ToolCallNotSentError";}
+}
+const callNotSent={success:false,reason:"device_not_connected",retrySafe:true,
+  guidance:"Nothing ran. The user's computer was reconnecting. Try again in a few seconds."} as const;
 export type GenericMcpCaller=(
   deviceId:string,projectId:string,toolName:string,
   args:Record<string,unknown>,writeRequired:boolean
@@ -534,7 +540,8 @@ export function createCloudMcpHandler(
             const success=actual.isError!==true&&actual.structuredContent?.success!==false;
             return {...text({success,tool_name:request.tool_name,local_result:result}),
               ...(success?{}:{isError:true})};
-          }catch{
+          }catch(error){
+            if(error instanceof ToolCallNotSentError)return {...text(callNotSent),isError:true};
             return {...text({success:false,reason:"local_mcp_operation_unconfirmed",
               outcomeUnknown:write,retrySafe:!write}),isError:true};
           }
@@ -678,7 +685,8 @@ export function createCloudMcpHandler(
             const success=actual.isError!==true&&actual.structuredContent?.success!==false;
             return {...text({success,tool_name:tool.name,local_result:result}),
               ...(success?{}:{isError:true})};
-          }catch{
+          }catch(error){
+            if(error instanceof ToolCallNotSentError)return {...text(callNotSent),isError:true};
             return {...text({success:false,reason:"local_mcp_operation_unconfirmed",
               outcomeUnknown:needsWrite,retrySafe:!needsWrite}),isError:true};
           }
