@@ -27,6 +27,8 @@ _WORKER_SETTINGS = {
     "KICAD_MCP_PROFILE": "review",
     "KICAD_MCP_OPERATING_MODE": "readonly",
     "KICAD_MCP_ENABLE_EXPERIMENTAL_TOOLS": "false",
+    # KiCad may show a board of a project this caller has no access to.
+    "KICAD_MCP_PROJECT_BOARD_ONLY": "true",
 }
 
 # A project folder is not a capability to talk to a running KiCad editor. These

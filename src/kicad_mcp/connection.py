@@ -13,6 +13,7 @@ from kipy.kicad import KiCad
 
 from .config import get_config
 from .errors import KiCadBoardNotOpenError, KiCadMcpError, KiCadNotRunningError
+from .kicad.project_document import is_project_board
 from .kicad.session import KiCadSession
 
 
@@ -66,7 +67,7 @@ def get_kicad() -> KiCad:
 def get_board() -> Board:
     """Return the active board from KiCad."""
     try:
-        return cast(Board, _get_session().board())
+        board = cast(Board, _get_session().board())
     except KiCadConnectionError:
         raise
     except KiCadBoardNotOpenError as exc:
@@ -81,6 +82,13 @@ def get_board() -> Board:
         raise KiCadConnectionError(message) from exc
     except KiCadMcpError as exc:
         raise _connection_error(exc) from exc
+    cfg = get_config()
+    if cfg.project_board_only and not is_project_board(board, cfg.pcb_file):
+        raise KiCadConnectionError(
+            "The board open in KiCad belongs to another project, so it was not used.\n"
+            "Open the selected project's board in the KiCad PCB Editor to work on it live."
+        )
+    return board
 
 
 def get_connection_epoch() -> tuple[int, int]:
