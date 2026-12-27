@@ -43,7 +43,6 @@ EXTRA_READ_TOOLS: dict[str, tuple[str, ...]] = {
     ),
     "board": (
         "get_silk_to_pad_violations",
-        "pcb_block_list",
         "pcb_check_test_coverage",
         "pcb_get_footprint_layers",
         "pcb_get_groups",

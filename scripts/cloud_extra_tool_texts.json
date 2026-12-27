@@ -238,7 +238,7 @@
     },
     "export_ps": {
       "title": "Export board as PostScript",
-      "description": "Export the saved board as a PostScript file and save it in the project's output folder on the user's computer; the file is not sent to the chat. Unsaved edits in the board editor are ignored.",
+      "description": "Export the front copper and board outline of the saved board as one PostScript file and save it in the project's output folder on the user's computer; the file is not sent to the chat. Unsaved edits in the board editor are ignored.",
       "omit": [
         "output_path"
       ]
@@ -544,10 +544,6 @@
         "via_drill_mm": "Via drill diameter in millimetres echoed in the output plan. Default 0.2."
       }
     },
-    "pcb_block_list": {
-      "title": "List saved PCB placement blocks",
-      "description": "List named PCB placement blocks stored in the project-local sidecar blocks file. Creates an empty blocks file if missing and does not inspect the KiCad board."
-    },
     "pcb_check_creepage_clearance": {
       "title": "Estimate pad creepage and clearance",
       "description": "Run a first-pass pad-to-pad clearance estimate on the open board against an IEC-inspired voltage, pollution-degree and material-group table. Requires the board open in the KiCad board editor; checks only pads using circular approximations, ignores copper layers, tracks, vias and slots, and applies voltage_v to every net pair.",
@@ -609,8 +605,8 @@
       "description": "Return per-net pad, track, via and total routed-length statistics for up to 200 nets from the open board. Falls back to the saved board file if KiCad is closed, in which case only net names and codes are returned with zero item counts."
     },
     "pcb_get_origin": {
-      "title": "Show board auxiliary origin",
-      "description": "Return the board auxiliary origin coordinates in millimetres from the open board. Requires the board open in the KiCad board editor; has no file-based fallback."
+      "title": "Show board drill origin",
+      "description": "Return the board drill and placement origin coordinates in millimetres from the open board. Requires the board open in the KiCad board editor; has no file-based fallback."
     },
     "pcb_get_selection": {
       "title": "List selected board items",
@@ -641,7 +637,7 @@
     },
     "pcb_route_corner_style_gate": {
       "title": "Check tracks for 90-degree corners",
-      "description": "Check the saved board file for sharp 90-degree two-segment corners on the same net and layer as a cosmetic style lint. Unsaved editor edits are ignored, and standard KiCad tracks with integer net IDs are skipped by the current parser.",
+      "description": "Check the saved board file for sharp 90-degree two-segment corners on the same net and layer. This is a cosmetic style check, not an electrical one. Changes no design files, but needs edit access; unsaved edits in the board editor are ignored.",
       "parameters": {
         "max_90_degree_corners": "Maximum number of 90-degree corners allowed before failing the style check. Default 0.",
         "min_segment_length_mm": "Minimum segment length in millimetres for both legs of a corner to be checked. Default 0.25."
@@ -664,8 +660,8 @@
       }
     },
     "pcb_set_origin": {
-      "title": "Set board auxiliary origin",
-      "description": "Set the board auxiliary origin on the open board in KiCad. Requires the board open in the KiCad board editor; changes are not saved to disk until the board is saved.",
+      "title": "Set board drill origin",
+      "description": "Set the board drill and placement origin on the open board in KiCad. Requires the board open in the KiCad board editor; changes are not saved to disk until the board is saved.",
       "parameters": {
         "x_mm": "Target horizontal origin coordinate on the board in millimetres.",
         "y_mm": "Target vertical origin coordinate on the board in millimetres; larger values are lower."
