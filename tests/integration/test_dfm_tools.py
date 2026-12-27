@@ -75,6 +75,19 @@ async def test_dfm_profile_load_run_and_cost(
     assert "Quantity: 10" in cost
 
 
+def test_board_outline_is_not_counted_as_copper(mock_board) -> None:
+    from kicad_mcp.tools.dfm import _board_metrics
+
+    mock_board.get_enabled_layers.return_value = [
+        BoardLayer.BL_F_Cu,
+        BoardLayer.BL_B_Cu,
+        BoardLayer.BL_Edge_Cuts,
+    ]
+    mock_board.get_tracks.return_value = []
+    mock_board.get_vias.return_value = []
+    assert _board_metrics()["copper_layers"] == 2
+
+
 @pytest.mark.anyio
 async def test_legacy_dfm_validation_uses_profile_backend(
     sample_project,

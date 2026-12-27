@@ -114,7 +114,9 @@ def _board_metrics() -> dict[str, float | int | None]:
 
     board_metrics = cast(_BoardMetricsLike, board)
     layers = [
-        layer for layer in board_metrics.get_enabled_layers() if "_Cu" in BoardLayer.Name(layer)
+        layer
+        for layer in board_metrics.get_enabled_layers()
+        if BoardLayer.Name(layer).endswith("_Cu")
     ]
     tracks = board_metrics.get_tracks()
     vias = board_metrics.get_vias()
