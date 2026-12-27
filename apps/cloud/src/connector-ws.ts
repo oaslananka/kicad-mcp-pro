@@ -285,6 +285,16 @@ const CLOSE_POLICY=1008;
  * only a *new*, freshly signed session may accept another request. A
  * ticket-bearing tool call is potentially mutating, so it stays fail-closed.
  */
+const MCP_TOOL_NAME=/^[a-z][a-z0-9_]{0,127}$/;
+function validMcpRequest(request:Readonly<{method:"catalog"|"call";offset?:number;
+  toolName?:string;argumentsJson?:string}>):boolean{
+  const {method,offset,toolName,argumentsJson}=request;
+  if(toolName!==undefined&&!MCP_TOOL_NAME.test(toolName))return false;
+  if(method==="catalog")
+    return Number.isSafeInteger(offset)&&offset!>=0&&offset!<=512;
+  return method==="call"&&toolName!==undefined&&typeof argumentsJson==="string"&&
+    Buffer.byteLength(argumentsJson,"utf8")<=32_768;
+}
 // A lookup starts a worker on the user's computer, which can take a while.
 const LOOKUP_ALLOWANCE_MS=15_000;
 /** How much session time a request needs. A lookup for a named tool is always
@@ -1114,7 +1124,8 @@ export function attachConnectorWebSocket(
     const notSent=():null=>{request.onNotSent?.();return null;};
     if(stopped||!oauth||!z.uuid().safeParse(deviceId).success||
        !z.uuid().safeParse(projectId).success||
-       !z.uuid().safeParse(request.requestId).success)return notSent();
+       !z.uuid().safeParse(request.requestId).success||
+       !validMcpRequest(request))return notSent();
     const budget=mcpRequestBudget(request);
     const neededMs=mcpSessionNeededMs(request);
     const current=readyDevices.get(socketKey(oauth.ownerSub,deviceId));
@@ -1141,17 +1152,6 @@ export function attachConnectorWebSocket(
       }
       return notSent();
     }
-    if(request.method==="catalog"){
-      if(!Number.isSafeInteger(request.offset)||request.offset!<0||
-         request.offset!>512||
-          (request.toolName!==undefined&&
-           !/^[a-z][a-z0-9_]{0,127}$/.test(request.toolName)))return notSent();
-    }else if(request.method==="call"){
-      if(typeof request.toolName!=="string"||
-         !/^[a-z][a-z0-9_]{0,127}$/.test(request.toolName)||
-         typeof request.argumentsJson!=="string"||
-         Buffer.byteLength(request.argumentsJson,"utf8")>32_768)return notSent();
-    }else return notSent();
     const sequence=current.entry.readSequence.reserve();
     if(sequence===null)return notSent();
     return new Promise<GenericMcpReply|null>(resolve=>{
