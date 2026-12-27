@@ -96,6 +96,47 @@ def test_accepts_only_one_named_sheet(tmp_path: Path) -> None:
     assert 'Sheetname" "Child"' in file.read_text()
 
 
+@pytest.mark.parametrize("with_instances", [True, False])
+def test_added_sheet_keeps_everything_the_serializer_drops(
+    tmp_path: Path, with_instances: bool
+) -> None:
+    """The library rewrites every KiCad 10 symbol, so its output is never the new file."""
+    file = tmp_path / "probe.kicad_sch"
+    source = _source()
+    if not with_instances:
+        source = source.replace('(sheet_instances (path "/" (page "1")))\n', "")
+    file.write_text(source)
+    end = source.rindex(")")
+    lossy = (source[:end] + SHEET + source[end:]).replace('(comment 1 "assembly note")', "")
+    lossy = lossy.replace('(uuid "11111111', '(fields_autoplaced no) (uuid "11111111')
+    assert guarded_kicad_api_save(StubSerializer(lossy), file, added_sheet_name="Child")
+    saved = file.read_text()
+    assert saved.count('Sheetname" "Child"') == 1
+    assert "fields_autoplaced" not in saved
+    without = saved.replace(SHEET.rstrip("\n"), "")
+    assert "".join(without.split()) == "".join(source.split())
+
+
+def test_added_sheet_refuses_a_second_new_sheet(tmp_path: Path) -> None:
+    file = tmp_path / "probe.kicad_sch"
+    source = _source()
+    file.write_text(source)
+    extra = SHEET + SHEET.replace('"Child"', '"Other"')
+    serializer = StubSerializer(source.replace("(sheet_instances", extra + "(sheet_instances"))
+    with pytest.raises(SchematicWriteUnsafeError, match="number or name"):
+        guarded_kicad_api_save(serializer, file, added_sheet_name="Child")
+    assert file.read_text() == source
+
+
+def test_added_sheet_refuses_a_schematic_without_content(tmp_path: Path) -> None:
+    file = tmp_path / "probe.kicad_sch"
+    file.write_text("(kicad_sch)\n")
+    serializer = StubSerializer("(kicad_sch\n" + SHEET + ")\n")
+    with pytest.raises(SchematicWriteUnsafeError, match="where to add"):
+        guarded_kicad_api_save(serializer, file, added_sheet_name="Child")
+    assert file.read_text() == "(kicad_sch)\n"
+
+
 def test_rejects_other_sheet_even_when_one_expected(tmp_path: Path) -> None:
     file = tmp_path / "probe.kicad_sch"
     source = _source()
