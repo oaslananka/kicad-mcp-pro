@@ -4,4 +4,4 @@ from __future__ import annotations
 
 __all__ = ["__version__"]
 
-__version__ = "4.43.0"  # x-release-please-version
+__version__ = "4.44.0"  # x-release-please-version

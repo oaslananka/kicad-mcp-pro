@@ -10,6 +10,18 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.44.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.43.0...mcp-server-v4.44.0) (2026-12-27)
+
+
+### Features
+
+* **cloud:** offer output, parts and analysis tools behind a switch, and fix tools that failed in KiCad 10 ([#2315](https://github.com/oaslananka/kicad-mcp-pro/issues/2315)) ([ceb9e02](https://github.com/oaslananka/kicad-mcp-pro/commit/ceb9e02fe3f863e905a564d1d1621c0ea1b47d4a))
+
+
+### Bug Fixes
+
+* **cloud:** reconnect at once when Cloud renews a session early ([#2316](https://github.com/oaslananka/kicad-mcp-pro/issues/2316)) ([ed25cfa](https://github.com/oaslananka/kicad-mcp-pro/commit/ed25cfa98c193f01a5bf2e396f6c9e31ce5bc208))
+
 ## [4.43.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.42.0...mcp-server-v4.43.0) (2026-12-27)
 
 

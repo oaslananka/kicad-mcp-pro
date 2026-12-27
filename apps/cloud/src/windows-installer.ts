@@ -1,5 +1,5 @@
 /** The Windows app is an asset of the server release with the same version. */
-export const windowsInstallerVersion="4.43.0"; // x-release-please-version
+export const windowsInstallerVersion="4.44.0"; // x-release-please-version
 const releases="https://github.com/oaslananka/kicad-mcp-pro/releases";
 export const windowsInstallerUrl=
   `${releases}/download/mcp-server-v${windowsInstallerVersion}/KiCadMcpPro-Setup-${windowsInstallerVersion}.exe`;
