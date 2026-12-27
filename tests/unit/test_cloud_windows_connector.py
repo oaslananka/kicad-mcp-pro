@@ -1115,7 +1115,11 @@ def test_background_task_duplicate_connector_reports_actionable_reason(
 
 def test_successful_long_signed_session_refreshs_quickly_without_handshake_flood() -> None:
     assert connector._session_retry_delay(True, 241.0, 0, 0.5) == 2.0
-    assert connector._session_retry_delay(True, 16.0, 0, 0.5) == 16.0
+    # Attempts stay at least fifteen seconds apart, counted from the last start.
+    assert connector._session_retry_delay(True, 5.0, 0, 0.5) == 11.0
+    assert connector._session_retry_delay(True, 16.0, 0, 0.5) == 1.5
+    assert connector._session_retry_delay(True, 215.0, 0, 0.5) == 1.5
+    assert connector._session_retry_delay(False, 215.0, 1, 0.5) == 31.0
     assert connector._session_retry_delay(False, 241.0, 2, 0.5) == 61.0
     assert connector._session_retry_delay(True, 241.0, 3, 1.0) == 3.0
 

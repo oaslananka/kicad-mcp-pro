@@ -16,6 +16,8 @@ from time import perf_counter
 from typing import Any, Protocol
 from uuid import UUID
 
+from websockets.exceptions import ConnectionClosedOK
+
 from kicad_mcp.cloud_folder_browse_receiver import (
     LocalFolderBrowseService,
     handle_folder_frame,
@@ -350,6 +352,16 @@ async def _serve_one_signed_frame(
     return 1
 
 
+def _is_session_renewal(closed: ConnectionClosedOK) -> bool:
+    """Whether Cloud ended the lease on purpose, so that a new one is signed.
+
+    The reason only decides how soon to reconnect. It is never shown or logged,
+    and every new session proves the device key again.
+    """
+    received = closed.rcvd
+    return received is not None and received.code == 1000 and received.reason == "session_expired"
+
+
 async def _receive_before_drain(
     socket: AuthenticatedReadSocket,
     remaining: float,
@@ -407,6 +419,12 @@ async def _serve_signed_read_frames(
         except TimeoutError:
             # This is an expected idle lease refresh, not a failed handshake.
             # Work already dispatched runs to its normal per-command deadline.
+            _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
+            return
+        except ConnectionClosedOK as closed:
+            # Nothing was running: this only covers the wait for the next frame.
+            if not _is_session_renewal(closed):
+                raise
             _report_activity(on_activity, _LEASE_REFRESH_MESSAGE)
             return
         if raw is None or (drain is not None and drain.is_set()):

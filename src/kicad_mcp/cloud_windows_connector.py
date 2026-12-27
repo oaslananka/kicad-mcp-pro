@@ -756,9 +756,10 @@ def _next_failure_count(
     return failures + 1
 
 
-# A clean, fully-lived signed lease needs a quick next handshake. The
-# initial/short sessions and all transport failures keep bounded backoff
-# to respect the Cloud rate limit (five device challenges per minute).
+# A clean, fully-lived signed lease needs a quick next handshake. After a
+# shorter clean session the time it lasted counts toward the minimum spacing,
+# and all transport failures keep bounded backoff, to respect the Cloud rate
+# limit (five device challenges per minute).
 _LONG_LIVED_SESSION_SECONDS = 225.0
 
 
@@ -767,7 +768,7 @@ def _session_retry_delay(
 ) -> float:
     if succeeded and elapsed_seconds >= _LONG_LIVED_SESSION_SECONDS:
         return 1.0 + 2.0 * jitter
-    return reconnect_delay_seconds(failures, jitter)
+    return reconnect_delay_seconds(failures, jitter, elapsed_seconds)
 
 
 def _notify_owner_reapproval(
