@@ -21,6 +21,7 @@ from sexpdata import Symbol, loads  # type: ignore[import-untyped]
 from ..errors import SchematicWriteUnsafeError
 
 _TAG_RE = re.compile(r"[a-zA-Z0-9_-]+")
+_WRONG_SHEET = "Unexpected number or name of added schematic sheets"
 
 
 class _CanSave(Protocol):
@@ -125,7 +126,7 @@ def _safe_comparison(
             _canonical(_expected_symbol(node, moved) if _kind(node) == "symbol" else node)
         )
     if added_sheet_found != (1 if added_sheet_name is not None else 0):
-        raise SchematicWriteUnsafeError("Unexpected number or name of added schematic sheets")
+        raise SchematicWriteUnsafeError(_WRONG_SHEET)
     if before_count != Counter(after_normalized):
         raise SchematicWriteUnsafeError(
             "Refusing kicad-sch-api save: it modified schematic structure "
@@ -306,13 +307,13 @@ def _merge_added_sheet(original: str, serialized: str, name: str) -> str:
         if tag == "sheet" and _sheet_name(loads(serialized[start:end])) == name
     ]
     if len(added) != 1:
-        raise SchematicWriteUnsafeError("Unexpected number or name of added schematic sheets")
+        raise SchematicWriteUnsafeError(_WRONG_SHEET)
     before = Counter(_canonical(node) for node in _parse_nodes(original) if _kind(node) == "sheet")
     after = Counter(_canonical(node) for node in _parse_nodes(serialized) if _kind(node) == "sheet")
     after.subtract([_canonical(loads(added[0]))])
     # An unrequested sheet is a wrong request, not a serializer loss to repair.
     if sum(after.values()) != sum(before.values()):
-        raise SchematicWriteUnsafeError("Unexpected number or name of added schematic sheets")
+        raise SchematicWriteUnsafeError(_WRONG_SHEET)
     children = _root_children_spans(original)
     # KiCad writes sheets last, right before the sheet instances.
     instances = [start for tag, start, _end in children if tag == "sheet_instances"]

@@ -72,6 +72,12 @@ export class ToolCallNotSentError extends Error{
 }
 const callNotSent={success:false,reason:"device_not_connected",retrySafe:true,
   guidance:"Nothing ran. The user's computer was reconnecting. Try again in a few seconds."} as const;
+/** After dispatch the outcome of an edit is unknown, so it must not be repeated. */
+function localCallFailure(error:unknown,write:boolean){
+  return error instanceof ToolCallNotSentError?callNotSent:
+    {success:false,reason:"local_mcp_operation_unconfirmed",
+      outcomeUnknown:write,retrySafe:!write};
+}
 export type GenericMcpCaller=(
   deviceId:string,projectId:string,toolName:string,
   args:Record<string,unknown>,writeRequired:boolean
@@ -542,9 +548,7 @@ export function createCloudMcpHandler(
             return {...text({success,tool_name:request.tool_name,local_result:result}),
               ...(success?{}:{isError:true})};
           }catch(error){
-            if(error instanceof ToolCallNotSentError)return {...text(callNotSent),isError:true};
-            return {...text({success:false,reason:"local_mcp_operation_unconfirmed",
-              outcomeUnknown:write,retrySafe:!write}),isError:true};
+            return {...text(localCallFailure(error,write)),isError:true};
           }
         };
         // Write remains immediate and is never placed in this queue.
@@ -687,9 +691,7 @@ export function createCloudMcpHandler(
             return {...text({success,tool_name:tool.name,local_result:result}),
               ...(success?{}:{isError:true})};
           }catch(error){
-            if(error instanceof ToolCallNotSentError)return {...text(callNotSent),isError:true};
-            return {...text({success:false,reason:"local_mcp_operation_unconfirmed",
-              outcomeUnknown:needsWrite,retrySafe:!needsWrite}),isError:true};
+            return {...text(localCallFailure(error,needsWrite)),isError:true};
           }
         };
         return needsWrite?execute():

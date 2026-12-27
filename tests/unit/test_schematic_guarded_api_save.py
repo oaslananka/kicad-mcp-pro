@@ -128,6 +128,15 @@ def test_added_sheet_refuses_a_second_new_sheet(tmp_path: Path) -> None:
     assert file.read_text() == source
 
 
+def test_added_sheet_refuses_a_schematic_without_content(tmp_path: Path) -> None:
+    file = tmp_path / "probe.kicad_sch"
+    file.write_text("(kicad_sch)\n")
+    serializer = StubSerializer("(kicad_sch\n" + SHEET + ")\n")
+    with pytest.raises(SchematicWriteUnsafeError, match="where to add"):
+        guarded_kicad_api_save(serializer, file, added_sheet_name="Child")
+    assert file.read_text() == "(kicad_sch)\n"
+
+
 def test_rejects_other_sheet_even_when_one_expected(tmp_path: Path) -> None:
     file = tmp_path / "probe.kicad_sch"
     source = _source()
