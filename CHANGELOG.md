@@ -10,6 +10,26 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.43.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.42.0...mcp-server-v4.43.0) (2026-12-27)
+
+
+### Features
+
+* **cloud:** prepare placement, routing and more schematic tools as a preview ([#2311](https://github.com/oaslananka/kicad-mcp-pro/issues/2311)) ([e6d03cf](https://github.com/oaslananka/kicad-mcp-pro/commit/e6d03cf7a70ba77e2ff55e7bec1f77efba13ffe5))
+
+
+### Bug Fixes
+
+* **cloud:** never pair a Windows computer twice during setup ([#2313](https://github.com/oaslananka/kicad-mcp-pro/issues/2313)) ([153c70b](https://github.com/oaslananka/kicad-mcp-pro/commit/153c70b45210893b26fcc8d83e444f4b1b298f55))
+* **cloud:** use only the selected project's open board ([#2310](https://github.com/oaslananka/kicad-mcp-pro/issues/2310)) ([cf2214e](https://github.com/oaslananka/kicad-mcp-pro/commit/cf2214e7313aea3e2da6da9a26f4c6361062c656))
+* create child sheets safely and report unsent Cloud calls correctly ([#2312](https://github.com/oaslananka/kicad-mcp-pro/issues/2312)) ([9e967e5](https://github.com/oaslananka/kicad-mcp-pro/commit/9e967e5fbea331be310aac454cd052dff5cc09db))
+
+
+### Documentation
+
+* **cloud:** record the Claude directory appeal ([#2309](https://github.com/oaslananka/kicad-mcp-pro/issues/2309)) ([b790845](https://github.com/oaslananka/kicad-mcp-pro/commit/b790845df6705be389e57bd49947b17f900d0cbf))
+* **cloud:** record the Claude directory submission ([#2308](https://github.com/oaslananka/kicad-mcp-pro/issues/2308)) ([30f74a4](https://github.com/oaslananka/kicad-mcp-pro/commit/30f74a4b0c26206e2ed4d4552dd6b76c9aab8230))
+
 ## [4.42.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.41.0...mcp-server-v4.42.0) (2026-12-26)
 
 
