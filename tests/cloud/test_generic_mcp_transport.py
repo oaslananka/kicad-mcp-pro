@@ -12,6 +12,7 @@ import pytest
 from mcp.types import Tool
 
 from kicad_mcp.cloud_generic_mcp_transport import (
+    _BOARD_FILE_WRITERS,
     GenericMcpTransportError,
     GenericProjectMcpService,
 )
@@ -22,6 +23,12 @@ DEVICE = "11111111-1111-4111-8111-111111111111"
 PROJECT = "22222222-2222-4222-8222-222222222222"
 SESSION = "33333333-3333-4333-8333-333333333333"
 REQ = "44444444-4444-4444-8444-444444444444"
+LIVE_ROUTE_WRITERS = (
+    "route_apply_candidate",
+    "route_apply_one_through_via_candidate",
+    "route_apply_straight_differential_pair_candidate",
+    "route_apply_coupled_differential_pair_candidate",
+)
 
 
 class FakeWorker:
@@ -284,6 +291,14 @@ def test_pcb_writer_gets_explicit_verified_native_binding(tmp_path, monkeypatch)
     assert GenericProjectMcpService._native_instance_for_call(service, project, read) is None
     other = SimpleNamespace(write_approved=True, name="sch_add_wire")
     assert GenericProjectMcpService._native_instance_for_call(service, project, other) is None
+    for name in LIVE_ROUTE_WRITERS:
+        steps.clear()
+        route = SimpleNamespace(write_approved=True, name=name, arguments={})
+        bound = GenericProjectMcpService._native_instance_for_call(service, project, route)
+        assert bound is instance, name
+        assert steps == ["live-board", "probe"], name
+    plan = SimpleNamespace(write_approved=False, name="route_plan_between_pads")
+    assert GenericProjectMcpService._native_instance_for_call(service, project, plan) is None
 
 
 @pytest.mark.parametrize("stem", ["clean-led-kicad10", "x-chip", "R0", "rev2026"])
@@ -624,8 +639,9 @@ def test_write_opt_in_needs_a_replay_record() -> None:
         )
 
 
+@pytest.mark.parametrize("name", sorted(_BOARD_FILE_WRITERS))
 @pytest.mark.parametrize("arguments", [{}, {"allow_open_board": False}])
-def test_board_file_sync_works_with_a_closed_board(tmp_path, monkeypatch, arguments) -> None:
+def test_board_file_edit_works_with_a_closed_board(tmp_path, monkeypatch, name, arguments) -> None:
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
 
     project = OperatorProject(
@@ -635,12 +651,13 @@ def test_board_file_sync_works_with_a_closed_board(tmp_path, monkeypatch, argume
         "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb",
         lambda _: pytest.fail("the sync tool guards open boards by itself"),
     )
-    call = SimpleNamespace(write_approved=True, name="pcb_sync_from_schematic", arguments=arguments)
+    call = SimpleNamespace(write_approved=True, name=name, arguments=arguments)
     service = SimpleNamespace(recovery_fence=None)
     assert GenericProjectMcpService._native_instance_for_call(service, project, call) is None
 
 
-def test_overwriting_an_open_board_still_needs_the_owner_board(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("name", sorted(_BOARD_FILE_WRITERS))
+def test_overwriting_an_open_board_still_needs_the_owner_board(tmp_path, monkeypatch, name) -> None:
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
 
     project = OperatorProject(
@@ -655,7 +672,7 @@ def test_overwriting_an_open_board_still_needs_the_owner_board(tmp_path, monkeyp
     monkeypatch.setattr("kicad_mcp.connection.get_board", other_board)
     call = SimpleNamespace(
         write_approved=True,
-        name="pcb_sync_from_schematic",
+        name=name,
         arguments={"allow_open_board": True},
     )
     service = SimpleNamespace(recovery_fence=None)

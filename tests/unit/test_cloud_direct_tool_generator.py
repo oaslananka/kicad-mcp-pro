@@ -65,6 +65,37 @@ def test_canonical_generated_pilot_is_reviewable_and_deterministic() -> None:
     assert render(tools) == render(build(source))
 
 
+def test_preview_tools_stay_apart_from_the_published_list() -> None:
+    source = json.loads((ROOT / "integrations/common/capability-catalog.json").read_text("utf-8"))
+    preview = generator["build_preview"](source)
+    names = {tool["name"] for tool in preview}
+    assert names == set(generator["PREVIEW_NAMES"])
+    assert not names & set(PILOT_NAMES)
+    titles = [tool["title"] for tool in [*preview, *build(source)]]
+    assert len(set(titles)) == len(titles)
+    published = (ROOT / "apps/cloud/src/cloud-direct-tool-contracts.generated.ts").read_text(
+        encoding="utf-8"
+    )
+    assert not [name for name in names if f'"name": "{name}"' in published]
+    generated = (ROOT / "apps/cloud/src/cloud-preview-tool-contracts.generated.ts").read_text(
+        encoding="utf-8"
+    )
+    assert generated == generator["render_preview"](preview)
+
+
+def test_preview_texts_are_complete_and_do_not_steer_the_model() -> None:
+    source = json.loads((ROOT / "integrations/common/capability-catalog.json").read_text("utf-8"))
+    every = {str(tool["name"]) for tool in source["tools"]}
+    for tool in generator["build_preview"](source):
+        assert "allow_open_board" not in tool["inputSchema"]["properties"], tool["name"]
+        texts = [tool["description"]]
+        texts += [value["description"] for value in tool["inputSchema"]["properties"].values()]
+        for text in texts:
+            assert text and text.isascii(), (tool["name"], text)
+            assert not every & set(re.findall(r"[a-z]+(?:_[a-z0-9]+)+", text)), (tool["name"], text)
+            assert not re.search(r"(?i)\b(you must|always call|call this|first call)\b", text), text
+
+
 def test_new_unreviewed_local_tools_do_not_auto_publish() -> None:
     source = fixture()
     baseline = render(build(source))

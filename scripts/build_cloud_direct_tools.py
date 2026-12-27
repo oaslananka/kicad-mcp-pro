@@ -19,6 +19,8 @@ LOCAL = ROOT / "integrations/common/capability-catalog.json"
 # server's own texts also name tools and options that Cloud does not offer.
 TEXTS = ROOT / "scripts/cloud_direct_tool_texts.json"
 OUTPUT = ROOT / "apps/cloud/src/cloud-direct-tool-contracts.generated.ts"
+PREVIEW_TEXTS = ROOT / "scripts/cloud_preview_tool_texts.json"
+PREVIEW_OUTPUT = ROOT / "apps/cloud/src/cloud-preview-tool-contracts.generated.ts"
 
 # New local tools remain private until an explicit review adds them here, with
 # the title agent settings and directory reviewers show.
@@ -71,11 +73,82 @@ WRITE_TOOLS = {
     "pcb_sync_from_schematic": "Update the board from the schematic",
     "pcb_save": "Save the board",
 }
-TITLES = {**READ_TOOLS, **WRITE_TOOLS}
-PILOT_NAMES = tuple(TITLES)
+# Offered only where the operator turns the preview on. They stay in their own
+# file so that the published list, and its revision, cannot change with them.
+PREVIEW_READ_TOOLS = {
+    "get_courtyard_violations": "Find overlapping footprints",
+    "get_unconnected_nets": "List unrouted connections",
+    "pcb_get_pads": "List board pads",
+    "pcb_get_zones": "List board copper zones",
+    "pcb_placement_quality_report": "Rate the component placement",
+    "route_plan_between_pads": "Preview a route between two pads",
+    "route_plan_coupled_differential_pair": "Preview a coupled differential pair",
+    "route_plan_one_through_via": "Preview a route with one via",
+    "route_plan_straight_differential_pair": "Preview a straight differential pair",
+    "sch_check_power_flags": "Check schematic power flags",
+    "sch_find_free_placement": "Find free space on the schematic",
+    "validate_footprints_vs_schematic": "Compare the board with the schematic",
+}
+PREVIEW_WRITE_TOOLS = {
+    "pcb_add_copper_file": "Add tracks and vias to the closed board",
+    "pcb_add_copper_zone": "Add a copper zone",
+    "pcb_add_fiducial_marks": "Add fiducial marks",
+    "pcb_add_mounting_holes": "Add mounting holes",
+    "pcb_add_teardrops": "Add teardrops to pads",
+    "pcb_add_text": "Add text to the board",
+    "pcb_add_track": "Add a board track",
+    "pcb_add_tracks_bulk": "Add several board tracks",
+    "pcb_add_via": "Add a via",
+    "pcb_align_footprints": "Align footprints in a row or column",
+    "pcb_apply_edit_group": "Apply several board edits as one step",
+    "pcb_auto_place_by_schematic": "Place footprints like the schematic",
+    "pcb_delete_items": "Delete board items",
+    "pcb_group_by_function": "Place footprints in groups",
+    "pcb_move_footprint": "Move a footprint",
+    "pcb_place_decoupling_caps": "Place decoupling capacitors",
+    "pcb_place_footprints_file": "Place footprints at exact positions",
+    "pcb_refill_zones": "Refill all copper zones",
+    "pcb_set_board_outline": "Draw the board outline",
+    "pcb_set_board_outline_file": "Set the outline of the closed board",
+    "pcb_set_footprint_layer": "Move a footprint to the other side",
+    "pcb_set_keepout_zone": "Add a keep-out area",
+    "pcb_set_stackup": "Set the board stackup",
+    "route_apply_candidate": "Route between two pads",
+    "route_apply_coupled_differential_pair_candidate": "Route a coupled differential pair",
+    "route_apply_one_through_via_candidate": "Route with one via",
+    "route_apply_straight_differential_pair_candidate": "Route a straight differential pair",
+    "sch_add_bus": "Add a schematic bus",
+    "sch_add_bus_wire_entry": "Add a bus entry",
+    "sch_add_global_label": "Add a global label",
+    "sch_add_hierarchical_label": "Add a hierarchical label",
+    "sch_add_labels": "Add several net labels",
+    "sch_add_missing_junctions": "Add missing wire junctions",
+    "sch_add_sheet_pin": "Add a pin to a sheet",
+    "sch_autoplace_fields": "Tidy symbol text positions",
+    "sch_build_circuit": "Replace the schematic with a new circuit",
+    "sch_create_sheet": "Add a child sheet",
+    "sch_delete_no_connect": "Delete a no-connect mark",
+    "sch_move_label": "Move a net label",
+    "sch_route_wire_between_pins": "Wire two symbol pins",
+    "sch_set_dnp": "Mark a symbol as not fitted",
+    "sch_update_properties": "Set a symbol field",
+}
+TITLES = {**READ_TOOLS, **WRITE_TOOLS, **PREVIEW_READ_TOOLS, **PREVIEW_WRITE_TOOLS}
+PILOT_NAMES = (*READ_TOOLS, *WRITE_TOOLS)
+PREVIEW_NAMES = (*PREVIEW_READ_TOOLS, *PREVIEW_WRITE_TOOLS)
 REVIEWED_WRITES = frozenset(WRITE_TOOLS)
 # Reads whose maturity is not yet "stable".
 REVIEWED_EXPERIMENTAL_READS = frozenset({"pcb_get_tracks"})
+REVIEWED_PREVIEW_WRITES = frozenset(PREVIEW_WRITE_TOOLS)
+REVIEWED_PREVIEW_UNSTABLE_READS = frozenset(
+    {
+        "pcb_get_zones",
+        "route_plan_between_pads",
+        "route_plan_coupled_differential_pair",
+        "route_plan_one_through_via",
+        "route_plan_straight_differential_pair",
+    }
+)
 PROJECT_ID_SCHEMA = {
     "type": "string",
     "format": "uuid",
@@ -96,7 +169,11 @@ def _is_reviewable_pilot_tool(
 ) -> bool:
     tier = capability.get("tier")
     maturity = capability.get("maturity")
-    reviewed = REVIEWED_WRITES if tier == "write" else REVIEWED_EXPERIMENTAL_READS
+    reviewed = (
+        REVIEWED_WRITES | REVIEWED_PREVIEW_WRITES
+        if tier == "write"
+        else REVIEWED_EXPERIMENTAL_READS | REVIEWED_PREVIEW_UNSTABLE_READS
+    )
     if (
         tier not in {"read", "write"}
         or maturity not in {"stable", "beta", "experimental"}
@@ -205,6 +282,16 @@ def build(catalog: dict[str, object]) -> list[dict[str, object]]:
     return sorted(tools, key=lambda entry: entry["name"])
 
 
+def build_preview(catalog: dict[str, object]) -> list[dict[str, object]]:
+    indexed = _index_catalog_tools(catalog)
+    texts = json.loads(PREVIEW_TEXTS.read_text(encoding="utf-8"))
+    published = json.loads(TEXTS.read_text(encoding="utf-8"))
+    texts["shared_parameters"] = {**published["shared_parameters"], **texts["shared_parameters"]}
+    if set(texts["tools"]) != set(PREVIEW_NAMES):
+        raise ValueError("Preview texts must match the reviewed preview tools")
+    return [_build_pilot_tool(name, indexed, texts) for name in sorted(PREVIEW_NAMES)]
+
+
 def _render_tools(tools: list[dict[str, object]]) -> tuple[str, str]:
     """Share the exact validation-report properties without changing the JSON contract."""
     reports = [tool for tool in tools if tool["name"] in {"run_erc", "run_drc"}]
@@ -248,21 +335,39 @@ def render(
     )
 
 
+def render_preview(tools: list[dict[str, object]]) -> str:
+    encoded = json.dumps(tools, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    revision = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    readable = json.dumps(tools, ensure_ascii=False, indent=2, sort_keys=True)
+    return (
+        "// Generated by scripts/build_cloud_direct_tools.py; do not hand-edit.\n"
+        "// Offered only with CLOUD_MCP_PREVIEW_TOOLS; never part of the published list.\n"
+        f'export const CLOUD_PREVIEW_TOOL_REVISION = "{revision}";\n'
+        f"export const CLOUD_PREVIEW_TOOLS = {readable} as const;\n"
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    generated = render(build(json.loads(LOCAL.read_text(encoding="utf-8"))))
+    catalog = json.loads(LOCAL.read_text(encoding="utf-8"))
+    outputs = {
+        OUTPUT: render(build(catalog)),
+        PREVIEW_OUTPUT: render_preview(build_preview(catalog)),
+    }
     if args.check:
-        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != generated:
-            print(
-                "Cloud direct tool contract drift: regenerate published pilot metadata",
-                file=sys.stderr,
-            )
-            return 1
+        for path, generated in outputs.items():
+            if not path.exists() or path.read_text(encoding="utf-8") != generated:
+                print(
+                    f"Cloud direct tool contract drift: regenerate {path.name}",
+                    file=sys.stderr,
+                )
+                return 1
         print("Cloud direct tool contract OK")
         return 0
-    OUTPUT.write_text(generated, encoding="utf-8", newline="\n")
+    for path, generated in outputs.items():
+        path.write_text(generated, encoding="utf-8", newline="\n")
     print("Generated independent Cloud MCP pilot tool metadata")
     return 0
 

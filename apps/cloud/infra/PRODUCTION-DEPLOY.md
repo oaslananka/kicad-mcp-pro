@@ -91,6 +91,11 @@ local tools outside the reviewed set are no longer reachable through Cloud. It
 needs managed reads and writes on. AI apps read the tool list when they connect;
 reconnect them after the change.
 
+**Preview tools.** `CLOUD_MCP_PREVIEW_TOOLS=true` adds newer named tools, such as
+placement and routing, that are not in the published list yet. Use it on staging
+only and leave it off in production: directory reviewers compare the live list
+with the submitted one.
+
 ## Recovery
 
 Before moving the public origin, establish whether old PostgreSQL data is

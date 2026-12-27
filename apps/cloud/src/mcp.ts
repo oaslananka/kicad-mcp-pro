@@ -114,7 +114,8 @@ export function createCloudMcpHandler(
   protectedResourceMetadataUrl?:string,
   genericMcpCatalog?:GenericMcpCatalogReader,
   genericMcpCall?:GenericMcpCaller,
-  directToolsEnabled=false
+  directToolsEnabled=false,
+  previewToolsEnabled=false
 ) {
   // What apps show a person instead of the package id or the bare domain.
   const site=protectedResourceMetadataUrl?new URL(protectedResourceMetadataUrl).origin:undefined;
@@ -697,7 +698,7 @@ export function createCloudMcpHandler(
           runSerializedCloudRead(inventory,actor.sub,project.deviceId,execute,
             ()=>({...text({success:false,reason:"owner_connector_mcp_busy",
               retrySafe:true,guidance:"The owner Connector is busy. Retry this READ after the current operation finishes; no local tool was dispatched."}),isError:true}));
-      });
+      },previewToolsEnabled);
     }
 
     return mcp;

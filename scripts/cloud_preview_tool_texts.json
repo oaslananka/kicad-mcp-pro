@@ -1,0 +1,539 @@
+{
+  "shared_parameters": {},
+  "tools": {
+    "get_courtyard_violations": {
+      "description": "Run KiCad's design rule check on the saved board file and list courtyard violations, up to 200 items by default. Unsaved edits in the board editor are ignored. This can take up to a minute."
+    },
+    "get_unconnected_nets": {
+      "description": "Run KiCad's design rule check on the saved board file and list unconnected net items, up to 200 items by default. Unsaved edits in the board editor are ignored. This can take up to a minute."
+    },
+    "pcb_add_copper_file": {
+      "description": "Add explicit straight tracks and through-vias to a KiCad 10 board file. The board must be closed in the KiCad board editor. Writes a backup and checks that KiCad keeps every new item before replacing the file. Does not plan routes, block on design rule errors, or verify manufacturing. Identical repeat calls make no change.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "tracks": "List of straight tracks (x1_mm, y1_mm, x2_mm, y2_mm in millimetres, -5000 to 5000, non-zero length; optional layer default F.Cu, width_mm > 0 to 100 default 0.25, existing net_name). Combined with vias: 1 to 1000 items.",
+        "vias": "List of through-vias from F.Cu to B.Cu (x_mm, y_mm in millimetres, -5000 to 5000; optional diameter_mm default 0.8 and drill_mm default 0.4 with 0 < drill < diameter <= 20; optional existing net_name). Combined with tracks: 1 to 1000 items."
+      }
+    },
+    "pcb_add_copper_zone": {
+      "description": "Add a copper pour polygon on one copper layer and refill all zones (up to 60 seconds). The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved, and are not checked for manufacturing.",
+      "parameters": {
+        "clearance_mm": "Minimum clearance between the zone copper and other copper in millimetres, greater than 0 up to 10. Default 0.3.",
+        "corners": "List of 3 to 128 polygon corners, each with x_mm and y_mm in millimetres (-2000 to 2000). At least 3 distinct points are needed.",
+        "layer": "Target copper layer using underscore notation: F_Cu, B_Cu or In1_Cu through In8_Cu.",
+        "min_width_mm": "Minimum copper island thickness in millimetres, greater than 0 up to 10. Default 0.25.",
+        "name": "Optional zone name, up to 120 characters. Defaults to <net_name>_<layer>_ZONE when empty.",
+        "net_name": "Name of the net assigned to this copper pour, 1 to 240 characters.",
+        "priority": "Fill priority from 0 to 255; higher numbers fill first. Default 0.",
+        "thermal_bridge_width_mm": "Width of thermal relief spokes in millimetres, greater than 0 up to 10. Default 0.5.",
+        "thermal_gap_mm": "Gap around pads for thermal relief in millimetres, greater than 0 up to 10. Default 0.5.",
+        "thermal_relief": "Connect pads with thermal relief spokes when true, or solid copper when false. Default true."
+      }
+    },
+    "pcb_add_fiducial_marks": {
+      "description": "Append front-side circular fiducial footprints near the board corners to the board file. The board must be closed in the KiCad board editor. Without a board outline, uses footprint bounds or a 100 by 80 millimetres area. Does not check collisions, and adds duplicates if run again.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "count": "Number of fiducial marks to add, from 1 to 6 (corners first, then top and bottom centres). Default 3.",
+        "diameter_mm": "Circular copper pad diameter in millimetres, greater than 0.1 up to 10. Default 1.0.",
+        "margin_mm": "Inset from the board edges in millimetres, from 0 to 50. Default 2.0."
+      }
+    },
+    "pcb_add_mounting_holes": {
+      "description": "Append non-plated mounting holes around an existing straight-line or rectangular board outline in the board file. The board must be closed in the KiCad board editor. Edge margin is raised to at least the courtyard radius (7.95 millimetres with defaults). Does not check collisions, and adds duplicates if run again.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "clearance_mm": "Radial screw-head clearance added to the hole radius to set the courtyard radius, in millimetres, greater than 0 up to 50. Default 6.35.",
+        "diameter_mm": "Non-plated drill hole diameter in millimetres, greater than 0.1 up to 20. Default 3.2.",
+        "hole_clearance_mm": "Optional explicit copper clearance around each hole in millimetres, from 0 to 10.",
+        "keepout": "Add a circular copper keep-out area on front and back copper (not inner layers) around each hole when true. Default false.",
+        "keepout_allow_pours": "Allow copper pours inside the mounting-hole keep-out when keepout is true; ignored otherwise. Default true.",
+        "margin_mm": "Requested edge inset in millimetres, from 0 to 100. Default 3.0; raised automatically to at least the courtyard radius.",
+        "pattern": "Hole placement layout: corners (4 holes), top_bottom (2 holes) or left_right (2 holes). Default corners."
+      }
+    },
+    "pcb_add_teardrops": {
+      "description": "Add small trapezoidal copper zones at pad-to-track junctions and refill all zones (up to 60 seconds). The board must be open in the KiCad board editor, and changes are not saved to disk until the board is saved. Does not create built-in KiCad teardrops, ignores vias and arcs, does not check pad layers, and duplicates on repeat.",
+      "parameters": {
+        "length_ratio": "Teardrop reach as a multiple of pad radius (capped at 0.9 times track length), from 0.5 to 4.0. Default 1.4.",
+        "max_count": "Maximum number of teardrop helper zones to create, from 1 to 500. Default 100.",
+        "net_classes": "Optional list of net class names (or net names) to filter pads. Leave out or empty for all pads.",
+        "width_ratio": "Teardrop tip width as a multiple of track width (at least track width), from 0.5 to 4.0. Default 1.2."
+      }
+    },
+    "pcb_add_text": {
+      "description": "Place left-bottom aligned text on the board. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Rotation is silently ignored if the editor rejects it.",
+      "parameters": {
+        "bold": "Draw the text in bold when true. Default false.",
+        "italic": "Draw the text in italic when true. Default false.",
+        "layer": "Target board layer using underscore notation, for example F_SilkS, B_SilkS or F_Cu. Default F_SilkS.",
+        "rotation_deg": "Rotation angle in degrees, from -360 to 360. Default 0.0.",
+        "size_mm": "Character width and height in millimetres, greater than 0 up to 50. Default 1.0.",
+        "text": "Text to place on the board, 1 to 1000 characters.",
+        "x_mm": "Horizontal position of the text's left-bottom anchor on the board in millimetres, from -2000 to 2000.",
+        "y_mm": "Vertical position of the text's left-bottom anchor on the board in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "pcb_add_track": {
+      "description": "Add one straight copper track segment to the board without obstacle, route, design-rule or manufacturing checks. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved.",
+      "parameters": {
+        "layer": "Target layer using underscore notation: F_Cu, B_Cu, In1_Cu through In8_Cu, or silkscreen, mask, fab, courtyard, edge and user layers. Default F_Cu.",
+        "net_name": "Optional net name for the track. Leave empty for no net.",
+        "width_mm": "Track width in millimetres, greater than 0 up to 10. Default 0.25.",
+        "x1_mm": "Horizontal start position on the board in millimetres, from -2000 to 2000.",
+        "x2_mm": "Horizontal end position on the board in millimetres, from -2000 to 2000.",
+        "y1_mm": "Vertical start position on the board in millimetres, from -2000 to 2000; larger values are lower.",
+        "y2_mm": "Vertical end position on the board in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "pcb_add_tracks_bulk": {
+      "description": "Add multiple straight track segments in one step without obstacle, route, design-rule or manufacturing checks. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. An empty list is accepted.",
+      "parameters": {
+        "tracks": "List of tracks, each with x1, y1, x2, y2 in millimetres (-2000 to 2000), optional layer (underscore name, default F_Cu), width in millimetres (> 0 to 10, default 0.25) and net (default empty)."
+      }
+    },
+    "pcb_add_via": {
+      "description": "Add one via to the board without obstacle, design-rule or manufacturing checks. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Does not verify that diameter exceeds drill.",
+      "parameters": {
+        "diameter_mm": "Outer copper pad diameter in millimetres, greater than 0 up to 10. Default 0.8.",
+        "drill_mm": "Drill hole diameter in millimetres, greater than 0 up to 10. Default 0.4.",
+        "from_layer": "Start copper layer for blind or micro vias (dot or underscore name, for example F.Cu or F_Cu). Ignored for through vias.",
+        "net_name": "Optional net name for the via. Leave empty for no net.",
+        "to_layer": "End copper layer for blind or micro vias (dot or underscore name, for example In1.Cu or In1_Cu). Ignored for through vias.",
+        "via_type": "Via type: through, blind or micro. Default through.",
+        "x_mm": "Horizontal centre of the via on the board in millimetres, from -2000 to 2000.",
+        "y_mm": "Vertical centre of the via on the board in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "pcb_align_footprints": {
+      "description": "Line up two or more existing footprints in a row or column in the board file, anchored on the first existing reference. The board must be closed in the KiCad board editor. Ignores locked footprints, does not move attached tracks, does not check overlaps.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "axis": "Direction of the line: x (horizontal row at the first footprint's Y) or y (vertical column at its X). Default x.",
+        "refs": "Ordered list of at least 2 footprint references to align; the first one present on the board anchors the line.",
+        "spacing_mm": "Centre-to-centre spacing between consecutive footprints in millimetres, from 0 to 100. Default 2.54."
+      }
+    },
+    "pcb_apply_edit_group": {
+      "description": "Run 1 to 16 board edits (footprint moves, tracks, vias or item deletions) as one undo step. The board must be open in the KiCad board editor and match the project board. Changes are not saved to disk until the board is saved. Reverts on failure when verifiable; excludes footprint side flips.",
+      "parameters": {
+        "disposition": "Whether to keep the group as one undo step (commit) or discard it and verify restoration (drop). Default commit.",
+        "operations": "Ordered list of 1 to 16 move, track, via or delete edit objects matching the schema. Moves use coordinates in -2000 to 2000 millimetres; deletions accept 1 to 100 IDs."
+      }
+    },
+    "pcb_auto_place_by_schematic": {
+      "description": "Arrange footprints in the board file from the schematic using a simple layout heuristic. The board must be closed in the KiCad board editor. Ignores locked footprints and the board outline, overwrites existing rotations. Missing footprints added here get no pad nets. Not checked for manufacturing.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "grid_mm": "Grid spacing for snapping placed footprints in millimetres, greater than 0.01 up to 50. Default 2.54.",
+        "origin_x_mm": "Horizontal base position on the board in millimetres, from -2000 to 2000. Default 20.0.",
+        "origin_y_mm": "Vertical base position on the board in millimetres, from -2000 to 2000. Default 20.0.",
+        "scale_x": "Horizontal spacing factor from schematic to board, greater than 0.1 up to 20. Default 1.0; ignored for linear and star.",
+        "scale_y": "Vertical spacing factor from schematic to board, greater than 0.1 up to 20. Default 1.0; ignored for linear and star.",
+        "strategy": "Placement heuristic: cluster, linear or star. Default cluster.",
+        "sync_missing": "Add schematic footprints missing from the board when true (without pad nets or properties), or skip them when false. Default true."
+      }
+    },
+    "pcb_delete_items": {
+      "description": "Delete items from the board by their full unique IDs. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. If any requested ID is missing, nothing is deleted.",
+      "parameters": {
+        "item_ids": "Non-empty list of unique full item IDs to delete from the open board."
+      }
+    },
+    "pcb_get_pads": {
+      "description": "List pads on the open board with footprint references, pad numbers, nets, positions in millimetres and pad IDs. The board must be open in the KiCad board editor. Shows at most 200 pads by default and does not say when some are left out."
+    },
+    "pcb_get_zones": {
+      "description": "List copper and rule-area zones on the board with their names, nets and layers. The board must be open in the KiCad board editor. Shows at most 200 zones by default."
+    },
+    "pcb_group_by_function": {
+      "description": "Stack listed footprints into vertical columns by group in the board file. The board must be closed in the KiCad board editor. Group names only set column order and are not saved as KiCad groups. Ignores locked footprints and board outline, and is not checked for manufacturing.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "grid_mm": "Grid spacing for snapping placed footprints in millimetres, greater than 0.01 up to 25. Default 1.27.",
+        "group_spacing_mm": "Horizontal distance between consecutive group columns in millimetres, greater than 0.1 up to 200. Default 20.0.",
+        "groups": "Non-empty object mapping each group label (string, required; sets column order only) to a list of footprint reference strings to stack vertically in that column. Repeating a reference across groups overwrites its earlier position.",
+        "item_spacing_mm": "Extra vertical gap added after each footprint's height inside a column in millimetres, greater than 0.1 up to 100. Default 5.08.",
+        "origin_x_mm": "Horizontal position of the first group column on the board in millimetres, from -2000 to 2000. Default 20.0.",
+        "origin_y_mm": "Vertical starting position at the top of each group column on the board in millimetres, from -2000 to 2000. Default 20.0."
+      }
+    },
+    "pcb_move_footprint": {
+      "description": "Move one footprint on the board to a target position, keeping its rotation unless a new one is given. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Attached tracks do not follow the footprint.",
+      "parameters": {
+        "reference": "Unique footprint reference (for example R1) or live unique ID from the open board.",
+        "rotation_deg": "Optional absolute rotation angle in degrees. Leave out to keep the current rotation.",
+        "x_mm": "Target horizontal position of the footprint origin on the board in millimetres.",
+        "y_mm": "Target vertical position of the footprint origin on the board in millimetres; larger values are lower."
+      }
+    },
+    "pcb_place_decoupling_caps": {
+      "description": "Move decoupling capacitors into a row near one IC in the board file. The board must be closed in the KiCad board editor. Exact values 100n, 1u and 10u override max_distance_mm (2.5, 5 and 10 millimetres). Ignores locked footprints, pad positions, nets and board outline.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "cap_refs": "Non-empty list of existing capacitor footprint references to place near the IC.",
+        "grid_mm": "Grid snap spacing and extra gap between capacitors in millimetres, greater than 0.01 up to 25. Default 1.27.",
+        "ic_ref": "Reference of the target IC footprint on the board, for example U1.",
+        "max_distance_mm": "Offset from the IC bounding box edge in millimetres, greater than 0 up to 25. Default 2.0; overridden for exact values 100n, 1u and 10u.",
+        "side": "Row position relative to the IC: same (above, -Y) or opposite (below, +Y). Default same; does not flip capacitors to the other copper side."
+      }
+    },
+    "pcb_place_footprints_file": {
+      "description": "Move 1 to 200 footprints to exact positions in the board file in one write. The board must be closed in the KiCad board editor. Refuses with no changes if any reference is missing, repeated or locked. Attached tracks do not move; overlaps are reported, not blocked.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "placements": "List of 1 to 200 items, each with reference (1 to 80 chars), x_mm and y_mm in millimetres (-2000 to 2000), and optional whole-degree rotation_deg (-360 to 360; leave out to keep current rotation)."
+      }
+    },
+    "pcb_placement_quality_report": {
+      "description": "Run heuristic placement checks on the saved board file and return a structured report of scores, failures and warnings. Unsaved edits in the board editor are ignored. Courtyard overlap checks do not separate front and back sides. Advisory only, not manufacturing approval."
+    },
+    "pcb_refill_zones": {
+      "description": "Refill all copper zones on the board (up to 60 seconds). The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved."
+    },
+    "pcb_set_board_outline": {
+      "description": "Draw a rectangular board outline on the edge layer with a 0.05 millimetre stroke. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Refuses without changes if any other edge geometry already exists.",
+      "parameters": {
+        "corner_radius_mm": "Corner rounding radius in millimetres, from 0 to 1000 and at most half the shorter side (0 for sharp corners; rounded corners need KiCad 10). Default 0.0.",
+        "height_mm": "Height of the board rectangle in millimetres, greater than 0 up to 2000.",
+        "origin_x_mm": "Horizontal position of the top-left corner on the board in millimetres, from -2000 to 2000. Default 0.0.",
+        "origin_y_mm": "Vertical position of the top-left corner on the board in millimetres, from -2000 to 2000. Default 0.0.",
+        "width_mm": "Width of the board rectangle in millimetres, greater than 0 up to 2000."
+      }
+    },
+    "pcb_set_board_outline_file": {
+      "description": "Write a rectangular board outline on the edge layer of a KiCad 10 board file. The board must be closed in the KiCad board editor. Verifies the outline with KiCad before replacing the file. Refuses if an outline already exists unless replace is true.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "corner_radius_mm": "Corner rounding radius in millimetres, from 0 to strictly less than half the shorter side. Default 0.0 for sharp corners.",
+        "height_mm": "Height of the board outline in millimetres, greater than 0 up to 5000.",
+        "replace": "Replace existing top-level edge graphics when true; refuse if any exist when false. Default false.",
+        "width_mm": "Width of the board outline in millimetres, greater than 0 up to 5000.",
+        "x_mm": "Horizontal position of the left edge on the board in millimetres, from -5000 to 5000. Default 100.0.",
+        "y_mm": "Vertical position of the top edge on the board in millimetres, from -5000 to 5000; larger values are lower. Default 50.0."
+      }
+    },
+    "pcb_set_footprint_layer": {
+      "description": "Flip a footprint (first match by exact reference) to the front or back copper layer, mirroring its pads and graphics. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Flipping requires KiCad 10.0.6 or newer.",
+      "parameters": {
+        "layer": "Target outer copper side: F.Cu, F_Cu, B.Cu or B_Cu.",
+        "reference": "Exact reference of the footprint to place on that side, for example R1. Unique IDs are not accepted."
+      }
+    },
+    "pcb_set_keepout_zone": {
+      "description": "Add a rectangular keep-out rule area centred at x_mm and y_mm across all enabled copper layers. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Adds a new area each time rather than updating one, and does not refill copper zones.",
+      "parameters": {
+        "h_mm": "Height of the keep-out rectangle in millimetres, greater than 0.1 up to 2000.",
+        "name": "Label for the keep-out area, 1 to 100 characters. Default MCP_Keepout.",
+        "rules": "List of restrictions from: no_tracks, no_vias, no_copper, no_pads, no_footprints. Empty or left out defaults to no_tracks, no_vias and no_copper.",
+        "w_mm": "Width of the keep-out rectangle in millimetres, greater than 0.1 up to 2000.",
+        "x_mm": "Horizontal centre of the keep-out rectangle on the board in millimetres, from -2000 to 2000.",
+        "y_mm": "Vertical centre of the keep-out rectangle on the board in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "pcb_set_stackup": {
+      "description": "Update the board layer stackup and copper layer count in the board file and save a stackup profile file. The board must be closed in the KiCad board editor. Blocks layer-count changes if a footprint copper keep-out has ambiguous layer intent.",
+      "omit": [
+        "allow_open_board"
+      ],
+      "parameters": {
+        "keepout_layer_intents": "Optional object (at most 256 entries) disambiguating footprint copper keep-outs when changing copper layer count. Keys are '<footprint_id>/<rule_id>' strings from the refusal message; values are all_copper (extend to new copper layers) or fixed_layers (keep existing layers).",
+        "layers": "Ordered list of 2 to 64 layer objects, with at least two copper layers in top-to-bottom order (F.Cu, optional In1.Cu.., B.Cu). Keys: name (string, 1 to 50 chars, required), thickness_mm (number > 0 to 10 in millimetres, required even for silkscreen/paste whose thicknesses are omitted from board thickness), type (string, optional, default signal; e.g. signal, power, mixed, jumper, core, prepreg), material (string, optional, default Copper; dielectrics default to FR4), epsilon_r (number > 1 to 20, optional), loss_tangent (number 0 to 1, optional)."
+      }
+    },
+    "route_apply_candidate": {
+      "description": "Recompute a single-layer route preview, check it against the saved project design rules, and add the tracks as one undo step if no new violations appear and unconnected count drops. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved, and are not checked for manufacturing.",
+      "parameters": {
+        "candidate_id": "The preview ID from the route preview for the same pads, parameters and unchanged board.",
+        "clearance_mm": "Minimum clearance to obstacles in millimetres, 0 or greater. Default 0.2.",
+        "layer": "Target enabled copper layer in underscore form: F_Cu, B_Cu or In1_Cu through In30_Cu. Default F_Cu.",
+        "pad1": "Start pad number as text, for example 1.",
+        "pad2": "End pad number as text, for example 2.",
+        "ref1": "Reference of the start footprint, for example R1.",
+        "ref2": "Reference of the end footprint, for example U1.",
+        "width_mm": "Track width in millimetres, greater than 0 up to 5.0. Default 0.25."
+      }
+    },
+    "route_apply_coupled_differential_pair_candidate": {
+      "description": "Recompute a coupled differential-pair preview, check both nets against the saved project design rules, and add up to 128 segments as one undo step. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Does not check impedance, return path or manufacturing.",
+      "parameters": {
+        "candidate_id": "The preview ID from the coupled differential-pair preview for the same pads, parameters and unchanged board.",
+        "clearance_mm": "Minimum clearance to other nets in millimetres, from 0 to 5.0. Default 0.2.",
+        "gap_mm": "Copper edge-to-edge gap between the P and N tracks in millimetres, greater than 0 up to 5.0. Default 0.5.",
+        "layer": "Common enabled copper layer in underscore form: F_Cu, B_Cu or In1_Cu through In30_Cu. Default F_Cu.",
+        "max_skew_mm": "Maximum allowed length difference across the proposed tracks in millimetres, from 0 to 5.0. Default 0.1.",
+        "n_pad1": "Start pad number of the negative lane.",
+        "n_pad2": "End pad number of the negative lane.",
+        "n_ref1": "Start footprint reference of the negative lane.",
+        "n_ref2": "End footprint reference of the negative lane.",
+        "p_pad1": "Start pad number of the positive lane.",
+        "p_pad2": "End pad number of the positive lane.",
+        "p_ref1": "Start footprint reference of the positive lane.",
+        "p_ref2": "End footprint reference of the positive lane.",
+        "width_mm": "Track width for both lanes in millimetres, greater than 0 up to 5.0. Default 0.25."
+      }
+    },
+    "route_apply_one_through_via_candidate": {
+      "description": "Recompute a one-through-via route preview, check it against the saved project design rules, and add two straight tracks plus one via as one undo step. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Does not check impedance or manufacturing.",
+      "parameters": {
+        "candidate_id": "The preview ID from the one-through-via preview for the same pads, parameters and unchanged board.",
+        "clearance_mm": "Minimum clearance to obstacles on both layers in millimetres, from 0 to 5.0. Default 0.2.",
+        "end_layer": "Ending outer copper layer: B_Cu or F_Cu (opposite of start_layer). Default B_Cu.",
+        "pad1": "Start SMD pad number on start_layer.",
+        "pad2": "End SMD pad number on end_layer.",
+        "ref1": "Reference of the start footprint.",
+        "ref2": "Reference of the end footprint.",
+        "start_layer": "Starting outer copper layer: F_Cu or B_Cu (opposite of end_layer). Default F_Cu.",
+        "via_diameter_mm": "Outer copper diameter of the through-via in millimetres, from 0.4 to 5.0. Default 0.8.",
+        "via_drill_mm": "Drill diameter of the through-via in millimetres, from 0.2 to via_diameter_mm minus 0.2. Default 0.4.",
+        "width_mm": "Track width for both legs in millimetres, greater than 0 up to the smaller of 5.0 and via_diameter_mm. Default 0.25."
+      }
+    },
+    "route_apply_straight_differential_pair_candidate": {
+      "description": "Recompute a straight differential-pair preview, check both nets against the saved project design rules, and add both tracks as one undo step. The board must be open in the KiCad board editor. Changes are not saved to disk until the board is saved. Does not check impedance or manufacturing.",
+      "parameters": {
+        "candidate_id": "The preview ID from the straight differential-pair preview for the same pads, parameters and unchanged board.",
+        "clearance_mm": "Minimum clearance to other nets in millimetres, 0 or greater. Default 0.2.",
+        "gap_mm": "Copper edge-to-edge gap between the P and N tracks in millimetres, greater than 0 up to 5.0. Default 0.5.",
+        "layer": "Common enabled copper layer in underscore form: F_Cu, B_Cu or In1_Cu through In30_Cu. Default F_Cu.",
+        "max_skew_mm": "Maximum allowed length difference between the P and N tracks in millimetres, from 0 to 5.0. Default 0.1.",
+        "n_pad1": "Start pad number of the negative lane.",
+        "n_pad2": "End pad number of the negative lane.",
+        "n_ref1": "Start footprint reference of the negative lane.",
+        "n_ref2": "End footprint reference of the negative lane.",
+        "p_pad1": "Start pad number of the positive lane.",
+        "p_pad2": "End pad number of the positive lane.",
+        "p_ref1": "Start footprint reference of the positive lane.",
+        "p_ref2": "End footprint reference of the positive lane.",
+        "width_mm": "Track width for both lanes in millimetres, greater than 0 up to 5.0. Default 0.25."
+      }
+    },
+    "route_plan_between_pads": {
+      "description": "Preview a single-layer horizontal, vertical or 45-degree track path between two same-net pads without changing the board. The board must be open in the KiCad board editor. Not checked against design rules or manufacturing. Passing pad objects returns review geometry only without a preview ID.",
+      "parameters": {
+        "clearance_mm": "Minimum clearance around obstacles in millimetres, 0 or greater. Default 0.2.",
+        "layer": "Target enabled copper layer supported by both pads (for example F_Cu, B_Cu, In1_Cu through In30_Cu; dot names are accepted for preview only). Default F_Cu.",
+        "pad1": "Start pad number as text, or an object with number and uuid (both pad1 and pad2 must use the same form; object form returns review geometry only).",
+        "pad2": "End pad number as text, or an object with number and uuid distinct from pad1 (both pad1 and pad2 must use the same form).",
+        "ref1": "Reference of the start footprint, for example R1.",
+        "ref2": "Reference of the end footprint, for example U1.",
+        "width_mm": "Planned track width in millimetres, greater than 0 (applying later requires at most 5.0). Default 0.25."
+      }
+    },
+    "route_plan_coupled_differential_pair": {
+      "description": "Preview an obstacle-aware coupled differential pair on one copper layer without changing the board. The board must be open in the KiCad board editor. Supports aligned horizontal or vertical pairs and short horizontal fanouts; refuses overlap with existing same-net tracks. No design-rule, impedance, return-path or manufacturing check.",
+      "parameters": {
+        "clearance_mm": "Minimum clearance to other nets in millimetres, from 0 to 5.0. Default 0.2.",
+        "gap_mm": "Copper edge-to-edge gap between the P and N tracks in millimetres, greater than 0 up to 5.0. Default 0.5.",
+        "layer": "Common enabled copper layer in underscore form: F_Cu, B_Cu or In1_Cu through In30_Cu. Default F_Cu.",
+        "max_skew_mm": "Maximum allowed length difference across the proposed tracks only, in millimetres, from 0 to 5.0. Default 0.1.",
+        "n_pad1": "Start pad number of the negative lane.",
+        "n_pad2": "End pad number of the negative lane.",
+        "n_ref1": "Start footprint reference of the negative lane.",
+        "n_ref2": "End footprint reference of the negative lane.",
+        "p_pad1": "Start pad number of the positive lane.",
+        "p_pad2": "End pad number of the positive lane.",
+        "p_ref1": "Start footprint reference of the positive lane.",
+        "p_ref2": "End footprint reference of the positive lane.",
+        "width_mm": "Track width for both lanes in millimetres, greater than 0 up to 5.0. Default 0.25."
+      }
+    },
+    "route_plan_one_through_via": {
+      "description": "Preview two straight tracks and one through-via between horizontally or vertically aligned opposite-side SMD pads 2 to 80 millimetres apart, testing five fixed via spots. The board must be open in the KiCad board editor. Makes no board changes and runs no design-rule, impedance or manufacturing check.",
+      "parameters": {
+        "clearance_mm": "Minimum clearance to obstacles on both layers in millimetres, from 0 to 5.0. Default 0.2.",
+        "end_layer": "Ending outer copper layer: B_Cu or F_Cu (opposite of start_layer). Default B_Cu.",
+        "pad1": "Start single-layer SMD pad number on start_layer.",
+        "pad2": "End single-layer SMD pad number on end_layer.",
+        "ref1": "Reference of the start footprint.",
+        "ref2": "Reference of the end footprint.",
+        "start_layer": "Starting outer copper layer: F_Cu or B_Cu (opposite of end_layer). Default F_Cu.",
+        "via_diameter_mm": "Outer copper diameter of the through-via in millimetres, from 0.4 to 5.0. Default 0.8.",
+        "via_drill_mm": "Drill diameter of the through-via in millimetres, from 0.2 to via_diameter_mm minus 0.2. Default 0.4.",
+        "width_mm": "Track width for both legs in millimetres, greater than 0 up to the smaller of 5.0 and via_diameter_mm. Default 0.25."
+      }
+    },
+    "route_plan_straight_differential_pair": {
+      "description": "Preview one straight parallel horizontal, vertical or 45-degree track per lane for a differential pair on one copper layer without changing the board. The board must be open in the KiCad board editor. No bends, fanouts, vias, design-rule, impedance or manufacturing checks.",
+      "parameters": {
+        "clearance_mm": "Minimum clearance to other nets in millimetres, 0 or greater. Default 0.2.",
+        "gap_mm": "Required copper edge-to-edge gap between the parallel tracks (within 0.001 millimetres), in millimetres, greater than 0 up to 5.0. Default 0.5.",
+        "layer": "Common enabled copper layer in underscore form: F_Cu, B_Cu or In1_Cu through In30_Cu. Default F_Cu.",
+        "max_skew_mm": "Maximum allowed length difference between the P and N tracks in millimetres, from 0 to 5.0. Default 0.1.",
+        "n_pad1": "Start pad number of the negative lane.",
+        "n_pad2": "End pad number of the negative lane.",
+        "n_ref1": "Start footprint reference of the negative lane.",
+        "n_ref2": "End footprint reference of the negative lane.",
+        "p_pad1": "Start pad number of the positive lane.",
+        "p_pad2": "End pad number of the positive lane.",
+        "p_ref1": "Start footprint reference of the positive lane.",
+        "p_ref2": "End footprint reference of the positive lane.",
+        "width_mm": "Track width for both lanes in millimetres, greater than 0 (applying later requires at most 5.0). Default 0.25."
+      }
+    },
+    "sch_add_bus": {
+      "description": "Add one straight bus line between two points in the schematic file. Does not check for zero length or matching bus labels.",
+      "parameters": {
+        "snap_to_grid": "Move both ends to the nearest 1.27 mm (50 mil) grid position when true. Default true.",
+        "x1_mm": "Horizontal start position on the sheet in millimetres, from -2000 to 2000.",
+        "x2_mm": "Horizontal end position on the sheet in millimetres, from -2000 to 2000.",
+        "y1_mm": "Vertical start position on the sheet in millimetres, from -2000 to 2000; larger values are lower.",
+        "y2_mm": "Vertical end position on the sheet in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "sch_add_bus_wire_entry": {
+      "description": "Add a fixed 2.54 by 2.54 millimetres diagonal bus-to-wire entry marker to the schematic file. Does not check for an adjacent bus or wire.",
+      "parameters": {
+        "direction": "Diagonal direction of the entry stub: up_right, down_right, up_left or down_left. Default up_right."
+      }
+    },
+    "sch_add_global_label": {
+      "description": "Add a global net label to the schematic file so same-named labels connect across all sheets. At least one of text or name is required; text wins if both are given.",
+      "parameters": {
+        "justify": "Text alignment: left, right, top, bottom, left top, left bottom, right top, right bottom, or none for centred. Leave out for rotation-based alignment.",
+        "name": "Alias for text, 1 to 240 characters, used only when text is empty or left out.",
+        "shape": "Directional icon shape: input, output, bidirectional, tri_state or passive. Default bidirectional.",
+        "text": "Net name shown on the label, 1 to 240 characters; takes precedence over name."
+      }
+    },
+    "sch_add_hierarchical_label": {
+      "description": "Add a hierarchical net label to a schematic sheet to connect it to a parent sheet symbol. Does not add the matching pin on the parent sheet. At least one of text or name is required; text wins if both are given.",
+      "parameters": {
+        "justify": "Text alignment: left, right, top, bottom, left top, left bottom, right top, right bottom, or none for centred. Leave out for rotation-based alignment.",
+        "name": "Alias for text, 1 to 240 characters, used only when text is empty or left out.",
+        "shape": "Directional icon shape: input, output, bidirectional, tri_state or passive. Default input.",
+        "text": "Net name shown on the label, 1 to 240 characters; takes precedence over name."
+      }
+    },
+    "sch_add_labels": {
+      "description": "Add one or more local, global or hierarchical labels to a schematic sheet in a single file write.",
+      "parameters": {
+        "labels": "Non-empty list of label objects. Keys: name (string, 1 to 240 chars, required), x_mm and y_mm (numbers in millimetres, -2000 to 2000, required), rotation (integer, optional, default 0: 0, 90, 180 or 270 degrees), kind (string, optional, default local: local, global or hierarchical), shape (string, optional: input, output, bidirectional, tri_state or passive; global defaults to bidirectional), justify (string, optional: left, right, top, bottom, left top, left bottom, right top, right bottom or none), snap_to_grid (boolean, optional, default true)."
+      }
+    },
+    "sch_add_missing_junctions": {
+      "description": "Add missing junction dots to a schematic sheet at wire T-intersections and points where three or more wire or pin ends meet. Rewrites and normalizes wires on the sheet even if zero dots are added. Pins on a wire middle are reported, not dotted."
+    },
+    "sch_add_sheet_pin": {
+      "description": "Add one hierarchical pin to an existing sheet symbol on the active main schematic. The position is not snapped to grid, not checked against the sheet edge length, and not matched against the child sheet.",
+      "parameters": {
+        "edge": "Side of the sheet rectangle: left, right, top or bottom. Default left.",
+        "name": "Name of the sheet pin, 1 to 240 characters.",
+        "pin_type": "Electrical direction: input, output, bidirectional, tri_state or passive. Default input.",
+        "position_along_edge": "Distance along the edge in millimetres (-2000 to 2000, not grid-snapped or edge-bounded): right from top, top/bottom from left, left from bottom. Default 2.54.",
+        "sheet": "Name of an existing sheet symbol on the main schematic, 1 to 120 characters."
+      }
+    },
+    "sch_autoplace_fields": {
+      "description": "Move visible Reference and Value text of symbols on the active schematic sheet to the clearest side of each body. Skips power symbols, multi-unit parts, mirrored symbols and hidden fields.",
+      "parameters": {
+        "dry_run": "Report how many symbols would change without writing the schematic when true. Default false.",
+        "references": "Optional list of symbol references to reposition. Leave out or empty to process all eligible symbols."
+      }
+    },
+    "sch_build_circuit": {
+      "description": "Replace everything on the active schematic sheet from the given symbols, wires, labels, power symbols and nets. Previous sheet content is overwritten after a backup is written. Nets connect by short outward stubs with labels or power symbols, and auto-add power flags where needed.",
+      "omit": [
+        "unsafe_routed_wires"
+      ],
+      "parameters": {
+        "auto_layout": "Assign spaced symbol positions automatically and grow the paper up to max_paper when true. Default false; without nets this overwrites given positions.",
+        "labels": "Optional list of label objects. Keys: name (string, 1 to 240 chars, required), x_mm and y_mm (numbers in millimetres, -2000 to 2000, required unless auto_layout is true), rotation (integer, optional, default 0: 0, 90, 180 or 270 degrees), snap_to_grid (boolean, optional, default true), global_label (boolean, optional, default false), kind (string, optional: label, global_label or hierarchical_label), shape (string, optional: input, output, bidirectional, tri_state or passive), justify (string, optional: left, right, top, bottom, left top, left bottom, right top, right bottom or none).",
+        "max_paper": "Largest ISO sheet size allowed when auto_layout is true: A4, A3, A2, A1 or A0. Default A3.",
+        "nets": "Optional list of net objects. Keys: name (or net, label; string, net name), endpoints (or connections, pins, nodes; list of strings like R1.1 or R1:1, or objects with reference/ref/symbol and pin/pin_number/number/pin_name/pad, or power/power_symbol/rail, or label/net_label; alternatively from_ref/from_reference, from_pin, to_ref/to_reference, to_pin), scope (string, optional, default global: local, global or hierarchical), shape (string, optional, hierarchical only: input, output, bidirectional, tri_state or passive).",
+        "power_symbols": "Optional list of power symbol objects. Keys: name (string, 1 to 120 chars, required, for example GND or +3V3), x_mm or x (number in millimetres, -2000 to 2000, required unless auto_layout is true), y_mm or y (number in millimetres, -2000 to 2000, required unless auto_layout is true), rotation (integer, optional, default 0: 0, 90, 180 or 270 degrees), snap_to_grid (boolean, optional, default true).",
+        "snap_to_grid": "Snap placed and generated coordinates to the nearest 1.27 mm (50 mil) grid position when true. Default true.",
+        "symbols": "Optional list of symbol objects. Keys: library (string, 1 to 120 chars, required), symbol_name (string, 1 to 240 chars, required), x_mm and y_mm (numbers in millimetres, -2000 to 2000, required unless auto_layout is true), reference (string, 1 to 64 chars, required), value (string, 1 to 240 chars, required), footprint (string, optional, max 240 chars, Library:Name), rotation (integer, optional, default 0: 0, 90, 180 or 270 degrees), unit (integer, optional, default 1, 1 to 64), snap_to_grid (boolean, optional, default true), properties (object mapping field name to string, optional; standard Reference/Value/Footprint/Datasheet keys are ignored).",
+        "wires": "Optional list of straight wire objects. Keys: x1_mm, y1_mm, x2_mm and y2_mm (numbers in millimetres, -2000 to 2000, all required), snap_to_grid (boolean, optional, default true)."
+      }
+    },
+    "sch_check_power_flags": {
+      "description": "Check all saved schematic sheets for undriven power pins using KiCad's electrical rule check, plus a simple active-sheet label check for GND, VCC, +3V3, +5V and +12V. This can take up to a minute."
+    },
+    "sch_create_sheet": {
+      "description": "Create a child schematic sheet (or link an existing one without overwriting) and add its sheet symbol to the active main schematic. Adding pins is a separate write, so a pin error leaves a pinless sheet.",
+      "parameters": {
+        "filename": "Relative child sheet name inside the schematic folder, 1 to 240 characters, for example power. The schematic extension is added if omitted.",
+        "name": "Sheet name shown on the sheet symbol, 1 to 120 characters.",
+        "sheet_pins": "Optional list of up to 256 two-item lists [pin_name, pin_type], where pin_name is 1 to 240 characters and pin_type is input, output, bidirectional, tri_state or passive.",
+        "x_mm": "Horizontal position of the sheet symbol's top-left corner in millimetres, from -2000 to 2000.",
+        "y_mm": "Vertical position of the sheet symbol's top-left corner in millimetres, from -2000 to 2000; larger values are lower."
+      }
+    },
+    "sch_delete_no_connect": {
+      "description": "Delete all no-connect markers on the active schematic sheet within 0.05 millimetres of the given point or its 1.27 mm grid-snapped position.",
+      "parameters": {
+        "x_mm": "Horizontal position of the marker on the sheet in millimetres.",
+        "y_mm": "Vertical position of the marker on the sheet in millimetres; larger values are lower."
+      }
+    },
+    "sch_find_free_placement": {
+      "description": "Suggest rough free positions for new symbols on the active schematic sheet. Uses an occupancy grid assuming A4 width and reserves a 3-by-3 cell block around each symbol origin, ignoring actual symbol sizes, wires and labels.",
+      "parameters": {
+        "cell_height_mm": "Height of each grid cell in millimetres, greater than 0. Default 17.78.",
+        "cell_width_mm": "Width of each grid cell in millimetres, greater than 0. Default 25.4.",
+        "count": "Number of free slots to return, clamped to 1 through 64. Default 1.",
+        "keepout_regions": "Optional list of rectangular keep-out boxes, each [x_min, y_min, x_max, y_max] in millimetres."
+      }
+    },
+    "sch_move_label": {
+      "description": "Move the first local, global or hierarchical label on the active schematic sheet matching name within 0.05 millimetres of its current position. Moving a label off a wire or pin disconnects it. Does not check rotation values or update alignment.",
+      "parameters": {
+        "name": "Exact text of the label to move.",
+        "new_rotation": "Optional replacement rotation in degrees (not restricted to 90-degree steps). Leave out to keep current rotation.",
+        "new_x_mm": "Destination horizontal position on the sheet in millimetres.",
+        "new_y_mm": "Destination vertical position on the sheet in millimetres; larger values are lower.",
+        "snap_to_grid": "Snap the destination to the 1.27 mm (50 mil) grid when true. Default false so the label can land directly on a pin or wire end.",
+        "x_mm": "Current horizontal position of the label on the sheet in millimetres (matched within 0.05 millimetres).",
+        "y_mm": "Current vertical position of the label on the sheet in millimetres (matched within 0.05 millimetres); larger values are lower."
+      }
+    },
+    "sch_route_wire_between_pins": {
+      "description": "Route orthogonal wires between two symbol pins on the active schematic sheet. May cross other nets without connecting. Accepts pin numbers only (not pin names), and does not handle mirrored symbols or multiple units with one reference reliably.",
+      "parameters": {
+        "pin1": "Start pin number as text, 1 to 64 characters (pin names are not resolved).",
+        "pin2": "End pin number as text, 1 to 64 characters (pin names are not resolved).",
+        "ref1": "Reference of the start symbol (including power symbols), 1 to 64 characters.",
+        "ref2": "Reference of the end symbol (including power symbols), 1 to 64 characters.",
+        "snap_to_grid": "Snap routed wire segments to the 1.27 mm (50 mil) grid when true. Default true."
+      }
+    },
+    "sch_set_dnp": {
+      "description": "Set or clear KiCad's Do Not Populate flag on all units of one symbol, searching child sheets when the reference is unique. Clearing the flag keeps any existing reason unless a new reason is given.",
+      "parameters": {
+        "enabled": "Mark the symbol as Do Not Populate when true, or populated when false. Default true.",
+        "reason": "Optional text stored in the symbol's DNP Reason field. Leave out to keep any existing reason unchanged.",
+        "reference": "Reference of the placed symbol, for example R1."
+      }
+    },
+    "sch_update_properties": {
+      "description": "Update or add one property field on all units of one symbol, searching child sheets when the reference is unique. Missing fields are added as hidden. Renaming Reference also updates instance entries.",
+      "parameters": {
+        "field": "Name of the property field to update or add, 1 to 120 characters, for example Value or MPN.",
+        "reference": "Reference of the placed symbol, 1 to 64 characters, for example R1.",
+        "value": "New text for the field, up to 1000 characters."
+      }
+    },
+    "validate_footprints_vs_schematic": {
+      "description": "Compare symbol reference names that have footprints in the saved schematic against non-board-only footprint references on the saved board. Checks reference names only, not footprint names or values. Unsaved editor edits are ignored."
+    }
+  }
+}

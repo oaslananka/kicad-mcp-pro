@@ -47,6 +47,10 @@ const mcpGenericBridgeEnabled=managedReadEnabled;
 const mcpDirectToolPilotEnabled=process.env.CLOUD_MCP_DIRECT_TOOL_PILOT==="true";
 if(mcpDirectToolPilotEnabled&&(!managedReadEnabled||!managedNativeWriteEnabled))
   throw Error("Direct MCP pilot requires signed managed Connector mode and native write approval");
+// Newer named tools, tried on staging before they join the published list.
+const mcpPreviewToolsEnabled=process.env.CLOUD_MCP_PREVIEW_TOOLS==="true";
+if(mcpPreviewToolsEnabled&&!mcpDirectToolPilotEnabled)
+  throw new Error("Preview tools require the direct MCP pilot");
 if(managedNativeReadEnabled&&!managedReadEnabled)
   throw Error("Managed native reads require signed managed Connector mode");
 if(managedNativeWriteEnabled&&!managedReadEnabled)
@@ -149,6 +153,7 @@ const server=createHttpServer(config, inventory, createVerifier(config), {grants
   mcpProjectWriteEnabled:managedNativeWriteEnabled&&Boolean(connectorPool),
   mcpGenericBridgeEnabled,
   mcpDirectToolPilotEnabled,
+  mcpPreviewToolsEnabled,
   ...(connectorPool&&managedNativeWriteEnabled?{writePreflight:new PgConnectorWritePreflight(connectorPool)}:{}),
   // Stage-only diagnostic: no write tickets, access tokens or KiCad content.
   onWriteBlocked:stage=>process.stderr.write("Cloud WRITE blocked: "+stage+"\n"),

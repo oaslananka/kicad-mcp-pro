@@ -152,7 +152,16 @@ export type GenericMcpReply=Readonly<{
 // The project checks run several of those, so they get the same time. The
 // Connector lists the same tools (LONG_READ_MCP_TOOLS).
 const LONG_CHECK_TOOLS:ReadonlySet<string>=new Set([
-  "run_drc","run_erc","validate_design","project_quality_gate","project_get_next_action"
+  "run_drc","run_erc","validate_design","project_quality_gate","project_get_next_action",
+  "get_courtyard_violations","get_unconnected_nets","sch_check_power_flags"
+]);
+// These edits run KiCad's own checks, or fill every zone, before they answer.
+const LONG_EDIT_TOOLS:ReadonlySet<string>=new Set([
+  "pcb_sync_from_schematic","pcb_auto_place_by_schematic","pcb_set_board_outline_file",
+  "pcb_add_copper_file","pcb_add_copper_zone","pcb_refill_zones","pcb_add_teardrops",
+  "route_apply_candidate","route_apply_one_through_via_candidate",
+  "route_apply_straight_differential_pair_candidate",
+  "route_apply_coupled_differential_pair_candidate"
 ]);
 export function mcpRequestBudget(
   request:Readonly<{method:"catalog"|"call";toolName?:string;proof?:object}>
@@ -165,10 +174,9 @@ export function mcpRequestBudget(
   // reports a failure for an edit that happened. This extends only the wait
   // for the answer, never ticket expiry.
   const signedCall=request.method==="call"&&request.proof!==undefined;
-  // A board update runs the electrical check and reads the netlist first.
-  const boardUpdate=signedCall&&request.toolName==="pcb_sync_from_schematic";
+  const longEdit=signedCall&&LONG_EDIT_TOOLS.has(request.toolName??"");
   let timeoutMs=11_000;
-  if(validationRead||boardUpdate)timeoutMs=75_000;
+  if(validationRead||longEdit)timeoutMs=75_000;
   else if(readCall||discovery||signedCall)timeoutMs=30_000;
   return {timeoutMs,minSessionRemainingMs:timeoutMs+1_000};
 }

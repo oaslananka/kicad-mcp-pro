@@ -44,6 +44,9 @@ LONG_READ_MCP_TOOLS = frozenset(
         "validate_design",
         "project_quality_gate",
         "project_get_next_action",
+        "get_courtyard_violations",
+        "get_unconnected_nets",
+        "sch_check_power_flags",
     }
 )
 _LONG_READ_MCP_TIMEOUT_SECONDS = 70.0
@@ -169,6 +172,13 @@ _HIERARCHICAL_NET_ARGUMENTS = {
     "pcb_add_track": "net_name",
     "pcb_add_track_segment": "net_name",
     "pcb_add_via": "net_name",
+    "pcb_add_copper_zone": "net_name",
+}
+# The same review for a net inside a list of items: tool, list and net argument.
+_HIERARCHICAL_NET_ITEMS = {
+    ("pcb_add_tracks_bulk", "tracks"): "net",
+    ("pcb_add_copper_file", "tracks"): "net_name",
+    ("pcb_add_copper_file", "vias"): "net_name",
 }
 
 
@@ -183,6 +193,22 @@ def _safe_hierarchical_net(value: object) -> bool:
         and not any(ord(char) < 32 or ord(char) == 127 for char in value)
         and all(part not in {"", ".", ".."} for part in value[1:].split("/"))
     )
+
+
+def _safe_net_items(tool_name: str, key: str, value: object) -> bool:
+    """Accept hierarchical nets only at their exact reviewed place in each item."""
+    net = _HIERARCHICAL_NET_ITEMS.get((tool_name, key))
+    if net is None or not isinstance(value, list):
+        return False
+    for item in cast(list[object], value):
+        if not isinstance(item, dict):
+            return False
+        fields = cast(dict[object, object], item)
+        if _safe_hierarchical_net(fields.get(net)):
+            fields = {name: field for name, field in fields.items() if name != net}
+        if not _safe_arguments(fields, depth=2, tool_name=tool_name):
+            return False
+    return True
 
 
 def _safe_edit_group_arguments(value: dict[object, object]) -> bool:
@@ -234,6 +260,7 @@ def _safe_arguments(value: object, *, depth: int = 0, tool_name: str = "") -> bo
                     and key == _HIERARCHICAL_NET_ARGUMENTS.get(tool_name)
                     and _safe_hierarchical_net(item)
                 )
+                or (depth == 0 and _safe_net_items(tool_name, key, item))
             )
             for key, item in value.items()
         )

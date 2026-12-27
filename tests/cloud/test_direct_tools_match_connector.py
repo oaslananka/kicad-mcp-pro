@@ -24,15 +24,15 @@ async def test_published_tools_match_the_connector_surface(
 ) -> None:
     monkeypatch.setenv("KICAD_MCP_OPERATING_MODE", "write")
     monkeypatch.setenv("KICAD_MCP_PROFILE", "expert")
+    # Some tools are served only while the owner has the board open in KiCad.
+    monkeypatch.setattr("kicad_mcp.server._ipc_runtime_allows_tool", lambda *_: True)
     reset_config()
     served = {tool.name: tool for tool in await build_server("expert").list_tools()}
     catalog = json.loads(generator["LOCAL"].read_text(encoding="utf-8"))
 
-    for tool in generator["build"](catalog):
+    for tool in [*generator["build"](catalog), *generator["build_preview"](catalog)]:
         name = tool["name"]
         assert is_generic_cloud_tool_safe(name), name
-        if name == "pcb_save":
-            continue  # served only while the owner has the board open in KiCad
         assert name in served, name
         local = served[name].input_schema
         published = tool["inputSchema"]

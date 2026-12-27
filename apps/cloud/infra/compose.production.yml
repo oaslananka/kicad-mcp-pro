@@ -67,6 +67,8 @@ services:
       CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED: ${CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED:-false}
       # Publishes each reviewed KiCad tool by name instead of the generic gateway.
       CLOUD_MCP_DIRECT_TOOL_PILOT: ${CLOUD_MCP_DIRECT_TOOL_PILOT:-false}
+      # Adds named tools that are still being tried. Keep it OFF in production.
+      CLOUD_MCP_PREVIEW_TOOLS: ${CLOUD_MCP_PREVIEW_TOOLS:-false}
     networks:
       database: {}
       tunnel:

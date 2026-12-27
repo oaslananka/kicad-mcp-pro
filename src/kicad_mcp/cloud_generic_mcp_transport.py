@@ -18,6 +18,7 @@ from typing import Any
 
 from mcp.client.session import ClientSession
 
+from kicad_mcp import capabilities
 from kicad_mcp.cloud_generic_mcp_bridge import (
     LONG_READ_MCP_TOOLS,
     GenericProjectMcpBridge,
@@ -58,7 +59,29 @@ class _BoardNotOpenError(GenericMcpTransportError):
 
 # These tools rewrite the saved board file. They refuse by themselves while any
 # board is open or locked, so they must not also require an open board.
-_BOARD_FILE_WRITERS = frozenset({"pcb_sync_from_schematic"})
+_BOARD_FILE_WRITERS = frozenset(
+    {
+        "pcb_sync_from_schematic",
+        "pcb_add_copper_file",
+        "pcb_add_fiducial_marks",
+        "pcb_add_mounting_holes",
+        "pcb_align_footprints",
+        "pcb_auto_place_by_schematic",
+        "pcb_group_by_function",
+        "pcb_place_decoupling_caps",
+        "pcb_place_footprints_file",
+        "pcb_set_board_outline_file",
+        "pcb_set_stackup",
+    }
+)
+
+
+def _edits_live_board(name: str) -> bool:
+    """Whether a write changes whatever board the PCB Editor shows."""
+    record = capabilities.get(name)
+    return name.startswith("pcb_") or (
+        record is not None and record.runtime is capabilities.RuntimeRequirement.KICAD_IPC
+    )
 
 
 def _response_size(response: dict[str, object]) -> int:
@@ -608,7 +631,7 @@ class GenericProjectMcpService:
     def _native_instance_for_call(
         self, project: OperatorProject, call: _ApprovedCall | None
     ) -> NativePcbInstance | None:
-        if call is None or not call.write_approved or not call.name.startswith("pcb_"):
+        if call is None or not call.write_approved or not _edits_live_board(call.name):
             return None
         if call.name == "pcb_apply_edit_group":
             if self.recovery_fence is None:

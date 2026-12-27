@@ -49,6 +49,7 @@ assert.equal(config.services.app.environment.BILLING_SERVICE_TOKEN,"");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"false");
 assert.equal(config.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"false");
 assert.equal(config.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"false");
+assert.equal(config.services.app.environment.CLOUD_MCP_PREVIEW_TOOLS,"false");
 // Write tickets need no signing key, so no key material is configured or mounted.
 assert.deepEqual(Object.keys(config.services.app.environment).filter(key=>key.startsWith("OFFLINE_")),[]);
 assert.deepEqual(config.services.app.volumes??[],[]);
@@ -99,6 +100,7 @@ assert.equal(pilot.services.app.environment.AUTH_MODE,"builtin");
 assert.equal(pilot.services.app.environment.CONNECTOR_MANAGED_READ_ENABLED,"true");
 assert.equal(pilot.services.app.environment.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED,"true");
 assert.equal(pilot.services.app.environment.CLOUD_MCP_DIRECT_TOOL_PILOT,"true");
+assert.equal(pilot.services.app.environment.CLOUD_MCP_PREVIEW_TOOLS,"false");
 assert.equal(config.services.app.environment.PGPASSWORD,fixturePassword);
 assert.equal(config.services.app.environment.DATABASE_URL,"postgresql://kicad_cloud@db:5432/kicad_cloud");
 assert.equal(config.services.db.environment.POSTGRES_PASSWORD,fixturePassword);

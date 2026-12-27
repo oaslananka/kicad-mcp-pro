@@ -2380,14 +2380,15 @@ def _guard_file_based_board_edit(operation: str, allow_open_board: bool) -> str 
     if board_open:
         return (
             f"Refusing file-based {operation} while a board is open in KiCad. "
-            "Close the board first, or rerun with allow_open_board=True if you want "
-            "KiCad to reload the updated file from disk."
+            "Close the board first. A local server also accepts allow_open_board=True, "
+            "which makes KiCad reload the updated file from disk."
         )
     if (lock := _editor_lock_file()) is not None:
         return (
             f"Refusing file-based {operation} because the KiCad lock file {lock.name} exists, "
             "so an editor may have this board open. Close the board first. If KiCad is not "
-            "running and the lock is left over, delete it or rerun with allow_open_board=True."
+            "running and the lock is left over, delete it. A local server also accepts "
+            "allow_open_board=True."
         )
     return None
 
