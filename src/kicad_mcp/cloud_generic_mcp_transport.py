@@ -79,17 +79,21 @@ _BOARD_FILE_WRITERS = frozenset(
 )
 
 
-# These read the saved board file and at most leave a report, an export or a
-# note beside it, so they need edit access but no open board.
-_BOARD_FILE_READERS = frozenset(
+# These never change the board: they calculate, check the saved file, or leave a
+# report, an export, a rule file or a note beside it. They need edit access but
+# no open board.
+_NO_OPEN_BOARD_NEEDED = frozenset(
     {
         "pcb_add_test_point",
+        "pcb_auto_place_force_directed",
+        "pcb_bga_fanout",
         "pcb_critique_placement",
         "pcb_export_3d_pdf",
         "pcb_export_stats",
         "pcb_quality_gate",
         "pcb_route_corner_style_gate",
         "pcb_score_placement",
+        "pcb_set_design_rules",
         "pcb_stackup_consistency_gate",
     }
 )
@@ -97,7 +101,7 @@ _BOARD_FILE_READERS = frozenset(
 
 def _edits_live_board(name: str) -> bool:
     """Whether a write changes whatever board the PCB Editor shows."""
-    if name in _BOARD_FILE_READERS:
+    if name in _NO_OPEN_BOARD_NEEDED:
         return False
     record = capabilities.get(name)
     return name.startswith("pcb_") or (

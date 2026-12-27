@@ -12,8 +12,8 @@ import pytest
 from mcp.types import Tool
 
 from kicad_mcp.cloud_generic_mcp_transport import (
-    _BOARD_FILE_READERS,
     _BOARD_FILE_WRITERS,
+    _NO_OPEN_BOARD_NEEDED,
     GenericMcpTransportError,
     GenericProjectMcpService,
 )
@@ -664,8 +664,10 @@ def test_board_file_edit_works_with_a_closed_board(tmp_path, monkeypatch, name, 
     assert GenericProjectMcpService._native_instance_for_call(service, project, call) is None
 
 
-@pytest.mark.parametrize("name", sorted(_BOARD_FILE_READERS))
-def test_a_check_of_the_saved_board_needs_no_open_board(tmp_path, monkeypatch, name) -> None:
+@pytest.mark.parametrize("name", sorted(_NO_OPEN_BOARD_NEEDED))
+def test_a_tool_that_never_changes_the_board_needs_no_open_board(
+    tmp_path, monkeypatch, name
+) -> None:
     from kicad_mcp.cloud_generic_mcp_transport import GenericProjectMcpService
 
     project = OperatorProject(
@@ -673,7 +675,7 @@ def test_a_check_of_the_saved_board_needs_no_open_board(tmp_path, monkeypatch, n
     )
     monkeypatch.setattr(
         "kicad_mcp.cloud_generic_mcp_transport._require_owner_live_pcb",
-        lambda _: pytest.fail("this tool only reads the saved board"),
+        lambda _: pytest.fail("this tool never changes the open board"),
     )
     call = SimpleNamespace(write_approved=True, name=name, arguments={})
     service = SimpleNamespace(recovery_fence=None)
