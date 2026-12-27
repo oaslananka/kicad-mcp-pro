@@ -288,11 +288,10 @@ const CLOSE_POLICY=1008;
 const MCP_TOOL_NAME=/^[a-z][a-z0-9_]{0,127}$/;
 function validMcpRequest(request:Readonly<{method:"catalog"|"call";offset?:number;
   toolName?:string;argumentsJson?:string}>):boolean{
-  const {method,offset,toolName,argumentsJson}=request;
+  const {method,offset=-1,toolName,argumentsJson}=request;
   if(toolName!==undefined&&!MCP_TOOL_NAME.test(toolName))return false;
-  if(method==="catalog")
-    return Number.isSafeInteger(offset)&&offset!>=0&&offset!<=512;
-  return method==="call"&&toolName!==undefined&&typeof argumentsJson==="string"&&
+  if(method==="catalog")return Number.isSafeInteger(offset)&&offset>=0&&offset<=512;
+  return toolName!==undefined&&argumentsJson!==undefined&&
     Buffer.byteLength(argumentsJson,"utf8")<=32_768;
 }
 // A lookup starts a worker on the user's computer, which can take a while.
