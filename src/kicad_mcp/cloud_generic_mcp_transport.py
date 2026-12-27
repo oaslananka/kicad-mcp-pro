@@ -79,10 +79,11 @@ _BOARD_FILE_WRITERS = frozenset(
 )
 
 
-# These read the saved board file and at most leave a report or an export, so
-# they need edit access but no open board.
+# These read the saved board file and at most leave a report, an export or a
+# note beside it, so they need edit access but no open board.
 _BOARD_FILE_READERS = frozenset(
     {
+        "pcb_add_test_point",
         "pcb_critique_placement",
         "pcb_export_3d_pdf",
         "pcb_export_stats",
