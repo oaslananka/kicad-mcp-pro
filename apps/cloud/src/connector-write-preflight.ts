@@ -55,6 +55,20 @@ export class PgConnectorWritePreflight{
   }
 
   /**
+   * Decide whether the answer of a finished edit may be handed out: owner,
+   * device, project and client must all still allow it. The Connector opens a
+   * new session after a set number of calls, so the one that carried the edit
+   * may have ended normally; only a revoked one withholds the answer.
+   */
+  async checkPolicyAfterWrite(
+    actor:Actor,connection:TrustedConnectorContext,projectId:string
+  ):Promise<boolean>{
+    if(!validIdentity(actor,connection,projectId))return false;
+    return withDeviceTransaction(this.pool,db=>
+      this.checkPolicyInTransaction(db,actor,connection,projectId,true));
+  }
+
+  /**
    * Reserve a verified write proposal only while the same transaction holds
    * device, session, token-cutoff and project/client grant locks. Revocation
    * cannot slip between the grant check and one-use reservation. This still
@@ -77,7 +91,8 @@ export class PgConnectorWritePreflight{
   }
 
   private async checkPolicyInTransaction(
-    db:PoolClient,actor:Actor,connection:TrustedConnectorContext,projectId:string
+    db:PoolClient,actor:Actor,connection:TrustedConnectorContext,projectId:string,
+    finished=false
   ):Promise<boolean>{
     // Match device revocation's lock order; a disabled/revoked credential
     // never allows a write even if a stale project grant remains.
@@ -90,12 +105,13 @@ export class PgConnectorWritePreflight{
       [connection.sessionId,connection.deviceId,actor.sub]
     );
     const active=session.rows[0];
-    if(!active||active.state!=="active"||
+    if(!active||(finished?active.state==="revoked":active.state!=="active")||
       !bindingMatches(connection.connectionBinding,active.connection_digest))return false;
     const clock=await db.query<{now_ms:string}>(
       "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms");
     const now=Number(clock.rows[0]?.now_ms);
-    if(!Number.isSafeInteger(now)||now<=0||now>=active.expires_at.getTime()||
+    if(!Number.isSafeInteger(now)||now<=0||
+      (!finished&&now>=active.expires_at.getTime())||
       actor.issuedAt*1000>now+5_000)return false;
 
     // Client revoke holds the cutoff lock before grant rows. Matching that

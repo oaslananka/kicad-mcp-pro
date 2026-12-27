@@ -134,6 +134,7 @@ test("generic and direct Cloud MCP routes share the signed local write boundary"
   };
   const preflight={
     checkCurrentPolicy:async()=>writePolicy,
+    checkPolicyAfterWrite:async()=>writePolicy,
     reserveAuthorizedWrite:async()=>writePolicy
   };
   const disabled=createHttpServer(config,inventory,verify,{summaryRelay:()=>relay as never});

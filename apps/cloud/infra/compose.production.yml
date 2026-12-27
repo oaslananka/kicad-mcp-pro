@@ -69,6 +69,8 @@ services:
       CLOUD_MCP_DIRECT_TOOL_PILOT: ${CLOUD_MCP_DIRECT_TOOL_PILOT:-false}
       # Adds named tools that are still being tried. Keep it OFF in production.
       CLOUD_MCP_PREVIEW_TOOLS: ${CLOUD_MCP_PREVIEW_TOOLS:-false}
+      # Adds file output, parts, analysis and more. Keep it OFF in production.
+      CLOUD_MCP_EXTRA_TOOLS: ${CLOUD_MCP_EXTRA_TOOLS:-false}
     networks:
       database: {}
       tunnel:

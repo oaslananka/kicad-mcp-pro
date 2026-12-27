@@ -124,7 +124,8 @@ else if(kind==="target"){
     ["CONNECTOR_MANAGED_READ_ENABLED",process.env.CONNECTOR_MANAGED_READ_ENABLED??null],
     ["CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED",process.env.CONNECTOR_MANAGED_NATIVE_WRITE_ENABLED??null],
     ["CLOUD_MCP_DIRECT_TOOL_PILOT",process.env.CLOUD_MCP_DIRECT_TOOL_PILOT??null],
-    ["CLOUD_MCP_PREVIEW_TOOLS",process.env.CLOUD_MCP_PREVIEW_TOOLS??null]
+    ["CLOUD_MCP_PREVIEW_TOOLS",process.env.CLOUD_MCP_PREVIEW_TOOLS??null],
+    ["CLOUD_MCP_EXTRA_TOOLS",process.env.CLOUD_MCP_EXTRA_TOOLS??null]
   ];
   for(const [,configured] of deviceFlags){
     const value=configured??"false";
@@ -154,6 +155,9 @@ else if(kind==="target"){
   if(process.env.CLOUD_MCP_PREVIEW_TOOLS==="true"&&
      process.env.CLOUD_MCP_DIRECT_TOOL_PILOT!=="true")
     throw new Error("PREVIEW_TOOLS_REQUIRE_NAMED_TOOLS");
+  if(process.env.CLOUD_MCP_EXTRA_TOOLS==="true"&&
+     process.env.CLOUD_MCP_DIRECT_TOOL_PILOT!=="true")
+    throw new Error("EXTRA_TOOLS_REQUIRE_NAMED_TOOLS");
   if(kind!=="validate"){
     // No raw credentials are emitted or persisted. Derive the entire config
     // fingerprint directly with memory-hard scrypt, not with a fast hash of

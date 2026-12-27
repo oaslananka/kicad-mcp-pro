@@ -16,6 +16,7 @@ from ..models.common import _FootprintLike, _PadLike
 from ..models.signal_integrity import DecouplingPlacementInput
 from ..pcb.board_access import board_footprints, board_pads
 from ..pcb.geometry import point_xy_mm
+from ..pcb.pad_mapping import pad_reference, pad_references
 from ..signal_integrity.decoupling_placement import (
     CapacitorCandidate,
     SignalIntegrityDecouplingPlacementService,
@@ -43,8 +44,11 @@ def _find_footprint(reference: str) -> _FootprintLike | None:
 
 
 def _resolve_power_anchor(ic_ref: str, power_pin: str) -> tuple[float, float, bool]:
-    for pad in cast(list[_PadLike], board_pads(get_board())):
-        if _footprint_reference(pad.parent) == ic_ref and str(pad.number) == power_pin:
+    board = get_board()
+    pads = cast(list[_PadLike], board_pads(board))
+    references = pad_references(pads, board_footprints(board))
+    for pad in pads:
+        if pad_reference(pad, references) == ic_ref and str(pad.number) == power_pin:
             x_mm, y_mm = point_xy_mm(pad.position)
             return x_mm, y_mm, True
 

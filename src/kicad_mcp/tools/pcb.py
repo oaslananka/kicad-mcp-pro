@@ -87,6 +87,7 @@ from ..pcb.basic_inspection import PcbBasicInspectionService
 from ..pcb.board_access import (
     BoardAccessError,
     board_footprints,
+    board_net_classes,
     board_nets_filtered,
     board_pads,
     board_tracks,
@@ -113,6 +114,7 @@ from ..pcb.live_edit_runtime import (
 )
 from ..pcb.origin_management import PcbOriginService
 from ..pcb.outline_file_service import PcbOutlineFileService
+from ..pcb.pad_mapping import pad_reference, pad_references
 from ..pcb.placement_drc_preflight import (
     PlacementConnectivityRegressionError,
     PlacementDrcError,
@@ -183,6 +185,9 @@ from .board_file import (
     _placement_boxes_overlap,
     _set_footprint_dnp,
     _validate_board_text,
+    block_net_name,
+    board_file_nets,
+    board_net_table,
 )
 from .export_support import _run_cli, _run_cli_variants
 from .metadata import headless_compatible, requires_kicad_running
@@ -218,7 +223,6 @@ _MANUAL_BOARD_RELOAD_MESSAGE = "The PCB file was updated. Reload it manually in 
 _NOT_CONFIGURED_LABEL = "(not configured)"
 _UNKNOWN_LABEL = "(unknown)"
 _NONE_LABEL = "(none)"
-_NET_NUMBER_PATTERN = r"\(net\s+(\d+)\)"
 _PCB_BLOCKS_STATE_FILENAME = "pcb_blocks.json"
 STRING_PATTERN = r'"((?:\\.|[^"\\])*)"'
 FLOAT_PATTERN = r"-?\d+(?:\.\d+)?"
@@ -990,6 +994,17 @@ def _copper_layer_order(layer_name: str) -> int:
     return _COPPER_LAYER_SEQUENCE.index(canonical)
 
 
+def _require_enabled_layers(*layer_names: str) -> None:
+    """KiCad accepts a via that ends on a layer the board does not have, so check first."""
+    enabled = set(get_board().get_enabled_layers())
+    missing = [name for name in layer_names if resolve_layer(name) not in enabled]
+    if missing:
+        raise ValueError(
+            f"The board has no layer {', '.join(resolve_layer_name(name) for name in missing)}. "
+            "Use pcb_get_layers to see its layers."
+        )
+
+
 def _configure_layer_via(via: Via, *, from_layer: str, to_layer: str) -> None:
     start_layer = resolve_layer(from_layer)
     end_layer = resolve_layer(to_layer)
@@ -1619,27 +1634,22 @@ def _load_file_backed_board(
     return board_file, content, diagnostics
 
 
-def _board_file_nets(content: str) -> dict[str, str]:
-    nets: dict[str, str] = {}
-    for match in re.finditer(rf"(?m)^\s*\(net\s+(\d+)\s+{STRING_PATTERN}\)", content):
-        if match.group(2):
-            nets[match.group(1)] = match.group(2)
-    for footprint in _parse_board_footprint_blocks(content).values():
-        for net_name in cast(list[str], footprint.get("net_names", [])):
-            if net_name and net_name not in nets.values():
-                nets[str(len(nets) + 1)] = net_name
-    return nets
+def _block_net_label(block: str, net_table: dict[str, str]) -> str:
+    name = block_net_name(block, net_table)
+    if name:
+        return name
+    number = re.search(r"\(net\s+(\d+)\)", block)
+    return f"net-{number.group(1)}" if number is not None else _NONE_LABEL
 
 
 def _board_file_segments(content: str) -> list[dict[str, object]]:
-    net_names = _board_file_nets(content)
+    net_table = board_net_table(content)
     segments: list[dict[str, object]] = []
     for index, block in enumerate(_iter_blocks(content, "segment"), start=1):
         start = re.search(rf"\(start\s+({FLOAT_PATTERN})\s+({FLOAT_PATTERN})\)", block)
         end = re.search(rf"\(end\s+({FLOAT_PATTERN})\s+({FLOAT_PATTERN})\)", block)
         layer = re.search(r'\(layer\s+"([^"]+)"\)', block)
         width = re.search(rf"\(width\s+({FLOAT_PATTERN})\)", block)
-        net = re.search(_NET_NUMBER_PATTERN, block)
         segments.append(
             {
                 "index": index,
@@ -1647,9 +1657,7 @@ def _board_file_segments(content: str) -> list[dict[str, object]]:
                 "end": (float(end.group(1)), float(end.group(2))) if end else None,
                 "layer": layer.group(1) if layer else _UNKNOWN_LABEL,
                 "width_mm": float(width.group(1)) if width else None,
-                "net": net_names.get(net.group(1), f"net-{net.group(1)}")
-                if net is not None
-                else _NONE_LABEL,
+                "net": _block_net_label(block, net_table),
             }
         )
     return segments
@@ -1660,14 +1668,13 @@ def _quoted_values(text: str) -> list[str]:
 
 
 def _board_file_vias(content: str) -> list[dict[str, object]]:
-    net_names = _board_file_nets(content)
+    net_table = board_net_table(content)
     vias: list[dict[str, object]] = []
     for index, block in enumerate(_iter_blocks(content, "via"), start=1):
         position = re.search(rf"\(at\s+({FLOAT_PATTERN})\s+({FLOAT_PATTERN})", block)
         size = re.search(rf"\(size\s+({FLOAT_PATTERN})\)", block)
         drill = re.search(rf"\(drill\s+({FLOAT_PATTERN})\)", block)
         layers = _LAYERS_BLOCK_RE.search(block)
-        net = re.search(_NET_NUMBER_PATTERN, block)
         via_type_match = re.match(r"\(via\s+([A-Za-z_-]+)", block.strip())
         via_type = via_type_match.group(1) if via_type_match is not None else "through"
         vias.append(
@@ -1679,9 +1686,7 @@ def _board_file_vias(content: str) -> list[dict[str, object]]:
                 "diameter_mm": float(size.group(1)) if size else None,
                 "drill_mm": float(drill.group(1)) if drill else None,
                 "layers": _quoted_values(layers.group(1)) if layers else [],
-                "net": net_names.get(net.group(1), f"net-{net.group(1)}")
-                if net is not None
-                else _NONE_LABEL,
+                "net": _block_net_label(block, net_table),
                 "type": via_type,
             }
         )
@@ -1689,12 +1694,11 @@ def _board_file_vias(content: str) -> list[dict[str, object]]:
 
 
 def _board_file_zones(content: str) -> list[dict[str, object]]:
-    net_names = _board_file_nets(content)
+    net_table = board_net_table(content)
     zones: list[dict[str, object]] = []
     for index, block in enumerate(_iter_blocks(content, "zone"), start=1):
         name = re.search(rf"\(name\s+{STRING_PATTERN}\)", block)
         net_name = re.search(rf"\(net_name\s+{STRING_PATTERN}\)", block)
-        net = re.search(_NET_NUMBER_PATTERN, block)
         layer = re.search(rf"\(layer\s+{STRING_PATTERN}\)", block)
         layers_match = _LAYERS_BLOCK_RE.search(block)
         layers = _quoted_values(layers_match.group(1)) if layers_match else []
@@ -1702,10 +1706,8 @@ def _board_file_zones(content: str) -> list[dict[str, object]]:
             layers = [layer.group(1)]
         if net_name is not None:
             zone_net = net_name.group(1)
-        elif net is not None:
-            zone_net = net_names.get(net.group(1), f"net-{net.group(1)}")
         else:
-            zone_net = _NONE_LABEL
+            zone_net = _block_net_label(block, net_table)
         zones.append(
             {
                 "index": index,
@@ -1877,7 +1879,7 @@ def _file_backed_board_summary(ipc_error: BaseException) -> VerdictReport:
     tracks = _board_file_segments(content)
     vias = list(_iter_blocks(content, "via"))
     zones = list(_iter_blocks(content, "zone"))
-    nets = _board_file_nets(content)
+    nets = board_file_nets(content)
     shapes = re.findall(r"(?m)^\s*\(gr_[a-zA-Z_]+", content)
     text = "\n".join(
         [
@@ -2076,7 +2078,7 @@ def _file_backed_nets(ipc_error: BaseException) -> str:
     if isinstance(loaded, str):
         return loaded
     _, content, diagnostics = loaded
-    nets = sorted(set(_board_file_nets(content).values()))
+    nets = sorted(set(board_file_nets(content).values()))
     if not nets:
         return "\n".join(["No nets are present in the file-backed fallback.", *diagnostics])
     lines = [f"Nets (file-backed fallback, {len(nets)} total):"]
@@ -4007,6 +4009,13 @@ def _planned_board_positions(
     return positions
 
 
+def _pad_radius_nm(pad: _PadLike) -> float:
+    """Half the longest side of the pad's copper, on the layer where it is widest."""
+    layers = getattr(getattr(pad, "padstack", None), "copper_layers", None) or ()
+    spans = [max(_coord_nm(layer.size, "x"), _coord_nm(layer.size, "y")) for layer in layers]
+    return max(spans, default=mm_to_nm(1.0)) / 2
+
+
 def _creepage_candidate_for_pad_pair(
     right_pad: _PadLike,
     left_net: str,
@@ -4015,17 +4024,17 @@ def _creepage_candidate_for_pad_pair(
     left_y_mm: float,
     left_ref: str,
     left_pin: str,
+    references: dict[str, str],
 ) -> tuple[float, str, str, str, str] | None:
     right_net = str(getattr(getattr(right_pad, "net", None), "name", "") or "")
     if not right_net or right_net == left_net:
         return None
-    right_size = getattr(right_pad, "size", Vector2.from_xy_mm(1.0, 1.0))
-    right_radius_mm = nm_to_mm(max(_coord_nm(right_size, "x"), _coord_nm(right_size, "y"))) / 2
+    right_radius_mm = nm_to_mm(int(_pad_radius_nm(right_pad)))
     right_x_mm = nm_to_mm(_coord_nm(right_pad.position, "x"))
     right_y_mm = nm_to_mm(_coord_nm(right_pad.position, "y"))
     center_distance_mm = math.hypot(left_x_mm - right_x_mm, left_y_mm - right_y_mm)
     edge_distance_mm = max(0.0, center_distance_mm - left_radius_mm - right_radius_mm)
-    right_ref = str(right_pad.parent.reference_field.text.value)
+    right_ref = pad_reference(right_pad, references)
     right_pin = str(right_pad.number)
     return (
         edge_distance_mm,
@@ -4036,17 +4045,18 @@ def _creepage_candidate_for_pad_pair(
     )
 
 
-def _closest_named_net_pad_pair(pads: list[_PadLike]) -> tuple[float, str, str, str, str] | None:
+def _closest_named_net_pad_pair(
+    pads: list[_PadLike], references: dict[str, str]
+) -> tuple[float, str, str, str, str] | None:
     worst_pair: tuple[float, str, str, str, str] | None = None
     for left_index, left_pad in enumerate(pads):
         left_net = str(getattr(getattr(left_pad, "net", None), "name", "") or "")
         if not left_net:
             continue
-        left_size = getattr(left_pad, "size", Vector2.from_xy_mm(1.0, 1.0))
-        left_radius_mm = nm_to_mm(max(_coord_nm(left_size, "x"), _coord_nm(left_size, "y"))) / 2
+        left_radius_mm = nm_to_mm(int(_pad_radius_nm(left_pad)))
         left_x_mm = nm_to_mm(_coord_nm(left_pad.position, "x"))
         left_y_mm = nm_to_mm(_coord_nm(left_pad.position, "y"))
-        left_ref = str(left_pad.parent.reference_field.text.value)
+        left_ref = pad_reference(left_pad, references)
         left_pin = str(left_pad.number)
         for right_pad in pads[left_index + 1 :]:
             candidate = _creepage_candidate_for_pad_pair(
@@ -4057,6 +4067,7 @@ def _closest_named_net_pad_pair(pads: list[_PadLike]) -> tuple[float, str, str, 
                 left_y_mm,
                 left_ref,
                 left_pin,
+                references,
             )
             if candidate is not None and (worst_pair is None or candidate[0] < worst_pair[0]):
                 worst_pair = candidate
@@ -4115,7 +4126,8 @@ def _register_impedance_and_creepage_tools(mcp: FastMCP) -> None:
                 "Open the board in KiCad and rerun this tool."
             )
 
-        pads = cast(list[_PadLike], list(board_pads(get_board())))
+        board = get_board()
+        pads = cast(list[_PadLike], list(board_pads(board)))
         if len(pads) < 2:
             return "At least two pads are required to evaluate creepage clearance."
 
@@ -4124,7 +4136,9 @@ def _register_impedance_and_creepage_tools(mcp: FastMCP) -> None:
             payload.pollution_degree,
             payload.material_group,
         )
-        worst_pair = _closest_named_net_pad_pair(pads)
+        worst_pair = _closest_named_net_pad_pair(
+            pads, pad_references(pads, board_footprints(board))
+        )
 
         if worst_pair is None:
             return "No pad pairs on different named nets were available for creepage analysis."
@@ -4150,7 +4164,7 @@ def _file_backed_ratsnest_report(exc: Exception) -> str:
     if isinstance(loaded, str):
         return loaded
     _, content, diagnostics = loaded
-    file_nets = _board_file_nets(content)
+    file_nets = board_file_nets(content)
     if not file_nets:
         return "\n".join(
             [
@@ -4552,6 +4566,7 @@ def _register_blind_via_tools(mcp: FastMCP) -> None:
         if {start_order, end_order} == {0, len(_COPPER_LAYER_SEQUENCE) - 1}:
             raise ValueError("Use pcb_add_via for full-stack through vias.")
 
+        _require_enabled_layers(payload.from_layer, payload.to_layer)
         via = Via()
         via.position = Vector2.from_xy_mm(payload.x_mm, payload.y_mm)
         via.diameter = mm_to_nm(payload.diameter_mm)
@@ -4600,6 +4615,7 @@ def _register_microvia_tools(mcp: FastMCP) -> None:
         if abs(start_order - end_order) != 1:
             raise ValueError("Microvias should connect adjacent copper layers.")
 
+        _require_enabled_layers(payload.from_layer, payload.to_layer)
         via = Via()
         via.position = Vector2.from_xy_mm(payload.x_mm, payload.y_mm)
         via.diameter = mm_to_nm(payload.diameter_mm)
@@ -6948,13 +6964,13 @@ def _register_mechanical_and_block_tools(mcp: FastMCP) -> None:
 
 
 def _teardrop_zone_for_track(
-    pad: _PadLike,
     track: Track,
     payload: AddTeardropsInput,
     pad_x_nm: int,
     pad_y_nm: int,
     pad_radius_nm: float,
     track_net_name: str,
+    reference: str,
 ) -> Zone | None:
     start_dx = _coord_nm(track.start, "x") - pad_x_nm
     start_dy = _coord_nm(track.start, "y") - pad_y_nm
@@ -7021,7 +7037,7 @@ def _teardrop_zone_for_track(
         ]
     )
     zone = Zone()
-    zone.name = f"MCP_Teardrop_{getattr(pad.parent.reference_field.text, 'value', 'PAD')}"
+    zone.name = f"MCP_Teardrop_{reference}"
     zone.layers = [track.layer]
     zone.net = track.net if hasattr(track.net, "proto") else _find_net(track_net_name)
     zone.outline = polygon
@@ -7033,26 +7049,30 @@ def _teardrop_zones_for_pad(
     tracks: list[Track],
     payload: AddTeardropsInput,
     remaining: int,
+    references: dict[str, str],
+    net_classes: dict[str, str],
 ) -> list[Zone]:
     net_name = str(getattr(getattr(pad, "net", None), "name", ""))
-    net_class_name = str(
-        getattr(getattr(pad, "net", None), "netclass_name", "")
-        or getattr(getattr(pad, "net", None), "class_name", "")
-        or net_name
-    )
-    if payload.net_classes and net_class_name not in payload.net_classes:
+    wanted = payload.net_classes
+    if wanted and net_name not in wanted and net_classes.get(net_name) not in wanted:
         return []
     pad_x_nm = _coord_nm(pad.position, "x")
     pad_y_nm = _coord_nm(pad.position, "y")
-    size_vector = getattr(pad, "size", Vector2.from_xy_mm(1.0, 1.0))
-    pad_radius_nm = max(_coord_nm(size_vector, "x"), _coord_nm(size_vector, "y")) / 2
+    pad_radius_nm = _pad_radius_nm(pad)
+    reference = pad_reference(pad, references)
     found: list[Zone] = []
     for track in tracks:
         track_net_name = str(getattr(getattr(track, "net", None), "name", ""))
         if track_net_name != net_name:
             continue
         zone = _teardrop_zone_for_track(
-            pad, track, payload, pad_x_nm, pad_y_nm, pad_radius_nm, track_net_name
+            track,
+            payload,
+            pad_x_nm,
+            pad_y_nm,
+            pad_radius_nm,
+            track_net_name,
+            reference,
         )
         if zone is not None:
             found.append(zone)
@@ -7062,11 +7082,18 @@ def _teardrop_zones_for_pad(
 
 
 def _collect_teardrop_zones(
-    pads: list[_PadLike], tracks: list[Track], payload: AddTeardropsInput
+    pads: list[_PadLike],
+    tracks: list[Track],
+    payload: AddTeardropsInput,
+    references: dict[str, str],
+    net_classes: dict[str, str],
 ) -> list[Zone]:
     zones: list[Zone] = []
     for pad in pads:
-        zones.extend(_teardrop_zones_for_pad(pad, tracks, payload, payload.max_count - len(zones)))
+        remaining = payload.max_count - len(zones)
+        zones.extend(
+            _teardrop_zones_for_pad(pad, tracks, payload, remaining, references, net_classes)
+        )
         if len(zones) >= payload.max_count and zones:
             break
     return zones
@@ -7099,7 +7126,9 @@ def _register_teardrop_tools(mcp: FastMCP) -> None:
         board = get_board()
         pads = cast(list[_PadLike], board_pads(board))
         tracks = cast(list[Track], board_tracks(board))
-        zones = _collect_teardrop_zones(pads, tracks, payload)
+        references = pad_references(pads, board_footprints(board))
+        classes = board_net_classes(board) if payload.net_classes else {}
+        zones = _collect_teardrop_zones(pads, tracks, payload, references, classes)
 
         if not zones:
             return "No simple pad-to-track teardrop candidates were found on the active board."
@@ -7515,6 +7544,7 @@ def register(mcp: FastMCP) -> None:
             service=PcbOriginService(
                 get_board=get_board,
                 run_mutation=_run_queued_ipc_mutation,
+                drill_origin=board_commands_pb2.BoardOriginType.BOT_DRILL,
                 vector_from_xy=Vector2.from_xy,
                 mm_to_nm=mm_to_nm,
                 coord_nm=_coord_nm,

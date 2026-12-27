@@ -44,7 +44,7 @@ class ExportPcb3dPdfService:
                 [
                     "pcb",
                     "export",
-                    "3d-pdf",
+                    "3dpdf",
                     *variant_args,
                     "--output",
                     str(out_file),
@@ -53,7 +53,7 @@ class ExportPcb3dPdfService:
                 [
                     "pcb",
                     "export",
-                    "3d-pdf",
+                    "3dpdf",
                     *variant_args,
                     "--input",
                     str(pcb_file),

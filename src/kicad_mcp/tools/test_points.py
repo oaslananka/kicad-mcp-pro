@@ -7,7 +7,6 @@ FAZ 8.1 — pcb_add_test_point, pcb_list_test_points,
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,9 +23,12 @@ from ..pcb.board_access import (
     BoardAccessError,
     board_footprints,
     board_nets,
+    board_pads,
     board_vias,
 )
+from ..pcb.pad_mapping import map_pads_to_footprints
 from ..utils.units import nm_to_mm
+from .board_file import board_file_nets, board_net_table
 from .export_support import _get_pcb_file
 from .metadata import headless_compatible
 
@@ -85,14 +87,10 @@ def _collect_board_nets() -> list[dict[str, Any]]:
     # File fallback
     try:
         content = _get_pcb_file().read_text(encoding="utf-8", errors="ignore")
-        fallback_nets: list[dict[str, Any]] = []
-        seen_codes: set[int] = set()
-        for m in re.finditer(r'\(net\s+(\d+)\s+"((?:\\.|[^"\\])*)"', content):
-            code = int(m.group(1))
-            name = m.group(2)
-            if code not in seen_codes:
-                seen_codes.add(code)
-                fallback_nets.append({"code": code, "name": name})
+        codes = {name: int(number) for number, name in board_net_table(content).items()}
+        fallback_nets: list[dict[str, Any]] = [
+            {"code": codes.get(name), "name": name} for name in board_file_nets(content).values()
+        ]
         return fallback_nets or live_nets
     except (OSError, ValueError):
         return live_nets
@@ -150,20 +148,18 @@ def pcb_list_test_points() -> str:
 def _find_net_pad_candidates(board: object, net_name: str) -> list[dict[str, Any]]:
     """Collect accessible pads on a net as candidate test points."""
     candidates: list[dict[str, Any]] = []
-    for fp in board_footprints(board):
-        for pad in fp.get_pads():  # type: ignore[attr-defined]
-            if _object_net_name(pad) == net_name:
-                pos = getattr(pad, "position", None)
-                if pos:
-                    candidates.append(
-                        {
-                            "type": "pad",
-                            "reference": getattr(fp, "reference", "?"),
-                            "pad_number": getattr(pad, "number", ""),
-                            "x_mm": round(nm_to_mm(pos.x), 4),
-                            "y_mm": round(nm_to_mm(pos.y), 4),
-                        }
-                    )
+    for mapped in map_pads_to_footprints(board_pads(board), board_footprints(board)):
+        pos = getattr(mapped.pad, "position", None)
+        if pos and _object_net_name(mapped.pad) == net_name:
+            candidates.append(
+                {
+                    "type": "pad",
+                    "reference": mapped.reference or "?",
+                    "pad_number": getattr(mapped.pad, "number", ""),
+                    "x_mm": round(nm_to_mm(pos.x), 4),
+                    "y_mm": round(nm_to_mm(pos.y), 4),
+                }
+            )
     return candidates
 
 
@@ -180,7 +176,7 @@ def _find_net_via_candidates(board: object, net_name: str) -> list[dict[str, Any
                     "type": "via",
                     "x_mm": round(nm_to_mm(pos.x), 4),
                     "y_mm": round(nm_to_mm(pos.y), 4),
-                    "diameter_mm": round(nm_to_mm(getattr(via, "drill", 0)), 4),
+                    "diameter_mm": round(nm_to_mm(getattr(via, "diameter", 0)), 4),
                 }
             )
     return candidates

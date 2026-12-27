@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, cast
 
 from ..models.tool_result import MutatingToolResult, TransactionVerification
 
@@ -13,6 +13,14 @@ class RunMutation(Protocol):
     """Serialize one live-board mutation through the existing command queue."""
 
     def __call__[T](self, operation: str, command: Callable[[], T]) -> T: ...
+
+
+class TitleBlock(Protocol):
+    comments: dict[int, str]
+
+
+class TitleBlockBoard(Protocol):
+    def get_title_block_info(self) -> TitleBlock: ...
 
 
 type GetBoard = Callable[[], object]
@@ -47,6 +55,7 @@ class PcbTitleBlockService:
                     "Title block editing requires KiCad 10.0.1 or later. "
                     "The current KiCad version does not support this operation."
                 )
+            get_title_block_info = cast(TitleBlockBoard, board).get_title_block_info
 
             ordered_values = (
                 ("title", title),
@@ -62,10 +71,19 @@ class PcbTitleBlockService:
             if not fields:
                 return "No title block fields specified. Provide at least one field to update."
 
-            self.run_mutation(
-                "pcb_set_title_block_info",
-                lambda: set_title_block_info(**fields),
-            )
+            def apply() -> None:
+                # KiCad replaces the whole title block, so change the current one.
+                title_block = get_title_block_info()
+                comments = dict(title_block.comments)
+                for name, value in fields.items():
+                    if name.startswith("comment"):
+                        comments[int(name.removeprefix("comment"))] = value
+                    else:
+                        setattr(title_block, name, value)
+                title_block.comments = comments
+                set_title_block_info(title_block)
+
+            self.run_mutation("pcb_set_title_block_info", apply)
             updated_fields = ", ".join(fields)
             transaction = MutatingToolResult(
                 changed_objects=[f"board.title_block.{field}" for field in fields],

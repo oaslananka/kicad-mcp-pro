@@ -135,8 +135,33 @@ test("remote write preflight fails closed until owner, project, client, scopes a
       "created_at=created_at+interval '6 minutes',"+
       "expires_at=expires_at+interval '6 minutes' WHERE id=$1",[challenge.sessionId]);
     assert.equal(await check(refreshed),true);
+    const after=(identity:Actor=refreshed,conn:TrustedConnectorContext=connection)=>
+      gate.checkPolicyAfterWrite(identity,conn,projectId);
+    const sessionState=(state:string)=>db.query(
+      "UPDATE connector_sessions SET state=$2 WHERE id=$1",[challenge.sessionId,state]);
+    for(const state of ["closed","expired"]){
+      await sessionState(state);
+      assert.equal(await check(refreshed),false);
+      assert.equal(await reserve(randomUUID(),refreshed),false);
+      assert.equal(await after(),true,
+        `a session that ended as ${state} does not hide a finished edit`);
+    }
+    assert.equal(await after(refreshed,
+      {...connection,connectionBinding:randomBytes(32).toString("base64url")}),false);
+    assert.equal(await after(refreshed,{...connection,sessionId:randomUUID()}),false);
+    assert.equal(await after({...refreshed,clientId:"ungranted-ai"}),false);
+    assert.equal(await after(actor),false,"a revoked token gets no answer");
+    await sessionState("revoked");
+    assert.equal(await after(),false,"a revoked session gets no answer");
+    await sessionState("closed");
+    await db.query("UPDATE project_client_grants SET enabled=false WHERE project_id=$1",[projectId]);
+    assert.equal(await after(),false,"a grant withdrawn during the edit hides its answer");
+    await db.query("UPDATE project_client_grants SET enabled=true WHERE project_id=$1",[projectId]);
+    await sessionState("active");
+    assert.equal(await check(refreshed),true);
     assert.equal(await pairing.revokeDevice(owner,deviceId),true);
     assert.equal(await check(refreshed),false,"revoked device always blocks writes");
+    assert.equal(await after(),false,"a revoked device gets no answer");
     assert.equal(await reserve(randomUUID(),refreshed),false,
       "revoked device can never reserve write commands");
   });

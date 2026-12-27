@@ -42,6 +42,10 @@ class NetsBoard(Protocol):
     def get_nets(self) -> Iterable[object]: ...
 
 
+class NetClassesBoard(Protocol):
+    def get_netclass_for_nets(self, nets: list[object]) -> dict[str, object]: ...
+
+
 class FilteredNetsBoard(Protocol):
     def get_nets(self, *, netclass_filter: object | None) -> Iterable[object]: ...
 
@@ -87,6 +91,20 @@ def board_pads(board: object) -> list[object]:
         "get_pads",
         lambda: cast(PadsBoard, board).get_pads(),
     )
+
+
+def board_net_classes(board: object) -> dict[str, str]:
+    """Net class name by net name; a KiCad net does not carry its class itself."""
+    nets = board_nets(board)
+    classes = _read_collection(
+        "net classes",
+        "get_netclass_for_nets",
+        lambda: cast(NetClassesBoard, board).get_netclass_for_nets(nets).items(),
+    )
+    return {
+        net: str(getattr(net_class, "name", ""))
+        for net, net_class in cast(list[tuple[str, object]], classes)
+    }
 
 
 def board_zones(board: object) -> list[object]:

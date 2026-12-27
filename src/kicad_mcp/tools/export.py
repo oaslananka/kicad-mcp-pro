@@ -19,7 +19,7 @@ from ..export.manufacturing_package import ExportManufacturingPackageService
 from ..export.netlist import ExportNetlistService
 from ..export.pcb_3d_pdf import ExportPcb3dPdfService
 from ..export.pcb_3d_render import ExportPcb3dRenderService
-from ..export.pcb_file_formats import ExportPcbFileFormatsService
+from ..export.pcb_file_formats import DEFAULT_PLOT_LAYERS, ExportPcbFileFormatsService
 from ..export.pcb_manufacturing_outputs import ExportPcbManufacturingOutputsService
 from ..export.pcb_pdf import ExportPcbPdfService
 from ..export.pcb_vector import ExportPcbVectorService
@@ -60,7 +60,7 @@ from .variants import require_verified_assembly_variant, variant_apply_to_kicad_
 subprocess = _subprocess
 time = _time
 
-DEFAULT_PCB_PDF_LAYERS = ["F.Cu", "Edge.Cuts"]
+DEFAULT_PCB_PDF_LAYERS = list(DEFAULT_PLOT_LAYERS)
 _WINDOWS_ANCHORED_PATH = re.compile(r"^(?:[a-zA-Z]:|//|\\\\)")
 __all__ = [
     "_ensure_output_dir",

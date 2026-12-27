@@ -76,3 +76,17 @@ def test_map_pads_retains_same_reference_for_duplicate_footprint_pad_ids() -> No
     mapped = map_pads_to_footprints([shared], footprints)
 
     assert [(item.pad_id, item.reference) for item in mapped] == [("shared", "U1")]
+
+
+def test_pads_are_named_through_their_footprint_and_not_a_parent_object() -> None:
+    from kicad_mcp.pcb.pad_mapping import pad_reference, pad_references
+
+    pad, stray = (SimpleNamespace(id=SimpleNamespace(value=name)) for name in ("pad-1", "pad-2"))
+    footprint = SimpleNamespace(
+        reference_field=SimpleNamespace(text=SimpleNamespace(value="J1")),
+        definition=SimpleNamespace(pads=[pad]),
+    )
+    references = pad_references([pad, stray], [footprint])
+    assert references == {"pad-1": "J1"}
+    assert pad_reference(pad, references) == "J1"
+    assert pad_reference(stray, references) == "?"

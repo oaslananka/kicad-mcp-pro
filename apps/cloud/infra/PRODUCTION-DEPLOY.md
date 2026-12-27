@@ -96,6 +96,11 @@ placement and routing, that are not in the published list yet. Use it on staging
 only and leave it off in production: directory reviewers compare the live list
 with the submitted one.
 
+**Extra tools.** `CLOUD_MCP_EXTRA_TOOLS=true` adds named tools for file output, part
+search, analysis, design rules and more. The same rule applies: staging only. Each one
+is offered by name, because the ChatGPT directory does not accept a tool that runs
+other tools.
+
 ## Recovery
 
 Before moving the public origin, establish whether old PostgreSQL data is

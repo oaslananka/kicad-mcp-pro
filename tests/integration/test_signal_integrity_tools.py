@@ -64,11 +64,12 @@ def _configure_signal_integrity_board(mock_board) -> None:
         position=SimpleNamespace(x_nm=17_500_000, y_nm=10_000_000),
     )
     pad_vdd = SimpleNamespace(
-        parent=u1,
+        id=SimpleNamespace(value="pad-7"),
         number="7",
         net=SimpleNamespace(name="3V3"),
         position=SimpleNamespace(x_nm=10_100_000, y_nm=10_000_000),
     )
+    u1.definition = SimpleNamespace(pads=[pad_vdd])
     stackup = SimpleNamespace(
         layers=[
             SimpleNamespace(layer=BoardLayer.BL_F_Cu, thickness=35_000, material_name="Copper"),

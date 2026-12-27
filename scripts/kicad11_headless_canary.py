@@ -257,9 +257,12 @@ def _native_roundtrip_snapshot(board: object) -> RoundTripSnapshot:
 
 def _custom_roundtrip_snapshot(board_file: Path) -> RoundTripSnapshot:
     from kicad_mcp.evals.roundtrip_differential import RoundTripSnapshot
-    from kicad_mcp.tools.board_file import _normalize_board_content, _parse_board_footprint_blocks
+    from kicad_mcp.tools.board_file import (
+        _normalize_board_content,
+        _parse_board_footprint_blocks,
+        board_file_nets,
+    )
     from kicad_mcp.tools.pcb import (
-        _board_file_nets,
         _board_file_segments,
         _board_file_vias,
         _board_file_zones,
@@ -271,7 +274,7 @@ def _custom_roundtrip_snapshot(board_file: Path) -> RoundTripSnapshot:
         track_count=len(_board_file_segments(content)),
         via_count=len(_board_file_vias(content)),
         zone_count=len(_board_file_zones(content)),
-        net_names=tuple(_board_file_nets(content).values()),
+        net_names=tuple(board_file_nets(content).values()),
     )
 
 

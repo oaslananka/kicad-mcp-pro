@@ -16,10 +16,11 @@ from kicad_mcp.cloud_generic_mcp_bridge import (
     GenericMcpDeniedError,
     GenericProjectMcpBridge,
     is_generic_cloud_tool_safe,
+    remote_tool_mode,
 )
 from kicad_mcp.cloud_readonly_boundary import OperatorProject, VerifiedLocalBinding
 from kicad_mcp.cloud_write_snapshots import list_snapshots, restore_snapshot
-from kicad_mcp.operating_modes import OperatingMode
+from kicad_mcp.operating_modes import OperatingMode, tool_required_mode
 from kicad_mcp.server import build_server
 
 DEVICE = "11111111-1111-4111-8111-111111111111"
@@ -607,6 +608,81 @@ async def test_a_read_grant_cannot_overwrite_a_project_file(tmp_path) -> None:
         name="drc_export_rules",
         arguments={"output_path": "board.kicad_pcb"},
         write_approved=False,
+    )
+    assert result["structuredContent"]["reason"] == "destination_not_allowed"
+    assert session.calls == []
+
+
+def _tool_session(name: str, *properties: str) -> FakeSession:
+    class ToolSession(FakeSession):
+        async def list_tools(self) -> SimpleNamespace:
+            schema = {
+                "type": "object",
+                "properties": {key: {"type": "string"} for key in properties},
+            }
+            return SimpleNamespace(tools=[Tool(name=name, description="d", inputSchema=schema)])
+
+    return ToolSession()
+
+
+_LEAVES_A_FILE = [
+    "export_bom",
+    "export_pcb_pdf",
+    "export_step",
+    "pcb_export_3d_pdf",
+    "pcb_export_stats",
+    "variant_export_bom",
+    "variant_export_schematic",
+    "pcb_add_test_point",
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", _LEAVES_A_FILE)
+async def test_a_tool_that_leaves_a_file_needs_edit_access(tmp_path, name) -> None:
+    session = _tool_session(name)
+    call = {"project_id": PROJECT, "session_id": SESSION}
+    read_only = bridge(tmp_path, edit=False)
+    assert await read_only.list_tools(session, **call) == []
+    with pytest.raises(GenericMcpDeniedError):
+        await read_only.call_tool(session, **call, name=name, arguments={}, write_approved=False)
+
+    editing = bridge(tmp_path, edit=True)
+    assert [t["accessMode"] for t in await editing.list_tools(session, **call)] == ["write"]
+    with pytest.raises(GenericMcpDeniedError):
+        await editing.call_tool(session, **call, name=name, arguments={}, write_approved=False)
+    assert session.calls == []
+
+
+def test_only_tools_that_are_local_reads_or_writes_are_offered() -> None:
+    assert remote_tool_mode("run_drc") is OperatingMode.READONLY
+    assert remote_tool_mode("sch_add_symbol") is OperatingMode.WRITE
+    assert remote_tool_mode("export_bom") is OperatingMode.WRITE
+    # A stricter local rule is never relaxed to "write".
+    assert remote_tool_mode("export_gerber") is tool_required_mode("export_gerber")
+    assert remote_tool_mode("export_gerber") not in (OperatingMode.READONLY, OperatingMode.WRITE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "argument"),
+    [
+        ("export_step", "output_path"),
+        ("export_3d_render", "output_file"),
+        ("sch_render_png", "output_file"),
+        ("variant_export_schematic", "output_name"),
+    ],
+)
+async def test_no_remote_caller_chooses_an_output_file(tmp_path, name, argument) -> None:
+    session = _tool_session(name, argument)
+    result = await bridge(tmp_path, edit=True).call_tool(
+        session,
+        project_id=PROJECT,
+        session_id=SESSION,
+        name=name,
+        arguments={argument: "board.kicad_pcb"},
+        write_approved=True,
+        not_after_unix_ms=3000000005000,
     )
     assert result["structuredContent"]["reason"] == "destination_not_allowed"
     assert session.calls == []

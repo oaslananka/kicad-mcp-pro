@@ -71,7 +71,8 @@ def test_reproduce_missing_power_pin_fallback_to_footprint_centre(
 
     # U1 only has pin 1
     pad1 = MagicMock()
-    pad1.parent = fp_u1
+    pad1.id.value = "pad-1"
+    fp_u1.definition.pads = [pad1]
     pad1.number = "1"
     pad1.position = MagicMock(x=15_000_000, y=26_000_000)
 

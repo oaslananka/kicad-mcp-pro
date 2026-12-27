@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import runpy
 import sys
 from pathlib import Path
 from textwrap import indent
@@ -21,6 +22,8 @@ TEXTS = ROOT / "scripts/cloud_direct_tool_texts.json"
 OUTPUT = ROOT / "apps/cloud/src/cloud-direct-tool-contracts.generated.ts"
 PREVIEW_TEXTS = ROOT / "scripts/cloud_preview_tool_texts.json"
 PREVIEW_OUTPUT = ROOT / "apps/cloud/src/cloud-preview-tool-contracts.generated.ts"
+EXTRA_TEXTS = ROOT / "scripts/cloud_extra_tool_texts.json"
+EXTRA_OUTPUT = ROOT / "apps/cloud/src/cloud-extra-tool-contracts.generated.ts"
 
 # New local tools remain private until an explicit review adds them here, with
 # the title agent settings and directory reviewers show.
@@ -136,6 +139,9 @@ PREVIEW_WRITE_TOOLS = {
 TITLES = {**READ_TOOLS, **WRITE_TOOLS, **PREVIEW_READ_TOOLS, **PREVIEW_WRITE_TOOLS}
 PILOT_NAMES = (*READ_TOOLS, *WRITE_TOOLS)
 PREVIEW_NAMES = (*PREVIEW_READ_TOOLS, *PREVIEW_WRITE_TOOLS)
+_EXTRA = runpy.run_path(str(ROOT / "scripts/cloud_extra_tools.py"))
+EXTRA_READ_NAMES = tuple(n for names in _EXTRA["EXTRA_READ_TOOLS"].values() for n in names)
+EXTRA_WRITE_NAMES = tuple(n for names in _EXTRA["EXTRA_WRITE_TOOLS"].values() for n in names)
 REVIEWED_WRITES = frozenset(WRITE_TOOLS)
 # Reads whose maturity is not yet "stable".
 REVIEWED_EXPERIMENTAL_READS = frozenset({"pcb_get_tracks"})
@@ -251,20 +257,41 @@ def _build_pilot_tool(
     text = texts["tools"].get(name)
     if text is None:
         raise ValueError(f"Tool has no reviewed text: {name}")
-    is_read = capability["tier"] == "read"
+    return _contract(
+        name,
+        title=TITLES[name],
+        text=text,
+        shared=texts["shared_parameters"],
+        capability=capability,
+        schema=schema,
+        is_read=capability["tier"] == "read",
+    )
+
+
+def _contract(
+    name: str,
+    *,
+    title: str,
+    text: dict[str, object],
+    shared: dict[str, str],
+    capability: dict[str, object],
+    schema: dict[str, object],
+    is_read: bool,
+    asks_online: bool = False,
+) -> dict[str, object]:
     return {
         "name": name,
-        "title": TITLES[name],
+        "title": title,
         "description": text["description"],
         "accessMode": "readonly" if is_read else "write",
         "maturity": capability["maturity"],
-        "inputSchema": _published_schema(name, schema, text, texts["shared_parameters"]),
+        "inputSchema": _published_schema(name, schema, text, shared),
         "annotations": {
-            "title": TITLES[name],
+            "title": title,
             "readOnlyHint": is_read,
             "destructiveHint": not is_read,
             "idempotentHint": is_read,
-            "openWorldHint": False,
+            "openWorldHint": asks_online,
         },
         "securitySchemes": [
             {
@@ -290,6 +317,63 @@ def build_preview(catalog: dict[str, object]) -> list[dict[str, object]]:
     if set(texts["tools"]) != set(PREVIEW_NAMES):
         raise ValueError("Preview texts must match the reviewed preview tools")
     return [_build_pilot_tool(name, indexed, texts) for name in sorted(PREVIEW_NAMES)]
+
+
+def _build_extra_tool(
+    name: str, indexed: dict[str, dict[str, object]], texts: dict[str, dict]
+) -> dict[str, object]:
+    item = indexed.get(name)
+    if item is None:
+        raise ValueError(f"Selected extra tool is missing: {name}")
+    capability = item.get("capability")
+    schema = item.get("inputSchema")
+    if not isinstance(capability, dict) or not isinstance(schema, dict):
+        raise ValueError(f"Invalid registered tool contract: {name}")
+    is_read = name in EXTRA_READ_NAMES
+    # Exports are reads to the local server, but they leave a file in the project.
+    tiers = {"read"} if is_read else {"read", "write", "export"}
+    properties = schema.get("properties")
+    if (
+        capability.get("tier") not in tiers
+        or item.get("remoteCallable") is not False
+        or name in DENIED_NAMES
+        or any(part in name for part in DENIED_PARTS)
+        or capability.get("human_gate_required") is not False
+        or capability.get("requires_human_confirmation") is not False
+        or (is_read and capability.get("writes_files") is not False)
+        or (is_read and capability.get("writes_kicad_gui_state") is not False)
+        or schema.get("type") != "object"
+        or not isinstance(properties, dict)
+        or "project_id" in properties
+    ):
+        raise ValueError(f"Tool requires a separate security review: {name}")
+    text = texts["tools"][name]
+    tool = _contract(
+        name,
+        title=text["title"],
+        text=text,
+        shared=texts["shared_parameters"],
+        capability=capability,
+        schema=schema,
+        is_read=is_read,
+        asks_online=capability.get("runtime") == "network" or name in _EXTRA["ALSO_ASKS_ONLINE"],
+    )
+    if {"output_path", "output_file", "output_name"} & set(tool["inputSchema"]["properties"]):
+        raise ValueError(f"A remote caller cannot choose the output file: {name}")
+    return tool
+
+
+def build_extra(catalog: dict[str, object]) -> list[dict[str, object]]:
+    indexed = _index_catalog_tools(catalog)
+    texts = json.loads(EXTRA_TEXTS.read_text(encoding="utf-8"))
+    published = json.loads(TEXTS.read_text(encoding="utf-8"))
+    texts["shared_parameters"] = {**published["shared_parameters"], **texts["shared_parameters"]}
+    names = (*EXTRA_READ_NAMES, *EXTRA_WRITE_NAMES)
+    if len({*names, *PILOT_NAMES, *PREVIEW_NAMES}) != len(names) + len(TITLES):
+        raise ValueError("A tool may be in one reviewed list only")
+    if set(texts["tools"]) != set(names):
+        raise ValueError("Extra texts must match the reviewed extra tools")
+    return [_build_extra_tool(name, indexed, texts) for name in sorted(names)]
 
 
 def _render_tools(tools: list[dict[str, object]]) -> tuple[str, str]:
@@ -335,16 +419,24 @@ def render(
     )
 
 
-def render_preview(tools: list[dict[str, object]]) -> str:
+def _render_switched(tools: list[dict[str, object]], *, switch: str, constant: str) -> str:
     encoded = json.dumps(tools, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     revision = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     readable = json.dumps(tools, ensure_ascii=False, indent=2, sort_keys=True)
     return (
         "// Generated by scripts/build_cloud_direct_tools.py; do not hand-edit.\n"
-        "// Offered only with CLOUD_MCP_PREVIEW_TOOLS; never part of the published list.\n"
-        f'export const CLOUD_PREVIEW_TOOL_REVISION = "{revision}";\n'
-        f"export const CLOUD_PREVIEW_TOOLS = {readable} as const;\n"
+        f"// Offered only with {switch}; never part of the published list.\n"
+        f'export const {constant}_REVISION = "{revision}";\n'
+        f"export const {constant}S = {readable} as const;\n"
     )
+
+
+def render_preview(tools: list[dict[str, object]]) -> str:
+    return _render_switched(tools, switch="CLOUD_MCP_PREVIEW_TOOLS", constant="CLOUD_PREVIEW_TOOL")
+
+
+def render_extra(tools: list[dict[str, object]]) -> str:
+    return _render_switched(tools, switch="CLOUD_MCP_EXTRA_TOOLS", constant="CLOUD_EXTRA_TOOL")
 
 
 def main() -> int:
@@ -355,6 +447,7 @@ def main() -> int:
     outputs = {
         OUTPUT: render(build(catalog)),
         PREVIEW_OUTPUT: render_preview(build_preview(catalog)),
+        EXTRA_OUTPUT: render_extra(build_extra(catalog)),
     }
     if args.check:
         for path, generated in outputs.items():
