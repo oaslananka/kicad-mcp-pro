@@ -133,6 +133,7 @@ def windows_cli(
     monkeypatch.setattr(cloud_windows_user_cli, "bind_owner_selected_project", bind)
     monkeypatch.setattr(cloud_windows_user_cli, "remember_selected_project", remember)
     monkeypatch.setattr(cloud_windows_user_cli, "selected_project", lambda: state["selected"])
+    monkeypatch.setattr(cloud_windows_user_cli, "selected_device", lambda: None)
     monkeypatch.setattr(
         cloud_windows_user_cli, "inspect_owner_selected_project", lambda _project: selected
     )
@@ -292,6 +293,38 @@ def test_windows_second_setup_reuses_selected_identity_without_new_enrollment(
     assert not events
     assert "Existing Windows Cloud device:" in second.output
     assert "No new device registration" in second.output
+
+
+@pytest.mark.parametrize("new_device", [False, True])
+def test_windows_setup_never_pairs_a_second_device(
+    windows_cli, monkeypatch: pytest.MonkeyPatch, new_device: bool
+) -> None:
+    """A computer that is paired without a project only needs a project."""
+    folder, events, _project, _selected = windows_cli
+    monkeypatch.setattr(cloud_windows_user_cli, "selected_device", lambda: object())
+    command = ["cloud", "setup", "--alias", "Lab PC", "--project-dir", str(folder)]
+    result = CliRunner().invoke(app, [*command, *(["--new-device"] if new_device else [])])
+    assert result.exit_code != 0
+    assert "already paired" in result.output
+    assert "Add project" in result.output
+    assert not events
+
+
+def test_windows_setup_with_an_unreadable_device_never_pairs(
+    windows_cli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, events, _project, _selected = windows_cli
+
+    def unreadable() -> None:
+        raise OSError("vault read failed")
+
+    monkeypatch.setattr(cloud_windows_user_cli, "selected_device", unreadable)
+    result = CliRunner().invoke(
+        app, ["cloud", "setup", "--alias", "Lab PC", "--project-dir", str(folder)]
+    )
+    assert result.exit_code != 0
+    assert "needs local repair" in result.output
+    assert not events
 
 
 def test_windows_headless_setup_refuses_before_cloud(
