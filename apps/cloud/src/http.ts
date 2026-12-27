@@ -177,6 +177,8 @@ export type CloudHttpServices={
   mcpDirectToolPilotEnabled?:boolean;
   /** Newer named tools that are still being tried; needs the pilot. */
   mcpPreviewToolsEnabled?:boolean;
+  /** File output, parts, analysis and more named tools; needs the pilot. */
+  mcpExtraToolsEnabled?:boolean;
   writePreflight?:import("./connector-write-preflight.js").PgConnectorWritePreflight;
   /** Observation only: failures must never affect write decisions. */
   onWriteBlocked?:(stage:CloudWriteBlockStage)=>void;
@@ -963,7 +965,7 @@ async function handleRequest(
         signedRelay?.isDeviceConnected,signedRelay?.getDeviceCapabilityClaim,
         config.publicOrigin+"/.well-known/oauth-protected-resource",
         genericCatalog,limitCalls(genericCall,services.requestLimit,actor.sub),services.mcpDirectToolPilotEnabled===true,
-        services.mcpPreviewToolsEnabled===true);
+        services.mcpPreviewToolsEnabled===true,services.mcpExtraToolsEnabled===true);
       let output: Response;
       try {
         output = await handler.fetch(request);

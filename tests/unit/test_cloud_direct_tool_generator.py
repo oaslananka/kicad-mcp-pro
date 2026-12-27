@@ -5,6 +5,8 @@ import re
 import runpy
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 generator = runpy.run_path(str(ROOT / "scripts" / "build_cloud_direct_tools.py"))
 build = generator["build"]
@@ -255,3 +257,73 @@ def test_a_parameter_without_reviewed_text_stops_generation() -> None:
         assert "sch_get_symbols.surprise" in str(error)
     else:
         raise AssertionError("An undescribed parameter must fail")
+
+
+def _catalog() -> dict[str, object]:
+    return json.loads((ROOT / "integrations/common/capability-catalog.json").read_text("utf-8"))
+
+
+def _changed(name: str, change) -> dict[str, object]:
+    source = _catalog()
+    change(next(item for item in source["tools"] if item["name"] == name))
+    return source
+
+
+def test_extra_tools_stay_apart_from_the_other_lists() -> None:
+    source = _catalog()
+    extra = generator["build_extra"](source)
+    names = {tool["name"] for tool in extra}
+    others = [*build(source), *generator["build_preview"](source)]
+    assert not names & {tool["name"] for tool in others}
+    titles = [tool["title"].casefold() for tool in [*extra, *others]]
+    assert not {title for title in titles if titles.count(title) > 1}
+    generated = ROOT / "apps/cloud/src/cloud-extra-tool-contracts.generated.ts"
+    assert generated.read_text(encoding="utf-8") == generator["render_extra"](extra)
+
+
+def test_extra_tools_that_save_a_file_are_edits_without_a_chosen_name() -> None:
+    from kicad_mcp.cloud_generic_mcp_bridge import is_generic_cloud_tool_safe, remote_tool_mode
+
+    for tool in generator["build_extra"](_catalog()):
+        name = tool["name"]
+        # What Cloud announces is what the program on the computer asks for.
+        assert is_generic_cloud_tool_safe(name), name
+        assert remote_tool_mode(name).value == tool["accessMode"], name
+        assert not {"output_path", "output_file", "output_name"} & set(
+            tool["inputSchema"]["properties"]
+        ), name
+        assert tool["annotations"]["readOnlyHint"] is (tool["accessMode"] == "readonly"), name
+
+
+def test_extra_texts_are_complete_and_do_not_steer_the_model() -> None:
+    source = _catalog()
+    every = {str(tool["name"]) for tool in source["tools"]}
+    for tool in generator["build_extra"](source):
+        assert 2 <= len(tool["title"].split()) <= 8, tool["title"]
+        says_online = re.search(r"(?i)\bquery an online parts service", tool["description"])
+        assert tool["annotations"]["openWorldHint"] is bool(says_online), tool["name"]
+        texts = [tool["title"], tool["description"]]
+        texts += [value["description"] for value in tool["inputSchema"]["properties"].values()]
+        for text in texts:
+            assert text and text.isascii(), (tool["name"], text)
+            assert not every & set(re.findall(r"[a-z]+(?:_[a-z0-9]+)+", text)), (tool["name"], text)
+            assert not re.search(r"(?i)\b(you must|always call|call this|first call)\b", text), text
+            assert "output_path" not in text and "output_file" not in text, (tool["name"], text)
+
+
+@pytest.mark.parametrize(
+    ("name", "change"),
+    [
+        ("export_bom", lambda item: item["capability"].update(human_gate_required=True)),
+        ("export_bom", lambda item: item["capability"].update(requires_human_confirmation=True)),
+        ("export_bom", lambda item: item["capability"].update(tier="manufacturing")),
+        ("export_bom", lambda item: item["inputSchema"]["properties"].update(project_id={})),
+        ("export_bom", lambda item: item.update(name="export_bom_renamed")),
+        ("variant_list", lambda item: item["capability"].update(tier="write")),
+        ("variant_list", lambda item: item["capability"].update(writes_files=True)),
+        ("variant_list", lambda item: item["capability"].update(writes_kicad_gui_state=True)),
+    ],
+)
+def test_an_extra_tool_that_changed_locally_stops_generation(name, change) -> None:
+    with pytest.raises(ValueError, match=name):
+        generator["build_extra"](_changed(name, change))

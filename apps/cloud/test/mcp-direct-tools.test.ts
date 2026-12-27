@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createCloudMcpHandler, type GenericMcpTool} from "../src/mcp.js";
 import {CLOUD_DIRECT_TOOLS} from "../src/cloud-direct-tool-contracts.generated.js";
 import {CLOUD_PREVIEW_TOOLS} from "../src/cloud-preview-tool-contracts.generated.js";
+import {CLOUD_EXTRA_TOOLS} from "../src/cloud-extra-tool-contracts.generated.js";
 import type {Inventory,Project} from "../src/store.js";
 import type {Actor} from "../src/auth.js";
 
@@ -14,7 +15,7 @@ function setup(
   edit:boolean,permitted:boolean,stale=false,grantEdit=edit,unavailable=false,
   postWriteChange:PostWriteChange=null,directTools=true,
   connection:{online:boolean;missedLookups:number}={online:true,missedLookups:0},
-  previewTools=false
+  previewTools=false,extraTools=false,localReadOnly=false
 ){
   let calls=0;
   let writeCalls=0;
@@ -42,11 +43,11 @@ function setup(
   };
   const localCatalog=async(_dev:string,_proj:string,_offset:number,name?:string)=>{
     if(connection.missedLookups>0){connection.missedLookups--;return null;}
-    const specs=(unavailable?[]:[...CLOUD_DIRECT_TOOLS,...CLOUD_PREVIEW_TOOLS]).filter(spec=>spec.name===name||name===undefined)
+    const specs=(unavailable?[]:[...CLOUD_DIRECT_TOOLS,...CLOUD_PREVIEW_TOOLS,...CLOUD_EXTRA_TOOLS]).filter(spec=>spec.name===name||name===undefined)
       .map(spec=>({name:spec.name,description:spec.description,
         inputSchema:stale?{type:"object",properties:{new_required:{type:"number"}},required:["new_required"]}:
           spec.inputSchema as unknown as Record<string,unknown>,
-        accessMode:spec.accessMode as "readonly"|"write"}));
+        accessMode:localReadOnly?"readonly":spec.accessMode as "readonly"|"write"}));
     return {tools:specs as GenericMcpTool[],nextOffset:null};
   };
   const localCall=async(_dev:string,_proj:string,name:string,args:Record<string,unknown>,
@@ -66,7 +67,7 @@ function setup(
   };
   const handler=createCloudMcpHandler(
     inventory,actor,undefined,undefined,undefined,undefined,undefined,
-    ()=>connection.online,undefined,undefined,localCatalog,localCall,directTools,previewTools);
+    ()=>connection.online,undefined,undefined,localCatalog,localCall,directTools,previewTools,extraTools);
   const invoke=async(method:string,params:Record<string,unknown>={},id=1)=>{
     const payload={jsonrpc:"2.0",id,method,params:{...params,_meta:{
       "io.modelcontextprotocol/clientInfo":{name:"direct-tools-test",version:"1"},
@@ -315,4 +316,54 @@ test("revocation during an in-flight signed write never produces client-visible 
       }finally{await t.handler.close();}
     }
   }
+});
+
+function setupExtra(edit:boolean,extraTools=true,localReadOnly=false){
+  return setup(edit,true,false,edit,false,null,true,undefined,false,extraTools,localReadOnly);
+}
+
+test("extra tools appear only when the operator turns them on",async()=>{
+  type Listed={name:string;annotations:Record<string,unknown>};
+  const off=setupExtra(true,false);
+  const on=setupExtra(true);
+  try{
+    const before=(await off.invoke("tools/list")).data.result.tools as Listed[];
+    const after=(await on.invoke("tools/list")).data.result.tools as Listed[];
+    const extra=new Set<string>(CLOUD_EXTRA_TOOLS.map(tool=>tool.name));
+    // The published tools keep their exact contract, and nothing else is added.
+    assert.deepEqual(after.filter(tool=>!extra.has(tool.name)),before);
+    assert.deepEqual(after.filter(tool=>extra.has(tool.name)).map(tool=>tool.name).sort(),
+      [...extra].sort());
+    const refused=await off.invoke("tools/call",{name:"export_bom",arguments:{}},2);
+    assert.ok(refused.data.error||refused.data.result.isError);
+    assert.equal(off.calls,0);
+  }finally{await off.handler.close();await on.handler.close();}
+});
+
+test("a tool that saves a file needs edit access and never names its file",async()=>{
+  const editor=setupExtra(true);
+  const reader=setupExtra(false);
+  try{
+    const saved=await editor.invoke("tools/call",{name:"export_bom",arguments:{project_id:projectId}},2);
+    assert.equal(saved.data.result.structuredContent.success,true);
+    assert.equal(editor.writes,1);
+    const denied=await reader.invoke("tools/call",{name:"export_bom",arguments:{project_id:projectId}},3);
+    assert.match(JSON.stringify(denied.data),/insufficient_scope_write_required/);
+    const read=await reader.invoke("tools/call",{name:"variant_list",arguments:{project_id:projectId}},4);
+    assert.equal(read.data.result.structuredContent.success,true);
+    assert.equal(reader.writes,0);
+    for(const tool of CLOUD_EXTRA_TOOLS)
+      for(const name of ["output_path","output_file","output_name"])
+        assert.ok(!(name in tool.inputSchema.properties),tool.name);
+  }finally{await editor.handler.close();await reader.handler.close();}
+});
+
+test("an older program on the computer never saves a file as a read",async()=>{
+  // Connectors before this change report exports as reads.
+  const t=setupExtra(true,true,true);
+  try{
+    const refused=await t.invoke("tools/call",{name:"export_bom",arguments:{project_id:projectId}},2);
+    assert.match(JSON.stringify(refused.data),/local_tool_contract_mismatch/);
+    assert.equal(t.calls,0);
+  }finally{await t.handler.close();}
 });

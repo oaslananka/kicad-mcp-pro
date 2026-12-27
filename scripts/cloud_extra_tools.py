@@ -1,4 +1,4 @@
-"""Local tools that Cloud may offer through search instead of by their own name.
+"""More local tools that Cloud can offer by name, tried on staging first.
 
 A tool is offered only when it is listed here. Each name was reviewed for what it
 can touch: tools that leave the selected project, need more than one call in the
@@ -85,7 +85,6 @@ EXTRA_READ_TOOLS: dict[str, tuple[str, ...]] = {
 EXTRA_WRITE_TOOLS: dict[str, tuple[str, ...]] = {
     "output": (
         "export_3d_render",
-        "export_3d_step",
         "export_bom",
         "export_brep",
         "export_dxf",
@@ -144,11 +143,7 @@ EXTRA_WRITE_TOOLS: dict[str, tuple[str, ...]] = {
         "drc_rule_delete",
         "drc_rule_enable",
         "drc_validate_exclusions",
-        "erc_list_rules",
-        "erc_reset_rules",
-        "erc_set_rule_severity",
         "pcb_set_design_rules",
-        "pcb_set_net_class",
     ),
     "board": (
         "pcb_add_blind_via",
@@ -207,3 +202,6 @@ EXTRA_WRITE_TOOLS: dict[str, tuple[str, ...]] = {
         "variant_set_component_override",
     ),
 }
+
+# These ask an online part service too, but the local catalog does not say so.
+ALSO_ASKS_ONLINE = frozenset({"lib_bind_part_to_symbol", "lib_recommend_part"})

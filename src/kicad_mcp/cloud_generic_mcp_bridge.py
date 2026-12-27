@@ -78,7 +78,7 @@ _UNBACKED_WRITERS = frozenset(
 # These look at or change folders other than the project the owner selected.
 _OUTSIDE_PROJECT = frozenset({"vcs_init_git", "kicad_scan_directory", "kicad_list_recent_projects"})
 # Checked for reads too: a file name chosen remotely could replace another file.
-_DESTINATION_ARGUMENTS = ("output_path", "output_file")
+_DESTINATION_ARGUMENTS = ("output_path", "output_file", "output_name")
 # The local server treats these as reads because no design file changes. They
 # leave a file in the project, so a remote caller needs permission to edit.
 _LEAVES_PROJECT_FILE_PREFIXES = ("export_", "pcb_export_", "variant_export_")
@@ -710,7 +710,7 @@ class GenericProjectMcpBridge:
             raw_data = refusal_result(
                 "destination_not_allowed",
                 "No edit was made. A remote edit cannot choose the destination file; "
-                "leave output_path and output_file empty.",
+                "leave the output name empty.",
             )
         elif mode == "write" and not _admit_write(str(self._project.directory), self._now()):
             raw_data = refusal_result(

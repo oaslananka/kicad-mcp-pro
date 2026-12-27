@@ -8,9 +8,14 @@ import {
   CLOUD_PREVIEW_TOOL_REVISION,
   CLOUD_PREVIEW_TOOLS
 } from "./cloud-preview-tool-contracts.generated.js";
+import {
+  CLOUD_EXTRA_TOOL_REVISION,
+  CLOUD_EXTRA_TOOLS
+} from "./cloud-extra-tool-contracts.generated.js";
 
 export type DirectCloudTool =
-  (typeof CLOUD_DIRECT_TOOLS)[number]|(typeof CLOUD_PREVIEW_TOOLS)[number];
+  (typeof CLOUD_DIRECT_TOOLS)[number]|(typeof CLOUD_PREVIEW_TOOLS)[number]|
+  (typeof CLOUD_EXTRA_TOOLS)[number];
 type DirectResult = Readonly<{
   content: Array<{type:"text";text:string}>;
   structuredContent: object;
@@ -22,11 +27,14 @@ type DirectResult = Readonly<{
 export function registerDirectCloudMcpTools(
   server:McpServer,
   execute:(tool:DirectCloudTool,args:Record<string,unknown>)=>Promise<DirectResult>,
-  previewToolsEnabled=false
+  previewToolsEnabled=false,
+  extraToolsEnabled=false
 ):void{
   registerTools(server,execute,CLOUD_DIRECT_TOOLS,CLOUD_DIRECT_TOOL_REVISION);
   if(previewToolsEnabled)
     registerTools(server,execute,CLOUD_PREVIEW_TOOLS,CLOUD_PREVIEW_TOOL_REVISION);
+  if(extraToolsEnabled)
+    registerTools(server,execute,CLOUD_EXTRA_TOOLS,CLOUD_EXTRA_TOOL_REVISION);
 }
 
 function registerTools(

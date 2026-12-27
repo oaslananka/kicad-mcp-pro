@@ -670,6 +670,7 @@ def test_only_tools_that_are_local_reads_or_writes_are_offered() -> None:
         ("export_step", "output_path"),
         ("export_3d_render", "output_file"),
         ("sch_render_png", "output_file"),
+        ("variant_export_schematic", "output_name"),
     ],
 )
 async def test_no_remote_caller_chooses_an_output_file(tmp_path, name, argument) -> None:
