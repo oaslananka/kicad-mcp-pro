@@ -141,6 +141,18 @@ def test_release_metadata_is_synchronised() -> None:
     ]["extra-files"]
 
 
+def test_security_policy_keeps_active_vulnerabilities_off_public_issues() -> None:
+    security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    lowered = security.lower()
+
+    assert "public issue placeholder" not in lowered
+    assert "https://github.com/oaslananka/kicad-mcp-pro/security/advisories/new" in security
+    assert "do not open public issues for active vulnerabilities." in lowered
+    assert "private tracking until coordinated disclosure" in lowered
+    for target in ("24 hours", "3 business days", "7 business days", "14 business days"):
+        assert target in security
+
+
 def test_kicad_studio_contract_documents_current_http_bridge() -> None:
     studio_doc = (ROOT / "docs" / "integration" / "kicad-studio.md").read_text(encoding="utf-8")
     mkdocs = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
