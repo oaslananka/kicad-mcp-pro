@@ -37,7 +37,7 @@ Remove real tokens, API keys, private customer board data, and internal paths fr
 
 1. A maintainer acknowledges the report and keeps the discussion private.
 2. The maintainer scopes affected artifacts and assigns a preliminary severity.
-3. The maintainer creates a mitigation plan and patch branch, and tracks the report privately in a GitHub Security Advisory or other private tracking until coordinated disclosure; no public issue is created for an active vulnerability.
+3. The maintainer creates a mitigation plan, creates and validates the patch in a private patch/review workspace (a temporary private security advisory fork when applicable) kept private until coordinated disclosure, and tracks the report privately in a GitHub Security Advisory or other private tracking until coordinated disclosure; never create a public pre-disclosure issue or branch for an active vulnerability.
 4. The fix is validated through CI and release evidence before publication.
 5. Users are notified through an advisory, release notes, or documented mitigation when appropriate.
 

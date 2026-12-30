@@ -146,9 +146,14 @@ def test_security_policy_keeps_active_vulnerabilities_off_public_issues() -> Non
     lowered = security.lower()
 
     assert "public issue placeholder" not in lowered
+    assert "patch branch" not in lowered
     assert "https://github.com/oaslananka/kicad-mcp-pro/security/advisories/new" in security
     assert "do not open public issues for active vulnerabilities." in lowered
     assert "private tracking until coordinated disclosure" in lowered
+    assert "creates and validates the patch in a private patch/review workspace" in lowered
+    assert "temporary private security advisory fork when applicable" in lowered
+    assert "kept private until coordinated disclosure" in lowered
+    assert "never create a public pre-disclosure issue or branch" in lowered
     for target in ("24 hours", "3 business days", "7 business days", "14 business days"):
         assert target in security
 
