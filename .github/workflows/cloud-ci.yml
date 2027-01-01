@@ -33,7 +33,7 @@ jobs:
     # The credentials below are isolated CI-only values, never production data.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: kicad_test
           POSTGRES_PASSWORD: ${{ github.run_id }}
@@ -113,7 +113,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: kicad_test
           POSTGRES_PASSWORD: ${{ github.run_id }}
