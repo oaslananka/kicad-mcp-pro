@@ -68,6 +68,28 @@ Some KiCad IPC and CLI operations can fail while the GUI is modal, saving, or ac
 
 Imported Eagle projects often contain several top-level `.kicad_sch` files without hierarchical sheet links. `export_bom()` and `validate_footprints_vs_schematic()` consolidate non-duplicate schematic siblings in the project directory so they do not compare only the active sheet against the whole PCB.
 
+## Board-Only Footprints and Footprint Parity
+
+Mechanical and board-only footprints — mounting holes from `pcb_add_mounting_hole()` and
+fiducials from `pcb_add_fiducial()` — carry the native `board_only` attribute and have no
+schematic symbol. The Footprint parity gate and the PCB transfer gate both read the saved
+PCB, drop every `board_only` footprint, and compare only the remaining references against
+schematic symbol references that have a footprint assigned. A board-only fiducial is
+therefore not reported as missing from the schematic, and it does not count as a parity
+failure.
+
+Parity is a set comparison in both directions:
+
+- references present in the schematic but absent from the non-board-only PCB set are reported as `Missing on board`;
+- references present on the PCB but absent from the schematic are reported as `Missing in schematic`.
+
+The gate `PASS`es only when both sets are empty. `project_get_next_action()` surfaces a
+parity failure as the `Footprint parity` reason and points at
+`validate_footprints_vs_schematic()`, which prints the same status, summary, and detail
+lines. Keep board-only intent on the footprint itself rather than deleting the fiducial
+to make parity pass — a footprint that collides with a schematic reference is rejected
+outright during `pcb_sync_from_schematic()`.
+
 ## Hierarchical Sheet Link Is Blocked
 
 Keep linked child schematics inside the project directory and use relative sheet
