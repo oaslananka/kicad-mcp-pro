@@ -10,6 +10,19 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.44.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.44.0...mcp-server-v4.44.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cloud:** update ws 8.23.2 to patched 8.23.4 ([#2322](https://github.com/oaslananka/kicad-mcp-pro/issues/2322)) ([56ee729](https://github.com/oaslananka/kicad-mcp-pro/commit/56ee7294133045abb7f4e55b9919164c82e4cd88))
+* keep active vulnerabilities in private tracking ([#2318](https://github.com/oaslananka/kicad-mcp-pro/issues/2318)) ([867e69f](https://github.com/oaslananka/kicad-mcp-pro/commit/867e69fc4047978e5ba55257857d89a7bc3df087))
+
+
+### Documentation
+
+* document board-only parity and refill library resolution ([#2323](https://github.com/oaslananka/kicad-mcp-pro/issues/2323)) ([5c241c5](https://github.com/oaslananka/kicad-mcp-pro/commit/5c241c5d18707b1addf3a480cc8b9a9fd6075fb2))
+
 ## [4.44.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-server-v4.43.0...mcp-server-v4.44.0) (2026-12-27)
 
 
