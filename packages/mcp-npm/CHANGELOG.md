@@ -10,6 +10,13 @@ and this package adheres to
 Comparison links will be added after the first public component tags are
 published.
 
+## [4.44.1](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.44.0...mcp-npm-v4.44.1) (2027-01-02)
+
+
+### Miscellaneous Chores
+
+* **mcp-npm:** Synchronize kicad-mcp-pro versions
+
 ## [4.44.0](https://github.com/oaslananka/kicad-mcp-pro/compare/mcp-npm-v4.43.0...mcp-npm-v4.44.0) (2026-12-27)
 
 
