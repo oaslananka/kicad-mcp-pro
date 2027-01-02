@@ -224,6 +224,22 @@ A successful stackup consistency gate is not RF protection or manufacturing
 approval. Verify saved rule-area masks and native DRC and refill on every
 relevant layer after changing the stackup.
 
+## Project-relative libraries during a fresh refill
+
+Zone-fill verification refills copper on a throwaway copy of the board, never on the
+saved file. The scratch directory receives the board, its `.kicad_pro` and `.kicad_dru`
+siblings, and copies of the project `fp-lib-table` and `sym-lib-table`. In those copies
+every `${KIPRJMOD}` is replaced with the absolute path of the original project
+directory, so project-relative footprint and symbol libraries stay reachable after the
+board moves elsewhere.
+
+A local library that is reachable only through a relative path outside those tables is
+not resolvable in the scratch copy, and the resulting refill is not valid evidence about
+the saved board. Register project-local libraries through the project library tables with
+`${KIPRJMOD}` so the refill resolves them, and treat an unresolvable library as a
+blocked comparison rather than a passing one. The probe reads the original project files
+and never edits them; the refilled board exists only for the comparison.
+
 Maintainers can reproduce the KiCad 10 native acceptance using
 `tests/integration/test_native_footprint_rule_intent.py`. Set
 `KICAD_NATIVE_KEEPOUT_CLI` to an installed KiCad CLI executable and
